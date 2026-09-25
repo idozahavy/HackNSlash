@@ -299,6 +299,46 @@
         "wrong": { "html": "<div style=\"background:#2c2;color:#fff;border-radius:8px;padding:10px 14px;font:14px Arial\">Saved!</div>", "note": "White on green (2.2:1), rounded, colour is the only signal." }
       }
     },
+    "status": {
+      "id": "M16", "name": "Status screen (loading / error)", "layer": "modal", "selectors": [".status"],
+      "reference": "panel M11 + error banner; migration slice 2", "implementation": "index.html #status, src/style.css, src/main.ts",
+      "anatomy": "Full screen on color.bg at z.modal. Loading: kicker (type.kicker, accent), title (type.title), and a shape.skew.fill accent sweep over a track (a static bar with reduced motion). Error: kicker and bar turn danger, the title says what failed and the message sits in a banner (type.body, text-muted on surface, border.bar danger edge).",
+      "tokens": { "title": "{type.title}", "kicker": "{type.kicker}", "message": "{type.body}", "bar": "{border.bar}", "z": "{z.modal}" },
+      "variants": {
+        "loading": { "states": {
+          "loading": { "text": "{color.text}", "background": "{color.bg}", "textSize": "large", "ui": [{ "part": "sweep", "color": "{color.accent}", "against": "{color.track}" }] }
+        } },
+        "kicker": { "states": {
+          "loading": { "text": "{color.accent}", "background": "{color.bg}" },
+          "error": { "text": "{color.danger}", "background": "{color.bg}" }
+        } },
+        "error": { "states": {
+          "error": { "text": "{color.text-muted}", "background": "{color.surface}", "ui": [{ "part": "banner edge", "color": "{color.danger}", "against": "{color.bg}" }] }
+        } }
+      },
+      "na": { "default": "the screen only exists while loading or failed", "hover": "not interactive", "focus": "not interactive", "pressed": "not interactive", "disabled": "not interactive", "empty": "always has a message" },
+      "examples": {
+        "right": { "html": "<div class=\"status\"><span class=\"kicker\">HackNSlash</span><b class=\"title\">Loading</b><i class=\"bar\"><i></i></i></div>", "note": "Kicker, title and an accent sweep; errors keep the layout and add a danger banner." },
+        "wrong": { "html": "<div style=\"font:16px Arial;color:#f0f\">Could not start: WebGL not available</div>", "note": "Magenta sentence in Arial: colour carries the error alone and the message runs into the title." }
+      }
+    },
+    "hint": {
+      "id": "M17", "name": "Controls hint (click to play)", "layer": "menu", "selectors": [".hint"],
+      "reference": "chosen.html t-hints column (key chip + label rows) on a readout-style plate; migration slice 2", "implementation": "index.html #hint, src/style.css",
+      "anatomy": "Left edge (space.hud.edge), vertically centred between the readout and the command column, so it never covers the hero or the HUD corners. color.plate with a border.bar accent edge and a shape.cut.toast corner. Title in type.heading (text; the accent lives in the edge, so the title reads in every area), then key chip + label rows in two columns (type.key chips, labels in the UI face). Shown only while the mouse is not captured.",
+      "tokens": { "title": "{type.heading}", "chip": "{size.chip}", "cut": "{shape.cut.toast}", "bar": "{border.bar}", "z": "{z.menu}" },
+      "variants": {
+        "default": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "accent edge", "color": "{color.accent}", "against": "{color.plate}" }, { "part": "key chip", "color": "{color.chip}", "against": "{color.plate}" }] }
+        } },
+        "title": { "states": { "default": { "text": "{color.text}", "background": "{color.plate}", "textSize": "large" } } }
+      },
+      "na": { "hover": "not interactive (pointer-events none)", "focus": "not interactive", "pressed": "not interactive", "disabled": "not interactive", "loading": "shown after loading", "error": "the status screen shows errors", "empty": "always lists the controls" },
+      "examples": {
+        "right": { "html": "<div class=\"hint\"><b class=\"title\">Click to play</b><kbd class=\"key\"><span>WASD</span></kbd><span>Move</span><kbd class=\"key\"><span>Esc</span></kbd><span>Release mouse</span></div>", "note": "Plate, accent edge, cut chips aligned in one column." },
+        "wrong": { "html": "<div style=\"position:fixed;left:50%;bottom:8vh;background:rgba(0,0,0,.4);border-radius:8px;font:13px Arial;color:#ddd\">WASD move · Mouse camera · Space jump</div>", "note": "Centred over the hero and the HUD corners, 40% black, rounded, plain text keys." }
+      }
+    },
     "focus-ring": {
       "id": "M13", "name": "Focus ring", "layer": "menu", "selectors": [".focusable"],
       "reference": "design/references/refine.html M13; C-alt1 (approved: brackets in the area accent)",

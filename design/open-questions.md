@@ -32,11 +32,11 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 9. **Toasts live in the menu layer, top-right.** In-game toasts (for example "Screenshot saved") are not placed yet.
 10. **Below 1280 wide**, HUD text stops shrinking at 11 px, but the layout below 1280 is not designed.
 11. **Not designed yet:** a low-HP warning state, the frame-data view, and a modal ("Quit sandbox?"). The z-index layer for the modal exists.
-12. **`.status` (loading/error screen) and `.hint` (click-to-play)** exist in product code but are not components yet (`component-missing` warnings).
+12. **Resolved (migration slice 2):** `.status` (loading/error screen, M16) and `.hint` (click-to-play, M17) are components now. Improvised there: the hint moved from bottom-centre to the **left edge, vertically centred** (between the readout and the command column), because bottom-centre collides with the Stack corner at 1024-1280 wide and covers the hero; its title is text-white (the accent is the edge). The style guide does not draw either yet (the generator now prints a pointer to the product implementation for components it has no drawing for).
 13. **APCA advisories (33 warnings)** fall mainly on dark text on the accent (Eclipse is the lowest) and on muted captions. They pass WCAG AA. Decide whether to lighten `text-muted` or darken the Eclipse accent-lo.
 14. **Keyboard tab switching** is ←/→ on the focused tab row (LB/RB on gamepad); no Ctrl holds.
 
 ## 3. Migration (in progress, three `design-migrate:` commits)
 1. **Fonts + tokens (done):** `src/main.ts` imports `src/ui/fonts.ts` and `src/ui/tokens.css`; the Google Fonts links are gone; `data-area` on `<html>` follows the current look (`src/ui/area.ts`, set once per render from `stage.lookName`).
-2. **Status + hint:** `src/style.css` still predates the scheme (raw colours, Saira Condensed, off-scale spacing). Run `node design/scripts/verify-design.mjs --summary` for the current list.
+2. **Status + hint (done):** `src/style.css` uses tokens only; key chips are the M-alt1 cut chips; the error screen shows the message as text in a danger banner.
 3. **Combat HUD** in `src/hud/`.

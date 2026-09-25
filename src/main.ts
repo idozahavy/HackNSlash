@@ -21,9 +21,23 @@ async function boot(): Promise<void> {
     document.addEventListener("pointerlockerror", () => queueMicrotask(syncHint));
     syncHint();
   } catch (e) {
-    status.textContent = `Could not start: ${(e as Error).message}`;
-    status.classList.add("error");
+    showError(status, e instanceof Error ? e.message : String(e));
     throw e;
+  }
+}
+
+/** Turns the loading screen into the error screen (M16). The message goes in as text, never as HTML. */
+function showError(status: HTMLElement, message: string): void {
+  status.classList.add("error");
+  status.setAttribute("role", "alert");
+  const kicker = status.querySelector(".kicker");
+  const title = status.querySelector(".title");
+  const msg = status.querySelector<HTMLElement>(".msg");
+  if (kicker) kicker.textContent = "Error";
+  if (title) title.textContent = "Could not start";
+  if (msg) {
+    msg.textContent = message || "Unknown error.";
+    msg.hidden = false;
   }
 }
 

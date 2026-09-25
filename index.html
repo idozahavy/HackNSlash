@@ -8,14 +8,19 @@
   </head>
   <body>
     <canvas id="view" aria-label="Game view"></canvas>
-    <div id="status" class="status">Loading…</div>
+    <div id="status" class="status" role="status" aria-live="polite">
+      <span class="kicker">HackNSlash</span>
+      <b class="title">Loading</b>
+      <i class="bar" aria-hidden="true"><i></i></i>
+      <p class="msg" hidden></p>
+    </div>
     <div id="hint" class="hint" hidden>
-      <b>Click to play</b>
-      <span><kbd>WASD</kbd> move</span>
-      <span><kbd>Mouse</kbd> camera</span>
-      <span><kbd>Space</kbd> jump</span>
-      <span><kbd>RMB</kbd> lock on / off</span>
-      <span><kbd>Esc</kbd> release mouse</span>
+      <b class="title">Click to play</b>
+      <kbd class="key"><span>WASD</span></kbd><span>Move</span>
+      <kbd class="key"><span>Mouse</span></kbd><span>Camera</span>
+      <kbd class="key"><span>Space</span></kbd><span>Jump</span>
+      <kbd class="key"><span>RMB</span></kbd><span>Lock on / off</span>
+      <kbd class="key"><span>Esc</span></kbd><span>Release mouse</span>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

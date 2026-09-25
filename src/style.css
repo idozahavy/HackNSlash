@@ -1,39 +1,54 @@
-/* Twilight tokens (from design/mockups/feel-lab.html; full scheme in design/scheme.md once the HUD lands). */
-:root {
-  --deep: #1c0d30;
-  --ink: #0d0b11;
-  --or: #ff8a3d;
-  --mag: #ff3d9a;
-  --cy: #4de8ff;
-  --text: #f4eef8;
-  --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
-  --ui: "Saira Condensed", "Arial Narrow", system-ui, sans-serif;
-  color-scheme: dark;
-}
-html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); overflow: hidden; }
-body { font-family: var(--ui); }
+/* Page shell, status screen, controls hint and key chips (Twilight Stack, design/scheme.md).
+   Every value comes from src/ui/tokens.css; component class names from design/components.json. */
+html, body { margin: 0; height: 100%; background: var(--color-bg); color: var(--color-text); overflow: hidden; }
+body { font-family: var(--font-family-ui); -webkit-font-smoothing: antialiased; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 [hidden] { display: none !important; }
 
-.status {
-  position: fixed; inset: 0; display: grid; place-items: center;
-  font-family: var(--display); font-weight: 800; font-size: 28px; letter-spacing: .12em; text-transform: uppercase;
-  background: var(--ink);
+/* ---- key chip (M7, M-alt1): white slanted cut chip, deep italic label, hard shadow ---- */
+.key { display: inline-block; vertical-align: middle; line-height: var(--font-line-height-tight); filter: drop-shadow(var(--shadow-chip)); font-style: normal; }
+.key > span {
+  display: grid; place-items: center; min-width: var(--size-chip); height: var(--size-chip); box-sizing: border-box;
+  padding: 0 calc(var(--shape-cut-chip) + var(--space-1));
+  background: var(--color-chip); color: var(--color-chip-text);
+  font: var(--type-key); letter-spacing: var(--type-key-tracking); text-transform: uppercase; white-space: nowrap;
+  clip-path: polygon(var(--shape-cut-chip) 0, 100% 0, calc(100% - var(--shape-cut-chip)) 100%, 0 100%);
 }
-.status.error { color: var(--mag); font-size: 18px; letter-spacing: .04em; text-transform: none; padding-inline: 16px; text-align: center; }
+.key.held > span { background: var(--color-accent); }
+.key.off > span { background: var(--color-chip-unavailable); }
+.key.hollow > span { background: var(--color-frame); color: var(--color-text); }
 
+/* ---- status screen (M16): loading and error ---- */
+.status {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: grid; place-content: center; justify-items: start; gap: var(--space-3);
+  padding: var(--space-5); background: var(--color-bg); color: var(--color-text);
+}
+.status .kicker { font: var(--type-kicker); letter-spacing: var(--type-kicker-tracking); text-transform: uppercase; color: var(--color-accent); }
+.status .title { font: var(--type-title); letter-spacing: var(--type-title-tracking); text-transform: uppercase; }
+.status .bar { position: relative; display: block; width: calc(var(--space-7) * 5); height: var(--border-bar); overflow: hidden; background: var(--color-track); transform: skewX(var(--shape-skew-fill)); }
+.status .bar > i { position: absolute; inset: 0; display: block; transform-origin: left center; background: linear-gradient(90deg, var(--color-accent-lo), var(--color-accent) 45%, var(--color-accent-hi)); animation: status-sweep var(--duration-flash) var(--easing-snap) infinite alternate; }
+.status .msg { max-width: 52ch; margin: 0; padding: var(--space-3) var(--space-4); font: var(--type-body); color: var(--color-text-muted); background: var(--color-surface); border-left: var(--border-bar) solid var(--color-danger); overflow-wrap: anywhere; }
+.status.error .kicker { color: var(--color-danger); }
+.status.error .bar { display: none; }
+/* A 40% segment scans the track end to end (always partly visible, so a still frame reads as loading). */
+@keyframes status-sweep {
+  from { transform: scaleX(.4); }
+  to { transform: translateX(60%) scaleX(.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status .bar > i { animation: none; }
+}
+
+/* ---- controls hint (M17): left edge, between the readout and the command column ---- */
 .hint {
-  position: fixed; left: 50%; bottom: 8vh; transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px;
-  max-width: calc(100vw - 32px); padding: 12px 22px;
-  background: linear-gradient(90deg, rgba(28,13,48,.9), rgba(28,13,48,.75));
-  border-left: 4px solid var(--or);
-  font-size: 16px; font-weight: 600; letter-spacing: .06em;
+  position: fixed; left: var(--space-hud-edge); top: 0; bottom: 0; z-index: var(--z-menu);
+  height: fit-content; margin-block: auto;
+  display: grid; grid-template-columns: auto auto; align-items: center; justify-items: start; gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-6) var(--space-4) var(--space-4);
+  background: var(--color-plate); border-left: var(--border-bar) solid var(--color-accent);
+  clip-path: polygon(0 0, calc(100% - var(--shape-cut-toast)) 0, 100% var(--shape-cut-toast), 100% 100%, 0 100%);
   pointer-events: none;
 }
-.hint b { font-family: var(--display); font-weight: 900; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--or); }
-.hint span { display: inline-flex; align-items: center; gap: 6px; }
-kbd {
-  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 4px;
-  background: rgba(255,255,255,.92); color: var(--deep); font: 700 13px/1 var(--ui);
-}
+.hint .title { grid-column: 1 / -1; margin-bottom: var(--space-1); font: var(--type-heading); letter-spacing: var(--type-heading-tracking); text-transform: uppercase; color: var(--color-text); }
+.hint > span { font: var(--font-weight-semibold) var(--font-size-body)/var(--font-line-height-row) var(--font-family-ui); letter-spacing: var(--font-tracking-tag); text-transform: uppercase; }

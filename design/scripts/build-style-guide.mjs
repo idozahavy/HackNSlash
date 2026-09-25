@@ -430,6 +430,8 @@ function componentSection(map, comps, id, c) {
   const variants = Object.entries(c.variants || {});
   let states;
   if (HUD[id]) states = HUD[id]();
+  // Components registered from product code (no drawing here yet): point at their implementation.
+  else if (!MENU[id]) states = `<p class="muted">Not drawn in this guide yet. Reference implementation: <code>${esc(c.implementation || "product code")}</code>.</p>`;
   else {
     const naAll = c.na || {};
     states = `<div class="statesgrid"><span class="corner"></span>${STATES.map(s => `<span class="hd">${s}</span>`).join("")}${variants.map(([vn, v]) => {
