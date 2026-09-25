@@ -47,7 +47,7 @@ export type GameEvent =
   | { type: "weaponSwap"; weapon: Weapon }
   | { type: "lock"; target: number | null }
   /** Telegraph just before an enemy attack becomes dangerous. */
-  | { type: "enemyTell"; actor: number; pos: Vec3 }
+  | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean };
 
 export type GameEventType = GameEvent["type"];

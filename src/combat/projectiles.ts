@@ -58,10 +58,20 @@ export class Projectile {
     ownerPos: Vec3,
     ownerYaw: number,
     readonly target: number | null,
+    /** Aimed shots (enemy orbs / bullets): spawn point and unit 3D direction instead of the facing. */
+    aim?: { from: Vec3; dir: Vec3 },
   ) {
-    this.pos = localToWorld(ownerPos, ownerYaw, def.ground ? PROJ.spawnGround : PROJ.spawnAir);
+    this.pos = aim ? { ...aim.from } : localToWorld(ownerPos, ownerYaw, def.ground ? PROJ.spawnGround : PROJ.spawnAir);
     this.prevPos = { ...this.pos };
     this.yaw = ownerYaw;
+    if (aim) {
+      const l = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z) || 1;
+      this.vel.x = (aim.dir.x / l) * def.speed;
+      this.vel.y = (aim.dir.y / l) * def.speed;
+      this.vel.z = (aim.dir.z / l) * def.speed;
+      if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
+      return;
+    }
     const f = forwardOf(ownerYaw);
     this.vel.x = f.x * def.speed;
     this.vel.z = f.z * def.speed;
@@ -103,7 +113,7 @@ export class Projectile {
     this.pos.z += this.vel.z * dt;
     this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * dt;
     if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
-    if (this.phase === "fly" && !d.seek && Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius) this.done = true;
+    if (this.phase === "fly" && !d.seek && (Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius || this.pos.y < 0)) this.done = true;
   }
 
   /** Hit sphere center (world). */

@@ -1,9 +1,11 @@
 import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
 import type { GameEvent } from "../combat/events";
-import { Fighter } from "../combat/fighter";
+import { Fighter, type FighterMotion } from "../combat/fighter";
+import { GUARD, type GuardInput } from "../combat/guard";
+import type { HitResult } from "../combat/hits";
 import { BLADE } from "../combat/movesets";
-import { freshFighterView, PLAYER_ID, type FighterView, type GuardView, type MoveDef, type ProjectileKind } from "../combat/types";
+import { freshFighterView, freshHurtView, PLAYER_ID, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
@@ -33,6 +35,31 @@ export const MOVE = {
   slideOff: 4,
 };
 
+/**
+ * Hero hit reactions (phase 3). Every enemy hit interrupts for now (Surge light-hit armor is phase 4).
+ * Knockback / launch / slam hits knock the hero down; everything else flinches.
+ */
+export const HERO = {
+  /** Flinch length: the hit's stun clamped to this band (frames). */
+  flinchMin: 12,
+  flinchMax: 28,
+  /** A knockdown pops the hero up at least this fast (m/s). */
+  knockUp: 4,
+  /** Frames lying down after a knockdown. */
+  downFrames: 40,
+  /** 0 HP (provisional sandbox rule): lies down ~2 s, then gets up with full HP. No game over. */
+  koFrames: 120,
+  getUpFrames: 24,
+  /** Invulnerable frames after getting up (no stun-lock on wake-up). */
+  wakeInvuln: 30,
+  /** Braking of hit slides (m/s^2). */
+  slideBrake: 25,
+  /** Braking of the guard slide after a block (m/s^2): a claw nudges ~0.2 m, a shield bash ~1.5 m. */
+  guardBrake: 12,
+  /** Turn rate while guarding (rad/s): guard turns toward the lock target or the stick, never walks. */
+  guardTurnRate: 10,
+};
+
 const HEIGHT = 1.8;
 const RADIUS = 0.4;
 const DOWN = new Vector3(0, -1, 0);
@@ -40,8 +67,12 @@ const GRAVITY_VEC = new Vector3(0, -MOVE.gravity, 0);
 const FEET = new Vector3();
 /** Within this height above the floor (m) the hero counts as standing on it. */
 const FLOOR_SNAP = 0.03;
+/** Guard stance: rooted in place, gravity as usual. */
+const GUARD_MOTION: FighterMotion = { forward: null, up: null, gravity: 1, rooted: true, snap: false, track: false, moveScale: 1 };
 
 export type PlayerMotion = "idle" | "run" | "jump" | "fall";
+
+type Support = ReturnType<PhysicsCharacterController["checkSupport"]>;
 
 /** What the player's step needs from the world. */
 export interface PlayerStepCtx {
@@ -57,7 +88,8 @@ export interface PlayerStepCtx {
 /**
  * The hero's body: camera-relative movement and jumping on top of Havok's character controller
  * (which resolves collisions with the arena and dummies), driven by the combat Fighter while a move
- * runs (root motion, air hang, launcher follow, plunge, auto-aim facing).
+ * runs (root motion, air hang, launcher follow, plunge, auto-aim facing). Phase 3 adds the guard
+ * stance and hit reactions (flinch, knockdown, 0 HP knockout).
  */
 export class Player {
   readonly radius = RADIUS;
@@ -74,9 +106,15 @@ export class Player {
   readonly combat: FighterView = freshFighterView();
   /** Guard state for the view / HUD (phase 3). */
   readonly guard: GuardView = { up: false, held: 0, lastPerfect: -1 };
+  /** Hit reaction state for the view (reaction "flinch" / "stagger" / "knockback", down, getUp). */
+  readonly hurt: HurtView = freshHurtView();
   readonly fighter = new Fighter(BLADE, this.combat);
   hp = 100;
   hpMax = 100;
+  /** 0 HP knockout running: lying down, gets up with full HP. */
+  ko = false;
+  /** Invulnerable frames left after getting up. */
+  invuln = 0;
   /** Hitstop frames left: the body and its move stand still. */
   freeze = 0;
   private coyote = 0;
@@ -84,6 +122,15 @@ export class Player {
   /** Touched the floor at the end of the last step (the fighter hears about it next step). */
   private justLanded = false;
   private readonly cc: PhysicsCharacterController;
+  /** Horizontal slide from a hit or a blocked hit (m/s), braked by HERO.slideBrake. */
+  private readonly knock = { x: 0, z: 0 };
+  /** In the air from a knockdown hit: lands lying down. */
+  private knocked = false;
+  private downLeft = 0;
+  private getUpLeft = 0;
+  /** Frames since the guard last dropped (perfect-guard re-arm). */
+  private guardDownFor: number = GUARD.rearm;
+  private guardPerfectOk = false;
 
   constructor(scene: Scene, spawn: Vector3, yaw = 0) {
     this.pos.copyFrom(spawn);
@@ -93,8 +140,24 @@ export class Player {
     this.cc = new PhysicsCharacterController(spawn.add(new Vector3(0, HEIGHT / 2, 0)), { capsuleHeight: HEIGHT, capsuleRadius: RADIUS }, scene);
   }
 
+  /** A hit reaction is running (flinch, guard-break stagger, knockdown, getting up). */
+  get hurtActive(): boolean {
+    return this.hurt.reaction !== null;
+  }
+
+  /** Enemies may hit (and attack) the hero: not knocked down, getting up, knocked out or in wake-up frames. */
+  get vulnerable(): boolean {
+    return !this.knocked && !this.hurt.down && this.getUpLeft === 0 && this.invuln === 0 && !this.ko;
+  }
+
+  /** Guard state for the guard rule (combat/guard.ts). */
+  guardInput(): GuardInput {
+    return { up: this.guard.up, held: this.guard.held, canPerfect: this.guardPerfectOk };
+  }
+
   step(input: InputFrame, dt: number, ctx: PlayerStepCtx): void {
     this.prevPos.copyFrom(this.pos);
+    if (this.invuln > 0) this.invuln--;
     const f = this.fighter;
 
     // camera-relative wish direction
@@ -114,6 +177,10 @@ export class Player {
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
       return;
     }
+    if (this.hurtActive) {
+      this.stepHurt(dt, ctx);
+      return;
+    }
 
     const support = this.cc.checkSupport(dt, DOWN);
     const landed = this.justLanded;
@@ -121,35 +188,40 @@ export class Player {
     this.coyote = this.grounded ? MOVE.coyoteTime : Math.max(0, this.coyote - dt);
     this.jumpBuffer = input.pressed.jump ? MOVE.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
 
-    f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far });
     let jumped = false;
-    for (const e of f.events) {
-      switch (e.type) {
-        case "moveStart":
-          ctx.emit({ type: "moveStart", actor: PLAYER_ID, move: e.move.id });
-          break;
-        case "swing":
-          ctx.emit({ type: "swing", actor: PLAYER_ID, move: e.move.id, weapon: e.move.weapon, heavy: e.heavy });
-          break;
-        case "charge":
-          ctx.emit({ type: "charge", actor: PLAYER_ID, level: e.level });
-          break;
-        case "follow":
-          this.vel.y = e.up;
-          jumped = true;
-          ctx.emit({ type: "jump", actor: PLAYER_ID, pos: this.xyz() });
-          break;
-        case "spawn":
-          ctx.spawn(e.kind, e.move, f.useId);
-          break;
-        case "landHit":
-          break;
+    if (this.updateGuard(input.held.guard)) {
+      if (landed) f.floatLeft = f.set.timing.floatBudget;
+    } else {
+      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far });
+      for (const e of f.events) {
+        switch (e.type) {
+          case "moveStart":
+            ctx.emit({ type: "moveStart", actor: PLAYER_ID, move: e.move.id });
+            break;
+          case "swing":
+            ctx.emit({ type: "swing", actor: PLAYER_ID, move: e.move.id, weapon: e.move.weapon, heavy: e.heavy });
+            break;
+          case "charge":
+            ctx.emit({ type: "charge", actor: PLAYER_ID, level: e.level });
+            break;
+          case "follow":
+            this.vel.y = e.up;
+            jumped = true;
+            ctx.emit({ type: "jump", actor: PLAYER_ID, pos: this.xyz() });
+            break;
+          case "spawn":
+            ctx.spawn(e.kind, e.move, f.useId);
+            break;
+          case "landHit":
+            break;
+        }
       }
     }
 
-    // jump: from neutral, the charge stance, or cancelling a move past its interrupt frame
-    if (!jumped && this.jumpBuffer > 0 && this.coyote > 0 && f.canInterrupt()) {
-      if (f.move || f.charging) f.interrupt();
+    // jump: from neutral, the charge stance, the guard, or cancelling a move past its interrupt frame
+    if (!jumped && this.jumpBuffer > 0 && this.coyote > 0 && (this.guard.up || f.canInterrupt())) {
+      if (this.guard.up) this.dropGuard();
+      else if (f.move || f.charging) f.interrupt();
       this.vel.y = MOVE.jumpSpeed;
       this.jumpBuffer = 0;
       jumped = true;
@@ -159,11 +231,15 @@ export class Player {
       this.grounded = false;
       this.coyote = 0;
     }
-    const mo = f.motion(!this.grounded);
+    const guarding = this.guard.up;
+    const mo = guarding ? GUARD_MOTION : f.motion(!this.grounded);
 
     // facing: attacks snap to the lock / auto target (or the stick) on their first frame, then track
     const aim = lock ?? ctx.auto;
-    if (mo.rooted) {
+    if (guarding) {
+      const want = lock ? yawTo(this.pos, lock.pos) : wishLen > 0.1 ? Math.atan2(wishX, wishZ) : null;
+      if (want !== null) this.yaw += clampAngle(angleDiff(this.yaw, want), HERO.guardTurnRate * dt);
+    } else if (mo.rooted) {
       if (mo.snap) {
         if (aim) this.yaw = yawTo(this.pos, aim.pos);
         else if (wishLen > 0.1) this.yaw = Math.atan2(wishX, wishZ);
@@ -177,8 +253,12 @@ export class Player {
       if (wantYaw !== null) this.yaw += clampAngle(angleDiff(this.yaw, wantYaw), MOVE.turnRate * dt);
     }
 
-    // horizontal: root motion inside a move, otherwise the wish velocity
-    if (mo.rooted) {
+    // horizontal: guard slide, root motion inside a move, otherwise the wish velocity
+    if (guarding) {
+      this.brakeKnock(HERO.guardBrake * dt);
+      this.vel.x = this.knock.x;
+      this.vel.z = this.knock.z;
+    } else if (mo.rooted) {
       if (mo.forward !== null) {
         const fw = forwardOf(this.yaw);
         this.vel.x = fw.x * mo.forward;
@@ -208,6 +288,205 @@ export class Player {
       this.vel.y -= MOVE.gravity * mo.gravity * dt;
     }
 
+    const land = this.integrate(dt, support, jumped, ctx.targets);
+    if (guarding) {
+      this.knock.x = this.vel.x;
+      this.knock.z = this.vel.z;
+      this.combat.state = "guard";
+    }
+    if (land.landed) {
+      this.justLanded = true;
+      ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: f.move?.landHit !== undefined || land.fall > MOVE.hardLand });
+    }
+  }
+
+  /**
+   * An enemy hit landed (not guarded). Interrupts whatever the hero was doing; knockback / launch / slam
+   * knock him down, anything else flinches him for the hit's stun (clamped).
+   */
+  takeHit(r: HitResult, frame: number): void {
+    const h = this.hurt;
+    this.interruptAll();
+    h.lastHitFrame = frame;
+    h.dir = { ...r.dir };
+    this.knock.x = r.push.x;
+    this.knock.z = r.push.z;
+    if (r.reaction === "knockback" || r.reaction === "launch" || r.reaction === "slam") {
+      this.knockDown(r.push.y);
+    } else {
+      h.reaction = "flinch";
+      h.stun = Math.max(HERO.flinchMin, Math.min(HERO.flinchMax, r.stun));
+    }
+    this.combat.state = "hurt";
+  }
+
+  /** A plain block: pushed back along the hit, guard stays up. */
+  blockPush(push: Vec3): void {
+    this.knock.x += push.x * GUARD.blockPush;
+    this.knock.z += push.z * GUARD.blockPush;
+  }
+
+  /** Perfect guard: flash frame for the view (the world staggers the attacker). */
+  perfectGuard(frame: number): void {
+    this.guard.lastPerfect = frame;
+  }
+
+  /** A guard breaker smashed the plain guard: guard down, stunned (no damage). */
+  guardBroken(frame: number, dir: Vec3): void {
+    const h = this.hurt;
+    this.interruptAll();
+    h.lastHitFrame = frame;
+    h.dir = { ...dir };
+    h.reaction = "stagger";
+    h.stun = GUARD.breakStun;
+    this.knock.x = dir.x * 3;
+    this.knock.z = dir.z * 3;
+    this.combat.state = "hurt";
+  }
+
+  /** 0 HP: knocked down for ~2 s, then up with full HP (provisional sandbox rule). */
+  knockOut(): void {
+    if (this.ko) return;
+    this.ko = true;
+    this.interruptAll();
+    if (this.hurt.down) this.downLeft = Math.max(this.downLeft, HERO.koFrames);
+    else if (!this.knocked) this.knockDown(HERO.knockUp);
+    this.combat.state = "hurt";
+  }
+
+  /** Teleport (spawn, debug). Clears guard and hit reactions. */
+  place(pos: Vector3, yaw: number): void {
+    this.pos.copyFrom(pos);
+    this.prevPos.copyFrom(pos);
+    this.yaw = yaw;
+    this.vel.setAll(0);
+    this.grounded = pos.y <= FLOOR_SNAP;
+    this.justLanded = false;
+    this.cc.setPosition(pos.add(new Vector3(0, HEIGHT / 2, 0)));
+    this.clearHurt();
+    if (this.guard.up) this.dropGuard();
+  }
+
+  /** Raises / holds / drops the guard; returns whether it is up this step. Ground only, never mid-move before its interrupt frame. */
+  private updateGuard(held: boolean): boolean {
+    const g = this.guard;
+    const f = this.fighter;
+    if (g.up) {
+      if (held && this.grounded) {
+        g.held++;
+        return true;
+      }
+      this.dropGuard();
+      return false;
+    }
+    this.guardDownFor = Math.min(this.guardDownFor + 1, 1e6);
+    if (!held || !this.grounded || !f.canInterrupt()) return false;
+    if (f.move || f.charging) f.interrupt();
+    g.up = true;
+    g.held = 0;
+    this.guardPerfectOk = this.guardDownFor >= GUARD.rearm;
+    this.knock.x = this.knock.z = 0;
+    this.combat.state = "guard";
+    return true;
+  }
+
+  private dropGuard(): void {
+    this.guard.up = false;
+    this.guard.held = 0;
+    this.guardDownFor = 0;
+    if (this.combat.state === "guard") this.combat.state = "free";
+  }
+
+  private interruptAll(): void {
+    if (this.guard.up) this.dropGuard();
+    this.fighter.interrupt();
+    this.fighter.dropBuffer();
+    this.jumpBuffer = 0;
+  }
+
+  private knockDown(up: number): void {
+    const h = this.hurt;
+    h.reaction = "knockback";
+    h.stun = 0;
+    h.down = false;
+    h.airborne = true;
+    this.getUpLeft = 0;
+    this.vel.y = Math.max(up, HERO.knockUp);
+    this.grounded = false;
+    this.knocked = true;
+  }
+
+  /** Hit reaction step: no control; slide, fall, lie down, get up. */
+  private stepHurt(dt: number, ctx: PlayerStepCtx): void {
+    const h = this.hurt;
+    const f = this.fighter;
+    const support = this.cc.checkSupport(dt, DOWN);
+    this.justLanded = false;
+    if (h.stun > 0) h.stun--;
+    if (h.down) {
+      if (--this.downLeft <= 0) {
+        h.down = false;
+        this.getUpLeft = HERO.getUpFrames;
+        if (this.ko) {
+          this.ko = false;
+          this.hp = this.hpMax;
+        }
+      }
+    } else if (this.getUpLeft > 0 && --this.getUpLeft === 0) {
+      this.invuln = HERO.wakeInvuln;
+    }
+    this.brakeKnock(HERO.slideBrake * dt);
+    this.vel.x = this.knock.x;
+    this.vel.z = this.knock.z;
+    this.vel.y = this.grounded ? 0 : this.vel.y - MOVE.gravity * dt;
+    const land = this.integrate(dt, support, false, ctx.targets);
+    this.knock.x = this.vel.x;
+    this.knock.z = this.vel.z;
+    if (land.landed) {
+      f.floatLeft = f.set.timing.floatBudget;
+      if (this.knocked) {
+        this.knocked = false;
+        h.down = true;
+        this.downLeft = this.ko ? HERO.koFrames : HERO.downFrames;
+      }
+      ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: h.down || land.fall > MOVE.hardLand });
+    }
+    h.airborne = !this.grounded;
+    h.getUp = this.getUpLeft;
+    if (!h.airborne && !h.down && !this.knocked && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;
+    this.combat.state = h.reaction ? "hurt" : "free";
+  }
+
+  private clearHurt(): void {
+    const h = this.hurt;
+    h.reaction = null;
+    h.stun = 0;
+    h.airborne = false;
+    h.down = false;
+    h.getUp = 0;
+    this.knocked = false;
+    this.ko = false;
+    this.downLeft = this.getUpLeft = this.invuln = 0;
+    this.knock.x = this.knock.z = 0;
+    if (this.combat.state === "hurt") this.combat.state = "free";
+  }
+
+  private brakeKnock(amount: number): void {
+    const s = Math.hypot(this.knock.x, this.knock.z);
+    if (s <= amount) {
+      this.knock.x = this.knock.z = 0;
+      return;
+    }
+    const k = (s - amount) / s;
+    this.knock.x *= k;
+    this.knock.z *= k;
+  }
+
+  /**
+   * Moves the controller by `vel` and settles on the floor. Returns whether it touched down this step and
+   * how fast it was falling.
+   */
+  private integrate(dt: number, support: Support, jumped: boolean, targets: readonly Target[]): { landed: boolean; fall: number } {
     const prevY = this.pos.y;
     this.cc.setVelocity(this.vel);
     this.cc.integrate(dt, support, GRAVITY_VEC);
@@ -228,16 +507,15 @@ export class Player {
       this.cc.setPosition(FEET);
     }
     this.pos.set(p.x, y, p.z);
-    if (onFloor && !this.grounded && !jumped) {
-      this.justLanded = true;
-      ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: f.move?.landHit !== undefined || -this.vel.y > MOVE.hardLand });
-    }
+    const landed = onFloor && !this.grounded && !jumped;
+    const fall = -this.vel.y;
     if (onFloor) this.vel.y = 0;
-    else if (this.vel.y < -1 && prevY - y < -this.vel.y * dt * 0.5) this.slideOff(ctx.targets);
+    else if (this.vel.y < -1 && prevY - y < -this.vel.y * dt * 0.5) this.slideOff(targets);
     this.grounded = onFloor;
 
     const speed = Math.hypot(this.vel.x, this.vel.z);
     this.motion = !this.grounded ? (this.vel.y > 0 ? "jump" : "fall") : speed > 0.5 ? "run" : "idle";
+    return { landed, fall };
   }
 
   /** Falling but held up by something that is not the floor (a standing dummy's head): slip off it. */
@@ -254,17 +532,6 @@ export class Player {
       this.vel.z = nz * MOVE.slideOff;
       return;
     }
-  }
-
-  /** Teleport (spawn, debug). */
-  place(pos: Vector3, yaw: number): void {
-    this.pos.copyFrom(pos);
-    this.prevPos.copyFrom(pos);
-    this.yaw = yaw;
-    this.vel.setAll(0);
-    this.grounded = pos.y <= FLOOR_SNAP;
-    this.justLanded = false;
-    this.cc.setPosition(pos.add(new Vector3(0, HEIGHT / 2, 0)));
   }
 
   private xyz(): { x: number; y: number; z: number } {

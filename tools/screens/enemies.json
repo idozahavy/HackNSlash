@@ -1,0 +1,8 @@
+{
+  "en-imps": {"look": "plaza", "camera": [0.5, 0.45], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["imp", 6, 0, -1]}], "script": [], "frames": 150},
+  "en-wisp": {"look": "plaza", "camera": [1.2, 0.2], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["wisp", 1, 0, -1]}], "script": [], "frames": 88},
+  "en-brute-block": {"look": "plaza", "camera": [1.1, 0.2], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["brute", 1, 0, -3.8]}, {"call": "setAi", "args": [false]}], "script": [{"at": 0, "tap": ["attack"]}], "frames": 8},
+  "en-brute-launch": {"look": "plaza", "camera": [0, 0.1], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["brute", 1, 0, -3.8]}, {"call": "setAi", "args": [false]}], "script": [{"at": 0, "tap": ["lock"]}, {"at": 2, "move": [0, -1], "press": ["attack"]}, {"at": 3, "move": [0, 0]}, {"at": 32, "release": ["attack"]}], "frames": 26, "after": [{"call": "setCamera", "args": [1.1, 0.15]}]},
+  "en-gunner": {"look": "plaza", "camera": [0.9, 0.25], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["gunner", 1, 3, 1]}], "script": [], "frames": 60},
+  "en-perfect": {"look": "plaza", "camera": [1.2, 0.2], "setup": [{"call": "placePlayer", "args": [0, -6, 0]}, {"call": "spawn", "args": ["imp", 1, 0, -4.5]}], "script": [{"at": 53, "press": ["guard"]}], "frames": 59}
+}

@@ -1,7 +1,9 @@
 import { Vector3 } from "@babylonjs/core";
+import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import type { Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
 import { ARENA_RADIUS } from "../sim/arenaColliders";
+import { MAX_SPAWN } from "../sim/world";
 import { LOOK_NAMES, type LookName } from "../view/looks";
 
 const MAX_ADVANCE = 60 * 60 * 5; // 5 minutes of sim per call
@@ -103,6 +105,36 @@ export function installDebugApi(game: Game): void {
       noArgs("resetDummies", args);
       game.world.resetDummies();
       game.loop.advance(0);
+      return game.world.snapshot();
+    },
+    /**
+     * Spawn enemies: kind imp | wisp | brute | gunner, count 1..30, optionally around (x, z) (default: 7 m
+     * in front of the hero). Returns the snapshot.
+     */
+    spawn(kind: unknown, count: unknown, x?: unknown, z?: unknown) {
+      if (!isEnemyKind(kind)) throw new Error(`kind must be one of ${ENEMY_KINDS.join(", ")}`);
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_SPAWN) throw new Error(`count must be an integer 1..${MAX_SPAWN}`);
+      let near: { x: number; z: number } | undefined;
+      if (x !== undefined || z !== undefined) {
+        if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x) || !Number.isFinite(z)) throw new Error("spawn(kind, count, x?, z?): x and z must be finite numbers");
+        if (Math.hypot(x, z) > ARENA_RADIUS - 1) throw new Error(`position must be within ${ARENA_RADIUS - 1} m of the arena center`);
+        near = { x, z };
+      }
+      game.world.spawn(kind, count, near);
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
+    /** Remove every enemy (and enemy projectile). */
+    clearEnemies(...args: unknown[]) {
+      noArgs("clearEnemies", args);
+      game.world.clearEnemies();
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
+    /** Enemy AI on / off (off: they stand still but still react to hits). */
+    setAi(on: unknown) {
+      if (typeof on !== "boolean") throw new Error("setAi(on) takes true or false");
+      game.world.setAi(on);
       return game.world.snapshot();
     },
     /** Teleport the hero (feet on the floor) for deterministic setups: x, z inside the arena, yaw in radians. */

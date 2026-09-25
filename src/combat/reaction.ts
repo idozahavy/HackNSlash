@@ -23,6 +23,8 @@ export const VICTIM = {
   maxFall: 40,
   /** Fall speed that counts as a hard landing (bigger thud) even without a knockdown. */
   hardLand: 9,
+  /** Fliers float back up to their hover height at this speed after a knockdown (m/s). */
+  riseSpeed: 3,
 };
 
 export interface LandInfo {
@@ -35,11 +37,20 @@ export interface LandInfo {
  * A hit victim's body: velocity, airborne / knocked-down state, get-up, hitstop freeze. Moves `pos`
  * in place (the sim passes its own position vector) and writes the HurtView the renderer reads.
  * The floor is y = 0 and the arena is a circle around the origin.
+ *
+ * Fliers (wisp) set `hover`: that height is their "ground". A hovering victim counts as airborne for hit
+ * reactions (air hits juggle it, launchers pop it higher); a juggled one falls to the real floor, lies
+ * down, then floats back up. A light air hit that does not juggle it only bobs it: it catches itself
+ * at its hover height instead of falling.
  */
 export class VictimBody {
   readonly vel: Vec3 = { x: 0, y: 0, z: 0 };
   /** Hitstop frames left: the body stands still. */
   freeze = 0;
+  /** Resting height for fliers (feet, m); 0 = stands on the floor. */
+  hover = 0;
+  /** Frames lying down after a knockdown. */
+  downFrames = VICTIM.downFrames;
   private hang = 0;
   /** Went airborne from a launch / juggle / knockback / slam: lands knocked down. */
   private juggled = false;
@@ -59,7 +70,7 @@ export class VictimBody {
     h.dir = { ...r.dir };
     h.stun = r.stun;
     const { x: hx, y: up, z: hz } = r.push;
-    const air = h.airborne;
+    const air = h.airborne || (this.hover > 0 && !h.down);
     this.getUpLeft = 0;
     if (r.reaction !== "slam") this.slamPending = false;
     this.vel.x = hx;
@@ -84,6 +95,7 @@ export class VictimBody {
           this.vel.y = Math.min(up, -VICTIM.slamDown);
           this.slamPending = true;
           this.juggled = true;
+          h.airborne = true;
         } else {
           this.takeOff(VICTIM.slamBounce * 0.6); // crushed into the floor, pops up, lands down
         }
@@ -93,7 +105,10 @@ export class VictimBody {
         if (up > 0) this.takeOff(up);
         else if (air) this.vel.y = up;
         this.hang = 0;
-        if (air) this.juggled = true;
+        if (air) {
+          this.juggled = true;
+          h.airborne = true;
+        }
         h.reaction = "knockback";
         break;
       case "juggle":
@@ -101,6 +116,7 @@ export class VictimBody {
           this.vel.y = up;
           this.hang = VICTIM.hangFrames;
           this.juggled = true;
+          h.airborne = true;
           h.reaction = "juggle";
         } else {
           h.reaction = "flinch"; // air hits on a standing victim only flinch: launch it first
@@ -110,6 +126,7 @@ export class VictimBody {
         if (air) {
           this.vel.y = Math.max(this.vel.y, up, VICTIM.airLift);
           this.hang = VICTIM.hangFrames;
+          h.airborne = true;
         } else if (up > 0) {
           this.vel.y = up; // small hop, lands on its feet
           h.airborne = true;
@@ -133,10 +150,17 @@ export class VictimBody {
       if (this.hang > 0) this.hang--;
       this.vel.y = Math.max(this.vel.y - g * dt, -VICTIM.maxFall);
       this.brake(VICTIM.airDrag * dt);
+      const prevY = this.pos.y;
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
-      if (this.pos.y <= 0) {
+      if (this.hover > 0 && !this.juggled && !this.slamPending && this.vel.y <= 0 && this.pos.y <= this.hover) {
+        // a flier that was only bobbed catches itself (at its hover height, or where it is if still rising)
+        this.pos.y = Math.max(0, Math.min(prevY, this.hover));
+        this.vel.y = 0;
+        this.hang = 0;
+        h.airborne = false;
+      } else if (this.pos.y <= 0) {
         this.pos.y = 0;
         const fall = -this.vel.y;
         if (this.slamPending) {
@@ -149,7 +173,7 @@ export class VictimBody {
           land = { hard: this.juggled || fall > VICTIM.hardLand, bounce: false };
           if (this.juggled) {
             h.down = true;
-            this.downLeft = VICTIM.downFrames;
+            this.downLeft = this.downFrames;
           }
           this.juggled = false;
           this.hang = 0;
@@ -167,6 +191,7 @@ export class VictimBody {
       } else if (this.getUpLeft > 0) {
         this.getUpLeft--;
       }
+      if (this.hover > 0 && !h.down && this.pos.y < this.hover) this.pos.y = Math.min(this.hover, this.pos.y + VICTIM.riseSpeed * dt);
     }
     if (h.stun > 0) h.stun--;
     if (!h.airborne && !h.down && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;
@@ -186,6 +211,15 @@ export class VictimBody {
     h.airborne = false;
     h.down = false;
     this.sync();
+  }
+
+  /** Death of a flier: stops hovering and falls to the floor (lands on its feet, no knockdown). */
+  drop(): void {
+    this.hover = 0;
+    if (this.pos.y > 0 && !this.hurt.airborne) {
+      this.hurt.airborne = true;
+      this.vel.y = Math.min(this.vel.y, 0);
+    }
   }
 
   private takeOff(up: number): void {

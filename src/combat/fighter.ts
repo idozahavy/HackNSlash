@@ -171,6 +171,11 @@ export class Fighter {
     this.writeView();
   }
 
+  /** Forget a buffered attack press (getting hurt: a press from before the hit must not fire on recovery). */
+  dropBuffer(): void {
+    this.buffer = null;
+  }
+
   /** The thrown blade came back. */
   catchBlade(): void {
     this.bladeOut = true;
