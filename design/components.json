@@ -207,7 +207,7 @@
       }
     },
     "bar": {
-      "id": "M9", "name": "Bars: HP, MP, Surge, enemy", "layer": "hud", "selectors": [".hud-bar", ".hud-surge", ".hud-fkey", ".hud-num"],
+      "id": "M9", "name": "Bars: HP, MP, Surge, enemy", "layer": "hud", "selectors": [".hud-bar", ".hud-surge", ".hud-fkey", ".hud-num", ".hud-vit", ".hud-hilt", ".hud-cells", ".hud-enemy"],
       "reference": "design/references/refine.html M9, A2",
       "anatomy": "All at shape.skew.fill with color.frame and an ink rim. Player bars anchor right, the enemy bar anchors left with 10 ticks. The damage trail is white. Numbers sit behind a white hilt (shape.skew.hilt). The F chip sits on the Surge row: charging / ready / surging.",
       "tokens": { "hp": "{size.hp-w}", "mp": "{size.mp-w}", "enemy": "{size.enemy-w}", "cell": "{size.cell-w}", "skew": "{shape.skew.fill}", "number": "{type.hp}" },
@@ -297,6 +297,55 @@
       "examples": {
         "right": { "html": "<div class=\"toast ok\"><span class=\"ico\">✓</span><b>Settings saved</b><span>Applies on the next hit.</span><i class=\"timer\"></i></div>", "note": "Type shown by bar, icon and word." },
         "wrong": { "html": "<div style=\"background:#2c2;color:#fff;border-radius:8px;padding:10px 14px;font:14px Arial\">Saved!</div>", "note": "White on green (2.2:1), rounded, colour is the only signal." }
+      }
+    },
+    "hud": {
+      "id": "M18", "name": "HUD frame and regions", "layer": "hud", "selectors": [".hud"],
+      "reference": "design/references/chosen.html M1 (layout and safe zones)", "implementation": "src/hud/hud.ts, src/hud/hud.css",
+      "anatomy": "A 16:9 box centred in the window (container for cqw; letterboxed on other aspects) at z.hud, pointer-events none. Regions at space.hud.edge: top-left (Cells health when chosen, then the readout), top centre (enemy bar), top-right (style section), bottom-left (reaction prompt, magic and items decks), bottom-right (Stack health and the weapon hex). The centre (30-70% wide, 16-81% high) stays clear for the hero and the lock target. Glyphs carry shadow.ink-outline; key chips shrink to size.hud-chip.",
+      "tokens": { "edge": "{space.hud.edge}", "chip": "{size.hud-chip}", "ink": "{shadow.ink-outline}", "z": "{z.hud}" },
+      "variants": {
+        "default": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "note": "every HUD glyph sits on its 2 px ink outline" } } }
+      },
+      "na": { "hover": "the HUD is not a pointer target", "focus": "the HUD is not a pointer target", "pressed": "the HUD is not a pointer target", "disabled": "regions hide instead", "loading": "the status screen covers loading", "error": "the status screen shows errors", "empty": "each region has its own empty state" },
+      "examples": {
+        "right": { "html": "<div class=\"hud-frame\"><div class=\"hud-stage\"></div></div>", "note": "Corners only; the centre stays clear." },
+        "wrong": { "html": "<div style=\"position:fixed;left:40%;top:45%;font:14px Arial;color:#fff\">HP 62</div>", "note": "Text in the middle of the screen, over the hero, with no outline." }
+      }
+    },
+    "readout": {
+      "id": "M19", "name": "Sandbox readout (HUD)", "layer": "hud", "selectors": [".hud-readout"],
+      "reference": "design/references/chosen.html t-read; decisions round 4b (combo + damage readout)", "implementation": "src/hud/hud.ts, src/hud/hud.css",
+      "anatomy": "size.readout-w plate (color.plate) with a border.hud-bar accent edge and a shape.cut.hud corner. Header (type.label) with a SANDBOX tag (on-accent on accent). Rows: hits, combo damage, last hit, DPS, Surge fill rate with the rank (captions in text-muted, values in type.number with tabular figures), then style points per move (the last move in accent-hi). Empty: dashes and one sentence.",
+      "tokens": { "width": "{size.readout-w}", "cut": "{shape.cut.hud}", "label": "{type.caption}", "value": "{type.number}", "edge": "{border.hud-bar}" },
+      "variants": {
+        "values": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "accent edge", "color": "{color.accent}", "against": "{color.plate}" }] },
+          "empty": { "text": "{color.text-muted}", "background": "{color.plate}" }
+        } },
+        "labels": { "states": { "default": { "text": "{color.text-muted}", "background": "{color.plate}" } } },
+        "last-move": { "states": { "default": { "text": "{color.accent-hi}", "background": "{color.plate}" } } },
+        "tag": { "states": { "default": { "text": "{color.on-accent}", "background": "{color.accent}" } } }
+      },
+      "na": { "hover": "the HUD is not a pointer target", "focus": "the HUD is not a pointer target", "pressed": "the HUD is not a pointer target", "disabled": "always on in the sandbox", "loading": "none", "error": "none" },
+      "examples": {
+        "right": { "html": "<section class=\"hud-readout\"><div class=\"hd\">Readout<small class=\"tag\">Sandbox</small></div></section>", "note": "Plate, accent edge, cut corner, tabular numbers." },
+        "wrong": { "html": "<div style=\"background:rgba(0,0,0,.3);font:12px monospace;color:#0f0\">hits=27 dmg=3412</div>", "note": "Debug text: green monospace on a thin scrim." }
+      }
+    },
+    "weapon": {
+      "id": "M20", "name": "Weapon hex (HUD)", "layer": "hud", "selectors": [".hud-weapon"],
+      "reference": "design/references/chosen.html t-weap", "implementation": "src/hud/hud.ts, src/hud/hud.css",
+      "anatomy": "size.hex-w x size.hex-h hexagon filled accent -> magenta -> hex-end with an ink inner plate, the weapon icon and name (type.label, black). NEXT and the next weapon above it (type.caption), Q and R chips on its lower corners.",
+      "tokens": { "width": "{size.hex-w}", "height": "{size.hex-h}", "label": "{type.label}", "caption": "{type.caption}" },
+      "variants": {
+        "default": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "ui": [{ "part": "hex", "color": "{color.accent}", "against": "{color.ink}" }] } } },
+        "next": { "states": { "default": { "text": "{color.text-muted}", "background": "{color.ink}" } } }
+      },
+      "na": { "hover": "the HUD is not a pointer target", "focus": "the HUD is not a pointer target", "pressed": "a swap simply changes the icon", "disabled": "both melee weapons are always available", "loading": "none", "error": "none", "empty": "a weapon is always in hand" },
+      "examples": {
+        "right": { "html": "<div class=\"hud-weapon\"><span class=\"next\"><em>Next</em>Gauntlets</span></div>", "note": "Hex, name, next weapon and both swap keys." },
+        "wrong": { "html": "<span style=\"font:14px Arial;color:#fff\">Weapon: Blade (Q/R)</span>", "note": "A sentence instead of a glanceable icon." }
       }
     },
     "status": {

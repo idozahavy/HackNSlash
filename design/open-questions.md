@@ -39,4 +39,23 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 ## 3. Migration (in progress, three `design-migrate:` commits)
 1. **Fonts + tokens (done):** `src/main.ts` imports `src/ui/fonts.ts` and `src/ui/tokens.css`; the Google Fonts links are gone; `data-area` on `<html>` follows the current look (`src/ui/area.ts`, set once per render from `stage.lookName`).
 2. **Status + hint (done):** `src/style.css` uses tokens only; key chips are the M-alt1 cut chips; the error screen shows the message as text in a danger banner.
-3. **Combat HUD** in `src/hud/`.
+3. **Combat HUD (done):** `src/hud/` (`hudState.ts` reads the sim into a plain HudState, `hud.ts` renders it, `presets.ts` feeds `__game.hudDemo`). Components added: `.hud` (M18 frame and regions), `.hud-readout` (M19), `.hud-weapon` (M20); `.hud-vit`, `.hud-hilt`, `.hud-cells`, `.hud-enemy` joined the bar component (M9).
+
+## 4. Decisions improvised while building the combat HUD (please confirm or change)
+
+1. **Cells = always 12 cells of hpMax / 12.** The keep list says "12 cells of 100 HP", but the hero has 100 HP today.
+2. **Enemy bar:** lock target, else the last enemy hit while it is alive, else hidden (the brief). The designed "No target" dashed line is not shown, and the last-hit target never times out.
+3. **Style section at rank 0** (no rank yet) is hidden unless a combo runs; the reference showed D Dusk with no rows.
+4. **Combo rows** (hits, combo damage, style points under the rank) show only while the combo is live (the sim's 2 s gap); the readout keeps the last combo readable.
+5. **Style points** under the rank are the sum of the readout's per-move style points for the current combo, in sim units (tens to hundreds, not the reference's thousands).
+6. **Rank bar** shows the sim's progress inside the current rank (it decays with the meter), not the mockup's "refill, then drain over 6 s".
+7. **Readout:** the reference's "Last move / Style pts" line became a "Style pts per move" list (the 4 latest moves; the last one in accent-hi), per the sandbox decision "style points per move".
+8. **Items deck:** slots show "×count"; an item with 0 left is hatched like an unaffordable spell and refuses with "None left"; the label shows the total left.
+9. **Deck slots grow** past `size.slot-w` for long names (Mega-Potion) instead of clipping them.
+10. **Enemy tag** shows only "Stagger" (no bosses yet); Ice slow and a broken shield are not shown (not designed).
+11. **Weapon hex** shows the melee weapon (blade / gauntlets); pistols have no indicator (always on Shoot). NEXT is the weapon R swaps to.
+12. **Surge cells fill fractionally** (the next cell fills up) and glow only when full.
+13. **HUD motion runs on sim time:** it pauses with the sim (tools, a later pause menu) and follows slow-mo. A rank change seen after a tool skipped many frames lands without motion.
+14. **The HUD frame is 16:9**, centred (letterboxed) in wider or taller windows, because every HUD size is in cqw of a 16:9 view.
+15. **Rank down** swaps the letter instantly (no motion designed).
+16. **Reduced motion** follows the OS setting only; the in-game toggle is not built yet.
