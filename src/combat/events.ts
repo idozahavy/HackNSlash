@@ -1,0 +1,53 @@
+import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
+
+/**
+ * Everything notable that happened in the sim, as plain data. The World queues events during its
+ * steps; each render drains the queue once and hands the same list to the view (VFX, shake),
+ * the audio (SFX) and the HUD. Consumers only read events; they never feed back into the sim.
+ * Actor ids: 0 = player, targets/enemies from 1.
+ */
+export type GameEvent =
+  | { type: "moveStart"; actor: number; move: string }
+  /** First active frame of a hit window (whoosh). */
+  | { type: "swing"; actor: number; move: string; weapon: Weapon; heavy: boolean }
+  | {
+      type: "hit";
+      attacker: number;
+      target: number;
+      move: string;
+      weapon: Weapon;
+      damage: number;
+      reaction: HitReaction;
+      /** Contact point, world space. */
+      pos: Vec3;
+      /** Unit hit direction (attacker -> victim). */
+      dir: Vec3;
+      heavy: boolean;
+      killed: boolean;
+    }
+  | { type: "guard"; defender: number; attacker: number; perfect: boolean; pos: Vec3 }
+  | { type: "guardBreak"; defender: number; pos: Vec3 }
+  | { type: "jump"; actor: number; pos: Vec3 }
+  | { type: "land"; actor: number; pos: Vec3; hard: boolean }
+  /** A charge level was reached while holding attack. */
+  | { type: "charge"; actor: number; level: 1 | 2 }
+  | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
+  | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
+  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3 }
+  | { type: "spell"; actor: number; spell: "fire" | "ice" | "thunder" | "heal"; pos: Vec3 }
+  | { type: "item"; actor: number; item: string }
+  | { type: "styleRank"; rank: number; up: boolean }
+  | { type: "surge"; on: boolean }
+  /** A reaction command became available (command name) or went away (null). */
+  | { type: "reactionAvailable"; command: string | null }
+  | { type: "reactionUsed"; command: string }
+  | { type: "death"; actor: number; kind: string; pos: Vec3 }
+  | { type: "spawn"; actor: number; kind: string; pos: Vec3 }
+  | { type: "playerHurt"; damage: number; hp: number; pos: Vec3 }
+  | { type: "weaponSwap"; weapon: Weapon }
+  | { type: "lock"; target: number | null }
+  /** Telegraph just before an enemy attack becomes dangerous. */
+  | { type: "enemyTell"; actor: number; pos: Vec3 }
+  | { type: "deck"; deck: "magic" | "items"; open: boolean };
+
+export type GameEventType = GameEvent["type"];

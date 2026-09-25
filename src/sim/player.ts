@@ -1,4 +1,5 @@
 import { CharacterSupportedState, PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
+import { freshFighterView, type FighterView } from "../combat/types";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
 
@@ -37,6 +38,10 @@ export class Player {
   yaw = 0;
   grounded = false;
   motion: PlayerMotion = "idle";
+  /** Combat state for the view / HUD (move, frame, charge). */
+  readonly combat: FighterView = freshFighterView();
+  hp = 100;
+  hpMax = 100;
   private coyote = 0;
   private jumpBuffer = 0;
   private readonly cc: PhysicsCharacterController;

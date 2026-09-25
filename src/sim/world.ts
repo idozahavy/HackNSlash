@@ -1,4 +1,6 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
+import type { GameEvent } from "../combat/events";
+import type { ProjectileView } from "../combat/types";
 import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
 import { Dummy, type Target } from "./actors";
@@ -20,7 +22,9 @@ export class World {
   readonly player: Player;
   readonly targets: Target[] = [];
   readonly lock = new LockOn();
+  readonly projectiles: ProjectileView[] = [];
   private nextId = 1;
+  private events: GameEvent[] = [];
 
   constructor(readonly scene: Scene, havok: HavokInstance, readonly seed: number) {
     this.rng = new Rng(seed);
@@ -36,6 +40,18 @@ export class World {
     p.step(input, dt, this.lock.target);
     this.scene.getPhysicsEngine()?._step(dt); // dynamic bodies (debris later) advance with the sim
     this.frame++;
+  }
+
+  emit(e: GameEvent): void {
+    // Bounded so a paused render loop (headless tools) cannot grow the queue forever.
+    if (this.events.length < 2000) this.events.push(e);
+  }
+
+  /** Events since the last drain. Called once per render; the list goes to view, audio and HUD. */
+  drainEvents(): GameEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
   }
 
   /** Plain-data view of the state for tools and tests. */

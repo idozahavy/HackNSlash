@@ -67,6 +67,24 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 |-------|----------|
 | Items deck / guard keys | **Items deck = hold Tab** (or mouse forward button), **guard = C** (or mouse back button). Replaces hold-Ctrl / Alt from rounds 3b and 4a: Ctrl+W closes the tab, Ctrl+1-4 switches tabs and Alt+F opens the browser menu, and a page cannot block them outside fullscreen. |
 
+## Round 5a: blade, style, air (2026-09-25)
+
+| Topic | Decision |
+|-------|----------|
+| Blade moveset | **Big set (12+ moves)**: 4-hit ground string, two pause branches, lock + toward dash thrust, lock + away launcher (hold to jump with the enemy), charged overhead (hold attack) and a full-charge ground shockwave, boomerang sword throw, 3-hit air string, spinning multi-hit air move, air plunge slam, KH-style auto-lunge when mashing at a far enemy. No dodge / teleport / double jump (parked). |
+| Style ranks | **Letters + twilight words**: D Dusk, C Crescent, B Blazing, A Aurora, S Starfall, SS Supernova, SSS Sunset Sky Shatter. |
+| Rank effect | **Higher rank fills the Trigger Surge faster.** Also shown in the combo readout. |
+| Air feel | **DMC-style hang**: air hits keep hero and enemy floating (low gravity while attacking); a per-jump float budget prevents infinite air combos. |
+
+## Round 5b: defense, arsenal, surge (2026-09-25)
+
+| Topic | Decision |
+|-------|----------|
+| Perfect guard reward | **Stagger by default** (attacker open for free hits), plus an optional **Counter** reaction command on E during the stagger. |
+| Gauntlets | **Fast fists + grapple**: quick jabs, long strings, rush punches, plus grabs and throws (throw enemies into others). |
+| Guns | **Twin pistols**: rapid, low damage, keep airborne enemies juggled; hold Shoot for a charged piercing shot. |
+| Trigger Surge | **DT classic**: +40% damage, faster attacks, slow HP regen, light hits do not interrupt; glowing look; drains the meter. |
+
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).

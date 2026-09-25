@@ -1,6 +1,7 @@
 import HavokPhysics from "@babylonjs/havok";
 import { FixedLoop } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
+import { loadSettings } from "./core/settings";
 import { Gamepad } from "./input/gamepad";
 import { InputHub } from "./input/inputHub";
 import { KeyboardMouse } from "./input/keyboardMouse";
@@ -25,7 +26,8 @@ export class Game {
       step: (dt) => this.world.step(this.input.sample(this.view.camera.yaw), dt),
       render: (alpha, realDt) => {
         this.lastRealDt = realDt;
-        this.view.render(alpha, realDt, this.input.consumeLook());
+        const events = this.world.drainEvents();
+        this.view.render(alpha, realDt, this.input.consumeLook(), events);
         this.stage.scene.render();
       },
     });
@@ -35,7 +37,7 @@ export class Game {
     const stage = Stage.create(canvas);
     const havok = await HavokPhysics();
     const world = new World(stage.scene, havok, opts.seed);
-    const view = new View(stage, world, opts.look);
+    const view = new View(stage, world, opts.look, loadSettings());
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
     if (opts.script) input.setScript(new ScriptInput(opts.script));

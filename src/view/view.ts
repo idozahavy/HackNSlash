@@ -1,4 +1,6 @@
 import { MeshBuilder, Vector3, type Mesh } from "@babylonjs/core";
+import type { GameEvent } from "../combat/events";
+import type { Settings } from "../core/settings";
 import { centerOf } from "../sim/actors";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
@@ -23,7 +25,7 @@ export class View {
   private landT = 0;
   private time = 0;
 
-  constructor(readonly stage: Stage, private readonly world: World, look: LookName) {
+  constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
     this.camera = new CameraRig(stage.camera);
     this.setLook(look);
   }
@@ -47,7 +49,9 @@ export class View {
     return r;
   }
 
-  render(alpha: number, dt: number, look: { dx: number; dy: number }): void {
+  /** `events`: everything the sim emitted since the last render (hits, swings, landings...). */
+  render(alpha: number, dt: number, look: { dx: number; dy: number }, events: readonly GameEvent[] = []): void {
+    void events; // VFX and shake hook in here (phase 2)
     this.time += dt;
     const p = this.world.player;
     const pos = Vector3.Lerp(p.prevPos, p.pos, alpha);

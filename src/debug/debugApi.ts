@@ -4,6 +4,21 @@ import { LOOK_NAMES, type LookName } from "../view/looks";
 
 const MAX_ADVANCE = 60 * 60 * 5; // 5 minutes of sim per call
 
+type DebugFn = (...args: unknown[]) => unknown;
+const extras: Record<string, DebugFn> = {};
+
+/**
+ * Lets a module add its own `window.__game.<name>(...)` tool (e.g. a view-only move preview)
+ * without editing this file. Functions must validate their own arguments: they are callable
+ * from the console and from capture screens.
+ */
+export function registerDebug(name: string, fn: DebugFn): void {
+  if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(name)) throw new Error(`bad debug name "${name}"`);
+  extras[name] = fn;
+  const g = (window as unknown as { __game?: Record<string, unknown> }).__game;
+  if (g) g[name] = fn;
+}
+
 /**
  * window.__game: the handle tools/tests use to drive the running game deterministically
  * (tools/capture.mjs, playtests). Every argument is validated; it is reachable from the console.
@@ -61,7 +76,11 @@ export function installDebugApi(game: Game): void {
       game.loop.advance(0);
     },
     camera: () => ({ yaw: game.view.camera.yaw, pitch: game.view.camera.pitch }),
+    /** Draw one frame without advancing the sim (after view-only debug changes). */
+    render() {
+      game.loop.advance(0);
+    },
     perf: () => ({ fps: Math.round(game.fps), frameMs: Math.round(game.frameMs * 10) / 10, drawCalls: game.stage.engine._drawCalls?.current ?? null, meshes: game.stage.scene.meshes.length }),
   };
-  (window as unknown as { __game: typeof api }).__game = api;
+  (window as unknown as { __game: typeof api }).__game = Object.assign(api, extras);
 }
