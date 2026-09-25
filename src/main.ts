@@ -13,8 +13,10 @@ async function boot(): Promise<void> {
     game.start();
     status.hidden = true;
     const hint = document.getElementById("hint")!;
-    const syncHint = () => { hint.hidden = document.pointerLockElement === canvas || game.input.scripted || opts.paused; };
+    // A refused pointer lock means free-mouse play (see KeyboardMouse), so the hint goes away too.
+    const syncHint = () => { hint.hidden = document.pointerLockElement === canvas || game.keyboardMouse.lockRefused || game.input.scripted || opts.paused; };
     document.addEventListener("pointerlockchange", syncHint);
+    document.addEventListener("pointerlockerror", () => queueMicrotask(syncHint));
     syncHint();
   } catch (e) {
     status.textContent = `Could not start: ${(e as Error).message}`;

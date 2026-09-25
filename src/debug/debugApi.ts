@@ -60,6 +60,7 @@ export function installDebugApi(game: Game): void {
       game.view.camera.cut();
       game.loop.advance(0);
     },
+    camera: () => ({ yaw: game.view.camera.yaw, pitch: game.view.camera.pitch }),
     perf: () => ({ fps: Math.round(game.fps), frameMs: Math.round(game.frameMs * 10) / 10, drawCalls: game.stage.engine._drawCalls?.current ?? null, meshes: game.stage.scene.meshes.length }),
   };
   (window as unknown as { __game: typeof api }).__game = api;

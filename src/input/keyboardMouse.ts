@@ -4,10 +4,19 @@ import type { DeviceState, InputSource } from "./source";
 
 const MOUSE_SENSITIVITY = 0.0022; // radians per pixel
 
+/** PointerEvent.buttons bit -> MouseEvent.button number (left, right, middle, back, forward). */
+const BUTTON_BITS: ReadonlyArray<[bit: number, button: number]> = [[1, 0], [2, 2], [4, 1], [8, 3], [16, 4]];
+
 /**
  * Keyboard + mouse. Click the canvas to capture the mouse (pointer lock) so it steers the camera.
- * Game keys have their browser default prevented while the game has focus (Space scrolling,
- * Tab focus hopping, the context menu on right click).
+ *
+ * Mouse buttons come from Pointer Events and the `buttons` bitmask, never from mousedown/mouseup:
+ * the browser suppresses those compatibility events while a button is held if anyone cancels the
+ * pointerdown, and a second button pressed during a hold arrives only as a pointermove.
+ * Syncing the bitmask on every pointer event handles holds and chords the same way.
+ *
+ * If the browser refuses pointer lock (some embedded browsers do), the mouse still steers the camera
+ * while it is over the canvas and clicks still count ("free mouse" fallback).
  */
 export class KeyboardMouse implements InputSource {
   private keys = new Set<string>();
@@ -16,6 +25,8 @@ export class KeyboardMouse implements InputSource {
   private lookX = 0;
   private lookY = 0;
   private readonly gameCodes: Set<string>;
+  /** Pointer lock was refused; use free-mouse look until a lock succeeds. */
+  lockRefused = false;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly bindings = DEFAULT_BINDINGS) {
     this.gameCodes = new Set<string>([...Object.values(MOVE_KEYS).flat()]);
@@ -27,26 +38,39 @@ export class KeyboardMouse implements InputSource {
     return document.pointerLockElement === this.canvas;
   }
 
+  /** Mouse buttons and look count only once the mouse is captured (or capture is impossible). */
+  private get mouseActive(): boolean {
+    return this.pointerLocked || this.lockRefused;
+  }
+
   private attach(): void {
     const c = this.canvas;
     c.tabIndex = 0;
     c.addEventListener("click", () => {
       c.focus();
       if (!this.pointerLocked) {
-        // Returns a promise in current browsers; a refusal (e.g. inside a sandboxed frame) is fine to ignore.
+        // Returns a promise in current browsers; a refusal is reported through pointerlockerror.
         const p = c.requestPointerLock() as unknown as Promise<void> | undefined;
         p?.catch(() => undefined);
       }
     });
-    c.addEventListener("contextmenu", (e) => e.preventDefault());
-    c.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      if (!this.buttons.has(e.button)) this.markEdges({ kind: "mouse", button: e.button });
-      this.buttons.add(e.button);
+    document.addEventListener("pointerlockchange", () => {
+      if (this.pointerLocked) this.lockRefused = false;
+      else this.buttons.clear(); // releasing capture (Esc) must not leave a button held
     });
-    window.addEventListener("mouseup", (e) => this.buttons.delete(e.button));
-    window.addEventListener("mousemove", (e) => {
-      if (!this.pointerLocked) return;
+    document.addEventListener("pointerlockerror", () => { this.lockRefused = true; });
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    // No middle-click autoscroll or text selection from the canvas. Cancelling mousedown (not
+    // pointerdown) keeps every later mouse and pointer event flowing.
+    c.addEventListener("mousedown", (e) => e.preventDefault());
+    // Back / forward mouse buttons are game buttons, not history navigation.
+    window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+    c.addEventListener("pointerdown", (e) => this.syncButtons(e));
+    window.addEventListener("pointerup", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); this.syncButtons(e); });
+    window.addEventListener("pointermove", (e) => {
+      this.syncButtons(e);
+      const look = this.pointerLocked || (this.lockRefused && e.target === c);
+      if (!look) return;
       // Browsers occasionally report huge spikes right after locking; clamp them.
       this.lookX += Math.max(-200, Math.min(200, e.movementX)) * MOUSE_SENSITIVITY;
       this.lookY += Math.max(-200, Math.min(200, e.movementY)) * MOUSE_SENSITIVITY;
@@ -63,6 +87,21 @@ export class KeyboardMouse implements InputSource {
       this.keys.clear();
       this.buttons.clear();
     });
+  }
+
+  /** Makes the held-button set match the event's bitmask; newly pressed buttons fire action edges. */
+  private syncButtons(e: PointerEvent): void {
+    if (e.pointerType === "touch") return;
+    const active = this.mouseActive;
+    for (const [bit, button] of BUTTON_BITS) {
+      const down = active && (e.buttons & bit) !== 0;
+      if (down && !this.buttons.has(button)) {
+        this.buttons.add(button);
+        this.markEdges({ kind: "mouse", button });
+      } else if (!down) {
+        this.buttons.delete(button);
+      }
+    }
   }
 
   private gameHasFocus(): boolean {

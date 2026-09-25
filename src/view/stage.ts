@@ -29,7 +29,9 @@ export class Stage {
 
   constructor(readonly engine: Engine) {
     const scene = (this.scene = new Scene(engine));
-    scene.skipPointerMovePicking = true;
+    // Input is ours (src/input). Babylon's scene pointer handling would preventDefault every
+    // pointerdown, which makes the browser drop mousedown/mousemove/mouseup while a button is held.
+    scene.detachControl();
     scene.physicsEnabled = false; // physics is stepped by the fixed-step sim, not by rendering
     this.camera = new UniversalCamera("cam", new Vector3(0, 3, -10), scene);
     this.camera.fov = 0.9;

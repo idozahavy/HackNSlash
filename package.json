@@ -10,7 +10,8 @@
     "preview": "vite preview --port 5191 --strictPort",
     "test": "vitest run",
     "lint": "tsc --noEmit",
-    "capture": "node tools/capture.mjs"
+    "capture": "node tools/capture.mjs",
+    "input-check": "node tools/input-check.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.28.0",

@@ -50,7 +50,13 @@ npm run capture -- --screen lock --size 1920x1080
 
 Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core (SwiftShader WebGL, so it is slow: ~15 s per screen).
 Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
-Console: `__game.snapshot()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
+```
+npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, RMB lock-on, look while a button is held, chords, WASD
+```
+
+Scripted screens bypass the device layer, so `input-check` is the check for anything in `src/input/keyboardMouse.ts`. Mouse buttons come from Pointer Events (`buttons` bitmask); Babylon's scene pointer handling is detached because it cancels `pointerdown`, which makes browsers drop mouse events while a button is held.
+
+Console: `__game.snapshot()`, `__game.camera()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 
