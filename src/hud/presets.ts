@@ -48,8 +48,9 @@ function setRank(s: HudState, rank: number, progress: number): void {
 
 function setMoves(s: HudState, rows: [string, number, number][]): void {
   const ro = s.readout;
-  ro.moveCount = rows.length;
-  rows.forEach(([name, points, hits], i) => Object.assign(ro.moves[i]!, { name, points, hits }));
+  const top = [...rows].reverse().sort((a, b) => b[1] - a[1]).slice(0, ro.moves.length);
+  ro.moveCount = top.length;
+  top.forEach(([name, points, hits], i) => Object.assign(ro.moves[i]!, { name, points, hits }));
   ro.lastMove = rows.at(-1)?.[0] ?? "";
   s.comboPoints = rows.reduce((a, r) => a + r[1], 0);
 }

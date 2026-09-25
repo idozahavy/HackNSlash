@@ -1,0 +1,45 @@
+/* Frame-data panel (sandbox tool): HUD top-left column under the readout, in cqw like the HUD. */
+.hud-frames {
+  position: relative; width: calc(var(--size-readout-w) * 1.5); max-width: calc(30cqw - var(--space-hud-edge)); box-sizing: border-box;
+  padding: var(--space-hud-2) var(--space-hud-3) var(--space-hud-3);
+  background: var(--color-plate); border-left: var(--border-hud-bar) solid var(--color-mp);
+  clip-path: polygon(0 0, calc(100% - var(--shape-cut-hud)) 0, 100% var(--shape-cut-hud), 100% 100%, 0 100%);
+  font-family: var(--font-family-ui); color: var(--color-text);
+}
+.hud-frames .hd { display: flex; align-items: center; justify-content: space-between; font: var(--type-label); font-size: max(var(--font-size-floor), var(--font-size-label)); letter-spacing: var(--type-label-tracking); text-transform: uppercase; }
+.hud-frames .tag { margin-right: var(--space-hud-2); padding: 0 var(--space-hud-2); font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: var(--type-caption-tracking); text-transform: uppercase; color: var(--color-on-accent); background: var(--color-mp); transform: skewX(var(--shape-skew-read)); }
+.hud-frames .move { margin: var(--space-hud-1) 0 var(--space-hud-2); font: var(--type-label); font-size: max(var(--font-size-floor), var(--font-size-number)); letter-spacing: var(--font-tracking-word); text-transform: uppercase; color: var(--color-accent-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-frames .msg { margin: 0; font: var(--font-weight-medium) max(var(--font-size-floor), var(--font-size-meta)) / var(--font-line-height-row) var(--font-family-ui); color: var(--color-text-muted); }
+
+/* timeline: one track, segments placed in % of the span (move + after-windows) */
+.hud-frames .track { position: relative; height: calc(var(--size-hud-chip) * 1.1); margin: var(--space-hud-3) 0 var(--space-hud-2); background: var(--color-bar-track); box-shadow: 0 0 0 max(1px, var(--border-frame)) var(--color-ink); }
+.hud-frames .segs, .hud-frames .marks { position: absolute; inset: 0; }
+.hud-frames .seg { position: absolute; top: 0; bottom: 0; left: var(--a); width: var(--w); box-shadow: inset calc(max(1px, var(--border-frame)) * -1) 0 0 var(--color-ink); }
+.hud-frames .seg.startup, .hud-frames .sw.startup { background: var(--color-border); }
+.hud-frames .seg.hit, .hud-frames .seg.land, .hud-frames .sw.active { background: var(--color-accent); }
+.hud-frames .seg.projectile, .hud-frames .seg.effect { background: var(--color-mp); }
+.hud-frames .seg.release { background: var(--color-react); }
+.hud-frames .seg.gap { background: var(--color-track); }
+.hud-frames .seg.recovery, .hud-frames .sw.recovery { background: var(--color-divider); }
+.hud-frames .seg.chain, .hud-frames .sw.chain { background: repeating-linear-gradient(-45deg, var(--color-success) 0 var(--space-hud-1), transparent var(--space-hud-1) calc(var(--space-hud-1) * 2)); box-shadow: none; }
+.hud-frames .seg.pause, .hud-frames .sw.pause { background: repeating-linear-gradient(-45deg, var(--color-warning) 0 var(--space-hud-1), transparent var(--space-hud-1) calc(var(--space-hud-1) * 2)); box-shadow: none; }
+.hud-frames .seg.chain, .hud-frames .seg.pause { inset-block: calc(var(--size-hud-chip) * .35); }
+/* attack presses from here on are buffered into the next move */
+.hud-frames .buffer { position: absolute; left: var(--a); width: var(--w); top: calc(var(--space-hud-1) * -1.3); height: var(--space-hud-1); background: var(--color-text-muted); }
+.hud-frames .mark { position: absolute; left: var(--a); top: calc(var(--space-hud-2) * -1); bottom: calc(var(--space-hud-2) * -1); width: max(1px, var(--border-frame)); background: var(--color-text); }
+.hud-frames .mark.interrupt { background: var(--color-text-muted); }
+.hud-frames .mark.end { top: 0; bottom: 0; width: max(2px, var(--border-ink)); background: var(--color-ink); }
+.hud-frames .mark b { position: absolute; left: var(--space-hud-1); bottom: calc(var(--space-hud-3) * -1.2); font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: 0; line-height: var(--font-line-height-tight); color: var(--color-text); }
+.hud-frames .cursor { position: absolute; inset: calc(var(--space-hud-1) * -1) 0; pointer-events: none; }
+.hud-frames .cursor b { position: absolute; left: 0; top: 0; bottom: 0; width: max(2px, var(--border-hud-bar)); translate: -50% 0; background: var(--color-trail); box-shadow: 0 0 0 max(1px, var(--border-frame)) var(--color-ink); }
+
+.hud-frames .after { display: flex; flex-wrap: wrap; gap: var(--space-hud-1) var(--space-hud-2); margin-top: calc(var(--space-hud-3) * 1.6); font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: var(--font-tracking-number); text-transform: uppercase; color: var(--color-text-muted); }
+.hud-frames .after span { display: inline-flex; align-items: center; gap: var(--space-hud-1); }
+.hud-frames .sw { display: inline-block; width: var(--space-hud-3); height: var(--space-hud-2); transform: skewX(var(--shape-skew-fill)); }
+.hud-frames .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-hud-1) var(--space-hud-3); margin: var(--space-hud-2) 0 0; }
+.hud-frames .stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-hud-1); }
+.hud-frames .stats dt { font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: var(--font-tracking-number); text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; }
+.hud-frames .stats dd { margin: 0; font: var(--type-number); font-size: max(var(--font-size-floor), var(--font-size-number)); font-variant-numeric: tabular-nums; }
+.hud-frames .note, .hud-frames .enemy { margin: var(--space-hud-1) 0 0; font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: var(--font-tracking-tag); text-transform: uppercase; color: var(--color-text-muted); }
+.hud-frames .enemy { color: var(--color-danger-hi); }
+.hud-frames .enemy:empty { display: none; }

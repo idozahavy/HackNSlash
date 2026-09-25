@@ -15,8 +15,8 @@ import type { Area } from "../ui/area";
 export type HealthLayout = "stack" | "cells";
 export type DeckName = "magic" | "items";
 
-/** Rows of the per-move style list in the readout (the latest ones win). */
-export const READOUT_MOVE_ROWS = 4;
+/** Moves in the readout's style block: the combo's top earners by style points. */
+export const READOUT_MOVE_ROWS = 3;
 /** Cells health variant: always 12 cells (scheme keep list), each hpMax / 12. */
 export const CELL_COUNT = 12;
 /** Surge meter cells. */
@@ -242,14 +242,16 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
   ro.lastMove = snap.lastMove;
   let points = 0;
   for (const m of snap.styleByMove) points += m.points;
-  const first = Math.max(0, snap.styleByMove.length - READOUT_MOVE_ROWS);
-  ro.moveCount = snap.styleByMove.length - first;
-  for (let i = 0; i < ro.moveCount; i++) {
-    const m = snap.styleByMove[first + i]!;
-    const row = ro.moves[i]!;
-    row.name = m.move;
-    row.points = finite(m.points);
-    row.hits = m.hits;
+  // Top earners by style points (ties: the later move first), kept sorted in the preallocated rows.
+  ro.moveCount = 0;
+  for (const m of snap.styleByMove) {
+    const pts = finite(m.points);
+    let at = ro.moveCount;
+    while (at > 0 && pts >= ro.moves[at - 1]!.points) at--;
+    if (at >= READOUT_MOVE_ROWS) continue;
+    for (let j = Math.min(ro.moveCount, READOUT_MOVE_ROWS - 1); j > at; j--) Object.assign(ro.moves[j]!, ro.moves[j - 1]!);
+    Object.assign(ro.moves[at]!, { name: m.move, points: pts, hits: m.hits });
+    ro.moveCount = Math.min(READOUT_MOVE_ROWS, ro.moveCount + 1);
   }
   out.comboShow = snap.active && snap.hits > 0;
   out.comboHits = snap.hits;

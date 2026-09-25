@@ -368,7 +368,7 @@ export class Hud {
   // readout
   private readonly readoutEmpty: Flag;
   private readonly roMsg: Show;
-  private readonly ro: { hits: Txt; combo: Txt; last: Txt; dps: Txt; rate: Txt; rank: Txt };
+  private readonly ro: { hits: Txt; combo: Txt; last: Txt; lastMove: Txt; dps: Txt; rate: Txt; rank: Txt };
   private readonly roSep: Show;
   private readonly roRows: { show: Show; last: Flag; name: Txt; pts: Txt }[] = [];
 
@@ -398,18 +398,23 @@ export class Hud {
     };
     const hitsT = row("Hits");
     const comboT = row("Combo dmg");
-    const lastT = row("Last hit");
+    el("dt", "", dl).textContent = "Last hit";
+    const lastDd = el("dd", "", dl);
+    const lastMoveT = text(el("em", "mvname", lastDd));
+    const lastT = text(lastDd);
     const dpsT = row("DPS");
     el("dt", "", dl).textContent = "Surge fill";
     const rateDd = el("dd", "", dl);
     const rateT = text(rateDd);
     const rankT = text(el("em", "", rateDd));
-    this.ro = { hits: new Txt(hitsT), combo: new Txt(comboT), last: new Txt(lastT), dps: new Txt(dpsT), rate: new Txt(rateT), rank: new Txt(rankT) };
-    const sep = el("div", "sep", dl);
-    el("span", "", sep).textContent = "Style pts per move";
-    this.roSep = new Show(sep);
+    this.ro = { hits: new Txt(hitsT), combo: new Txt(comboT), last: new Txt(lastT), lastMove: new Txt(lastMoveT), dps: new Txt(dpsT), rate: new Txt(rateT), rank: new Txt(rankT) };
+    // Style points per move: the combo's top earners, name in display type, points in tabular figures.
+    const sp = el("div", "sp", dl);
+    el("span", "lbl", sp).textContent = "Style";
+    const tops = el("ol", "tops", sp);
+    this.roSep = new Show(sp);
     for (let i = 0; i < READOUT_MOVE_ROWS; i++) {
-      const mv = el("div", "mv", dl);
+      const mv = el("li", "", tops);
       const b = el("b", "", mv);
       const pts = el("i", "", mv);
       this.roRows.push({ show: new Show(mv), last: new Flag(mv, "last"), name: new Txt(text(b)), pts: new Txt(text(pts)) });
@@ -596,6 +601,11 @@ export class Hud {
       v.append(this.hpBar, this.hpHilt, this.hpNum, ...this.vitTail);
       this.br.prepend(v);
     }
+  }
+
+  /** Sandbox panels (frame data) join the top-left column, under the readout. */
+  mount(panel: HTMLElement): void {
+    this.tl.appendChild(panel);
   }
 
   /** The next update jumps straight to its state: no one-shot motion, trails reset (demo presets, captures). */
@@ -927,11 +937,13 @@ export class Hud {
       this.ro.hits.str("—");
       this.ro.combo.str("—");
       this.ro.last.str("—");
+      this.ro.lastMove.str("");
       this.ro.dps.str("—");
     } else {
       this.ro.hits.num(r.hits);
       this.ro.combo.num(r.comboDamage);
       this.ro.last.num(r.lastHit);
+      this.ro.lastMove.str(r.lastMove);
       this.ro.dps.num(r.dps, fmt1);
     }
     this.ro.rate.num(r.surgeRate, (n) => `×${n.toFixed(2).replace(/0$/, "")}`);

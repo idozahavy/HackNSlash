@@ -16,7 +16,9 @@ async function boot(): Promise<void> {
     status.hidden = true;
     const hint = document.getElementById("hint")!;
     // A refused pointer lock means free-mouse play (see KeyboardMouse), so the hint goes away too.
-    const syncHint = () => { hint.hidden = document.pointerLockElement === canvas || game.keyboardMouse.lockRefused || game.input.scripted || opts.paused; };
+    // The pause menu has its own Resume, so the hint hides while it is open.
+    const syncHint = () => { hint.hidden = document.pointerLockElement === canvas || game.keyboardMouse.lockRefused || game.input.scripted || opts.paused || game.menu.isOpen; };
+    game.onMenuChange = syncHint;
     document.addEventListener("pointerlockchange", syncHint);
     document.addEventListener("pointerlockerror", () => queueMicrotask(syncHint));
     syncHint();

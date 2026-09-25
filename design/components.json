@@ -348,6 +348,186 @@
         "wrong": { "html": "<span style=\"font:14px Arial;color:#fff\">Weapon: Blade (Q/R)</span>", "note": "A sentence instead of a glanceable icon." }
       }
     },
+    "menu": {
+      "id": "M21",
+      "name": "Pause menu",
+      "layer": "menu",
+      "selectors": [
+        ".menu"
+      ],
+      "reference": "design/references/chosen.html M5 (pause / settings + spawn menu)",
+      "implementation": "src/ui/menus/pauseMenu.ts, src/ui/menus/menu.css",
+      "anatomy": "An 80% ink scrim (color.scrim, no blur) at z.menu with one size.panel-w panel: kicker + title (the tab), Esc / B hint, LB / RB tab row, a scrolling body of rows, and a footer with Resume (primary), Restore defaults (secondary) and the A / Y / LB RB legend. Rows take the focus (brackets + accent tick); up / down move, left / right change the value, Enter / A activates. Controls holds a read-only binding list (action, keyboard chips, gamepad chips with dot maps); Sandbox holds spawn rows with a count stepper, live counts and a Spawn button.",
+      "tokens": {
+        "width": "{size.panel-w}",
+        "scrim": "{color.scrim}",
+        "z": "{z.menu}",
+        "row": "{size.row}",
+        "chip": "{size.chip}"
+      },
+      "variants": {
+        "hints": {
+          "states": {
+            "default": {
+              "text": "{color.text-muted}",
+              "background": "{color.surface}"
+            }
+          }
+        },
+        "binding": {
+          "states": {
+            "default": {
+              "text": "{color.text}",
+              "background": "{color.surface}"
+            },
+            "focus": {
+              "text": "{color.text}",
+              "background": "{color.surface-raised}",
+              "ui": [
+                {
+                  "part": "focus tick + brackets",
+                  "color": "{color.focus}",
+                  "against": "{color.surface-raised}"
+                }
+              ]
+            }
+          }
+        },
+        "live-count": {
+          "states": {
+            "default": {
+              "text": "{color.success}",
+              "background": "{color.surface-raised}"
+            },
+            "empty": {
+              "text": "{color.text-muted}",
+              "background": "{color.surface-raised}"
+            }
+          }
+        }
+      },
+      "na": {
+        "hover": "rows and controls carry their own hover",
+        "pressed": "controls carry their own pressed state",
+        "disabled": "no whole-menu disabled state",
+        "loading": "opens instantly",
+        "error": "none yet (storage errors keep the session values)"
+      },
+      "examples": {
+        "right": {
+          "html": "<div class=\"menu\"><section class=\"panel\"><div class=\"kicker\">Paused · Sandbox</div><h2 class=\"title\">Video</h2></section></div>",
+          "note": "Scrim, solid panel, the tab as the title."
+        },
+        "wrong": {
+          "html": "<div style=\"position:fixed;inset:0;backdrop-filter:blur(10px);background:rgba(0,0,0,.3)\"><div style=\"border-radius:12px;background:#fff;color:#000;font:14px Arial\">Settings</div></div>",
+          "note": "Blurred glass behind a white rounded dialog."
+        }
+      }
+    },
+    "frame-data": {
+      "id": "M22",
+      "name": "Frame-data panel (HUD)",
+      "layer": "hud",
+      "selectors": [
+        ".hud-frames"
+      ],
+      "reference": "decisions round 4b (hitbox / frame-data view); readout plate M19",
+      "implementation": "src/hud/framePanel.ts, src/hud/framePanel.css",
+      "anatomy": "A plate like the readout (color.plate, cut corner) with an MP-cyan edge, 1.5 x size.readout-w, in the HUD's top-left column under the readout. Header + table tag, move name (type.label, accent-hi), one timeline track: startup (border), active windows (accent; shots and effects in MP cyan, releases in react magenta), recovery (divider), then the chain window (success hatching) and pause window (warning hatching); cancel (C) and interrupt (I) ticks, a buffer bar above, a white cursor at the current frame. Legend, six numbers (startup, active, recovery, total, on-hit advantage, damage) in type.number, notes and the newest enemy attack's telegraph.",
+      "tokens": {
+        "width": "{size.readout-w}",
+        "cut": "{shape.cut.hud}",
+        "value": "{type.number}",
+        "label": "{type.caption}",
+        "edge": "{border.hud-bar}"
+      },
+      "variants": {
+        "values": {
+          "states": {
+            "default": {
+              "text": "{color.text}",
+              "background": "{color.plate}",
+              "ui": [
+                {
+                  "part": "active window",
+                  "color": "{color.accent}",
+                  "against": "{color.bar-track}"
+                },
+                {
+                  "part": "projectile window",
+                  "color": "{color.mp}",
+                  "against": "{color.bar-track}"
+                },
+                {
+                  "part": "cursor",
+                  "color": "{color.trail}",
+                  "against": "{color.bar-track}"
+                },
+                {
+                  "part": "edge",
+                  "color": "{color.mp}",
+                  "against": "{color.plate}"
+                }
+              ]
+            },
+            "empty": {
+              "text": "{color.text-muted}",
+              "background": "{color.plate}"
+            }
+          }
+        },
+        "labels": {
+          "states": {
+            "default": {
+              "text": "{color.text-muted}",
+              "background": "{color.plate}"
+            }
+          }
+        },
+        "move": {
+          "states": {
+            "default": {
+              "text": "{color.accent-hi}",
+              "background": "{color.plate}"
+            }
+          }
+        },
+        "enemy": {
+          "states": {
+            "default": {
+              "text": "{color.danger-hi}",
+              "background": "{color.plate}"
+            }
+          }
+        },
+        "tag": {
+          "states": {
+            "default": {
+              "text": "{color.on-accent}",
+              "background": "{color.mp}"
+            }
+          }
+        }
+      },
+      "na": {
+        "hover": "the HUD is not a pointer target",
+        "focus": "the HUD is not a pointer target",
+        "pressed": "the HUD is not a pointer target",
+        "disabled": "off = hidden (Sandbox tab)",
+        "loading": "none",
+        "error": "unknown move ids show the id and no track"
+      },
+      "examples": {
+        "right": {
+          "html": "<section class=\"hud-frames\"><div class=\"hd\">Frame data<small class=\"tag\">Blade</small></div><div class=\"move\">Dusk Cut</div></section>",
+          "note": "Plate, cyan edge, one timeline, tabular numbers."
+        },
+        "wrong": {
+          "html": "<pre style=\"background:#000;color:#0f0;font:11px monospace\">startup=8 active=4 recovery=14</pre>",
+          "note": "A debug dump: monospace green, no timeline."
+        }
+      }
+    },
     "status": {
       "id": "M16", "name": "Status screen (loading / error)", "layer": "modal", "selectors": [".status"],
       "reference": "panel M11 + error banner; migration slice 2", "implementation": "index.html #status, src/style.css, src/main.ts",

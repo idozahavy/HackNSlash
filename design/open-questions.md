@@ -49,7 +49,7 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 4. **Combo rows** (hits, combo damage, style points under the rank) show only while the combo is live (the sim's 2 s gap); the readout keeps the last combo readable.
 5. **Style points** under the rank are the sum of the readout's per-move style points for the current combo, in sim units (tens to hundreds, not the reference's thousands).
 6. **Rank bar** shows the sim's progress inside the current rank (it decays with the meter), not the mockup's "refill, then drain over 6 s".
-7. **Readout:** the reference's "Last move / Style pts" line became a "Style pts per move" list (the 4 latest moves; the last one in accent-hi), per the sandbox decision "style points per move".
+7. **Readout:** the reference's "Last move / Style pts" line became a compact STYLE block with the combo's top 3 moves by style points (per the sandbox decision "style points per move"); the last move sits beside the last-hit damage (see 5.8).
 8. **Items deck:** slots show "×count"; an item with 0 left is hatched like an unaffordable spell and refuses with "None left"; the label shows the total left.
 9. **Deck slots grow** past `size.slot-w` for long names (Mega-Potion) instead of clipping them.
 10. **Enemy tag** shows only "Stagger" (no bosses yet); Ice slow and a broken shield are not shown (not designed).
@@ -59,3 +59,14 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 14. **The HUD frame is 16:9**, centred (letterboxed) in wider or taller windows, because every HUD size is in cqw of a 16:9 view.
 15. **Rank down** swaps the letter instantly (no motion designed).
 16. **Reduced motion** follows the OS setting only; the in-game toggle is not built yet.
+
+## 5. Decisions improvised while building the pause menu and frame-data panel (please confirm or change)
+
+1. **Pause opens** on Esc / Start and whenever the mouse capture is lost during live play (Esc, alt-tab); never in tool runs (`paused=1` or scripted input). The sim stops while it is open.
+2. **Resume** by click or Enter captures the mouse again; Esc, B and Start close without capturing (browsers only allow it on a click or key press), so the click-to-play hint shows. After a gamepad close the sim waits until every pad button is released, so the A that pressed Resume never jumps.
+3. **Focus stays in the menu** (Tab / Shift+Tab move between rows like up / down); Esc / B always leave. Q / E and LB / RB switch tabs and focus the new tab's first row; left / right on the tab row switch tabs in place. Y = Restore defaults (from the reference legend).
+4. **Slider scales:** shake and sparks 0-200% in 10% steps (tick at 100%), sensitivity 0.2-3.0x in 0.1 steps (tick at 1.0x), volumes 0-100% in 5% steps, hitstop in whole frames 0-7 (0-117 ms, "Off" at 0).
+5. **Restore defaults** resets the settings only (not the sandbox), without a confirm; nothing is lost that one step cannot redo.
+6. **Spawn rows:** a count of 1-10 per kind (Imp 3, others 1), spawned 7 m in front of the hero, with the live count beside it. No "Quit sandbox" button: there is nothing to quit to yet.
+7. **Frame-data panel** sits in the HUD's top-left column under the readout (1.5x its width, never over the centre): the hero's current or last move, its after-windows (chain and pause) from the weapon's combo timing, and the newest enemy attack's telegraph.
+8. **Readout style block** (coordinator request): the combo's top 3 moves by style points (ties: the later move), with the last move shown beside the last-hit damage.

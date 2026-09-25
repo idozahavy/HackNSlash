@@ -5,9 +5,10 @@ import type { GameEvent } from "./combat/events";
 import { PLAYER_ID } from "./combat/types";
 import { FixedLoop, STEP } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
-import { loadSettings } from "./core/settings";
+import { loadSettings, saveSettings } from "./core/settings";
 import { registerDebug } from "./debug/debugApi";
 import { installDebugView, type DebugViewHook } from "./debugview/devhook";
+import { FramePanel } from "./hud/framePanel";
 import { Hud } from "./hud/hud";
 import { buildHudState, createHudState } from "./hud/hudState";
 import { HUD_PRESETS, hudPreset, isHudPreset } from "./hud/presets";
@@ -17,6 +18,8 @@ import { KeyboardMouse } from "./input/keyboardMouse";
 import { ScriptInput } from "./input/scriptInput";
 import { hitstopFramesFromMs, World } from "./sim/world";
 import { setArea } from "./ui/area";
+import { isMenuTab, MENU_TABS, PauseMenu, type MenuHost, type MenuTab } from "./ui/menus/pauseMenu";
+import { applySettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
 
@@ -31,6 +34,17 @@ export class Game {
   private hudClock = 0;
   /** Hitbox / hurtbox overlay (__game.hitboxes(true)); costs nothing while off. */
   private readonly debugView: DebugViewHook;
+  /** Pause menu (Esc / Start / lost pointer lock) and the frame-data panel (sandbox tool). */
+  readonly menu: PauseMenu;
+  readonly framePanel = new FramePanel();
+  /** Called when the menu opens or closes (main.ts hides the click-to-play hint meanwhile). */
+  onMenuChange: (() => void) | null = null;
+  /** Launched paused for tools (captures, input-check): never pause on our own. */
+  private toolRun = false;
+  private menuWasPaused = false;
+  /** The menu closed while a gamepad button was still down: the sim waits for its release. */
+  private resumePending = false;
+  private hadLock = false;
 
   private constructor(
     readonly stage: Stage,
@@ -42,7 +56,11 @@ export class Game {
     readonly hud: Hud,
   ) {
     this.loop = new FixedLoop({
-      step: (dt) => this.world.step(this.input.sample(this.view.camera.yaw), dt),
+      step: (dt) => {
+        const frame = this.input.sample(this.view.camera.yaw);
+        if (frame.pressed.pause && this.canAutoPause) this.openMenu();
+        this.world.step(frame, dt);
+      },
       render: (alpha, realDt) => {
         this.lastRealDt = realDt;
         const events = this.world.drainEvents();
@@ -53,10 +71,23 @@ export class Game {
         setArea(this.stage.lookName);
         this.drawHud(events, alpha);
         this.debugView.update(alpha);
+        this.menu.update();
+        if (this.resumePending && !this.menu.padBusy) {
+          this.resumePending = false;
+          this.loop.paused = this.menuWasPaused;
+        }
         this.stage.scene.render();
       },
     });
     this.debugView = installDebugView(this);
+    this.hud.mount(this.framePanel.root);
+    this.menu = new PauseMenu(document.body, this.menuHost());
+    document.addEventListener("pointerlockchange", () => {
+      const locked = document.pointerLockElement === this.canvas;
+      // Esc, alt-tab or a lost window focus while playing: pause and show the menu.
+      if (!locked && this.hadLock && this.canAutoPause && !this.menu.isOpen) this.openMenu();
+      this.hadLock = locked;
+    });
   }
 
   static async create(canvas: HTMLCanvasElement, opts: LaunchOptions): Promise<Game> {
@@ -74,8 +105,17 @@ export class Game {
     const unlock = () => sfx.unlock();
     canvas.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    input.setLookSettings(settings.mouseSensitivity, settings.invertY);
     const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body));
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
+    registerDebug("menu", (tab: unknown) => game.debugMenu(tab));
+    registerDebug("framePanel", (on: unknown) => {
+      if (typeof on !== "boolean") throw new Error("framePanel(on) takes true or false");
+      game.framePanel.setEnabled(on);
+      game.loop.advance(0);
+      return { on };
+    });
+    game.toolRun = opts.paused;
     game.loop.paused = opts.paused;
     await stage.scene.whenReadyAsync();
     return game;
@@ -99,6 +139,7 @@ export class Game {
     if (this.hudHidden) return;
     const layout = this.view.settings.healthLayout;
     this.hud.update(this.hud.demo ?? buildHudState(this.world, { area: this.stage.lookName, layout, events }, this.hudState), dt);
+    this.framePanel.update(this.world);
   }
 
   /**
@@ -113,6 +154,99 @@ export class Game {
     this.hud.snap();
     this.loop.advance(0);
     return { preset };
+  }
+
+  private get canvas(): HTMLCanvasElement | null {
+    return this.stage.engine.getRenderingCanvas();
+  }
+
+  /** Live play only: tool runs (paused launch, scripted input) never pause themselves. */
+  private get canAutoPause(): boolean {
+    return !this.toolRun && !this.input.scripted;
+  }
+
+  /** Pause the sim and show the menu (on a tab, or the last one). */
+  openMenu(tab?: MenuTab): void {
+    if (!this.menu.isOpen) this.menuWasPaused = this.loop.paused;
+    this.loop.paused = true;
+    this.resumePending = false;
+    this.menu.open(tab);
+    // Opened from the gamepad while the mouse was captured: free it for the menu.
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.onMenuChange?.();
+  }
+
+  /** Close the menu and resume. A click or key press captures the mouse again (browsers need a gesture). */
+  closeMenu(gesture: boolean): void {
+    if (!this.menu.isOpen) return;
+    this.menu.close();
+    const c = this.canvas;
+    if (c) {
+      c.focus();
+      if (gesture && this.canAutoPause && document.pointerLockElement !== c) {
+        const p = c.requestPointerLock() as unknown as Promise<void> | undefined;
+        p?.catch(() => undefined); // refused (e.g. right after Esc): the next canvas click captures it
+      }
+    }
+    if (this.menu.padBusy) this.resumePending = true;
+    else this.loop.paused = this.menuWasPaused;
+    this.onMenuChange?.();
+  }
+
+  /** Debug (__game.menu): open a tab for captures, or "closed". Validated. */
+  debugMenu(tab: unknown): { open: boolean; tab: MenuTab } {
+    if (tab === "closed") this.closeMenu(false);
+    else if (isMenuTab(tab)) this.openMenu(tab);
+    else throw new Error(`menu(tab): one of closed, ${MENU_TABS.join(", ")}`);
+    this.loop.advance(0);
+    return { open: this.menu.isOpen, tab: this.menu.currentTab };
+  }
+
+  private menuHost(): MenuHost {
+    const g = this;
+    const targets: SettingsTargets = { sfx: this.sfx, world: this.world, input: this.input, hitstopFrames: hitstopFramesFromMs };
+    return {
+      get settings() {
+        return g.view.settings;
+      },
+      applySettings(change) {
+        applySettings(g.view.settings, change, targets);
+        saveSettings(g.view.settings);
+      },
+      restoreDefaults() {
+        restoreDefaults(g.view.settings, targets);
+        saveSettings(g.view.settings);
+      },
+      resume: (gesture) => this.closeMenu(gesture),
+      sandbox: {
+        counts: () => g.world.enemyCounts(),
+        spawn: (kind, count) => void g.world.spawn(kind, count),
+        clear: () => g.world.clearEnemies(),
+        reset: () => g.world.resetSandbox(),
+        get ai() {
+          return g.world.ai;
+        },
+        setAi: (on) => g.world.setAi(on),
+        get area() {
+          return g.stage.lookName;
+        },
+        setArea: (area) => g.view.setLook(area),
+        get hitboxes() {
+          return g.debugView.hitboxesOn;
+        },
+        setHitboxes: (on) => g.debugView.setHitboxes(on),
+        get frames() {
+          return g.framePanel.isEnabled;
+        },
+        setFrames: (on) => g.framePanel.setEnabled(on),
+        get slowmo() {
+          return g.loop.timeScale;
+        },
+        setSlowmo: (scale) => {
+          g.loop.timeScale = scale;
+        },
+      },
+    };
   }
 
   private actorPos(id: number): { x: number; y: number; z: number } | null {

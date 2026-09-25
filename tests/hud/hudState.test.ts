@@ -108,10 +108,11 @@ describe("buildHudState: readout and combo rows", () => {
     expect(s.comboShow).toBe(false);
   });
 
-  it("keeps the latest moves, sums every move's style points, hides combo rows once the combo ends", () => {
+  it("keeps the top earners by style points, sums every move's points, hides combo rows once the combo ends", () => {
     const r = new Readout();
     const moves = ["A", "B", "C", "D", "E", "F"];
-    moves.forEach((m, i) => r.onHit(10 + i, 20, m, 10 + i));
+    const pts = [12, 30, 5, 30, 18, 1];
+    moves.forEach((m, i) => r.onHit(10 + i, 20, m, pts[i]!));
     r.step(20);
     const out = createHudState();
     const slots = out.magic.slots;
@@ -119,9 +120,10 @@ describe("buildHudState: readout and combo rows", () => {
     expect(s).toBe(out);
     expect(s.magic.slots).toBe(slots);
     expect(s.readout.moveCount).toBe(READOUT_MOVE_ROWS);
-    expect(s.readout.moves.slice(0, s.readout.moveCount).map((m) => m.name)).toEqual(moves.slice(-READOUT_MOVE_ROWS));
+    // highest first; the tie at 30 goes to the later move (D before B)
+    expect(s.readout.moves.slice(0, s.readout.moveCount).map((m) => [m.name, m.points])).toEqual([["D", 30], ["B", 30], ["E", 18]]);
     expect(s.readout.lastMove).toBe("F");
-    expect(s.comboPoints).toBe(10 + 11 + 12 + 13 + 14 + 15);
+    expect(s.comboPoints).toBe(12 + 30 + 5 + 30 + 18 + 1);
     expect(s.comboShow).toBe(true);
     r.step(15 + 200);
     expect(buildHudState(source({ readout: r }), ctx(), out).comboShow).toBe(false);

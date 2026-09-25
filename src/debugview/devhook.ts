@@ -4,6 +4,9 @@ import { installHitboxOverlay, type HitboxWorld } from "./hitboxOverlay";
 /** The render-time half of the sandbox debug views; the game calls update(alpha) once per render. */
 export interface DebugViewHook {
   update(alpha: number): void;
+  /** Hitbox view on / off (what __game.hitboxes(on) does), for the pause menu's Sandbox tab. */
+  setHitboxes(on: boolean): void;
+  readonly hitboxesOn: boolean;
 }
 
 /**
@@ -16,6 +19,13 @@ export function installDebugView(game: { stage: { scene: Scene }; world: HitboxW
   return {
     update(alpha) {
       hitboxes.update(alpha);
+    },
+    setHitboxes(on) {
+      game.world.setDebugShapes(on);
+      hitboxes.overlay.setEnabled(on);
+    },
+    get hitboxesOn() {
+      return hitboxes.overlay.isEnabled;
     },
   };
 }
