@@ -1,0 +1,227 @@
+import type { HitResult } from "./hits";
+import type { HurtView, Vec3 } from "./types";
+
+/**
+ * Victim reaction tuning. Custom kinematics instead of Havok dynamics (plan): launches, juggles and
+ * slams must hit exact heights and timings every time, which a rigid-body solver does not promise.
+ */
+export const VICTIM = {
+  gravity: 30,
+  /** Horizontal braking while sliding on the ground (m/s^2). */
+  groundFriction: 28,
+  airDrag: 1.5,
+  /** DMC-style hang: after an air hit, gravity is scaled down for a few frames. */
+  hangFrames: 20,
+  hangGravity: 0.3,
+  /** Minimum lift from a flinch / stagger landing on an airborne victim. */
+  airLift: 2.5,
+  /** A slam drives the victim down at least this fast, then it bounces once. */
+  slamDown: 12,
+  slamBounce: 5,
+  downFrames: 50,
+  getUpFrames: 24,
+  maxFall: 40,
+  /** Fall speed that counts as a hard landing (bigger thud) even without a knockdown. */
+  hardLand: 9,
+};
+
+export interface LandInfo {
+  hard: boolean;
+  /** It bounced (slam) rather than settling. */
+  bounce: boolean;
+}
+
+/**
+ * A hit victim's body: velocity, airborne / knocked-down state, get-up, hitstop freeze. Moves `pos`
+ * in place (the sim passes its own position vector) and writes the HurtView the renderer reads.
+ * The floor is y = 0 and the arena is a circle around the origin.
+ */
+export class VictimBody {
+  readonly vel: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Hitstop frames left: the body stands still. */
+  freeze = 0;
+  private hang = 0;
+  /** Went airborne from a launch / juggle / knockback / slam: lands knocked down. */
+  private juggled = false;
+  private slamPending = false;
+  private downLeft = 0;
+  private getUpLeft = 0;
+
+  constructor(readonly pos: Vec3, readonly hurt: HurtView, readonly radius: number) {}
+
+  get airborne(): boolean {
+    return this.hurt.airborne;
+  }
+
+  applyHit(r: HitResult, frame: number): void {
+    const h = this.hurt;
+    h.lastHitFrame = frame;
+    h.dir = { ...r.dir };
+    h.stun = r.stun;
+    const { x: hx, y: up, z: hz } = r.push;
+    const air = h.airborne;
+    this.getUpLeft = 0;
+    if (r.reaction !== "slam") this.slamPending = false;
+    this.vel.x = hx;
+    this.vel.z = hz;
+
+    if (h.down && r.reaction !== "launch" && r.reaction !== "knockback" && r.reaction !== "slam") {
+      // lying on the ground: stays down, nudged
+      this.vel.x *= 0.5;
+      this.vel.z *= 0.5;
+      this.downLeft = Math.max(this.downLeft, 20);
+      this.sync();
+      return;
+    }
+    switch (r.reaction) {
+      case "launch":
+        this.takeOff(up);
+        this.hang = 0;
+        h.reaction = "launch";
+        break;
+      case "slam":
+        if (air) {
+          this.vel.y = Math.min(up, -VICTIM.slamDown);
+          this.slamPending = true;
+          this.juggled = true;
+        } else {
+          this.takeOff(VICTIM.slamBounce * 0.6); // crushed into the floor, pops up, lands down
+        }
+        h.reaction = "slam";
+        break;
+      case "knockback":
+        if (up > 0) this.takeOff(up);
+        else if (air) this.vel.y = up;
+        this.hang = 0;
+        if (air) this.juggled = true;
+        h.reaction = "knockback";
+        break;
+      case "juggle":
+        if (air) {
+          this.vel.y = up;
+          this.hang = VICTIM.hangFrames;
+          this.juggled = true;
+          h.reaction = "juggle";
+        } else {
+          h.reaction = "flinch"; // air hits on a standing victim only flinch: launch it first
+        }
+        break;
+      default: // flinch, stagger, grab (gauntlets, phase 4)
+        if (air) {
+          this.vel.y = Math.max(this.vel.y, up, VICTIM.airLift);
+          this.hang = VICTIM.hangFrames;
+        } else if (up > 0) {
+          this.vel.y = up; // small hop, lands on its feet
+          h.airborne = true;
+        }
+        h.reaction = r.reaction === "grab" ? "flinch" : r.reaction;
+    }
+    h.down = false;
+    this.sync();
+  }
+
+  /** Advances one step. Returns landing info when it touched the floor this step. */
+  step(dt: number, arenaRadius: number): LandInfo | null {
+    const h = this.hurt;
+    if (this.freeze > 0) {
+      this.freeze--;
+      return null;
+    }
+    let land: LandInfo | null = null;
+    if (h.airborne) {
+      const g = VICTIM.gravity * (this.hang > 0 ? VICTIM.hangGravity : 1);
+      if (this.hang > 0) this.hang--;
+      this.vel.y = Math.max(this.vel.y - g * dt, -VICTIM.maxFall);
+      this.brake(VICTIM.airDrag * dt);
+      this.pos.x += this.vel.x * dt;
+      this.pos.y += this.vel.y * dt;
+      this.pos.z += this.vel.z * dt;
+      if (this.pos.y <= 0) {
+        this.pos.y = 0;
+        const fall = -this.vel.y;
+        if (this.slamPending) {
+          this.slamPending = false;
+          this.vel.y = VICTIM.slamBounce;
+          land = { hard: true, bounce: true };
+        } else {
+          h.airborne = false;
+          this.vel.y = 0;
+          land = { hard: this.juggled || fall > VICTIM.hardLand, bounce: false };
+          if (this.juggled) {
+            h.down = true;
+            this.downLeft = VICTIM.downFrames;
+          }
+          this.juggled = false;
+          this.hang = 0;
+        }
+      }
+    } else {
+      this.brake(VICTIM.groundFriction * dt);
+      this.pos.x += this.vel.x * dt;
+      this.pos.z += this.vel.z * dt;
+      if (h.down) {
+        if (--this.downLeft <= 0) {
+          h.down = false;
+          this.getUpLeft = VICTIM.getUpFrames;
+        }
+      } else if (this.getUpLeft > 0) {
+        this.getUpLeft--;
+      }
+    }
+    if (h.stun > 0) h.stun--;
+    if (!h.airborne && !h.down && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;
+    this.keepInside(arenaRadius);
+    this.sync();
+    return land;
+  }
+
+  /** Back to standing still (respawn, debug reset). */
+  reset(): void {
+    this.vel.x = this.vel.y = this.vel.z = 0;
+    this.freeze = this.hang = this.downLeft = this.getUpLeft = 0;
+    this.juggled = this.slamPending = false;
+    const h = this.hurt;
+    h.reaction = null;
+    h.stun = 0;
+    h.airborne = false;
+    h.down = false;
+    this.sync();
+  }
+
+  private takeOff(up: number): void {
+    this.vel.y = up;
+    this.hurt.airborne = true;
+    this.juggled = true;
+  }
+
+  private brake(amount: number): void {
+    const s = Math.hypot(this.vel.x, this.vel.z);
+    if (s <= amount) {
+      this.vel.x = this.vel.z = 0;
+      return;
+    }
+    const k = (s - amount) / s;
+    this.vel.x *= k;
+    this.vel.z *= k;
+  }
+
+  /** Clamp inside the round arena, killing outward velocity (wall stop). */
+  keepInside(arenaRadius: number): void {
+    const max = arenaRadius - this.radius;
+    const d = Math.hypot(this.pos.x, this.pos.z);
+    if (d <= max) return;
+    const nx = this.pos.x / d;
+    const nz = this.pos.z / d;
+    this.pos.x = nx * max;
+    this.pos.z = nz * max;
+    const vn = this.vel.x * nx + this.vel.z * nz;
+    if (vn > 0) {
+      this.vel.x -= vn * nx;
+      this.vel.z -= vn * nz;
+    }
+  }
+
+  private sync(): void {
+    this.hurt.getUp = this.getUpLeft;
+  }
+}

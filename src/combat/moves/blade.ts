@@ -29,8 +29,8 @@ export const BLADE_MOVES: readonly MoveDef[] = [
   }),
   // KH gap-closer: unlocked attack at a far target
   move({
-    id: "blade.lunge", name: "Dusk Rush", frames: 30, cancelFrom: 18, trackUntil: 12, motion: [{ from: 2, to: 13, forward: 17, stopOnHit: true }],
-    hits: [slash(6, 14, ball(1.1, 1.0, 1.1), 12, { push: { back: 2.5, up: 0 }, stun: 22, style: 12 })],
+    id: "blade.lunge", name: "Dusk Rush", frames: 34, cancelFrom: 22, trackUntil: 16, motion: [{ from: 2, to: 19, forward: 22, stopOnHit: true }],
+    hits: [slash(5, 21, ball(1.1, 1.0, 1.1), 12, { push: { back: 2.5, up: 0 }, stun: 22, style: 12 })],
   }),
   // pause branches: s1 . attack / s1 s2 . attack
   move({
@@ -49,8 +49,8 @@ export const BLADE_MOVES: readonly MoveDef[] = [
   }),
   // lock-on commands
   move({
-    id: "blade.thrust", name: "Comet Thrust", frames: 38, cancelFrom: 26, trackUntil: 14, motion: [{ from: 3, to: 16, forward: 22, stopOnHit: true }],
-    hits: [slash(4, 17, ball(1.3, 1.1, 0.95), 18, { reaction: "knockback", push: { back: 9, up: 1.5 }, stun: 28, heavy: true, style: 18 })],
+    id: "blade.thrust", name: "Comet Thrust", frames: 40, cancelFrom: 28, trackUntil: 16, motion: [{ from: 3, to: 19, forward: 26, stopOnHit: true }],
+    hits: [slash(4, 21, ball(1.3, 1.1, 0.95), 18, { reaction: "knockback", push: { back: 9, up: 1.5 }, stun: 28, heavy: true, style: 18 })],
   }),
   move({
     id: "blade.launcher", name: "Rising Moon", frames: 40, cancelFrom: 26, follow: { at: 12, up: 13.5 },
@@ -68,20 +68,20 @@ export const BLADE_MOVES: readonly MoveDef[] = [
   }),
   // air string: attack x3, hangs in the air
   move({
-    id: "blade.a1", name: "Night Arc", air: true, float: true, frames: 24, cancelFrom: 12, motion: [{ from: 0, to: 12, up: 0.8 }, { from: 12, to: 24, gravity: 0.25 }],
-    hits: [slash(5, 9, arc(2.3, -80, 70, -0.8, 2.2), 9, { reaction: "juggle", push: { back: 0.6, up: 4 }, stun: 26 })],
+    id: "blade.a1", name: "Night Arc", air: true, float: true, frames: 24, cancelFrom: 12, motion: [{ from: 0, to: 12, up: 0.3 }, { from: 12, to: 24, gravity: 0.25 }],
+    hits: [slash(5, 9, arc(2.3, -80, 70, -0.8, 2.2), 9, { reaction: "juggle", push: { back: 0.6, up: 2.5 }, stun: 26 })],
   }),
   move({
-    id: "blade.a2", name: "Night Arc II", air: true, float: true, frames: 24, cancelFrom: 12, motion: [{ from: 0, to: 12, up: 0.8 }, { from: 12, to: 24, gravity: 0.25 }],
-    hits: [slash(5, 9, arc(2.3, -70, 80, -0.8, 2.2), 9, { reaction: "juggle", push: { back: 0.6, up: 4 }, stun: 26 })],
+    id: "blade.a2", name: "Night Arc II", air: true, float: true, frames: 24, cancelFrom: 12, motion: [{ from: 0, to: 12, up: 0.3 }, { from: 12, to: 24, gravity: 0.25 }],
+    hits: [slash(5, 9, arc(2.3, -70, 80, -0.8, 2.2), 9, { reaction: "juggle", push: { back: 0.6, up: 2.5 }, stun: 26 })],
   }),
   move({
-    id: "blade.a3", name: "Meteor Fall", air: true, float: true, frames: 32, cancelFrom: 22, motion: [{ from: 0, to: 12, up: 0.5 }, { from: 12, to: 32, gravity: 0.6 }],
+    id: "blade.a3", name: "Meteor Fall", air: true, float: true, frames: 32, cancelFrom: 22, motion: [{ from: 0, to: 12, up: 0.3 }, { from: 12, to: 32, gravity: 0.6 }],
     hits: [slash(7, 11, arc(2.5, -100, 100, -1, 2.2), 16, { reaction: "knockback", push: { back: 8, up: -3 }, stun: 30, heavy: true, style: 18 })],
   }),
   move({
     id: "blade.airSpin", name: "Whirling Star", air: true, float: true, frames: 42, cancelFrom: 34, motion: [{ from: 0, to: 36, forward: 5, up: 0.3 }],
-    hits: [slash(6, 34, arc(2.2, -180, 180, -0.8, 2.0), 4, { every: 5, reaction: "juggle", push: { back: 0.5, up: 3 }, stun: 22, style: 4 })],
+    hits: [slash(6, 34, arc(2.2, -180, 180, -0.8, 2.0), 4, { every: 5, reaction: "juggle", push: { back: 0.5, up: 2 }, stun: 22, style: 4 })],
   }),
   move({
     id: "blade.plunge", name: "Falling Star", air: true, frames: 90, cancelFrom: 90, motion: [{ from: 0, to: 6, up: 2 }, { from: 6, to: 90, up: -28 }],

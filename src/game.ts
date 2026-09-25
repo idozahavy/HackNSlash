@@ -9,7 +9,7 @@ import { Gamepad } from "./input/gamepad";
 import { InputHub } from "./input/inputHub";
 import { KeyboardMouse } from "./input/keyboardMouse";
 import { ScriptInput } from "./input/scriptInput";
-import { World } from "./sim/world";
+import { hitstopFramesFromMs, World } from "./sim/world";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
 
@@ -43,8 +43,8 @@ export class Game {
   static async create(canvas: HTMLCanvasElement, opts: LaunchOptions): Promise<Game> {
     const stage = Stage.create(canvas);
     const havok = await HavokPhysics();
-    const world = new World(stage.scene, havok, opts.seed);
     const settings = loadSettings();
+    const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs) });
     const view = new View(stage, world, opts.look, settings);
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);

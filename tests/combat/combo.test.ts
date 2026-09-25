@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { directionCommand, Moveset, type ComboContext } from "../../src/combat/combo";
+import { COMBO_TIMING as T } from "../../src/combat/moves/blade";
+import { BLADE } from "../../src/combat/movesets";
+
+const ctx = (o: Partial<ComboContext> = {}): ComboContext => ({ air: false, current: null, cancellable: true, last: null, dir: null, far: false, ...o });
+const next = (o: Partial<ComboContext> = {}) => BLADE.resolve(ctx(o))?.move.id ?? null;
+const m = (id: string) => BLADE.move(id);
+const after = (id: string, since: number) => next({ last: { id, since } });
+
+describe("directionCommand (lock-on stick vs target direction)", () => {
+  const target = { x: 0, z: 1 };
+  const deg = (a: number, len = 1) => ({ x: Math.sin((a * Math.PI) / 180) * len, z: Math.cos((a * Math.PI) / 180) * len });
+
+  it("a stick at or under 0.3 is neutral", () => {
+    expect(directionCommand(deg(0, 0.3), target)).toBe(null);
+    expect(directionCommand(deg(0, 0.31), target)).toBe("toward");
+  });
+
+  it("dot > 0.5 is toward, < -0.5 away, otherwise side", () => {
+    expect(directionCommand(deg(59), target)).toBe("toward");
+    expect(directionCommand(deg(61), target)).toBe("side");
+    expect(directionCommand(deg(-90), target)).toBe("side");
+    expect(directionCommand(deg(119), target)).toBe("side");
+    expect(directionCommand(deg(121), target)).toBe("away");
+    expect(directionCommand(deg(180), target)).toBe("away");
+  });
+
+  it("works for any target direction", () => {
+    expect(directionCommand({ x: -1, z: 0 }, { x: -3, z: 0.2 })).toBe("toward");
+    expect(directionCommand({ x: 1, z: 0 }, { x: -3, z: 0.2 })).toBe("away");
+  });
+});
+
+describe("combo graph: blade", () => {
+  it("attack from neutral starts the ground string, or the air string in the air", () => {
+    expect(next()).toBe("blade.s1");
+    expect(next({ air: true })).toBe("blade.a1");
+  });
+
+  it("attack chains the strings from a move past its cancel frame", () => {
+    expect(next({ current: m("blade.s1") })).toBe("blade.s2");
+    expect(next({ current: m("blade.s2") })).toBe("blade.s3");
+    expect(next({ current: m("blade.s3") })).toBe("blade.s4");
+    expect(next({ current: m("blade.lunge") })).toBe("blade.s2");
+    expect(next({ current: m("blade.thrust") })).toBe("blade.s2");
+    expect(next({ current: m("blade.a1"), air: true })).toBe("blade.a2");
+    expect(next({ current: m("blade.a2"), air: true })).toBe("blade.a3");
+  });
+
+  it("nothing before the cancel frame", () => {
+    expect(next({ current: m("blade.s1"), cancellable: false })).toBe(null);
+    expect(next({ current: m("blade.s1"), cancellable: false, dir: "toward" })).toBe(null);
+  });
+
+  it("a finisher's recovery is not cut short by restarting the string (from: null is neutral only)", () => {
+    expect(next({ current: m("blade.s4") })).toBe(null);
+    expect(next({ current: m("blade.a3"), air: true })).toBe(null);
+  });
+
+  it("chain grace: a tap within chainGrace frames after the move ended continues the string", () => {
+    expect(after("blade.s1", 0)).toBe("blade.s2");
+    expect(after("blade.s1", T.chainGrace)).toBe("blade.s2");
+    expect(after("blade.s1", T.chainGrace + 1)).toBe("blade.s1");
+    expect(after("blade.s3", 2)).toBe("blade.s4");
+  });
+
+  it("pause branches: s1 . attack = sweep, s1 s2 . attack = flurry, only inside pauseMin..pauseMax", () => {
+    expect(after("blade.s1", T.pauseMin - 1)).toBe("blade.s1");
+    expect(after("blade.s1", T.pauseMin)).toBe("blade.sweep");
+    expect(after("blade.s1", T.pauseMax)).toBe("blade.sweep");
+    expect(after("blade.s1", T.pauseMax + 1)).toBe("blade.s1");
+    expect(after("blade.s2", T.pauseMin)).toBe("blade.flurry");
+    expect(after("blade.s2", T.pauseMax)).toBe("blade.flurry");
+    expect(after("blade.s3", 20)).toBe("blade.s1"); // no pause branch from s3
+  });
+
+  it("lock-on directions from neutral or any move past its cancel frame", () => {
+    expect(next({ dir: "toward" })).toBe("blade.thrust");
+    expect(next({ dir: "away" })).toBe("blade.launcher");
+    expect(next({ dir: "side" })).toBe("blade.throw");
+    expect(next({ dir: "toward", current: m("blade.s2") })).toBe("blade.thrust");
+    expect(next({ dir: "away", current: m("blade.s4") })).toBe("blade.launcher");
+    expect(next({ dir: "away", last: { id: "blade.s1", since: T.pauseMin } })).toBe("blade.launcher"); // beats the pause branch
+  });
+
+  it("air directions: toward = spin, away = plunge, side falls back to the air string", () => {
+    expect(next({ air: true, dir: "toward" })).toBe("blade.airSpin");
+    expect(next({ air: true, dir: "away" })).toBe("blade.plunge");
+    expect(next({ air: true, dir: "away", current: m("blade.a2") })).toBe("blade.plunge");
+    expect(next({ air: true, dir: "side" })).toBe("blade.a1");
+    expect(next({ air: true, dir: "side", current: m("blade.a1") })).toBe("blade.a2");
+  });
+
+  it("far gap-closer only from neutral; mid-string it falls back to the chain", () => {
+    expect(next({ far: true })).toBe("blade.lunge");
+    expect(next({ far: true, current: m("blade.s1") })).toBe("blade.s2");
+    expect(next({ far: true, last: { id: "blade.s1", since: 3 } })).toBe("blade.lunge");
+    expect(next({ far: true, air: true })).toBe("blade.a1");
+  });
+
+  it("priority: directional > far > chain", () => {
+    const r = BLADE.resolve(ctx({ dir: "toward", far: true, current: m("blade.s1") }));
+    expect(r?.command).toBe("toward");
+    expect(BLADE.resolve(ctx({ far: true }))?.command).toBe("far");
+  });
+
+  it("charge releases map level 1 / 2 to the charged overhead / shockwave (ground only)", () => {
+    expect(BLADE.charge(1, false)?.id).toBe("blade.charge");
+    expect(BLADE.charge(2, false)?.id).toBe("blade.wave");
+    expect(BLADE.charge(1, true)).toBe(null);
+  });
+
+  it("rejects a graph that points at unknown moves", () => {
+    expect(() => new Moveset([m("blade.s1")], [{ from: null, on: "attack", to: "nope", air: false }], [], T)).toThrow(/unknown move/);
+    expect(() => new Moveset([m("blade.s1")], [{ from: "ghost", on: "attack", to: "blade.s1", air: false }], [], T)).toThrow(/unknown move/);
+  });
+
+  it("every move is reachable from the graph", () => {
+    const reachable = new Set(BLADE.edges.map((e) => e.to));
+    for (const id of BLADE.moves.keys()) expect(reachable.has(id), id).toBe(true);
+  });
+});

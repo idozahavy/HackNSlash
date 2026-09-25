@@ -1,0 +1,156 @@
+import { sphereHits, type HurtCapsule } from "./geometry";
+import { HitTracker } from "./hits";
+import type { ProjectileDef, Vec3 } from "./types";
+import { forwardOf, localToWorld } from "./vec";
+
+export const PROJ = {
+  /** Seeking projectiles snap onto the target when this close. */
+  arrive: 0.35,
+  /** Returning projectiles are caught this close to the owner's chest. */
+  catch: 0.6,
+  /** Return flight is faster than the throw so the owner is never waiting long. */
+  returnSpeedMul: 1.35,
+  /** Returning projectiles give up and snap home after this many frames. */
+  maxReturn: 240,
+  /** A seeking projectile thrown with no target turns back after this distance. */
+  noTargetRange: 8,
+  /** Spawn offset in the owner's local space (x right, y up, z forward). */
+  spawnAir: { x: 0, y: 1.1, z: 0.8 },
+  spawnGround: { x: 0, y: 0, z: 1.2 },
+};
+
+export type ProjectilePhase = "fly" | "hover" | "return";
+
+/** What a projectile needs from the world each step. */
+export interface ProjectileWorld {
+  /** Owner's chest (returning projectiles fly back to it). */
+  ownerCenter(owner: number): Vec3 | null;
+  /** A target's chest, or null once it is gone. */
+  targetCenter(id: number): Vec3 | null;
+  arenaRadius: number;
+}
+
+/**
+ * One projectile: straight shots, ground waves, and seekers that fly to a target, hover multi-hitting
+ * and come back (the boomerang blade). General enough for bullets, orbs and spells later: the def
+ * decides seek / ground / pierce, the world only supplies positions.
+ */
+export class Projectile {
+  readonly pos: Vec3;
+  readonly prevPos: Vec3;
+  readonly vel: Vec3 = { x: 0, y: 0, z: 0 };
+  yaw: number;
+  age = 0;
+  phase: ProjectilePhase = "fly";
+  done = false;
+  readonly tracker = new HitTracker();
+  private phaseAge = 0;
+  private travelled = 0;
+
+  constructor(
+    readonly id: number,
+    readonly def: ProjectileDef,
+    readonly owner: number,
+    /** Move that spawned it (readout / style credit). */
+    readonly move: string,
+    /** Move use it belongs to (style variety). */
+    readonly use: number,
+    ownerPos: Vec3,
+    ownerYaw: number,
+    readonly target: number | null,
+  ) {
+    this.pos = localToWorld(ownerPos, ownerYaw, def.ground ? PROJ.spawnGround : PROJ.spawnAir);
+    this.prevPos = { ...this.pos };
+    this.yaw = ownerYaw;
+    const f = forwardOf(ownerYaw);
+    this.vel.x = f.x * def.speed;
+    this.vel.z = f.z * def.speed;
+  }
+
+  step(dt: number, w: ProjectileWorld): void {
+    this.prevPos.x = this.pos.x;
+    this.prevPos.y = this.pos.y;
+    this.prevPos.z = this.pos.z;
+    this.age++;
+    this.phaseAge++;
+    const d = this.def;
+    if (this.phase === "fly") {
+      if (d.seek && this.target !== null) {
+        const c = w.targetCenter(this.target);
+        if (!c) return this.turnBack();
+        if (this.seekTo(c, d.speed, dt, PROJ.arrive)) {
+          this.enter("hover");
+          return;
+        }
+      }
+      if (this.phaseAge >= d.life) return this.turnBack();
+      if (d.seek && this.target === null && this.travelled >= PROJ.noTargetRange) return this.turnBack();
+    } else if (this.phase === "hover") {
+      const c = this.target !== null ? w.targetCenter(this.target) : null;
+      if (c) this.moveTo(c);
+      this.vel.x = this.vel.y = this.vel.z = 0;
+      if (!c || this.phaseAge >= (d.seek?.hover ?? 0)) this.turnBack();
+      return;
+    } else {
+      const home = w.ownerCenter(this.owner);
+      if (!home || this.phaseAge > PROJ.maxReturn || this.seekTo(home, d.speed * PROJ.returnSpeedMul, dt, PROJ.catch)) {
+        this.done = true;
+        return;
+      }
+    }
+    this.pos.x += this.vel.x * dt;
+    this.pos.y = d.ground ? 0 : this.pos.y + this.vel.y * dt;
+    this.pos.z += this.vel.z * dt;
+    this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * dt;
+    if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
+    if (this.phase === "fly" && !d.seek && Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius) this.done = true;
+  }
+
+  /** Hit sphere center (world). */
+  hitCenter(): Vec3 {
+    const s = this.def.hit.shape;
+    return s.kind === "sphere" ? localToWorld(this.pos, this.yaw, s.at) : { ...this.pos };
+  }
+
+  /** Can it hit this capsule now (overlap + multi-hit bookkeeping)? Records the hit when true. */
+  tryHit(targetId: number, c: HurtCapsule): boolean {
+    if (this.done) return false;
+    if (!this.tracker.canHit(this.def.hit, 0, targetId, this.age)) return false;
+    if (!sphereHits(this.hitCenter(), this.def.radius, c)) return false;
+    this.tracker.record(0, targetId, this.age);
+    if (!this.def.pierce) this.done = true;
+    return true;
+  }
+
+  private turnBack(): void {
+    if (this.def.seek?.returns) this.enter("return");
+    else this.done = true;
+  }
+
+  private enter(p: ProjectilePhase): void {
+    this.phase = p;
+    this.phaseAge = 0;
+  }
+
+  /** Steers the velocity at `c`; returns true (and snaps there) when it arrives this step. */
+  private seekTo(c: Vec3, speed: number, dt: number, arrive: number): boolean {
+    const dx = c.x - this.pos.x;
+    const dy = c.y - this.pos.y;
+    const dz = c.z - this.pos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist <= speed * dt + arrive) {
+      this.moveTo(c);
+      return true;
+    }
+    this.vel.x = (dx / dist) * speed;
+    this.vel.y = (dy / dist) * speed;
+    this.vel.z = (dz / dist) * speed;
+    return false;
+  }
+
+  private moveTo(c: Vec3): void {
+    this.pos.x = c.x;
+    this.pos.y = c.y;
+    this.pos.z = c.z;
+  }
+}

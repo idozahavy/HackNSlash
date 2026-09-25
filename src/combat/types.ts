@@ -149,6 +149,10 @@ export interface FighterView {
   bladeOut: boolean;
   /** Trigger Surge active. */
   surge: boolean;
+  /** Frames since a plunge touched down (its land hit + landRecovery); undefined / -1 otherwise. `frame` holds still meanwhile. */
+  land?: number;
+  /** Air hang frames left this jump (float budget); landing refills it. */
+  floatLeft?: number;
 }
 
 /** Victim state the view reads for hit reactions. */
@@ -163,6 +167,8 @@ export interface HurtView {
   lastHitFrame: number;
   /** Unit direction of the last hit (attacker -> victim). */
   dir: Vec3;
+  /** Frames left of getting up after a knockdown (0 / undefined = not getting up). */
+  getUp?: number;
 }
 
 export interface ProjectileView {
@@ -174,6 +180,8 @@ export interface ProjectileView {
   yaw: number;
   /** Frames alive. */
   age: number;
+  /** Seekers: flying out, hovering on the target, or returning to the owner. */
+  phase?: "fly" | "hover" | "return";
 }
 
 export function freshFighterView(): FighterView {

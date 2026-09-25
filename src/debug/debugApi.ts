@@ -1,8 +1,14 @@
+import { Vector3 } from "@babylonjs/core";
 import type { Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
+import { ARENA_RADIUS } from "../sim/arenaColliders";
 import { LOOK_NAMES, type LookName } from "../view/looks";
 
 const MAX_ADVANCE = 60 * 60 * 5; // 5 minutes of sim per call
+
+function noArgs(name: string, args: unknown[]): void {
+  if (args.length > 0) throw new Error(`${name}() takes no arguments`);
+}
 
 type DebugFn = (...args: unknown[]) => unknown;
 const extras: Record<string, DebugFn> = {};
@@ -81,6 +87,33 @@ export function installDebugApi(game: Game): void {
       game.loop.advance(0);
     },
     perf: () => ({ fps: Math.round(game.fps), frameMs: Math.round(game.frameMs * 10) / 10, drawCalls: game.stage.engine._drawCalls?.current ?? null, meshes: game.stage.scene.meshes.length }),
+    /** Combo + damage readout (hits, combo damage, last hit, DPS, style points per move). */
+    readout(...args: unknown[]) {
+      noArgs("readout", args);
+      return game.world.readout.snapshot();
+    },
+    /** Style meter: rank 0..7 (D Dusk .. SSS Sunset Sky Shatter), points, Surge meter. */
+    style(...args: unknown[]) {
+      noArgs("style", args);
+      const s = game.world.style;
+      return { rank: s.rank, name: s.name, points: Math.round(s.points * 10) / 10, progress: Math.round(s.progress * 100) / 100, surge: Math.round(game.world.surge.value * 10) / 10 };
+    },
+    /** Every dummy back at its spawn point with full health, standing. */
+    resetDummies(...args: unknown[]) {
+      noArgs("resetDummies", args);
+      game.world.resetDummies();
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
+    /** Teleport the hero (feet on the floor) for deterministic setups: x, z inside the arena, yaw in radians. */
+    placePlayer(x: unknown, z: unknown, yaw: unknown = 0) {
+      if (typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number" || ![x, z, yaw].every(Number.isFinite)) throw new Error("placePlayer(x, z, yaw?) takes finite numbers");
+      if (Math.hypot(x, z) > ARENA_RADIUS - 1) throw new Error(`position must be within ${ARENA_RADIUS - 1} m of the arena center`);
+      game.world.player.place(new Vector3(x, 0, z), yaw);
+      game.view.camera.cut();
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
   };
   (window as unknown as { __game: typeof api }).__game = Object.assign(api, extras);
 }
