@@ -1,3 +1,5 @@
+import "./ui/fonts";
+import "./ui/tokens.css";
 import "./style.css";
 import { readLaunchOptions } from "./core/params";
 import { installDebugApi } from "./debug/debugApi";

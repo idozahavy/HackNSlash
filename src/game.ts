@@ -10,6 +10,7 @@ import { InputHub } from "./input/inputHub";
 import { KeyboardMouse } from "./input/keyboardMouse";
 import { ScriptInput } from "./input/scriptInput";
 import { hitstopFramesFromMs, World } from "./sim/world";
+import { setArea } from "./ui/area";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
 
@@ -35,6 +36,7 @@ export class Game {
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
         playEvents(this.sfx, events, (id) => this.actorPos(id));
+        setArea(this.stage.lookName);
         this.stage.scene.render();
       },
     });

@@ -2,31 +2,22 @@
 
 Log every undefined decision here when UI work meets one, then ask the user. Newest last.
 
-## 1. Fonts must be self-hosted (blocking for the look, not for the build)
+## 1. Fonts: resolved (self-hosted)
 
-The game must not load fonts from the network (brief constraint; `verify-design.mjs` reports `external-font-url` errors for the Google Fonts links in `index.html`). Until the files below exist, the game and the style guide use the **system fallback stack** from `tokens.json`:
+**Resolved in the migration (slice 1).** The game bundles both families from the pinned npm packages `@fontsource/big-shoulders-display` 5.3.0 and `@fontsource/sofia-sans-condensed` 5.3.0 (SIL Open Font License 1.1; the licence ships in each package). `src/ui/fonts.ts` imports only the Latin subset of the weights below; Vite bundles the WOFF2 files, so nothing loads from the network, and the Google Fonts links are gone from `index.html`.
 
-- display: `"Big Shoulders Display", "Bahnschrift Condensed", "Arial Narrow", sans-serif`
-- UI and numbers: `"Sofia Sans Condensed", "Bahnschrift SemiCondensed", "Arial Narrow", system-ui, sans-serif`
+| Family | Weight | Style | Used for |
+|--------|--------|-------|----------|
+| Big Shoulders Display | 800 | normal | labels, headings, buttons, tabs, slot and enemy names |
+| Big Shoulders Display | 900 | normal (the italic is synthesized) | rank letter, menu titles, reaction verb |
+| Sofia Sans Condensed | 500 | normal | body and help text |
+| Sofia Sans Condensed | 600 | normal | row labels |
+| Sofia Sans Condensed | 700 | normal | captions, kicker, UI numbers |
+| Sofia Sans Condensed | 800 | normal | toast and readout emphasis |
+| Sofia Sans Condensed | 700 | italic | style word, key chips |
+| Sofia Sans Condensed | 800 | italic | hit count, HP and MP numbers |
 
-**Files needed** (WOFF2, Latin subset; both families are SIL Open Font License 1.1, so also add each `OFL.txt`). Planned path: **`design/fonts/`**.
-
-| Family | Weight | Style | Used for | File |
-|--------|--------|-------|----------|------|
-| Big Shoulders Display | 800 | normal | labels, headings, buttons, tabs, slot and enemy names | `design/fonts/big-shoulders-display-800.woff2` |
-| Big Shoulders Display | 900 | normal (the italic is synthesized) | rank letter, menu titles, reaction verb | `design/fonts/big-shoulders-display-900.woff2` |
-| Sofia Sans Condensed | 500 | normal | body and help text | `design/fonts/sofia-sans-condensed-500.woff2` |
-| Sofia Sans Condensed | 600 | normal | row labels | `design/fonts/sofia-sans-condensed-600.woff2` |
-| Sofia Sans Condensed | 700 | normal | captions, kicker, UI numbers | `design/fonts/sofia-sans-condensed-700.woff2` |
-| Sofia Sans Condensed | 800 | normal | toast and readout emphasis | `design/fonts/sofia-sans-condensed-800.woff2` |
-| Sofia Sans Condensed | 700 | italic | style word, key chips | `design/fonts/sofia-sans-condensed-700-italic.woff2` |
-| Sofia Sans Condensed | 800 | italic | hit count, HP and MP numbers | `design/fonts/sofia-sans-condensed-800-italic.woff2` |
-
-**Where to download:**
-- google-webfonts-helper (gives WOFF2 per weight and style directly): https://gwfh.mranftl.com/fonts/big-shoulders-display?subsets=latin and https://gwfh.mranftl.com/fonts/sofia-sans-condensed?subsets=latin . Pick the weights above and rename the files to the names in the table.
-- Or the Google Fonts specimen pages (TTF, needs converting to WOFF2): https://fonts.google.com/specimen/Big+Shoulders+Display and https://fonts.google.com/specimen/Sofia+Sans+Condensed .
-
-`design/style-guide.html` already declares `@font-face` rules for exactly these paths (`local()` first, then `fonts/<file>.woff2`), so it picks them up as soon as they exist. **Open:** how the game serves them. The suggestion is to copy them to `public/fonts/` at build time and add the same `@font-face` block to `src/ui/tokens.css` (the generator would emit it), then remove the Google Fonts links from `index.html`.
+Still open: `design/style-guide.html` declares `@font-face` rules for `design/fonts/<file>.woff2` (`local()` first), which do not exist; it renders with installed fonts or the fallback stack. Pointing the generator at the package files is a follow-up for the style guide, not the game.
 
 ## 2. Decisions improvised while building 1.0.0 (please confirm or change)
 
@@ -45,5 +36,7 @@ The game must not load fonts from the network (brief constraint; `verify-design.
 13. **APCA advisories (33 warnings)** fall mainly on dark text on the accent (Eclipse is the lowest) and on muted captions. They pass WCAG AA. Decide whether to lighten `text-muted` or darken the Eclipse accent-lo.
 14. **Keyboard tab switching** is ←/→ on the focused tab row (LB/RB on gamepad); no Ctrl holds.
 
-## 3. Migration (not started, by instruction)
-`src/style.css` and `index.html` predate the scheme: raw colours, Saira Condensed, off-scale spacing and Google Fonts links. Run `node design/scripts/verify-design.mjs --summary` for the current list. The migration is a separate task: import `src/ui/tokens.css` and replace the literals with tokens.
+## 3. Migration (in progress, three `design-migrate:` commits)
+1. **Fonts + tokens (done):** `src/main.ts` imports `src/ui/fonts.ts` and `src/ui/tokens.css`; the Google Fonts links are gone; `data-area` on `<html>` follows the current look (`src/ui/area.ts`, set once per render from `stage.lookName`).
+2. **Status + hint:** `src/style.css` still predates the scheme (raw colours, Saira Condensed, off-scale spacing). Run `node design/scripts/verify-design.mjs --summary` for the current list.
+3. **Combat HUD** in `src/hud/`.
