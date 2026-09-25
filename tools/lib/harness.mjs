@@ -11,7 +11,9 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 /** Starts the server and browser, runs fn({ browser, base }), always cleans up. */
 export async function withBrowser(port, fn) {
-  const server = await createServer({ root, logLevel: "error", server: { port, strictPort: false } });
+  // No file watching and no HMR: a file saved mid-run (parallel work) must not reload the page
+  // under a running capture. Each tool run serves the files as they were when it started.
+  const server = await createServer({ root, logLevel: "error", server: { port, strictPort: false, hmr: false, watch: null } });
   await server.listen();
   const base = server.resolvedUrls.local[0];
   const browser = await chromium.launch({
