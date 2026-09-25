@@ -28,6 +28,7 @@ Read `.claude/skills/design-system/SKILL.md` before any UI work. Tokens: `design
 - `src/combat/`: pure combat rules and data (`types.ts` and `events.ts` are the shared contract; `moves/` holds move data)
 - `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound)
 - `src/core/settings.ts`: validated player settings in localStorage (shake, sparks, hitstop, HUD layout, volume, mouse)
+- `src/debugview/`: hitbox / hurtbox overlay (`__game.hitboxes(true)`), fed by `world.debugShapes()`
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
 - `tools/capture.mjs` + `tools/screens.json`: named deterministic screens -> screenshots
@@ -75,9 +76,11 @@ Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, 
 
 Arsenal: Q/R swap blade/gauntlets, Shoot = pistols (hold = charge), hold Shift/Tab + 1-4 = magic/items, F = Trigger Surge, E = reaction command; screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`.
 
+HUD screens: `tools/screens/hud.json` (`hud-<preset>-<look>`, `hud-live`, `hud-rankup`); `__game.hudDemo("full"|"cells"|"deck-magic"|"deck-items"|"reaction"|"low-hp"|"sss"|"empty"|"error"|"live"|"hidden")`. Hitbox overlay screens: `tools/screens/debugview.json` (`dv-*`).
+
 Enemy screens live in `tools/screens/enemies.json` (`en-imps`, `en-wisp`, `en-brute-block`, `en-brute-launch`, `en-gunner`, `en-perfect`).
 
-Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.spawn("imp"|"wisp"|"brute"|"gunner", 1-30, x?, z?)`, `__game.clearEnemies()`, `__game.setAi(false)`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
+Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.spawn("imp"|"wisp"|"brute"|"gunner", 1-30, x?, z?)`, `__game.clearEnemies()`, `__game.setAi(false)`, `__game.hitboxes(true)`, `__game.frameData("blade.s1")`, `__game.setTimeScale(0.25)`, `__game.setHitstop(frames)`, `__game.enemyCounts()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 

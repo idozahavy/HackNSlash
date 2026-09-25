@@ -53,7 +53,8 @@ await withBrowser(5199, async ({ browser, base }) => {
         if (i > 0) snap = await page.evaluate((n) => window.__game.advance(n), interval);
         if (s.after) { await calls(page, s.after); await page.evaluate(() => window.__game.render()); }
         const file = path.join(outDir, `${name}-${size.width}${burst > 1 ? `-f${String(i).padStart(2, "0")}` : ""}.png`);
-        await page.screenshot({ path: file });
+        // SwiftShader needs ~6 s per 1080p frame; the 30 s default fails on busy scenes.
+        await page.screenshot({ path: file, timeout: 180_000 });
         written.push(path.relative(root, file));
       }
       report[`${name}@${size.width}`] = { snapshot: snap, perf: await page.evaluate(() => window.__game.perf()), errors };
