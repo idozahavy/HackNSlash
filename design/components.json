@@ -1,0 +1,316 @@
+{
+  "$description": "HackNSlash components, Twilight Stack 1.0.0. Each state binds text and background (plus UI parts) to tokens so verify-design.mjs can compute contrast in every area. Class names are the ones product code should use; design/style-guide.html implements them.",
+  "version": "1.0.0",
+  "contrast": {
+    "wcag": { "normal": 4.5, "large": 3, "ui": 3 },
+    "apcaWarn": { "normal": 60, "large": 45, "ui": 30 },
+    "largeText": "24 px and up, or 18.66 px and up at weight 700+ (HUD sizes evaluated at 1280 wide, the smallest target)",
+    "backdrop": "{color.scene.lamp}",
+    "areas": ["plaza", "neon", "golden", "eclipse"]
+  },
+  "states": ["default", "hover", "focus", "pressed", "disabled", "loading", "error", "empty"],
+  "components": {
+    "button": {
+      "id": "M1", "name": "Button", "layer": "menu", "selectors": [".btn"],
+      "reference": "design/references/refine.html M1, A1",
+      "anatomy": "size.control tall, space.5 side padding, type.button, skewed by shape.skew.read with the label counter-skewed. Hover leans space.1 to the right in duration.press. Pressed adds a border.strong inset in accent-lo.",
+      "tokens": { "height": "{size.control}", "padding": "{space.5}", "type": "{type.button}", "skew": "{shape.skew.read}", "transition": "{duration.press}" },
+      "variants": {
+        "primary": {
+          "states": {
+            "default": { "text": "{color.on-accent}", "background": "{color.accent}" },
+            "hover": { "text": "{color.on-accent}", "background": "{color.accent-hi}" },
+            "focus": { "text": "{color.on-accent}", "background": "{color.accent}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }, { "part": "inner rim", "color": "{color.on-accent}", "against": "{color.accent}" }] },
+            "pressed": { "text": "{color.on-accent}", "background": "{color.accent}", "ui": [{ "part": "inset", "color": "{color.accent-lo}", "against": "{color.accent}", "decorative": true }] },
+            "disabled": { "text": "{color.text-disabled}", "background": "{color.surface-raised}", "exempt": "disabled; hatching marks it" },
+            "loading": { "text": "{color.on-accent}", "background": "{color.accent}" }
+          },
+          "na": { "error": "errors live in the panel banner", "empty": "always labelled" }
+        },
+        "secondary": {
+          "states": {
+            "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "outline", "color": "{color.text-muted}", "against": "{color.surface}" }] },
+            "hover": { "text": "{color.text}", "background": "{color.track}" },
+            "focus": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+            "pressed": { "text": "{color.text}", "background": "{color.surface-raised}" },
+            "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" }
+          },
+          "na": { "loading": "instant action", "error": "panel banner", "empty": "always labelled" }
+        },
+        "danger": {
+          "states": {
+            "default": { "text": "{color.danger}", "background": "{color.surface}", "ui": [{ "part": "outline + hazard stripes", "color": "{color.danger}", "against": "{color.surface}" }] },
+            "hover": { "text": "{color.on-accent}", "background": "{color.danger}" },
+            "focus": { "text": "{color.danger}", "background": "{color.surface}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+            "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" }
+          },
+          "na": { "loading": "destructive actions confirm in a modal first", "error": "panel banner", "empty": "always labelled" }
+        }
+      },
+      "examples": {
+        "right": { "html": "<button class=\"btn primary\"><span>Resume</span></button><button class=\"btn secondary\"><span>Restore defaults</span></button><button class=\"btn danger\"><span>Quit sandbox</span></button>", "note": "Slanted, token colours, one primary per panel, danger carries stripes as well as red." },
+        "wrong": { "html": "<button style=\"border-radius:999px;background:#ff8a3d;color:#fff;font:600 15px Arial;padding:10px 18px;border:0\">Resume</button><button style=\"border-radius:999px;background:#e33;color:#fff;font:600 15px Arial;padding:10px 18px;border:0\">Quit</button>", "note": "Rounded pills, raw hex, white on orange (2.4:1), off-scale padding, Arial, and danger told apart by colour alone." }
+      }
+    },
+    "tab": {
+      "id": "M2", "name": "Tabs", "layer": "menu", "selectors": [".tabs", ".tab"],
+      "reference": "design/references/refine.html M2",
+      "anatomy": "size.tab tall, type.button, shape.skew.read. The selected tab is filled with the accent. LB/RB or ←/→ on the focused tab row switch tabs.",
+      "tokens": { "height": "{size.tab}", "type": "{type.button}", "skew": "{shape.skew.read}" },
+      "variants": {
+        "default": {
+          "states": {
+            "default": { "text": "{color.text-muted}", "background": "{color.surface}" },
+            "hover": { "text": "{color.text}", "background": "{color.surface-raised}" },
+            "focus": { "text": "{color.text-muted}", "background": "{color.surface}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+            "pressed": { "text": "{color.text}", "background": "{color.track}" },
+            "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" }
+          },
+          "na": { "loading": "tabs switch instantly", "error": "none", "empty": "none" }
+        },
+        "selected": { "states": { "default": { "text": "{color.on-accent}", "background": "{color.accent}" } } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"tabs\"><kbd class=\"key bump l\"><span>LB</span></kbd><button class=\"tab\"><span>Controls</span></button><button class=\"tab\"><span>Video</span></button><button class=\"tab\" aria-selected=\"true\"><span>HUD</span></button><kbd class=\"key bump r\"><span>RB</span></kbd></div>", "note": "Accent fill marks the selected tab; bumper chips show the gamepad shortcut." },
+        "wrong": { "html": "<div style=\"display:flex;gap:4px\"><button style=\"border-radius:8px 8px 0 0;background:#333;color:#888;border:0;padding:8px 14px\">Controls</button><button style=\"border-radius:8px 8px 0 0;background:#444;color:#aaa;border:0;padding:8px 14px\">HUD</button></div>", "note": "Browser-style rounded tabs; the selected tab is only a slightly lighter grey (1.2:1 against its neighbour)." }
+      }
+    },
+    "slider": {
+      "id": "M3", "name": "Slider", "layer": "menu", "selectors": [".slider"],
+      "reference": "design/references/refine.html M3",
+      "anatomy": "10 px track at shape.skew.fill, 12×26 thumb with a hard magenta offset, a tick at the reference value, chevrons on focus, value written in type.number. Steps of 10%.",
+      "tokens": { "skew": "{shape.skew.fill}", "type": "{type.row}" },
+      "variants": {
+        "default": {
+          "states": {
+            "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "fill", "color": "{color.accent}", "against": "{color.track}" }, { "part": "track edge", "color": "{color.border}", "against": "{color.surface}" }, { "part": "thumb", "color": "{color.text}", "against": "{color.surface}" }] },
+            "hover": { "text": "{color.text}", "background": "{color.surface}" },
+            "focus": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+            "pressed": { "text": "{color.text}", "background": "{color.surface}" },
+            "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" }
+          },
+          "na": { "loading": "applies instantly", "error": "none", "empty": "0% is a value, not empty" }
+        }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"slider\" style=\"--v:75%\"><span class=\"chev\">‹</span><span class=\"track\"><span class=\"fill\"></span><span class=\"ref\"></span><span class=\"thumb\"></span></span><span class=\"chev\">›</span><output class=\"val\">150%</output></div>", "note": "Value written, reference tick at 100%, token colours." },
+        "wrong": { "html": "<input type=\"range\" value=\"75\" style=\"width:220px\">", "note": "Default browser widget: unstyled, no value shown, no reference tick." }
+      }
+    },
+    "toggle": {
+      "id": "M4", "name": "Toggle", "layer": "menu", "selectors": [".toggle"],
+      "reference": "design/references/refine.html M4",
+      "anatomy": "58×26 track at shape.skew.read; the state is also written (ON / OFF).",
+      "tokens": { "skew": "{shape.skew.read}", "type": "{type.kicker}" },
+      "variants": {
+        "on": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "track", "color": "{color.accent}", "against": "{color.surface}" }, { "part": "knob", "color": "{color.on-accent}", "against": "{color.accent}" }] },
+          "focus": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+          "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" }
+        } },
+        "off": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "track edge", "color": "{color.border}", "against": "{color.surface}" }, { "part": "knob", "color": "{color.text-muted}", "against": "{color.track}" }] },
+          "hover": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "track edge", "color": "{color.text}", "against": "{color.surface}" }] },
+          "pressed": { "text": "{color.text}", "background": "{color.surface}" }
+        } }
+      },
+      "na": { "loading": "applies instantly", "error": "none", "empty": "none" },
+      "examples": {
+        "right": { "html": "<button class=\"toggle\" role=\"switch\" aria-checked=\"true\"><span class=\"trk\"><span class=\"knob\"></span></span><span class=\"st\">On</span></button>", "note": "State in colour and in words." },
+        "wrong": { "html": "<label style=\"font:14px Arial;color:#ccc\"><input type=\"checkbox\" checked> Invert Y</label>", "note": "Default checkbox, grey on violet, no state word." }
+      }
+    },
+    "segmented": {
+      "id": "M5", "name": "Segmented choice", "layer": "menu", "selectors": [".seg"],
+      "reference": "design/references/refine.html M5",
+      "anatomy": "size.segment tall segments at shape.skew.read, for 2-4 options; the chosen one is filled with the accent.",
+      "tokens": { "height": "{size.segment}", "type": "{type.button}" },
+      "variants": {
+        "option": { "states": {
+          "default": { "text": "{color.text-muted}", "background": "{color.surface-raised}", "ui": [{ "part": "edge", "color": "{color.border}", "against": "{color.surface}" }] },
+          "hover": { "text": "{color.text}", "background": "{color.surface-raised}" },
+          "focus": { "text": "{color.text-muted}", "background": "{color.surface-raised}", "ui": [{ "part": "focus brackets", "color": "{color.focus}", "against": "{color.surface}" }] },
+          "pressed": { "text": "{color.on-accent}", "background": "{color.accent-hi}" },
+          "disabled": { "text": "{color.text-disabled}", "background": "{color.surface-raised}", "exempt": "disabled" }
+        } },
+        "selected": { "states": { "default": { "text": "{color.on-accent}", "background": "{color.accent}" } } }
+      },
+      "na": { "loading": "none", "error": "none", "empty": "none" },
+      "examples": {
+        "right": { "html": "<div class=\"seg\" role=\"radiogroup\"><button role=\"radio\" aria-checked=\"true\"><span>Stack</span></button><button role=\"radio\" aria-checked=\"false\"><span>Cells</span></button></div>", "note": "Accent fill on the chosen option." },
+        "wrong": { "html": "<select style=\"font:14px Arial\"><option>Stack</option><option>Cells</option></select>", "note": "A browser select hides the options and ignores the scheme." }
+      }
+    },
+    "list-row": {
+      "id": "M6", "name": "List row + stepper", "layer": "menu", "selectors": [".row", ".stepper"],
+      "reference": "design/references/refine.html M6, A1",
+      "anatomy": "size.row rows; the row takes the focus (brackets + a border.strong accent tick); ←/→ change the count. Stepper buttons are size.stepper skewed squares.",
+      "tokens": { "height": "{size.row}", "type": "{type.row}", "stepper": "{size.stepper}" },
+      "variants": {
+        "row": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.surface}" },
+          "hover": { "text": "{color.text}", "background": "{color.surface-raised}" },
+          "focus": { "text": "{color.text}", "background": "{color.surface-raised}", "ui": [{ "part": "focus tick + brackets", "color": "{color.focus}", "against": "{color.surface-raised}" }] },
+          "disabled": { "text": "{color.text-disabled}", "background": "{color.surface}", "exempt": "disabled" },
+          "loading": { "text": "{color.text-muted}", "background": "{color.surface-raised}", "ui": [{ "part": "progress bar", "color": "{color.accent}", "against": "{color.surface-raised}" }] },
+          "empty": { "text": "{color.text-muted}", "background": "{color.surface}" }
+        } },
+        "description": { "states": { "default": { "text": "{color.text-muted}", "background": "{color.surface-raised}" } } },
+        "stepper": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.track}", "ui": [{ "part": "edge", "color": "{color.border}", "against": "{color.surface}" }] },
+          "hover": { "text": "{color.on-accent}", "background": "{color.accent}" },
+          "error": { "text": "{color.danger}", "background": "{color.surface}", "ui": [{ "part": "max edge", "color": "{color.danger}", "against": "{color.surface}" }] }
+        } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"row\"><span class=\"row-ico\">◆</span><div><div class=\"row-name\">Imp swarm</div><div class=\"row-desc\">Fast melee. Surrounds you.</div></div><div class=\"stepper\"><button>–</button><output>6</output><button>+</button></div></div>", "note": "The whole row is the focus target; the count uses tabular figures." },
+        "wrong": { "html": "<div style=\"display:flex;gap:10px;align-items:center;font:14px Arial;color:#ddd\">Imp swarm <input type=\"number\" value=\"6\" style=\"width:50px\"></div>", "note": "Number input with browser spinners; nothing marks the focused row." }
+      }
+    },
+    "key-chip": {
+      "id": "M7", "name": "Key chip (keyboard + gamepad)", "layer": "menu+hud", "selectors": [".key", "kbd"],
+      "reference": "design/references/refine.html M-alt1 (approved)",
+      "anatomy": "B's slanted cut chip: white fill, deep italic label (type.key), ends cut by shape.cut.chip, hard shadow.chip. Gamepad face buttons are octagons with a position map; bumpers have one cut shoulder. Held = accent fill.",
+      "tokens": { "height": "{size.chip}", "hudHeight": "{size.hud-chip}", "cut": "{shape.cut.chip}", "type": "{type.key}", "shadow": "{shadow.chip}" },
+      "variants": {
+        "keyboard": { "states": {
+          "default": { "text": "{color.chip-text}", "background": "{color.chip}" },
+          "pressed": { "text": "{color.chip-text}", "background": "{color.accent}", "note": "held modifier" },
+          "disabled": { "text": "{color.chip-text}", "background": "{color.chip-unavailable}", "exempt": "unavailable action" }
+        } },
+        "gamepad": { "states": { "default": { "text": "{color.chip-text}", "background": "{color.chip}" } } }
+      },
+      "na": { "hover": "not interactive", "focus": "not interactive", "loading": "none", "error": "none", "empty": "none" },
+      "examples": {
+        "right": { "html": "<kbd class=\"key\"><span>Shift</span></kbd><kbd class=\"key held\"><span>Shift</span></kbd><kbd class=\"key pad\"><span>A</span></kbd><kbd class=\"key bump l\"><span>LB</span></kbd>", "note": "Cut ends, deep text, held state in the accent." },
+        "wrong": { "html": "<kbd style=\"border:1px solid #999;border-radius:6px;padding:2px 6px;font:12px monospace;background:#eee;color:#333\">Shift</kbd> <span style=\"display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#3c3;color:#fff;font:700 13px Arial\">A</span>", "note": "Rounded monospace keycap and a green Xbox A: off-scheme shapes, colour-coded face button." }
+      }
+    },
+    "deck-slot": {
+      "id": "M8", "name": "Deck slot (HUD)", "layer": "hud", "selectors": [".hud-slot", ".hud-deck"],
+      "reference": "design/references/refine.html M8, A2",
+      "anatomy": "size.slot-w × size.slot-h at shape.skew.read on color.plate, border.hud-bar edge in MP cyan (accent for Items), key chip, name (type.label), cost with a cyan diamond (type.number).",
+      "tokens": { "width": "{size.slot-w}", "height": "{size.slot-h}", "type": "{type.label}", "cost": "{type.number}" },
+      "variants": {
+        "spell": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "cost", "color": "{color.mp}", "against": "{color.plate}" }, { "part": "edge", "color": "{color.mp}", "against": "{color.plate}" }] },
+          "pressed": { "text": "{color.on-accent}", "background": "{color.mp}", "note": "casting" },
+          "disabled": { "text": "{color.text-unavailable}", "background": "{color.track}", "ui": [{ "part": "cost", "color": "{color.danger}", "against": "{color.plate}" }], "note": "not enough MP: still readable, it tells you why" },
+          "error": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "cost pill", "color": "{color.danger}", "against": "{color.plate}" }, { "part": "outline", "color": "{color.danger}", "against": "{color.plate}" }], "note": "pressed without MP" },
+          "empty": { "text": "{color.text-muted}", "background": "{color.plate}" }
+        } }
+      },
+      "na": { "hover": "the HUD is not a pointer target", "focus": "the HUD is not a pointer target", "loading": "none" },
+      "examples": {
+        "right": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage\"><div class=\"hud-slot\"><kbd class=\"key\"><span>1</span></kbd><span class=\"name\">Fire</span><span class=\"cost\">6</span></div><div class=\"hud-slot unaffordable\"><kbd class=\"key\"><span>3</span></kbd><span class=\"name\">Thunder</span><span class=\"cost\">18</span></div></div></div>", "note": "Plate, cyan edge, cost diamond; unaffordable is hatched but readable." },
+        "wrong": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage\"><div style=\"padding:6px 10px;background:rgba(0,0,0,.3);color:#fff;font:14px Arial;border-radius:10px\">1 Fire 6</div><div style=\"padding:6px 10px;background:rgba(0,0,0,.3);color:#fff;opacity:.3;font:14px Arial;border-radius:10px\">3 Thunder 18</div></div></div>", "note": "Thin 30% black over the scene, rounded, and the unaffordable slot faded to 30% so you cannot read why." }
+      }
+    },
+    "bar": {
+      "id": "M9", "name": "Bars: HP, MP, Surge, enemy", "layer": "hud", "selectors": [".hud-bar", ".hud-surge", ".hud-fkey", ".hud-num"],
+      "reference": "design/references/refine.html M9, A2",
+      "anatomy": "All at shape.skew.fill with color.frame and an ink rim. Player bars anchor right, the enemy bar anchors left with 10 ticks. The damage trail is white. Numbers sit behind a white hilt (shape.skew.hilt). The F chip sits on the Surge row: charging / ready / surging.",
+      "tokens": { "hp": "{size.hp-w}", "mp": "{size.mp-w}", "enemy": "{size.enemy-w}", "cell": "{size.cell-w}", "skew": "{shape.skew.fill}", "number": "{type.hp}" },
+      "variants": {
+        "hp": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "fill", "color": "{color.accent}", "against": "{color.bar-track}" }, { "part": "trail", "color": "{color.trail}", "against": "{color.accent}", "decorative": true }] } } },
+        "mp": { "states": {
+          "default": { "text": "{color.mp}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "fill", "color": "{color.mp}", "against": "{color.bar-track}" }] },
+          "empty": { "text": "{color.text-muted}", "background": "{color.ink}", "textSize": "large" }
+        } },
+        "surge": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.ink}", "ui": [{ "part": "lit cell", "color": "{color.surge}", "against": "{color.bar-track}" }, { "part": "F chip glow", "color": "{color.surge}", "against": "{color.ink}" }], "note": "ready" },
+          "disabled": { "text": "{color.chip-text}", "background": "{color.chip-unavailable}", "exempt": "charging: the F chip is inactive until 3 cells" },
+          "pressed": { "text": "{color.chip-text}", "background": "{color.surge}", "note": "surging" }
+        } },
+        "enemy": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.ink}", "ui": [{ "part": "fill", "color": "{color.danger}", "against": "{color.bar-track}" }] },
+          "empty": { "text": "{color.text}", "background": "{color.ink}", "note": "no target: one dashed line with the lock hint" }
+        } },
+        "tag": { "states": { "default": { "text": "{color.on-accent}", "background": "{color.react}", "note": "STAGGER / BOSS tag" } } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage end\"><div class=\"hud-vit\"><div class=\"hud-bar hp\" style=\"--v:.62;--g:.84\"><i class=\"trail\"></i><i class=\"fill\"></i></div><i class=\"hilt\"></i><div class=\"hud-num\"><b>620</b><span><small>HP</small><small>/1,000</small></span></div></div></div></div>", "note": "Accent fill, white trail, ink rim, the number beside the bar." },
+        "wrong": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage end\"><div style=\"width:40%;height:14px;border-radius:7px;background:#3c3;box-shadow:0 0 20px #3c3\"></div><span style=\"color:#fff;font:13px Arial;margin-left:8px\">HP 62%</span></div></div>", "note": "Green rounded bar with a soft glow, no trail, bare white text on the scene." }
+      }
+    },
+    "style-section": {
+      "id": "M15", "name": "Style section (HUD)", "layer": "hud", "selectors": [".hud-style"],
+      "reference": "design/references/chosen.html M1; refine.html M15 (from B, in A's finish)",
+      "anatomy": "Rank letter (type.rank) with the white → gold → accent → magenta gradient, ink outline and shadow.rank-offset, cut at shape.skew.cut through 54% of its height with an accent slash that runs out over the word. The word (type.word) beside it with the chromatic split; the decay bar (size.gauge-w) under it; hits (type.count, shadow.hit-offset), combo damage and style points (type.number) below.",
+      "tokens": { "rank": "{type.rank}", "word": "{type.word}", "count": "{type.count}", "cut": "{shape.skew.cut}" },
+      "variants": {
+        "rank": { "states": { "default": { "text": "{color.accent}", "background": "{color.ink}", "textSize": "large", "note": "worst gradient stop against the ink outline" } } },
+        "word": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large" } } },
+        "count": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large" }, "empty": { "text": "{color.text}", "background": "{color.ink}", "note": "no hits yet: rows hidden" } } },
+        "labels": { "states": { "default": { "text": "{color.text-muted}", "background": "{color.ink}" } } },
+        "hits-label": { "states": { "default": { "text": "{color.hit-label}", "background": "{color.ink}" } } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"hud-frame tall\"><div class=\"hud-stage end top\"><div class=\"hud-style\" data-rank=\"A\" data-word=\"Aurora\" data-hits=\"27\" data-dmg=\"3,412\" data-pts=\"+8,450\"></div></div></div>", "note": "Cut letter, slash over the word, inked numbers." },
+        "wrong": { "html": "<div class=\"hud-frame tall\"><div class=\"hud-stage end top\" style=\"flex-direction:column;align-items:flex-end\"><span style=\"font:italic 900 90px Georgia;color:#fff\">A</span><span style=\"font:18px Arial;color:#fff\">Aurora · 27 hits</span></div></div>", "note": "Plain white serif letter, no outline: on the Golden sky that is under 2:1." }
+      }
+    },
+    "reaction-prompt": {
+      "id": "M10", "name": "Reaction prompt (HUD)", "layer": "hud", "selectors": [".hud-react"],
+      "reference": "design/references/refine.html M10, MO7",
+      "anatomy": "E chip plus a black-italic verb on a magenta slab that fades out to the right, at shape.skew.read. Only while the window is open; pulses every duration.pulse-slow.",
+      "tokens": { "type": "{type.label}", "pulse": "{duration.pulse-slow}" },
+      "variants": {
+        "default": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "E chip (ink rim)", "color": "{color.chip}", "against": "{color.ink}" }] } } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage\"><span class=\"hud-react\"><kbd class=\"key\"><span>E</span></kbd><b>Counter</b></span></div></div>", "note": "One verb, one key, inked." },
+        "wrong": { "html": "<div class=\"hud-frame short\"><div class=\"hud-stage\"><span style=\"background:#fff;color:#000;border-radius:20px;padding:6px 16px;font:14px Arial;box-shadow:0 4px 30px rgba(0,0,0,.6)\">Press E to perform a counter attack</span></div></div>", "note": "A sentence in a white pill: slow to read mid-combo, off-scheme." }
+      }
+    },
+    "panel": {
+      "id": "M11", "name": "Panel", "layer": "menu", "selectors": [".panel"],
+      "reference": "design/references/refine.html M11",
+      "anatomy": "Solid color.surface, border.bar accent bar on the leading edge, one shape.cut.panel corner, slash texture in the header, no shadow. The scene behind is dimmed with color.scrim (never blurred).",
+      "tokens": { "width": "{size.panel-w}", "bar": "{border.bar}", "cut": "{shape.cut.panel}", "title": "{type.title}", "kicker": "{type.kicker}" },
+      "variants": {
+        "default": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.surface}", "textSize": "large", "ui": [{ "part": "accent bar", "color": "{color.accent}", "against": "{color.scrim}" }] },
+          "loading": { "text": "{color.text-muted}", "background": "{color.surface}", "note": "skeleton rows" },
+          "error": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "banner edge", "color": "{color.danger}", "against": "{color.surface}" }] },
+          "empty": { "text": "{color.text-muted}", "background": "{color.surface}" }
+        } },
+        "kicker": { "states": { "default": { "text": "{color.accent}", "background": "{color.surface}" } } }
+      },
+      "examples": {
+        "right": { "html": "<section class=\"panel\"><div class=\"kicker\">Paused · Sandbox</div><h3 class=\"title\">Settings</h3></section>", "note": "Solid, accent bar, one cut corner." },
+        "wrong": { "html": "<section style=\"background:rgba(255,255,255,.08);backdrop-filter:blur(12px);border-radius:16px;padding:20px;border:1px solid rgba(255,255,255,.2)\"><h3 style=\"font:600 24px Arial;margin:0;color:#fff\">Settings</h3></section>", "note": "Glassmorphism: blur costs frames and fails contrast over the bright scene." }
+      }
+    },
+    "toast": {
+      "id": "M12", "name": "Toast", "layer": "toast", "selectors": [".toast"],
+      "reference": "design/references/refine.html M12, MO9",
+      "anatomy": "Menu layer, top-right, stacks down. border.bar type bar, icon chip, title (type.button) and one plain sentence (type.body), 3 px timer (duration.toast). Error toasts stay until dismissed.",
+      "tokens": { "width": "{size.toast-w}", "cut": "{shape.cut.toast}", "timer": "{duration.toast}", "z": "{z.toast}" },
+      "variants": {
+        "success": { "states": { "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "type bar", "color": "{color.success}", "against": "{color.surface}" }] } } },
+        "warning": { "states": { "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "type bar", "color": "{color.warning}", "against": "{color.surface}" }] } } },
+        "error": { "states": { "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "type bar", "color": "{color.danger}", "against": "{color.surface}" }] } } },
+        "info": { "states": { "default": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "type bar", "color": "{color.mp}", "against": "{color.surface}" }] } } },
+        "body": { "states": { "default": { "text": "{color.text-muted}", "background": "{color.surface}" } } }
+      },
+      "examples": {
+        "right": { "html": "<div class=\"toast ok\"><span class=\"ico\">✓</span><b>Settings saved</b><span>Applies on the next hit.</span><i class=\"timer\"></i></div>", "note": "Type shown by bar, icon and word." },
+        "wrong": { "html": "<div style=\"background:#2c2;color:#fff;border-radius:8px;padding:10px 14px;font:14px Arial\">Saved!</div>", "note": "White on green (2.2:1), rounded, colour is the only signal." }
+      }
+    },
+    "focus-ring": {
+      "id": "M13", "name": "Focus ring", "layer": "menu", "selectors": [".focusable"],
+      "reference": "design/references/refine.html M13; C-alt1 (approved: brackets in the area accent)",
+      "anatomy": "Four lock-on brackets: focus.arm arms, border.strong thick, focus.offset outside the element, a 1 px inner line at 45%, in color.focus (the area accent). Locks in from focus.from in duration.quick with easing.snap. On accent-filled elements an inner rim in color.on-accent keeps focus visible. Never used in the HUD.",
+      "tokens": { "arm": "{focus.arm}", "offset": "{focus.offset}", "thickness": "{border.strong}", "color": "{color.focus}", "lockIn": "{duration.quick}" },
+      "variants": {
+        "default": { "states": { "focus": { "text": "{color.text}", "background": "{color.surface}", "ui": [{ "part": "brackets", "color": "{color.focus}", "against": "{color.surface}" }, { "part": "brackets on raised rows", "color": "{color.focus}", "against": "{color.surface-raised}" }] } } }
+      },
+      "examples": {
+        "right": { "html": "<button class=\"btn secondary focusable is-focus\"><span>Restore defaults</span></button>", "note": "Brackets in the area accent, outside the element." },
+        "wrong": { "html": "<button style=\"outline:none;border:0;background:#2a1a40;color:#fff;padding:10px 18px;font:14px Arial\">Restore defaults</button>", "note": "outline: none and nothing else: keyboard and gamepad players lose their place." }
+      }
+    }
+  }
+}

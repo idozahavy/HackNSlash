@@ -13,6 +13,12 @@ Stack: Babylon.js 9 + Havok physics + TypeScript + Vite. Keyboard + mouse first,
 - Feel and fun beat load size: a ~30 s first load is acceptable.
 - Never bind Ctrl or Alt as hold modifiers: Ctrl+W / Ctrl+1-8 / Alt+F are browser shortcuts a page cannot block outside fullscreen.
 
+<!-- design-scheme:start -->
+## Design system (HUD and menus)
+
+Read `.claude/skills/design-system/SKILL.md` before any UI work. Tokens: `design/tokens.json` (source of truth) -> `src/ui/tokens.css` (generated); components: `design/components.json`; decisions: `design/scheme.md`; reference look: `design/references/chosen.html`. Rebuild with `node design/scripts/build.mjs`; check with `node design/scripts/verify-design.mjs --summary` (fails on hard-coded colors, off-scale spacing, fonts outside the scheme, contrast). Fonts: `@fontsource/big-shoulders-display` + `@fontsource/sofia-sans-condensed` (self-hosted via npm).
+<!-- design-scheme:end -->
+
 ## Layout
 
 - `src/core/`: fixed-step loop (60 Hz), seeded RNG, URL launch options (validated)
