@@ -88,3 +88,4 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).
+- To confirm at the next round (provisional so phase 3 can run): in the sandbox, the hero at 0 HP is knocked down and gets back up with full HP after ~2 s (no game over); enemies take turns attacking (at most 2 melee attackers at once, DMC-style fairness).

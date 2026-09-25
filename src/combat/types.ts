@@ -171,6 +171,35 @@ export interface HurtView {
   getUp?: number;
 }
 
+/** Sandbox enemy types (decision round 4a). */
+export type EnemyKind = "imp" | "wisp" | "brute" | "gunner";
+
+/** Enemy AI state the view reads (poses, telegraphs, shields). Written by the sim every step. */
+export interface EnemyView {
+  kind: EnemyKind;
+  state: "idle" | "move" | "windup" | "attack" | "recover" | "guard" | "hurt" | "down" | "dead";
+  /** Current attack (enemy moves use the same MoveDef data as the player), null when not attacking. */
+  move: MoveDef | null;
+  /** Frames into `move`. */
+  frame: number;
+  /** Frames until the current attack turns dangerous (telegraph), 0 = no telegraph running. */
+  tell: number;
+  /** Shield brute: frontal guard raised. */
+  guarding: boolean;
+  /** Unit aim direction for ranged enemies (gunner, wisp), world space. */
+  aim: Vec3;
+}
+
+/** Player guard state the view / HUD read. */
+export interface GuardView {
+  /** Guard held (C / mouse back / gamepad). */
+  up: boolean;
+  /** Frames since the guard went up (perfect-guard timing is measured against incoming hits). */
+  held: number;
+  /** Sim frame of the last perfect guard (-1 = never), for the flash. */
+  lastPerfect: number;
+}
+
 export interface ProjectileView {
   id: number;
   kind: ProjectileKind;

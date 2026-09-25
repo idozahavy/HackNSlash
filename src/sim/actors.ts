@@ -1,6 +1,6 @@
 import { PhysicsBody, PhysicsMotionType, PhysicsShapeCapsule, TransformNode, Vector3, type Scene } from "@babylonjs/core";
 import { VictimBody } from "../combat/reaction";
-import { freshHurtView, type HurtView } from "../combat/types";
+import { freshHurtView, type EnemyView, type HurtView } from "../combat/types";
 
 /** Anything that can be targeted and hit. Positions are at the feet. */
 export interface Target {
@@ -18,6 +18,8 @@ export interface Target {
   hpMax: number;
   /** Hit reaction state, written by the sim, read by the view. */
   readonly hurt: HurtView;
+  /** Present on enemies (not on training dummies): AI state for the view. */
+  readonly enemy?: EnemyView;
   /** Reaction kinematics (knockback, launch, juggle hang, slam, knockdown), moves `pos` in place. */
   readonly body: VictimBody;
   /** Where it (re)spawns. */

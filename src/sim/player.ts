@@ -3,7 +3,7 @@ import { directionCommand } from "../combat/combo";
 import type { GameEvent } from "../combat/events";
 import { Fighter } from "../combat/fighter";
 import { BLADE } from "../combat/movesets";
-import { freshFighterView, PLAYER_ID, type FighterView, type MoveDef, type ProjectileKind } from "../combat/types";
+import { freshFighterView, PLAYER_ID, type FighterView, type GuardView, type MoveDef, type ProjectileKind } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
@@ -72,6 +72,8 @@ export class Player {
   motion: PlayerMotion = "idle";
   /** Combat state for the view / HUD (move, frame, charge). */
   readonly combat: FighterView = freshFighterView();
+  /** Guard state for the view / HUD (phase 3). */
+  readonly guard: GuardView = { up: false, held: 0, lastPerfect: -1 };
   readonly fighter = new Fighter(BLADE, this.combat);
   hp = 100;
   hpMax = 100;
