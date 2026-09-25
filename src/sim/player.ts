@@ -202,7 +202,20 @@ export class Player {
     this.hp = Math.min(this.hpMax, this.hp + Math.max(0, Math.round(hp)));
   }
 
-  /** Sandbox reset: full HP / MP, items refilled, weapon kept. */
+  /** Sandbox reset: no move, charge, guard, hit reaction or pending deck use; blade in hand; full HP / MP; items refilled. Weapon and position kept. */
+  resetCombat(): void {
+    this.fighter.interrupt();
+    this.fighter.dropBuffer();
+    this.fighter.catchBlade();
+    if (this.guard.up) this.dropGuard();
+    this.guard.lastPerfect = -1;
+    this.clearHurt();
+    this.freeze = 0;
+    this.pendingSlot = null;
+    this.refill();
+  }
+
+  /** Full HP / MP, items refilled, weapon kept. */
   refill(): void {
     this.hp = this.hpMax;
     this.mp.value = this.mp.max;

@@ -1,9 +1,10 @@
 import { Vector3 } from "@babylonjs/core";
+import { findFrameData, frameTables } from "../combat/framedata";
 import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import type { Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
 import { ARENA_RADIUS } from "../sim/arenaColliders";
-import { MAX_SPAWN } from "../sim/world";
+import { MAX_HITSTOP, MAX_SPAWN } from "../sim/world";
 import { LOOK_NAMES, type LookName } from "../view/looks";
 
 const MAX_ADVANCE = 60 * 60 * 5; // 5 minutes of sim per call
@@ -85,6 +86,11 @@ export function installDebugApi(game: Game): void {
     },
     camera: () => ({ yaw: game.view.camera.yaw, pitch: game.view.camera.pitch }),
     /** Draw one frame without advancing the sim (after view-only debug changes). */
+    /** Slow-mo / fast-forward for inspecting moves live (0.05..2, 1 = normal). */
+    setTimeScale(scale: unknown) {
+      if (typeof scale !== "number" || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw new Error("setTimeScale(scale) takes a number 0.05..2");
+      game.loop.timeScale = scale;
+    },
     render() {
       game.loop.advance(0);
     },
@@ -143,6 +149,32 @@ export function installDebugApi(game: Game): void {
       if (typeof bars !== "number" || !Number.isInteger(bars) || bars < 1 || bars > 10) throw new Error("giveMeter(bars) takes an integer 1..10");
       game.world.giveMeter(bars);
       return game.world.snapshot();
+    },
+    /** Live enemies per kind (spawn menu). */
+    enemyCounts(...args: unknown[]) {
+      noArgs("enemyCounts", args);
+      return game.world.enemyCounts();
+    },
+    /** Hitbox view: debugShapes(true / false) switches it; with no argument returns the last step's shapes (null while off). */
+    debugShapes(on?: unknown) {
+      if (on !== undefined) {
+        if (typeof on !== "boolean") throw new Error("debugShapes(on?) takes true or false");
+        game.world.setDebugShapes(on);
+      }
+      return structuredClone(game.world.debugShapes());
+    },
+    /** Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. */
+    frameData(moveId?: unknown) {
+      if (moveId === undefined) return frameTables();
+      if (typeof moveId !== "string" || moveId.length > 64) throw new Error("frameData(moveId?) takes a move id string");
+      const fd = findFrameData(moveId);
+      if (!fd) throw new Error(`unknown move "${moveId}"`);
+      return fd;
+    },
+    /** Hitstop in whole frames 0..MAX_HITSTOP (the settings menu stores ms; see hitstopFramesFromMs). */
+    setHitstop(frames: unknown) {
+      if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`setHitstop(frames) takes an integer 0..${MAX_HITSTOP}`);
+      game.world.setHitstop(frames);
     },
     /** Enemy AI on / off (off: they stand still but still react to hits). */
     setAi(on: unknown) {

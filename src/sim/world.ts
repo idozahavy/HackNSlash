@@ -7,7 +7,8 @@ import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, resolveGuard } from "../combat/guard";
 import { GUN_MOVES, GUN_PROJECTILES, GUNS } from "../combat/guns";
 import { resolveHit, type HitResult } from "../combat/hits";
-import { ENEMIES, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
+import { findFrameData, movePhase } from "../combat/framedata";
+import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
@@ -21,6 +22,7 @@ import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
 import { Dummy, type Target } from "./actors";
 import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
+import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
 import { LockOn } from "./lockon";
 import { Player } from "./player";
@@ -31,7 +33,7 @@ export const PLAYER_SPAWN = new Vector3(0, 0, -6);
 /** Broken training dummies come back after ~2 s. */
 export const RESPAWN_FRAMES = 120;
 /** Upper bound for hitstop (settings allow 0..120 ms = 0..7 frames). */
-const MAX_HITSTOP = 10;
+export const MAX_HITSTOP = 10;
 /** Sandbox spawn limits: per call, and enemies alive at once. */
 export const MAX_SPAWN = 30;
 export const MAX_ENEMIES = 60;
@@ -120,6 +122,11 @@ export class World {
   private regenAcc = 0;
   private lastLock: number | null = null;
   private events: GameEvent[] = [];
+  /** Hitbox view: collect DebugShapes at the end of each step. */
+  private debugOn = false;
+  private readonly dbg = new DebugShapesBuffer();
+  /** Hit slots that connected this step (attacker * 256 + slot), for the hitbox view. */
+  private readonly dbgConnected = new Set<number>();
 
   constructor(readonly scene: Scene, havok: HavokInstance, readonly seed: number, opts: WorldOptions = {}) {
     this.rng = new Rng(seed);
@@ -133,6 +140,7 @@ export class World {
 
   step(input: InputFrame, dt: number): void {
     const p = this.player;
+    if (this.debugOn) this.dbgConnected.clear();
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
     this.lock.step(input, p.pos, p.yaw, this.targets);
     const lockId = this.lock.target?.id ?? null;
@@ -165,7 +173,34 @@ export class World {
     this.style.step(dt);
     this.rankChanged(rank);
     this.readout.step(this.frame);
+    if (this.debugOn) this.collectDebug();
     this.frame++;
+  }
+
+  // ---------------------------------------------------------------- sandbox tools (phase 5)
+
+  /** Hitbox / frame-data view on or off. While on, every step fills `debugShapes()`. */
+  setDebugShapes(on: boolean): void {
+    this.debugOn = on;
+    if (on) this.collectDebug();
+  }
+
+  /** The collision world as of the last step (reused objects: copy what you keep), or null while the view is off. */
+  debugShapes(): DebugShapes | null {
+    return this.debugOn ? this.dbg.data : null;
+  }
+
+  /** Settings menu: hitstop in whole frames (0..MAX_HITSTOP), from the next hit on. */
+  setHitstop(frames: number): void {
+    if (!Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`hitstop must be an integer 0..${MAX_HITSTOP} frames`);
+    this.hitstopFrames = frames;
+  }
+
+  /** Spawn menu: live enemies per kind. */
+  enemyCounts(): Record<EnemyKind, number> {
+    const out = Object.fromEntries(ENEMY_KINDS.map((k) => [k, 0])) as Record<EnemyKind, number>;
+    for (const e of this.enemies) if (e.alive) out[e.kind]++;
+    return out;
   }
 
   emit(e: GameEvent): void {
@@ -203,10 +238,34 @@ export class World {
     }
   }
 
-  /** Sandbox reset: dummies back, hero at full HP / MP, item counts refilled. */
+  /**
+   * Sandbox reset (spawn menu): enemies and every projectile gone, dummies back, the hero out of any move /
+   * guard / reaction with full HP and MP and refilled items, Surge off and empty, style and readout zeroed.
+   * The hero keeps his position and weapon; the AI toggle is kept.
+   */
   resetSandbox(): void {
+    this.clearEnemies();
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]!;
+      this.emit({ type: "projectileEnd", id: s.p.id, kind: s.p.def.kind, pos: xyz(s.p.pos) });
+      this.removeShot(i);
+    }
+    this.held = null;
+    this.thrown.length = 0;
+    this.reacting = null;
+    this.counter = null;
     this.resetDummies();
-    this.player.refill();
+    this.player.resetCombat();
+    if (this.surge.active) this.emit({ type: "surge", on: false });
+    this.surge.reset();
+    this.player.surgeActive = false;
+    this.player.combat.surge = false;
+    this.regenAcc = 0;
+    const rank = this.style.rank;
+    this.style.reset();
+    this.rankChanged(rank);
+    this.readout.reset();
+    this.updatePrompt();
   }
 
   /** Debug: add Trigger Surge meter (1 bar = 10). */
@@ -290,6 +349,7 @@ export class World {
         if (!shapeHits(def.shape, p.pos, p.yaw, t)) continue;
         f.tracker.record(slot, t.id, f.tick);
         f.connected = true;
+        if (this.debugOn) this.dbgConnected.add(PLAYER_ID * 256 + slot);
         this.applyHit({ move: m, use: f.useId, def, from: p.pos, fromYaw: p.yaw, source: shapeSource(def.shape, p.pos, p.yaw), melee: true, guardFrom: p.pos }, t);
       }
     }
@@ -651,6 +711,7 @@ export class World {
       if (!shapeHits(def.shape, e.pos, e.yaw, p)) continue;
       m.tracker.record(slot, PLAYER_ID, m.frame);
       m.connected = true;
+      if (this.debugOn) this.dbgConnected.add(e.id * 256 + slot);
       this.hitPlayer(e.id, move, def, e.pos, e.yaw, shapeSource(def.shape, e.pos, e.yaw), e.pos);
       if (!p.vulnerable) return;
     }
@@ -912,6 +973,108 @@ export class World {
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
     for (const t of ts) if (t.alive && t.id !== heldId) t.body.keepInside(ARENA_RADIUS);
+  }
+
+  /** Fills the hitbox view's buffers from the current state (end of a step). */
+  private collectDebug(): void {
+    const b = this.dbg;
+    b.begin(this.frame);
+    const p = this.player;
+    const f = p.fighter;
+    if (f.move) {
+      const frame = f.landFrame >= 0 ? f.landFrame : f.frame;
+      for (const { def, slot } of f.activeHits()) this.debugHit(PLAYER_ID, f.move.id, frame, def.shape, p.pos, p.yaw, this.dbgConnected.has(PLAYER_ID * 256 + slot));
+      const fd = findFrameData(f.move.id);
+      if (fd) {
+        const h = b.hero();
+        h.move = fd.id;
+        h.frame = f.frame;
+        h.total = fd.total;
+        h.phase = f.landFrame >= 0 ? "recovery" : movePhase(fd, f.frame);
+        h.startup = fd.startup;
+        h.cancelFrom = fd.cancelFrom;
+        h.cancellable = f.landFrame < 0 && f.frame >= f.move.cancelFrom;
+      }
+    }
+    for (const e of this.enemies) {
+      const a = e.mind.attack;
+      if (!e.alive || !a) continue;
+      for (const { def, slot } of e.mind.activeHits()) this.debugHit(e.id, a.move.id, e.mind.frame, def.shape, e.pos, e.yaw, this.dbgConnected.has(e.id * 256 + slot));
+    }
+    const hero = b.hurt();
+    hero.id = PLAYER_ID;
+    hero.kind = "hero";
+    hero.team = "player";
+    setVec(hero.pos, p.pos);
+    hero.radius = p.radius;
+    hero.height = p.height;
+    hero.invuln = !p.vulnerable;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id) continue;
+      const h = b.hurt();
+      h.id = t.id;
+      h.kind = t.kind;
+      h.team = "enemy";
+      setVec(h.pos, t.pos);
+      h.radius = t.radius;
+      h.height = t.height;
+      h.invuln = false;
+    }
+    for (const s of this.shots) {
+      const o = b.shot();
+      o.id = s.p.id;
+      o.kind = s.p.def.kind;
+      o.owner = s.p.owner;
+      o.team = s.team;
+      setVec(o.pos, s.p.hitCenter());
+      o.r = s.p.def.radius;
+    }
+    if (p.guard.up) {
+      const g = b.guard();
+      g.owner = PLAYER_ID;
+      setVec(g.pos, p.pos);
+      g.yaw = p.yaw;
+      g.halfAngle = GUARD.frontHalf;
+      g.held = p.guard.held;
+      g.perfect = p.guardInput().canPerfect && p.guard.held < GUARD.perfectWindow;
+      g.perfectLeft = g.perfect ? GUARD.perfectWindow - p.guard.held : 0;
+    }
+    for (const e of this.enemies) {
+      if (!e.guarding) continue;
+      const g = b.guard();
+      g.owner = e.id;
+      setVec(g.pos, e.pos);
+      g.yaw = e.yaw;
+      g.halfAngle = GUARD.frontHalf;
+      g.held = 0;
+      g.perfect = false;
+      g.perfectLeft = 0;
+    }
+  }
+
+  private debugHit(attacker: number, move: string, frame: number, shape: HitDef["shape"], origin: Vec3, yaw: number, connected: boolean): void {
+    const h = this.dbg.hit();
+    h.attacker = attacker;
+    h.move = move;
+    h.frame = frame;
+    h.connected = connected;
+    h.yaw = yaw;
+    if (shape.kind === "arc") {
+      h.kind = "arc";
+      setVec(h.center, origin);
+      h.r = 0;
+      h.rMin = shape.rMin;
+      h.rMax = shape.rMax;
+      h.a0 = shape.a0;
+      h.a1 = shape.a1;
+      h.y0 = shape.y0;
+      h.y1 = shape.y1;
+    } else {
+      h.kind = "sphere";
+      setVec(h.center, localToWorld(origin, yaw, shape.at));
+      h.r = shape.r;
+      h.rMin = h.rMax = h.a0 = h.a1 = h.y0 = h.y1 = 0;
+    }
   }
 
   /** Plain-data view of the state for tools and tests. */
