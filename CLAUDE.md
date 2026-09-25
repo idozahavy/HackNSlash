@@ -1,0 +1,59 @@
+# HackNSlash
+
+Web hack-and-slash inspired by Devil May Cry 3/4/5 and Kingdom Hearts 1/2.
+Stack: Babylon.js 9 + Havok physics + TypeScript + Vite. Keyboard + mouse first, gamepad supported.
+
+## Working rules for this project
+
+- **Every game idea or feature is a user decision.** Offer options (recommended first) and record the answer in `design/decisions.md` before building it.
+- **`design/ideas.md` is a parked backlog.** Never implement anything listed there until the user explicitly says so. NieR: Automata mechanics need a full plain-language explanation first.
+- `design/plan.md` holds the milestone-1 (combat sandbox) phases; keep it current.
+- Combat rules (frame data, combos, damage, style meter) go in `src/combat/` as plain TypeScript with no Babylon imports, so they run headless in tests.
+- The sim (`src/sim/`) never reads the view; the view (`src/view/`) never changes the sim. Randomness goes through `Rng` (seeded).
+- Feel and fun beat load size: a ~30 s first load is acceptable.
+- Never bind Ctrl or Alt as hold modifiers: Ctrl+W / Ctrl+1-8 / Alt+F are browser shortcuts a page cannot block outside fullscreen.
+
+## Layout
+
+- `src/core/`: fixed-step loop (60 Hz), seeded RNG, URL launch options (validated)
+- `src/input/`: actions, default bindings, keyboard+mouse (pointer lock), gamepad, scripted input, input hub
+- `src/sim/`: world, player controller (Havok character controller), lock-on, arena colliders, targets
+- `src/view/`: stage (engine, lights, post), Twilight looks, arena visuals, rigs (primitive hero, dummies), camera rig
+- `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
+- `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
+- `tools/capture.mjs` + `tools/screens.json`: named deterministic screens -> screenshots
+- `design/`: decisions, ideas (parked), plan, mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
+
+## How to run
+
+```
+npm install
+npm run dev          # http://localhost:5190, click the canvas to capture the mouse
+```
+
+URL parameters (all validated): `?look=plaza|neon|golden|eclipse`, `seed=<1-9 digits>`, `paused=1`, `debug=1`, `script=<JSON input timeline>`.
+
+## How to test
+
+```
+npm test             # Vitest: core + headless World with Havok (determinism, movement, lock-on)
+npm run lint         # tsc --noEmit (strict); also runs as part of npm run build
+```
+
+## How to verify
+
+```
+npm run capture                                   # all screens in tools/screens.json at 1600x900 + 1280x720
+npm run capture -- --screen run --burst 8 --interval 3   # frame burst (motion)
+npm run capture -- --screen lock --size 1920x1080
+```
+
+Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core (SwiftShader WebGL, so it is slow: ~15 s per screen).
+Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
+Console: `__game.snapshot()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
+
+Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
+
+## How to deploy
+
+Not decided yet (`npm run build` produces a static `dist/`).

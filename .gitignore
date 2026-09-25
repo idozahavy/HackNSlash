@@ -1,0 +1,6 @@
+node_modules/
+dist/
+qa/captures/
+*.log
+.env
+.env.*

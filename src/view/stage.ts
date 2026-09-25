@@ -1,0 +1,158 @@
+import {
+  Color3, Color4, DefaultRenderingPipeline, DirectionalLight, DynamicTexture, Engine, FresnelParameters, GlowLayer, HemisphericLight,
+  ImageProcessingConfiguration, Scene, ShadowGenerator, StandardMaterial, TransformNode, UniversalCamera, Vector3,
+  type AbstractMesh, type Material,
+} from "@babylonjs/core";
+import { LOOKS, type Look, type LookName } from "./looks";
+import { dotTexture } from "./textures";
+
+export const hex = (h: string): Color3 => Color3.FromHexString(h);
+export const hex4 = (h: string, a = 1): Color4 => { const c = hex(h); return new Color4(c.r, c.g, c.b, a); };
+
+/**
+ * Rendering setup shared by every view module: engine, scene, lights, shadows, glow,
+ * post-processing and the material helpers that give the Twilight cel + rim look.
+ */
+export class Stage {
+  readonly scene: Scene;
+  readonly camera: UniversalCamera;
+  readonly hemi: HemisphericLight;
+  readonly sun: DirectionalLight;
+  readonly shadows: ShadowGenerator;
+  readonly glow: GlowLayer;
+  readonly pipeline: DefaultRenderingPipeline;
+  readonly dot: DynamicTexture;
+  look: Look = LOOKS.plaza;
+  lookName: LookName = "plaza";
+  /** Root for everything that depends on the current look; rebuilt on look change. */
+  root: TransformNode;
+
+  constructor(readonly engine: Engine) {
+    const scene = (this.scene = new Scene(engine));
+    scene.skipPointerMovePicking = true;
+    scene.physicsEnabled = false; // physics is stepped by the fixed-step sim, not by rendering
+    this.camera = new UniversalCamera("cam", new Vector3(0, 3, -10), scene);
+    this.camera.fov = 0.9;
+    this.camera.minZ = 0.1;
+    this.camera.maxZ = 700;
+    this.camera.inputs.clear();
+    this.hemi = new HemisphericLight("hemi", new Vector3(0, 1, 0), scene);
+    this.sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.5), scene);
+    this.sun.shadowMinZ = 1;
+    this.sun.shadowMaxZ = 90;
+    this.shadows = new ShadowGenerator(2048, this.sun);
+    this.shadows.usePercentageCloserFiltering = true;
+    this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+    this.shadows.bias = 0.0015;
+    this.glow = new GlowLayer("glow", scene, { mainTextureSamples: 2, blurKernelSize: 40 });
+    this.glow.intensity = 0.55;
+    const p = (this.pipeline = new DefaultRenderingPipeline("pp", true, scene, [this.camera]));
+    p.samples = 4;
+    p.fxaaEnabled = true;
+    p.bloomEnabled = true;
+    p.bloomKernel = 64;
+    p.bloomScale = 0.5;
+    p.imageProcessingEnabled = true;
+    p.chromaticAberrationEnabled = true;
+    p.chromaticAberration.aberrationAmount = 0;
+    p.grainEnabled = true;
+    this.dot = dotTexture(scene);
+    this.root = new TransformNode("lookRoot", scene);
+  }
+
+  static create(canvas: HTMLCanvasElement): Stage {
+    const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true, antialias: true }, true);
+    return new Stage(engine);
+  }
+
+  /** Applies lights, fog and post settings for a look. Callers rebuild their look-dependent meshes. */
+  applyLook(name: LookName): void {
+    const look = (this.look = LOOKS[name]);
+    this.lookName = name;
+    this.root.dispose(false, true);
+    this.root = new TransformNode("lookRoot", this.scene);
+    this.shadows.getShadowMap()!.renderList!.length = 0;
+    const s = this.scene;
+    s.clearColor = hex4(look.sky[1]);
+    s.fogMode = Scene.FOGMODE_EXP2;
+    s.fogColor = hex(look.fog);
+    s.fogDensity = look.fogDensity;
+    s.ambientColor = hex(look.hemi.ground).scale(0.6);
+    this.hemi.diffuse = hex(look.hemi.sky);
+    this.hemi.groundColor = hex(look.hemi.ground);
+    this.hemi.intensity = look.hemi.intensity;
+    this.hemi.specular = Color3.Black();
+    const d = new Vector3(...look.sun.dir).normalize();
+    this.sun.direction = d;
+    this.sun.position = d.scale(-34);
+    this.sun.diffuse = hex(look.sun.color);
+    this.sun.intensity = look.sun.intensity;
+    this.sun.specular = hex(look.sun.color).scale(0.6);
+    const ip = this.pipeline.imageProcessing;
+    ip.toneMappingEnabled = true;
+    ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    ip.contrast = look.post.contrast;
+    ip.exposure = look.post.exposure;
+    ip.vignetteEnabled = true;
+    ip.vignetteWeight = look.post.vignette;
+    ip.vignetteColor = hex4(look.post.vignetteColor, 0);
+    ip.vignetteStretch = 0.3;
+    this.pipeline.bloomThreshold = look.post.bloomThreshold;
+    this.pipeline.bloomWeight = look.post.bloomWeight;
+    this.pipeline.grainEnabled = look.post.grain > 0;
+    this.pipeline.grain.intensity = look.post.grain;
+    this.pipeline.grain.animated = true;
+  }
+
+  /** Lit material with the look's rim light (cel-ish shading comes from zero specular + strong rim). */
+  mat(name: string, color: string, o: { spec?: number; power?: number; rim?: boolean; rimScale?: number } = {}): StandardMaterial {
+    const m = new StandardMaterial(name, this.scene);
+    m.diffuseColor = hex(color);
+    const s = o.spec ?? 0;
+    m.specularColor = new Color3(s, s, s);
+    m.specularPower = o.power ?? 48;
+    if (o.rim !== false) {
+      const f = new FresnelParameters();
+      f.leftColor = hex(this.look.rim.color).scale(o.rimScale ?? 0.8);
+      f.rightColor = Color3.Black();
+      f.power = this.look.rim.power;
+      f.bias = this.look.rim.bias;
+      m.emissiveFresnelParameters = f;
+    }
+    m.maxSimultaneousLights = 8;
+    return m;
+  }
+
+  /** Unlit glowing material (eyes, windows, magic). */
+  emissive(name: string, color: string, strength = 1): StandardMaterial {
+    const m = new StandardMaterial(name, this.scene);
+    m.disableLighting = true;
+    m.emissiveColor = hex(color).scale(strength);
+    m.diffuseColor = Color3.Black();
+    m.specularColor = Color3.Black();
+    return m;
+  }
+
+  outline<T extends AbstractMesh>(mesh: T): T {
+    mesh.renderOutline = true;
+    mesh.outlineColor = hex(this.look.outline.color);
+    mesh.outlineWidth = this.look.outline.width;
+    return mesh;
+  }
+
+  caster<T extends AbstractMesh>(mesh: T): T {
+    this.shadows.addShadowCaster(mesh, false);
+    return mesh;
+  }
+
+  /** Keeps a mesh out of the glow layer (bloom already lifts it; the halo would smear it). */
+  noGlow<T extends AbstractMesh>(mesh: T): T {
+    this.glow.addExcludedMesh(mesh as never);
+    mesh.onDisposeObservable.add(() => this.glow.removeExcludedMesh(mesh as never));
+    return mesh;
+  }
+
+  disposeMaterial(m: Material | null): void {
+    m?.dispose(false, true);
+  }
+}

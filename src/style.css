@@ -1,0 +1,39 @@
+/* Twilight tokens (from design/mockups/feel-lab.html; full scheme in design/scheme.md once the HUD lands). */
+:root {
+  --deep: #1c0d30;
+  --ink: #0d0b11;
+  --or: #ff8a3d;
+  --mag: #ff3d9a;
+  --cy: #4de8ff;
+  --text: #f4eef8;
+  --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --ui: "Saira Condensed", "Arial Narrow", system-ui, sans-serif;
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); overflow: hidden; }
+body { font-family: var(--ui); }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+[hidden] { display: none !important; }
+
+.status {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  font-family: var(--display); font-weight: 800; font-size: 28px; letter-spacing: .12em; text-transform: uppercase;
+  background: var(--ink);
+}
+.status.error { color: var(--mag); font-size: 18px; letter-spacing: .04em; text-transform: none; padding-inline: 16px; text-align: center; }
+
+.hint {
+  position: fixed; left: 50%; bottom: 8vh; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px;
+  max-width: calc(100vw - 32px); padding: 12px 22px;
+  background: linear-gradient(90deg, rgba(28,13,48,.9), rgba(28,13,48,.75));
+  border-left: 4px solid var(--or);
+  font-size: 16px; font-weight: 600; letter-spacing: .06em;
+  pointer-events: none;
+}
+.hint b { font-family: var(--display); font-weight: 900; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--or); }
+.hint span { display: inline-flex; align-items: center; gap: 6px; }
+kbd {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 4px;
+  background: rgba(255,255,255,.92); color: var(--deep); font: 700 13px/1 var(--ui);
+}

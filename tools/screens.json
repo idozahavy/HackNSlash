@@ -1,0 +1,9 @@
+{
+  "idle": { "look": "plaza", "camera": [0, 0.3], "script": [], "frames": 40 },
+  "run": { "look": "plaza", "camera": [0, 0.3], "script": [{ "at": 0, "move": [0.3, 1] }], "frames": 45 },
+  "jump": { "look": "plaza", "camera": [0, 0.3], "script": [{ "at": 0, "move": [0, 1] }, { "at": 15, "tap": ["jump"] }], "frames": 32 },
+  "lock": { "look": "plaza", "camera": [0, 0.3], "script": [{ "at": 0, "tap": ["lock"] }, { "at": 5, "move": [1, 0] }], "frames": 70 },
+  "neon": { "look": "neon", "camera": [0.5, 0.25], "script": [{ "at": 0, "move": [0, 1] }], "frames": 30 },
+  "golden": { "look": "golden", "camera": [0.5, 0.25], "script": [{ "at": 0, "move": [0, 1] }], "frames": 30 },
+  "eclipse": { "look": "eclipse", "camera": [0.5, 0.25], "script": [{ "at": 0, "move": [0, 1] }], "frames": 30 }
+}

@@ -1,0 +1,48 @@
+import { LOOK_NAMES, type LookName } from "../view/looks";
+import { parseScript, type ScriptStep } from "../input/scriptInput";
+
+export interface LaunchOptions {
+  seed: number;
+  look: LookName;
+  /** Start paused: tools drive the sim through window.__game instead of the render loop. */
+  paused: boolean;
+  debug: boolean;
+  script: ScriptStep[] | null;
+}
+
+const MAX_SCRIPT_CHARS = 64_000;
+
+/**
+ * URL parameters are untrusted input (anyone can craft a link). Every value is validated and
+ * bounded; anything malformed falls back to the default and is reported in the console.
+ */
+export function readLaunchOptions(search: string): LaunchOptions {
+  const q = new URLSearchParams(search);
+  const opts: LaunchOptions = {
+    seed: Math.floor(Math.random() * 1e9),
+    look: "plaza",
+    paused: q.get("paused") === "1",
+    debug: q.get("debug") === "1",
+    script: null,
+  };
+  const seed = q.get("seed");
+  if (seed !== null) {
+    if (/^\d{1,9}$/.test(seed)) opts.seed = Number(seed);
+    else console.warn(`[params] ignored seed "${seed.slice(0, 20)}": expected 1-9 digits`);
+  }
+  const look = q.get("look");
+  if (look !== null) {
+    if ((LOOK_NAMES as readonly string[]).includes(look)) opts.look = look as LookName;
+    else console.warn(`[params] ignored look "${look.slice(0, 20)}": expected ${LOOK_NAMES.join(", ")}`);
+  }
+  const script = q.get("script");
+  if (script !== null) {
+    try {
+      if (script.length > MAX_SCRIPT_CHARS) throw new Error(`longer than ${MAX_SCRIPT_CHARS} characters`);
+      opts.script = parseScript(JSON.parse(script));
+    } catch (e) {
+      console.warn(`[params] ignored script: ${(e as Error).message}`);
+    }
+  }
+  return opts;
+}

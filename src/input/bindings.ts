@@ -1,0 +1,67 @@
+import type { Action } from "./actions";
+
+/**
+ * Default keyboard + mouse bindings.
+ * Browser-reserved chords shape these choices: Ctrl+W / Ctrl+T / Ctrl+1-8 and Alt+F cannot be
+ * blocked by a page outside fullscreen, so Ctrl and Alt are never used as hold modifiers
+ * (holding Ctrl while pressing W to move would close the tab).
+ */
+export type Binding = { kind: "key"; code: string } | { kind: "mouse"; button: number };
+
+const key = (code: string): Binding => ({ kind: "key", code });
+const mouse = (button: number): Binding => ({ kind: "mouse", button });
+
+export const DEFAULT_BINDINGS: Record<Action, Binding[]> = {
+  attack: [mouse(0)],
+  lock: [mouse(2)],
+  shoot: [mouse(1), key("KeyV")],
+  jump: [key("Space")],
+  guard: [key("KeyC"), mouse(3)],
+  swapPrev: [key("KeyQ")],
+  swapNext: [key("KeyR")],
+  surge: [key("KeyF")],
+  reaction: [key("KeyE")],
+  magicDeck: [key("ShiftLeft")],
+  itemDeck: [key("Tab"), mouse(4)],
+  slot1: [key("Digit1")],
+  slot2: [key("Digit2")],
+  slot3: [key("Digit3")],
+  slot4: [key("Digit4")],
+  pause: [key("Escape")],
+};
+
+export const MOVE_KEYS = {
+  forward: ["KeyW", "ArrowUp"],
+  back: ["KeyS", "ArrowDown"],
+  left: ["KeyA", "ArrowLeft"],
+  right: ["KeyD", "ArrowRight"],
+} as const;
+
+/** Standard-mapping gamepad buttons (https://w3c.github.io/gamepad/#remapping). */
+export const PAD = {
+  A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, L3: 10, R3: 11,
+  UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15,
+} as const;
+
+/** Gamepad layout: face buttons become deck slots (Y, B, X, A = 1-4, KH order) while a deck trigger is held. */
+export const PAD_BINDINGS: Partial<Record<Action, number[]>> = {
+  attack: [PAD.X],
+  jump: [PAD.A],
+  shoot: [PAD.B],
+  reaction: [PAD.Y],
+  lock: [PAD.RB],
+  guard: [PAD.LB],
+  magicDeck: [PAD.LT],
+  itemDeck: [PAD.RT],
+  swapPrev: [PAD.LEFT],
+  swapNext: [PAD.RIGHT],
+  surge: [PAD.UP, PAD.L3],
+  pause: [PAD.START],
+};
+
+export const PAD_DECK_SLOTS: Record<"slot1" | "slot2" | "slot3" | "slot4", number> = {
+  slot1: PAD.Y,
+  slot2: PAD.B,
+  slot3: PAD.X,
+  slot4: PAD.A,
+};
