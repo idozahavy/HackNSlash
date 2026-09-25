@@ -67,7 +67,9 @@ Scripted screens bypass the device layer, so `input-check` is the check for anyt
 
 Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, `cb-launch`, `cb-air`, `cb-plunge`, `cb-thrust`, `cb-throw`, `cb-lunge`, `cb-wave`): `npm run capture -- --screen cb-launch --burst 8 --interval 3`.
 
-Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
+Enemy screens live in `tools/screens/enemies.json` (`en-imps`, `en-wisp`, `en-brute-block`, `en-brute-launch`, `en-gunner`, `en-perfect`).
+
+Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.spawn("imp"|"wisp"|"brute"|"gunner", 1-30, x?, z?)`, `__game.clearEnemies()`, `__game.setAi(false)`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 

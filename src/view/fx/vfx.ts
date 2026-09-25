@@ -1,0 +1,191 @@
+import { Color3, Color4, Mesh, Vector3, type ShaderMaterial } from "@babylonjs/core";
+import type { Vec3 } from "../../combat/types";
+import type { Settings } from "../../core/settings";
+import { Rng } from "../../core/rng";
+import type { Look } from "../looks";
+import { hex, type Stage } from "../stage";
+import { ParticleField, type CamAxes } from "./particles";
+import { arcMaterial, arcMesh } from "./shaders";
+
+interface Ring {
+  mesh: Mesh;
+  mat: ShaderMaterial;
+  t: number;
+  life: number;
+  size: number;
+  gain: number;
+}
+
+export interface RingOpts {
+  size: number;
+  life: number;
+  core?: Color3;
+  edge?: Color3;
+  /** Lies flat on the floor instead of facing the camera. */
+  ground?: boolean;
+  gain?: number;
+}
+
+const RINGS = 10;
+
+/**
+ * Hit feedback and small effects, all pooled and built once per look: additive sparks, soft dust,
+ * expanding rings. Randomness comes from a fixed-seed Rng so captures are reproducible.
+ */
+export class Vfx {
+  readonly sparks: ParticleField;
+  readonly dust: ParticleField;
+  private readonly rings: Ring[] = [];
+  private ringNext = 0;
+  private readonly rng = new Rng(0x51a5);
+  readonly cam: CamAxes = { right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, 1) };
+  private readonly look: Look;
+  private readonly spark: [Color4, Color4, Color4];
+  private readonly sparkDead: Color4;
+  private readonly dustC0: Color4;
+  private readonly dustC1: Color4;
+  // scratch
+  private readonly p = new Vector3();
+  private readonly v = new Vector3();
+  private readonly c0 = new Color4();
+  private readonly c1 = new Color4();
+
+  constructor(private readonly stage: Stage, private readonly settings: Settings) {
+    this.look = stage.look;
+    this.sparks = new ParticleField(stage, "fxSparks", 900, true);
+    this.dust = new ParticleField(stage, "fxDust", 260, false);
+    const [s0, s1, s2] = this.look.spark;
+    this.spark = [c4(s0, 1), c4(s1, 1), c4(s2, 1)];
+    this.sparkDead = c4(s2, 0);
+    // dust takes the floor's dusk tint so it reads on every look
+    this.dustC0 = Color4.FromColor3(hex(this.look.hemi.sky).scale(0.55).add(new Color3(0.18, 0.15, 0.17)), 0.5);
+    this.dustC1 = Color4.FromColor3(hex(this.look.fog).scale(0.8), 0);
+    for (let i = 0; i < RINGS; i++) {
+      const mesh = arcMesh(stage.scene, "fxRing", 0.84, 1, -180, 180, 48, "xy");
+      mesh.parent = stage.root;
+      mesh.alwaysSelectAsActiveMesh = true;
+      const mat = arcMaterial(stage.scene, "fxRingM" + i, hex("#ffffff"), hex(this.look.slash[1]));
+      mesh.material = mat;
+      stage.noGlow(mesh);
+      mesh.setEnabled(false);
+      this.rings.push({ mesh, mat, t: 0, life: 1, size: 1, gain: 2 });
+    }
+  }
+
+  get sparkScale(): number {
+    return this.settings.sparks;
+  }
+
+  /**
+   * Hit sparks: a burst out of the struck surface (sideways, up and back toward the attacker, never
+   * into the victim where its body would hide them), a white flare and an impact ring. Everything
+   * spawns pulled toward the camera so the victim's own mesh cannot cover the flash.
+   */
+  hit(at: Vec3, dir: Vec3, heavy: boolean, rings = true): void {
+    const r = this.rng, k = this.settings.sparks;
+    const n = Math.round((heavy ? 46 : 22) * k);
+    const [white, warm, tint] = this.spark;
+    const F = this.cam.fwd;
+    const cx = at.x - F.x * 0.45, cy = at.y - F.y * 0.45, cz = at.z - F.z * 0.45;
+    for (let i = 0; i < n; i++) {
+      // random direction on the sphere, pushed back along -dir and up: a fan out of the surface
+      const u = r.range(-1, 1), w = r.range(0, Math.PI * 2), sp = Math.sqrt(1 - u * u);
+      const spd = heavy ? r.range(7, 19) : r.range(5, 12);
+      this.v.set(sp * Math.cos(w) - dir.x * 0.55, u * 0.8 + 0.45, sp * Math.sin(w) - dir.z * 0.55).normalize().scaleInPlace(spd);
+      this.p.set(cx + r.range(-0.08, 0.08), cy + r.range(-0.08, 0.08), cz + r.range(-0.08, 0.08));
+      const c = r.next();
+      this.c0.copyFrom(c < 0.35 ? white : c < 0.75 ? warm : tint);
+      this.sparks.spawn(this.p, this.v, r.range(0.12, heavy ? 0.42 : 0.3), r.range(0.05, heavy ? 0.12 : 0.09), 0.045, 16, 3, -0.4, this.c0, this.sparkDead);
+    }
+    this.p.set(cx, cy, cz);
+    this.flare(this.p, warm, heavy ? 1.6 : 0.75, heavy ? 0.1 : 0.06);
+    this.flare(this.p, white, heavy ? 0.75 : 0.38, heavy ? 0.12 : 0.07);
+    if (!rings) return;
+    this.ring(this.p, { size: heavy ? 1.1 : 0.7, life: heavy ? 0.22 : 0.15, gain: heavy ? 2.6 : 1.6 });
+    if (heavy) this.ring(this.p, { size: 1.8, life: 0.32, gain: 1.3, edge: hex(this.look.spark[2]) });
+  }
+
+  /** A soft additive flash (no motion). */
+  flare(at: Vector3, color: Color4, size: number, life: number): void {
+    this.v.setAll(0);
+    this.c1.copyFrom(color);
+    this.c1.a = 0;
+    this.sparks.spawn(at, this.v, life, size, 0, 0, 0, 0.4, color, this.c1);
+  }
+
+  ring(at: Vector3, o: RingOpts): void {
+    const ring = this.rings[this.ringNext++ % RINGS]!;
+    ring.t = 0;
+    ring.life = o.life;
+    ring.size = o.size;
+    ring.gain = o.gain ?? 2;
+    ring.mat.setColor3("core", o.core ?? Color3.White());
+    ring.mat.setColor3("edge", o.edge ?? hex(this.look.slash[1]));
+    const m = ring.mesh;
+    m.position.copyFrom(at);
+    m.billboardMode = o.ground ? Mesh.BILLBOARDMODE_NONE : Mesh.BILLBOARDMODE_ALL;
+    m.rotation.set(o.ground ? Math.PI / 2 : 0, 0, 0);
+    m.scaling.setAll(0.2);
+    m.setEnabled(true);
+  }
+
+  /** Ground dust: a low ring of soft puffs rolling outward. */
+  dustBurst(at: Vec3, count: number, radius: number, speed: number): void {
+    const r = this.rng;
+    for (let i = 0; i < count; i++) {
+      const a = r.range(0, Math.PI * 2), rr = r.range(0.2, 1) * radius;
+      this.p.set(at.x + Math.sin(a) * rr, Math.max(0.08, at.y + 0.08), at.z + Math.cos(a) * rr);
+      const s = speed * r.range(0.5, 1);
+      this.v.set(Math.sin(a) * s, r.range(0.4, 1.4), Math.cos(a) * s);
+      this.dust.spawn(this.p, this.v, r.range(0.35, 0.8), r.range(0.35, 0.8), 0, -0.6, 4, 1.4, this.dustC0, this.dustC1);
+    }
+  }
+
+  /** Rising embers (charge glow, shockwave wake). */
+  embers(at: Vector3, color: Color4, count: number, spread: number, rise: number): void {
+    const r = this.rng;
+    this.c1.copyFrom(color);
+    this.c1.a = 0;
+    for (let i = 0; i < count; i++) {
+      this.p.set(at.x + r.range(-spread, spread), at.y + r.range(-spread, spread) * 0.5, at.z + r.range(-spread, spread));
+      this.v.set(r.range(-0.6, 0.6), r.range(0.5, 1) * rise, r.range(-0.6, 0.6));
+      this.sparks.spawn(this.p, this.v, r.range(0.25, 0.5), r.range(0.05, 0.1), 0.05, -1, 1.5, -0.5, color, this.c1);
+    }
+  }
+
+  /** Advances every effect; call after the camera moved (billboards face its final pose). */
+  update(dt: number): void {
+    this.readCamera();
+    this.sparks.update(dt, this.cam);
+    this.dust.update(dt, this.cam);
+    for (const ring of this.rings) {
+      if (!ring.mesh.isEnabled()) continue;
+      ring.t += dt;
+      const k = ring.t / ring.life;
+      if (k >= 1) { ring.mesh.setEnabled(false); continue; }
+      const s = 0.2 + (1 - (1 - k) ** 3) * ring.size;
+      ring.mesh.scaling.setAll(s);
+      ring.mat.setFloat("fade", (1 - k) * (1 - k));
+      ring.mat.setFloat("gain", ring.gain);
+    }
+  }
+
+  private readCamera(): void {
+    // view matrix rows hold the camera axes (Babylon row-major, left-handed look-at)
+    const e = this.stage.camera.getViewMatrix(true).m;
+    this.cam.right.set(e[0]!, e[4]!, e[8]!);
+    this.cam.up.set(e[1]!, e[5]!, e[9]!);
+    this.cam.fwd.set(e[2]!, e[6]!, e[10]!);
+  }
+
+  clear(): void {
+    this.sparks.clear();
+    this.dust.clear();
+    for (const ring of this.rings) ring.mesh.setEnabled(false);
+  }
+}
+
+export function c4(h: string, a: number): Color4 {
+  const c = hex(h);
+  return new Color4(c.r, c.g, c.b, a);
+}

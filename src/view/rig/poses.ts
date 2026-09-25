@@ -3,30 +3,64 @@ import { Quaternion, Vector3 } from "@babylonjs/core";
 /**
  * Procedural poses for the primitive rig. Limbs are aimed with a direction in their parent's
  * space (rest = straight down) plus an optional roll around the limb; the sword continues the
- * arm line, so aiming the right arm aims the blade. Other joints use Euler degrees [x, y, z]:
- * torso x+ leans forward, y+ twists right; knee x+ bends the shin back; elbow x- bends forward.
+ * forearm line, so aiming the right arm aims the blade. Other joints use Euler degrees [x, y, z]:
+ * torso x+ leans forward, y+ twists right; knee x+ bends the shin back; elbow x- bends forward;
+ * wrist x- tips the blade forward off the forearm line.
  */
-export const JOINTS = ["torso", "head", "shR", "elR", "shL", "elL", "hipR", "knR", "hipL", "knL"] as const;
+export const JOINTS = ["torso", "head", "shR", "elR", "wrR", "shL", "elL", "hipR", "knR", "hipL", "knL"] as const;
 export type Joint = (typeof JOINTS)[number];
 
-type Aim = { d: [number, number, number]; r?: number };
+/**
+ * Whole-body channels. crouch: hip drop (0..1). spin: degrees around vertical, + turns right.
+ * tip: whole-body pitch in degrees, + dives forward. fwd: hip shift forward (m).
+ * grip: 0..1, how much the left hand moves onto the hilt (two-handed swings).
+ */
+export const SCALARS = ["crouch", "spin", "tip", "fwd", "grip"] as const;
+export type Scalar = (typeof SCALARS)[number];
+
+export type V3 = [number, number, number];
+/** d: limb direction. r: extra roll (deg). e: edge hint, the blade's cutting edge (local +x) turns toward it. */
+export type Aim = { d: V3; r?: number; e?: V3 };
 type Euler = [number, number?, number?];
-export type PoseDef = Partial<Record<Joint, Aim | Euler>> & { crouch?: number };
-export type PoseQuats = Record<Joint, Quaternion> & { crouch: number };
+export type PoseDef = Partial<Record<Joint, Aim | Euler>> & Partial<Record<Scalar, number>>;
+export type PoseQuats = Record<Joint, Quaternion> & Record<Scalar, number>;
 
 const DEG = Math.PI / 180;
 const DOWN = new Vector3(0, -1, 0);
+const tv = new Vector3();
+const tx = new Vector3();
+const te = new Vector3();
+const tq = new Quaternion();
 
-export function aimQuat(d: [number, number, number], rollDeg = 0): Quaternion {
-  const dir = new Vector3(...d).normalize();
-  const q = new Quaternion();
-  Quaternion.FromUnitVectorsToRef(DOWN, dir, q);
-  if (rollDeg) q.multiplyInPlace(Quaternion.RotationAxis(DOWN, rollDeg * DEG));
-  return q;
+/** Rotation taking "straight down" to `d`, rolled so the local +x (blade edge) faces `edge` when given. */
+export function aimQuatToRef(d: V3, rollDeg: number, edge: V3 | undefined, out: Quaternion): Quaternion {
+  tv.set(d[0], d[1], d[2]).normalize();
+  Quaternion.FromUnitVectorsToRef(DOWN, tv, out);
+  let roll = rollDeg * DEG;
+  if (edge) {
+    // project the edge hint onto the plane across the limb, then measure how far local +x must turn to meet it
+    te.set(edge[0], edge[1], edge[2]);
+    te.subtractInPlace(tv.scale(Vector3.Dot(te, tv)));
+    if (te.lengthSquared() > 1e-6) {
+      te.normalize();
+      Vector3.Right().rotateByQuaternionToRef(out, tx);
+      roll += Math.atan2(Vector3.Dot(Vector3.Cross(tx, te), tv), Vector3.Dot(tx, te));
+    }
+  }
+  if (roll) out.multiplyInPlace(Quaternion.RotationAxisToRef(DOWN, roll, tq));
+  return out;
+}
+
+export function aimQuat(d: V3, rollDeg = 0, edge?: V3): Quaternion {
+  return aimQuatToRef(d, rollDeg, edge, new Quaternion());
 }
 
 export function eulerQuat(e: Euler): Quaternion {
   return Quaternion.RotationYawPitchRoll((e[1] ?? 0) * DEG, e[0] * DEG, (e[2] ?? 0) * DEG);
+}
+
+export function eulerQuatToRef(x: number, y: number, z: number, out: Quaternion): Quaternion {
+  return Quaternion.RotationYawPitchRollToRef(y * DEG, x * DEG, z * DEG, out);
 }
 
 export const POSES = {
@@ -40,11 +74,31 @@ export const POSES = {
 
 export type PoseName = keyof typeof POSES;
 
-export function toQuats(p: PoseDef): PoseQuats {
-  const out = { crouch: p.crouch ?? 0 } as PoseQuats;
+/**
+ * @param heroSpace arm directions (and edge hints) are given in the hips frame instead of the torso
+ *   frame, so an attack key says where the blade points no matter how the torso twists. A missing
+ *   head then counter-rotates the torso so the eyes stay on the target.
+ */
+export function toQuats(p: PoseDef, heroSpace = false): PoseQuats {
+  const out = {} as PoseQuats;
+  for (const s of SCALARS) out[s] = p[s] ?? 0;
   for (const j of JOINTS) {
     const v = p[j];
-    out[j] = !v ? Quaternion.Identity() : Array.isArray(v) ? eulerQuat(v) : aimQuat(v.d, v.r ?? 0);
+    if (!v) {
+      out[j] = Quaternion.Identity();
+    } else if (Array.isArray(v)) {
+      out[j] = eulerQuat(v);
+    } else if (heroSpace && (j === "shR" || j === "shL")) {
+      const inv = Quaternion.Inverse(out.torso);
+      const loc = (a: V3): V3 => { const r = new Vector3(...a).applyRotationQuaternion(inv); return [r.x, r.y, r.z]; };
+      out[j] = aimQuat(loc(v.d), v.r ?? 0, v.e && loc(v.e));
+    } else {
+      out[j] = aimQuat(v.d, v.r ?? 0, v.e);
+    }
+  }
+  if (heroSpace && !p.head && Array.isArray(p.torso)) {
+    const [x, y = 0, z = 0] = p.torso;
+    out.head = eulerQuat([-x * 0.55, -y * 0.8, -z * 0.6]);
   }
   return out;
 }
@@ -52,7 +106,30 @@ export function toQuats(p: PoseDef): PoseQuats {
 export const POSE_QUATS = Object.fromEntries(Object.entries(POSES).map(([k, v]) => [k, toQuats(v)])) as Record<PoseName, PoseQuats>;
 
 export function clonePose(p: PoseQuats): PoseQuats {
-  const out = { crouch: p.crouch } as PoseQuats;
+  const out = {} as PoseQuats;
+  for (const s of SCALARS) out[s] = p[s];
   for (const j of JOINTS) out[j] = p[j].clone();
   return out;
+}
+
+export function copyPose(src: PoseQuats, dst: PoseQuats): void {
+  for (const s of SCALARS) dst[s] = src[s];
+  for (const j of JOINTS) dst[j].copyFrom(src[j]);
+}
+
+/** Shortest signed difference between two angles in degrees. */
+export function degDiff(a: number, b: number): number {
+  let d = (b - a) % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+/**
+ * out = a -> b at k. Track keys spin linearly (a 60 -> 1080 key pair is three turns); cross-fades
+ * pass `shortSpin` so blending out of a finished 3-turn spin does not unwind it.
+ */
+export function blendPose(a: PoseQuats, b: PoseQuats, k: number, out: PoseQuats, shortSpin = false): void {
+  for (const j of JOINTS) Quaternion.SlerpToRef(a[j], b[j], k, out[j]);
+  for (const s of SCALARS) out[s] = s === "spin" && shortSpin ? a.spin + degDiff(a.spin, b.spin) * k : a[s] + (b[s] - a[s]) * k;
 }
