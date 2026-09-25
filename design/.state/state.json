@@ -1,14 +1,23 @@
 {
   "command": "design-scheme",
   "mode": "import design/mockups/feel-lab.html",
-  "phase": 5,
-  "completed": ["detect", "interview", "audit", "directions"],
+  "phase": 6,
+  "completed": ["detect", "interview", "audit", "directions", "refine"],
   "directions": {
     "A": "design/references/direction-a.html (Twilight Stack, imported) - CHOSEN base",
     "B": "design/references/direction-b.html (Razor Dusk) - parts adopted",
     "C": "design/references/direction-c.html (Crescent Deck) - rejected"
   },
   "pick": "A + from B: style section (rank, hits, damage, scoring), HP number text beside the health bar instead of the 'Vitality' label, top-centre enemy health bar; plus an 'F' key helper beside the surge bar",
-  "approvals": [],
+  "reference": "design/references/chosen.html",
+  "refineSheet": "design/references/refine.html",
+  "approvals": [
+    { "category": "colors", "decision": "proposal + C-alt1 (focus brackets use the area accent instead of cyan)" },
+    { "category": "typography", "decision": "T-alt1 hybrid: Big Shoulders Display (display, rank, labels) + Sofia Sans Condensed (UI text and numbers, tabular figures)" },
+    { "category": "shape", "decision": "proposal (A panels, skew, 2 px ink outline, z-index scale)" },
+    { "category": "motion", "decision": "proposal (A's full rank-up animation, reduced-motion variants)" },
+    { "category": "components", "decision": "proposal + M-alt1 (slanted cut key chips instead of white rounded chips)" },
+    { "category": "states", "decision": "proposal: disabled = hatching + dimmed text; hover, focus brackets, pressed, loading, error, empty as shown; AA over Golden and Eclipse" }
+  ],
   "updated": "2026-09-25"
 }

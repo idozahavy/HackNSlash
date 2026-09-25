@@ -85,6 +85,15 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 | Guns | **Twin pistols**: rapid, low damage, keep airborne enemies juggled; hold Shoot for a charged piercing shot. |
 | Trigger Surge | **DT classic**: +40% damage, faster attacks, slow HP regen, light hits do not interrupt; glowing look; drains the meter. |
 
+## Round 6: arsenal details (2026-09-25)
+
+| Topic | Decision |
+|-------|----------|
+| Gauntlets moveset | **Big set (14+)**: 6-hit fast jab string, pause-branch "hundred fists" rush, lock + toward dashing straight punch, lock + away uppercut launcher, hold-attack charged haymaker (breaks guards), grab (lock + side, or attack a staggered enemy) and throw into others, 4-hit air punches + dive kick, plus suplex slam, spinning backfist, air grab and ground-pound shockwave. |
+| Spells | **KH2-flavored**: Fire = homing fireball that bursts; Ice = cone of shards that briefly freezes (slows); Thunder = bolts strike up to 3 enemies around the hero from above (reaches wisps); Heal = +35% HP, big MP cost. MP refills slowly, faster on landed melee hits. |
+| Items deck | **KH classic**: Potion, Ether, Elixir (full HP + MP), Mega-Potion (party heal later; in the solo sandbox a large self-heal). Counts refill on sandbox reset. |
+| Reaction commands | **4 contextual** on E: Counter (after a perfect guard), Shield Crash (rip the shield off a staggered brute), Wisp Snare (yank a hovering wisp to the ground), Finisher (flashy kill on an enemy under 15% HP, big style). |
+
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).
