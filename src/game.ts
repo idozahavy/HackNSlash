@@ -1,4 +1,7 @@
 import HavokPhysics from "@babylonjs/havok";
+import { playEvents } from "./audio/eventSounds";
+import { Sfx } from "./audio/sfx";
+import { PLAYER_ID } from "./combat/types";
 import { FixedLoop } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
 import { loadSettings } from "./core/settings";
@@ -21,6 +24,7 @@ export class Game {
     readonly view: View,
     readonly input: InputHub,
     readonly keyboardMouse: KeyboardMouse,
+    readonly sfx: Sfx,
   ) {
     this.loop = new FixedLoop({
       step: (dt) => this.world.step(this.input.sample(this.view.camera.yaw), dt),
@@ -28,6 +32,9 @@ export class Game {
         this.lastRealDt = realDt;
         const events = this.world.drainEvents();
         this.view.render(alpha, realDt, this.input.consumeLook(), events);
+        const cam = this.stage.camera.position;
+        this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
+        playEvents(this.sfx, events, (id) => this.actorPos(id));
         this.stage.scene.render();
       },
     });
@@ -37,11 +44,18 @@ export class Game {
     const stage = Stage.create(canvas);
     const havok = await HavokPhysics();
     const world = new World(stage.scene, havok, opts.seed);
-    const view = new View(stage, world, opts.look, loadSettings());
+    const settings = loadSettings();
+    const view = new View(stage, world, opts.look, settings);
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
     if (opts.script) input.setScript(new ScriptInput(opts.script));
-    const game = new Game(stage, world, view, input, km);
+    const sfx = new Sfx();
+    sfx.setVolume(settings.masterVolume, settings.sfxVolume);
+    // Browsers keep audio suspended until a user gesture on the page.
+    const unlock = () => sfx.unlock();
+    canvas.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    const game = new Game(stage, world, view, input, km, sfx);
     game.loop.paused = opts.paused;
     await stage.scene.whenReadyAsync();
     return game;
@@ -51,6 +65,11 @@ export class Game {
     const engine = this.stage.engine;
     engine.runRenderLoop(() => this.loop.tick(engine.getDeltaTime() / 1000));
     window.addEventListener("resize", () => engine.resize());
+  }
+
+  private actorPos(id: number): { x: number; y: number; z: number } | null {
+    if (id === PLAYER_ID) return this.world.player.pos;
+    return this.world.targets.find((t) => t.id === id)?.pos ?? null;
   }
 
   get fps(): number {

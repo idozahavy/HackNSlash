@@ -15,10 +15,12 @@ Scope comes from `decisions.md` rounds 1-4b. Parked ideas in `ideas.md` are out 
 ## Phases
 
 1. **Scaffold + tooling + first slice**: Vite/TS project, fixed-step loop, debug API, capture tool (`npm run capture`), Twilight Plaza arena, primitive hero running with a Havok character controller, orbit camera, toggle lock-on + soft target.
-2. **Combat core**: blade moveset through the combo graph, hitbox/hurtbox overlap, damage, hit reactions, style meter, shake (150% default) and sparks settings, training dummy, combo/damage readout.
-3. **Enemies + defense**: imp swarm, wisp flyer, shield brute, gunner with simple AI; guard + perfect guard with a counter window.
-4. **Arsenal + HUD**: gauntlets and guns, weapon swap, dual shortcut decks (Shift magic, Tab items), Trigger Surge, reaction commands on E, Stack health HUD (Cells option in settings), lock reticle, synthesized SFX.
+2. **Combat core**: the 17-move blade set (round 5a) through the combo graph, hitbox/hurtbox overlap, damage, hit reactions with DMC-style air hang and float budget, style meter (D Dusk .. SSS Sunset Sky Shatter; rank scales surge gain), surge meter data (`SurgeDef`), projectiles (sword throw, shockwave), shake (150% default) and sparks settings, reactive training dummies, combo/damage readout data. Attack pose tracks, slash trails, sparks, hit flashes. Synthesized SFX engine.
+3. **Enemies + defense**: imp swarm, wisp flyer, shield brute, gunner with simple AI and telegraphs; guard + perfect guard (stagger by default; the Counter reaction arrives with the reaction system in phase 4); player damage, style rank drop when hurt.
+4. **Arsenal + HUD**: gauntlets (fast fists + grapple), twin pistols (charged piercing shot), weapon swap, dual shortcut decks (Shift magic, Tab items), Trigger Surge (DT classic), reaction commands on E (incl. Counter after a perfect guard), HUD from `design/scheme.md` (Stack health, Cells option, style rank, decks, reaction prompt, lock plate, readout panel), SFX wired to events.
 5. **Sandbox tools + polish**: spawn menu, hitbox/frame-data view, settings menu, per-area lighting presets, perf baseline (`perf/`), playtest.
+
+Work split (parallel agents, one owner per folder): combat rules + sim (`src/combat`, `src/sim`), view (`src/view`), audio (`src/audio`), HUD (`src/hud`, after the scheme). The lead owns contracts (`src/combat/types.ts`, `src/combat/events.ts`), wiring (`src/game.ts`, `src/main.ts`), tools and docs.
 
 ## Default keyboard + mouse bindings (rebindable)
 

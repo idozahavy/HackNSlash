@@ -1,0 +1,346 @@
+import type { SfxName } from "./sfx";
+import { amp, drive, filter, fm, noise, ring, tone, type Voice } from "./synth";
+
+export interface Recipe {
+  /** Per-play pitch jitter, +- semitones. 0 for musical sounds that must stay in tune. */
+  jitter: number;
+  /** Reverb send. UI stays dry so it reads as interface, not as something in the plaza. */
+  wet: number;
+  /**
+   * Voice gain, set from measurements (npm run sfx-check): each sound hits its loudness target while
+   * one play peaks at or under -3 dBFS, so the master limiter only ever works on stacks.
+   */
+  level: number;
+  /** A retrigger ducks older copies of the same sound so fast repeats stay punchy instead of smearing. */
+  duck?: boolean;
+  play(v: Voice, rank: number): void;
+}
+
+/** Free-bar modes: a struck blade. */
+const BAR = [1, 2.76, 5.4, 8.93];
+/** Inharmonic plate partials: a clang. */
+const PLATE = [1, 1.59, 2.14, 2.83, 3.61];
+/** rankUp climbs a major scale from D to SSS. */
+const RANK_STEPS = [0, 2, 4, 5, 7, 9, 12];
+
+const semi = (n: number): number => 2 ** (n / 12);
+
+/** Bright pitched sparkle: short glassy FM pings scattered over `span` seconds. */
+function sparkle(v: Voice, at: number, span: number, count: number, lo: number, hi: number, peak: number): void {
+  for (let i = 0; i < count; i++) {
+    fm(v, { at: at + v.rng.range(0, span), f: v.rng.range(lo, hi), ratio: 1.41, index: 0.4, a: 0.002, d: v.rng.range(0.12, 0.3), peak });
+  }
+}
+
+export const RECIPES: Record<SfxName, Recipe> = {
+  swing: {
+    jitter: 1, wet: 0.06, level: 1.872, duck: true,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 650], [0.07, 3200], [0.2, 1300]], q: 1.3, a: 0.06, d: 0.14, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 1100], [0.07, 4200], [0.2, 2100]], q: 6, a: 0.06, d: 0.1, peak: 0.6 });
+      noise(v, { filter: "highpass", f: 6000, a: 0.05, d: 0.06, peak: 0.08 });
+    },
+  },
+  swingHeavy: {
+    jitter: 1, wet: 0.08, level: 1.008, duck: true,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 260], [0.15, 1500], [0.42, 480]], q: 1.1, a: 0.12, d: 0.3, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 520], [0.15, 3000], [0.42, 1000]], q: 5, a: 0.12, d: 0.24, peak: 0.6 });
+      noise(v, { color: "brown", filter: "lowpass", f: 220, a: 0.1, d: 0.25, peak: 0.6 });
+      tone(v, { f: [[0, 70], [0.3, 48]], a: 0.12, d: 0.2, peak: 0.25 });
+    },
+  },
+  hit: {
+    jitter: 1, wet: 0.1, level: 0.562, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 2500, a: 0.0005, d: 0.025, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 4200], [0.08, 1600]], q: 1.2, a: 0.002, d: 0.09, peak: 1 });
+      tone(v, { f: [[0, 190], [0.07, 55]], a: 0.001, d: 0.12, peak: 0.7, to: drive(v, 2.5) });
+      ring(v, { at: 0.002, f: 1650, ratios: BAR.slice(0, 3), d: 0.18, peak: 0.12 });
+    },
+  },
+  hitHeavy: {
+    jitter: 1, wet: 0.14, level: 0.424, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 1800, a: 0.0005, d: 0.04, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 3000], [0.12, 900]], q: 1, a: 0.002, d: 0.14, peak: 0.8 });
+      tone(v, { f: [[0, 150], [0.12, 48]], a: 0.001, d: 0.28, peak: 1, to: drive(v, 2.5) });
+      tone(v, { at: 0.015, f: [[0, 75], [0.4, 30]], a: 0.01, d: 0.45, peak: 0.7 });
+      ring(v, { at: 0.002, f: 1150, ratios: BAR, d: 0.25, peak: 0.1 });
+    },
+  },
+  hitBlunt: {
+    jitter: 1, wet: 0.1, level: 0.517, duck: true,
+    play(v) {
+      noise(v, { filter: "lowpass", f: 3500, a: 0.0005, d: 0.025, peak: 1 });
+      noise(v, { filter: "bandpass", f: 500, q: 1.2, a: 0.001, d: 0.08, peak: 0.9 });
+      tone(v, { type: "triangle", f: [[0, 150], [0.08, 55]], a: 0.001, d: 0.16, peak: 1, to: drive(v, 3) });
+      ring(v, { f: 900, ratios: [1, 2.3], d: 0.06, peak: 0.08 });
+    },
+  },
+  launch: {
+    jitter: 1, wet: 0.12, level: 0.518,
+    play(v) {
+      tone(v, { f: [[0, 130], [0.08, 55]], a: 0.001, d: 0.16, peak: 0.9, to: drive(v, 2) });
+      noise(v, { filter: "highpass", f: 2000, a: 0.0005, d: 0.02, peak: 0.6 });
+      noise(v, { filter: "bandpass", f: [[0, 350], [0.35, 3500]], q: 1.8, a: 0.25, d: 0.12, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 700], [0.35, 7000]], q: 7, a: 0.25, d: 0.1, peak: 0.5 });
+    },
+  },
+  slam: {
+    jitter: 1, wet: 0.2, level: 0.35, duck: true,
+    play(v) {
+      tone(v, { f: [[0, 95], [0.3, 32]], a: 0.002, d: 0.8, peak: 1 });
+      tone(v, { f: [[0, 190], [0.15, 60]], a: 0.001, d: 0.25, peak: 0.6, to: drive(v, 4) });
+      noise(v, { filter: "highpass", f: 1200, a: 0.0005, d: 0.05, peak: 0.9 });
+      noise(v, { at: 0.02, color: "crackle", filter: "bandpass", f: 2500, q: 0.8, a: 0.02, d: 0.9, peak: 1.5 });
+      noise(v, { color: "brown", filter: "lowpass", f: 400, a: 0.01, d: 0.7, peak: 0.6 });
+    },
+  },
+  guard: {
+    jitter: 1, wet: 0.14, level: 0.717, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 3000, a: 0.001, d: 0.02, peak: 0.25 });
+      ring(v, { f: 620, ratios: PLATE, d: 0.45, peak: 0.5 });
+      tone(v, { f: [[0, 220], [0.04, 110]], a: 0.001, d: 0.06, peak: 0.4 });
+    },
+  },
+  perfectGuard: {
+    jitter: 0.2, wet: 0.3, level: 0.97,
+    play(v) {
+      tone(v, { f: [[0, 250], [0.05, 120]], a: 0.001, d: 0.08, peak: 0.35 });
+      noise(v, { filter: "highpass", f: [[0, 3000], [0.15, 7000]], a: 0.01, d: 0.3, peak: 0.25 });
+      ring(v, { f: 1480, ratios: BAR.slice(0, 3), d: 0.6, peak: 0.25 });
+      fm(v, { at: 0.05, f: 1976, ratio: 3.5, index: 0.4, a: 0.002, d: 1, peak: 0.35 });
+      fm(v, { at: 0.11, f: 2637, ratio: 3.5, index: 0.3, a: 0.002, d: 0.9, peak: 0.3 });
+    },
+  },
+  guardBreak: {
+    jitter: 1, wet: 0.16, level: 0.425,
+    play(v) {
+      const crunch = drive(v, 5, filter(v, "bandpass", 1400, 0.7));
+      noise(v, { color: "crackle", a: 0.001, d: 0.25, peak: 1, to: crunch });
+      noise(v, { filter: "lowpass", f: 3000, a: 0.001, d: 0.1, peak: 0.7, to: crunch });
+      tone(v, { f: [[0, 160], [0.1, 45]], a: 0.001, d: 0.3, peak: 1, to: drive(v, 3) });
+      ring(v, { f: 720, ratios: PLATE, d: 0.3, peak: 0.2, bend: 0.7 });
+    },
+  },
+  shot: {
+    jitter: 1, wet: 0.1, level: 0.558, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 1500, a: 0.0003, d: 0.035, peak: 1 });
+      noise(v, { filter: "bandpass", f: 900, q: 1, a: 0.0005, d: 0.06, peak: 0.8 });
+      tone(v, { f: [[0, 300], [0.04, 80]], a: 0.0005, d: 0.07, peak: 0.8, to: drive(v, 3) });
+    },
+  },
+  shotCharged: {
+    jitter: 1, wet: 0.2, level: 0.405,
+    play(v) {
+      noise(v, { filter: "highpass", f: 1000, a: 0.0005, d: 0.08, peak: 1 });
+      tone(v, { f: [[0, 180], [0.15, 38]], a: 0.001, d: 0.4, peak: 1, to: drive(v, 2.5) });
+      const zap = filter(v, "lowpass", [[0, 4000], [0.3, 300]], 4);
+      tone(v, { type: "sawtooth", f: [[0, 520], [0.25, 110]], a: 0.002, d: 0.3, peak: 0.3, to: zap });
+      tone(v, { type: "sawtooth", f: [[0, 520], [0.25, 110]], cents: 15, a: 0.002, d: 0.3, peak: 0.3, to: zap });
+      noise(v, { color: "pink", filter: "lowpass", f: [[0, 2500], [0.6, 300]], a: 0.01, d: 0.6, peak: 0.6 });
+    },
+  },
+  chargeReady: {
+    jitter: 0.2, wet: 0.1, level: 0.819,
+    play(v) {
+      tone(v, { f: [[0, 1400], [0.05, 2100]], a: 0.002, d: 0.12, peak: 0.4 });
+      tone(v, { f: [[0, 2800], [0.05, 4200]], a: 0.002, d: 0.08, peak: 0.1 });
+    },
+  },
+  fire: {
+    jitter: 1, wet: 0.14, level: 0.826,
+    play(v) {
+      noise(v, { color: "pink", filter: "lowpass", f: [[0, 300], [0.12, 2200], [0.45, 600]], q: 2, a: 0.08, d: 0.4, peak: 1 });
+      noise(v, { color: "brown", filter: "lowpass", f: 250, a: 0.03, d: 0.3, peak: 0.4, to: drive(v, 2) });
+      noise(v, { color: "crackle", filter: "highpass", f: 1200, a: 0.02, d: 0.5, peak: 1.6 });
+    },
+  },
+  ice: {
+    jitter: 1, wet: 0.22, level: 1.621,
+    play(v) {
+      noise(v, { filter: "highpass", f: 3500, a: 0.001, d: 0.06, peak: 0.3 });
+      noise(v, { color: "crackle", filter: "highpass", f: 4000, a: 0.001, d: 0.25, peak: 0.6 });
+      tone(v, { f: [[0, 420], [0.05, 200]], a: 0.001, d: 0.06, peak: 0.3 });
+      sparkle(v, 0, 0.3, 7, 2600, 6200, 0.2);
+    },
+  },
+  thunder: {
+    jitter: 1, wet: 0.2, level: 1.024,
+    play(v) {
+      const zap = drive(v, 4, filter(v, "bandpass", 2200, 0.8, amp(v, 0.45)));
+      tone(v, { type: "sawtooth", f: [[0, 1400], [0.12, 180]], a: 0.001, d: 0.14, peak: 0.5, to: zap });
+      tone(v, { type: "square", f: [[0, 97], [0.2, 60]], a: 0.001, d: 0.2, peak: 0.3, to: zap });
+      noise(v, { at: 0.02, filter: "highpass", f: 900, a: 0.002, d: 0.12, peak: 0.5 });
+      noise(v, { at: 0.03, color: "brown", filter: "lowpass", f: 280, a: 0.02, d: 0.6, peak: 1.1 });
+    },
+  },
+  heal: {
+    jitter: 0, wet: 0.35, level: 0.837,
+    play(v) {
+      [0, 4, 7, 12, 16].forEach((n, i) => {
+        fm(v, { at: i * 0.075, f: 1046.5 * semi(n), ratio: 3.5, index: 0.5, a: 0.003, d: 0.7, peak: 0.26 });
+      });
+      tone(v, { f: 523.25, a: 0.15, d: 1, peak: 0.12 });
+      tone(v, { f: 784, a: 0.15, d: 0.9, peak: 0.08 });
+      noise(v, { color: "crackle", filter: "highpass", f: 6000, a: 0.1, d: 0.8, peak: 0.5 });
+    },
+  },
+  item: {
+    jitter: 0, wet: 0.2, level: 1.039,
+    play(v) {
+      tone(v, { f: [[0, 280], [0.035, 900]], a: 0.001, d: 0.05, peak: 0.5 });
+      fm(v, { at: 0.03, f: 1318.5, ratio: 3.5, index: 0.5, a: 0.002, d: 0.35, peak: 0.28 });
+      fm(v, { at: 0.08, f: 1975.5, ratio: 3.5, index: 0.5, a: 0.002, d: 0.45, peak: 0.25 });
+    },
+  },
+  jump: {
+    jitter: 1, wet: 0.04, level: 1.447,
+    play(v) {
+      noise(v, { color: "pink", filter: "bandpass", f: [[0, 500], [0.12, 1600]], q: 0.9, a: 0.04, d: 0.1, peak: 0.6 });
+    },
+  },
+  land: {
+    jitter: 1, wet: 0.04, level: 0.419,
+    play(v) {
+      tone(v, { f: [[0, 120], [0.06, 50]], a: 0.002, d: 0.12, peak: 0.7 });
+      noise(v, { color: "pink", filter: "lowpass", f: 700, a: 0.002, d: 0.08, peak: 0.5 });
+    },
+  },
+  rankUp: {
+    jitter: 0, wet: 0.3, level: 0.94,
+    play(v, rank) {
+      const base = 740 * semi(RANK_STEPS[rank - 1] ?? 0);
+      const notes = rank >= 5 ? [0, 4, 7, 12] : [0, 4, 7];
+      notes.forEach((n, i) => {
+        fm(v, { at: i * 0.055, f: base * semi(n), ratio: 2, index: 0.8, a: 0.003, d: 0.5 + 0.1 * i, peak: 0.3 });
+      });
+      noise(v, { filter: "bandpass", f: [[0, 1500], [0.2, 7000]], q: 1.5, a: 0.15, d: 0.2, peak: 0.35 });
+      if (rank >= 6) sparkle(v, 0.15, 0.3, 5, 3000, 6000, 0.08);
+    },
+  },
+  rankDown: {
+    jitter: 0, wet: 0.15, level: 0.488,
+    play(v) {
+      const soft = filter(v, "lowpass", 1500, 0.7);
+      tone(v, { type: "triangle", f: [[0, 740], [0.25, 494]], a: 0.01, d: 0.35, peak: 0.5, to: soft });
+      tone(v, { at: 0.08, type: "triangle", f: [[0, 554], [0.25, 370]], a: 0.01, d: 0.35, peak: 0.35, to: soft });
+    },
+  },
+  surgeOn: {
+    jitter: 0.5, wet: 0.3, level: 0.285,
+    play(v) {
+      const sweep = filter(v, "lowpass", [[0, 150], [0.7, 3500], [1.4, 1200]], 6);
+      const grit = drive(v, 3, sweep);
+      tone(v, { type: "sawtooth", f: [[0, 55], [0.7, 110]], a: 0.6, h: 0.1, d: 0.9, peak: 0.35, to: grit });
+      tone(v, { type: "sawtooth", f: [[0, 55], [0.7, 110]], cents: 12, a: 0.6, h: 0.1, d: 0.9, peak: 0.35, to: grit });
+      noise(v, { filter: "bandpass", f: [[0, 300], [0.7, 6000]], q: 2, a: 0.65, d: 0.15, peak: 0.8 });
+      tone(v, { at: 0.7, f: [[0, 130], [0.3, 40]], a: 0.002, d: 0.6, peak: 1, to: drive(v, 2) });
+      noise(v, { at: 0.7, filter: "highpass", f: 1500, a: 0.001, d: 0.08, peak: 0.4 });
+      ring(v, { at: 0.7, f: 1480, ratios: BAR.slice(0, 3), d: 0.6, peak: 0.15 });
+    },
+  },
+  surgeOff: {
+    jitter: 0.5, wet: 0.2, level: 0.686,
+    play(v) {
+      const sweep = filter(v, "lowpass", [[0, 3000], [0.8, 180]], 3);
+      tone(v, { type: "sawtooth", f: [[0, 110], [0.8, 45]], a: 0.02, h: 0.1, d: 0.8, peak: 0.35, to: sweep });
+      tone(v, { type: "sawtooth", f: [[0, 110], [0.8, 45]], cents: -14, a: 0.02, h: 0.1, d: 0.8, peak: 0.35, to: sweep });
+      noise(v, { color: "pink", filter: "lowpass", f: [[0, 4000], [0.6, 300]], a: 0.02, d: 0.6, peak: 0.6 });
+    },
+  },
+  enemyDeath: {
+    jitter: 1, wet: 0.3, level: 1.117,
+    play(v) {
+      tone(v, { f: [[0, 120], [0.1, 50]], a: 0.001, d: 0.12, peak: 0.5 });
+      noise(v, { filter: "bandpass", f: [[0, 5000], [0.9, 900]], q: 3, a: 0.05, d: 0.8, peak: 0.6 });
+      tone(v, { type: "triangle", f: [[0, 330], [0.6, 165]], a: 0.01, d: 0.6, peak: 0.2 });
+      sparkle(v, 0, 0.5, 10, 1800, 4500, 0.1);
+    },
+  },
+  playerHurt: {
+    jitter: 1, wet: 0.1, level: 0.511,
+    play(v) {
+      noise(v, { filter: "lowpass", f: 900, a: 0.001, d: 0.1, peak: 0.9 });
+      tone(v, { f: [[0, 140], [0.12, 55]], a: 0.001, d: 0.2, peak: 0.9, to: drive(v, 2) });
+      const dull = filter(v, "lowpass", 900, 0.7);
+      tone(v, { type: "triangle", f: [[0, 196], [0.3, 165]], a: 0.005, d: 0.35, peak: 0.35, to: dull });
+      tone(v, { type: "triangle", f: [[0, 207], [0.3, 174]], a: 0.005, d: 0.3, peak: 0.2, to: dull });
+    },
+  },
+  enemyTell: {
+    jitter: 0.3, wet: 0.15, level: 1.184,
+    play(v) {
+      noise(v, { filter: "highpass", f: 6000, a: 0.001, d: 0.05, peak: 0.2 });
+      fm(v, { f: 1976, ratio: 1.5, index: 0.9, a: 0.002, d: 0.3, peak: 0.5 });
+      fm(v, { at: 0.075, f: 2637, ratio: 1.5, index: 0.9, a: 0.002, d: 0.35, peak: 0.45 });
+    },
+  },
+  lockOn: {
+    jitter: 0, wet: 0, level: 0.57,
+    play(v) {
+      tone(v, { f: 1318.5, a: 0.001, d: 0.05, peak: 0.5 });
+      tone(v, { at: 0.045, f: 1975.5, a: 0.001, d: 0.07, peak: 0.5 });
+    },
+  },
+  lockOff: {
+    jitter: 0, wet: 0, level: 0.571,
+    play(v) {
+      tone(v, { f: 1568, a: 0.001, d: 0.05, peak: 0.5 });
+      tone(v, { at: 0.045, f: 1046.5, a: 0.001, d: 0.07, peak: 0.5 });
+    },
+  },
+  swap: {
+    jitter: 0.5, wet: 0.12, level: 1.534,
+    play(v) {
+      tone(v, { type: "triangle", f: 420, a: 0.001, d: 0.04, peak: 0.4 });
+      noise(v, { filter: "bandpass", f: [[0, 3000], [0.12, 8000]], q: 2, a: 0.01, d: 0.18, peak: 0.6 });
+      ring(v, { at: 0.01, f: 2350, ratios: BAR.slice(0, 3), d: 0.35, peak: 0.12 });
+    },
+  },
+  deckOpen: {
+    jitter: 0, wet: 0, level: 0.756,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 800], [0.1, 2500]], q: 1, a: 0.03, d: 0.08, peak: 0.4 });
+      tone(v, { type: "triangle", f: 660, a: 0.004, d: 0.12, peak: 0.3 });
+      tone(v, { at: 0.04, type: "triangle", f: 990, a: 0.004, d: 0.15, peak: 0.25 });
+    },
+  },
+  deckMove: {
+    jitter: 0, wet: 0, level: 0.613,
+    play(v) {
+      tone(v, { f: 1480, a: 0.001, d: 0.05, peak: 0.4 });
+      noise(v, { filter: "highpass", f: 4000, a: 0.0005, d: 0.008, peak: 0.2 });
+    },
+  },
+  confirm: {
+    jitter: 0, wet: 0, level: 0.798,
+    play(v) {
+      tone(v, { type: "triangle", f: 880, a: 0.002, d: 0.08, peak: 0.35 });
+      tone(v, { at: 0.06, type: "triangle", f: 1318.5, a: 0.002, d: 0.18, peak: 0.35 });
+      tone(v, { at: 0.06, f: 2637, a: 0.002, d: 0.12, peak: 0.08 });
+    },
+  },
+  deny: {
+    jitter: 0, wet: 0, level: 0.332,
+    play(v) {
+      const soft = filter(v, "lowpass", 1200, 0.7);
+      for (const at of [0, 0.1]) {
+        tone(v, { at, type: "square", f: 196, a: 0.003, h: 0.05, d: 0.05, peak: 0.25, to: soft });
+        tone(v, { at, type: "square", f: 207.6, a: 0.003, h: 0.05, d: 0.05, peak: 0.15, to: soft });
+      }
+    },
+  },
+  reactionPrompt: {
+    jitter: 0, wet: 0.2, level: 1.022,
+    play(v) {
+      [0, 7, 12].forEach((n, i) => {
+        fm(v, { at: i * 0.04, f: 1174.7 * semi(n), ratio: 2, index: 0.6, a: 0.003, d: 0.45, peak: 0.3 });
+      });
+      noise(v, { filter: "highpass", f: [[0, 3000], [0.2, 8000]], a: 0.04, d: 0.25, peak: 0.12 });
+    },
+  },
+};

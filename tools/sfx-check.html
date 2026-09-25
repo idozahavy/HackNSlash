@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SFX check</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { margin: 0; padding: 16px; background: #17131f; color: #ece6f5; font: 14px/1.4 system-ui, sans-serif; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      p { margin: 0 0 12px; color: #a99fbd; }
+      #pads { display: flex; flex-wrap: wrap; gap: 6px; }
+      button { background: #2a2238; color: inherit; border: 1px solid #4a3d63; border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+      button:hover { border-color: #ff9a5a; }
+      label { display: inline-block; margin: 0 12px 12px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>SFX check</h1>
+    <p>Click a sound to hear it live. <code>npm run sfx-check</code> renders every sound offline to qa/audio/.</p>
+    <label>pan <input id="pan" type="range" min="-10" max="10" value="0" /></label>
+    <label>distance <input id="dist" type="range" min="0" max="40" value="0" /></label>
+    <label>rank <input id="rank" type="range" min="1" max="7" value="1" /></label>
+    <div id="pads"></div>
+    <script type="module">
+      import { Sfx, SFX_NAMES } from "/src/audio/sfx.ts";
+
+      const RATE = 48000;
+      const live = new Sfx();
+      const $ = (id) => document.getElementById(id);
+      const pos = () => {
+        const x = Number($("pan").value), d = Number($("dist").value);
+        return x === 0 && d === 0 ? undefined : { x, y: 0, z: d };
+      };
+      for (const name of [...SFX_NAMES, "stress"]) {
+        const b = document.createElement("button");
+        b.textContent = name;
+        b.onclick = () => {
+          live.unlock();
+          if (name === "stress") {
+            for (let i = 0; i < 12; i++) setTimeout(() => { live.play("hit"); live.play("swing"); }, i * 33);
+          } else {
+            live.play(name, { pos: pos(), rank: Number($("rank").value) });
+          }
+        };
+        $("pads").append(b);
+      }
+
+      /**
+       * Chrome's DynamicsCompressorNode attenuates everything (~-10 dB) for its first ~0.15 s after the
+       * context starts rendering. The game's compressors have long settled when sounds play, so every
+       * render plays after this warm-up and is analysed from the play time on.
+       */
+      const WARMUP = 0.3;
+
+      function newCtx(seconds) {
+        return new OfflineAudioContext({ numberOfChannels: 2, length: Math.round(RATE * (seconds + WARMUP)), sampleRate: RATE });
+      }
+
+      /** Runs fn at `t` seconds after the warm-up (quantised to the 128-frame render quantum). */
+      function at(ctx, t, fn, errors) {
+        ctx.suspend(Math.floor(((WARMUP + t) * RATE) / 128) * 128 / RATE).then(() => {
+          try { fn(); } catch (e) { errors.push(e); }
+          return ctx.resume();
+        });
+      }
+
+      async function finish(ctx, errors, withPcm) {
+        const buf = await ctx.startRendering();
+        if (errors.length) throw errors[0];
+        return analyse(buf, withPcm, WARMUP);
+      }
+
+      /**
+       * Renders one play of a sound (optionally with a listener) and analyses it. `raw` taps the sfx bus
+       * before the trim/compressor/limiter/clipper (reaches into the private graph: this is a test tool).
+       */
+      async function render(name, opts = {}, listener = null, seconds = 5, raw = false) {
+        const ctx = newCtx(seconds);
+        const sfx = new Sfx(ctx, 1);
+        const errors = [];
+        if (raw) bypass(sfx, ctx);
+        if (listener) sfx.setListener(listener.pos, listener.yaw);
+        at(ctx, 0, () => sfx.play(name, opts), errors);
+        return finish(ctx, errors, !raw);
+      }
+
+      function bypass(sfx, ctx) {
+        sfx.graph.input.disconnect();
+        sfx.graph.input.connect(ctx.destination);
+      }
+
+      /** Small-signal gain of the master chain (dB): a -40 dBFS sine into the sfx bus. */
+      async function chainGain() {
+        const ctx = newCtx(1);
+        const sfx = new Sfx(ctx, 1);
+        const osc = new OscillatorNode(ctx, { frequency: 200 });
+        osc.connect(new GainNode(ctx, { gain: 0.01 })).connect(sfx.graph.input);
+        osc.start();
+        const r = analyse(await ctx.startRendering(), false, WARMUP);
+        return 20 * Math.log10(r.peak / 0.01);
+      }
+
+      /** 12 hits + 12 swings inside 0.4 s, played at their real times through suspend/resume. */
+      async function stress() {
+        const ctx = newCtx(3);
+        const sfx = new Sfx(ctx, 7);
+        const errors = [];
+        const byFrame = new Map();
+        for (let i = 0; i < 12; i++) {
+          const x = ((i % 5) - 2) * 3;
+          const add = (t, name) => {
+            const frame = Math.floor((t * RATE) / 128);
+            if (!byFrame.has(frame)) byFrame.set(frame, []);
+            byFrame.get(frame).push([name, { pos: { x, y: 1, z: 3 } }]);
+          };
+          add((i * 0.4) / 12, "hit");
+          add((i * 0.4) / 12 + 0.011, "swing");
+        }
+        for (const [frame, plays] of byFrame) {
+          at(ctx, (frame * 128) / RATE, () => { for (const [name, opts] of plays) sfx.play(name, opts); }, errors);
+        }
+        return finish(ctx, errors, true);
+      }
+
+      /** Worst case the per-name cap cannot help with: eight different big sounds inside 60 ms. */
+      async function stack() {
+        const ctx = newCtx(3);
+        const sfx = new Sfx(ctx, 3);
+        const errors = [];
+        const names = ["hitHeavy", "slam", "guardBreak", "shotCharged", "thunder", "surgeOn", "playerHurt", "hit"];
+        names.forEach((name, i) => at(ctx, i * 0.008, () => sfx.play(name), errors));
+        return finish(ctx, errors, true);
+      }
+
+      /** API guards: hostile options must not throw, an unknown name throws in dev, pan follows yaw. */
+      async function guards() {
+        const out = [];
+        const check = (name, ok, detail) => out.push({ name, ok, detail });
+        try {
+          const ctx = newCtx(1);
+          const sfx = new Sfx(ctx, 1);
+          const errors = [];
+          sfx.setVolume(Number.NaN, 7);
+          sfx.setListener({ x: Number.NaN, y: 0, z: 0 }, Infinity);
+          at(ctx, 0, () => {
+            sfx.play("hit", { pitch: 1e9, gain: -5, rank: Number.NaN, pos: { x: Infinity, y: 0, z: 0 } });
+            sfx.play("rankUp", { rank: 99, pitch: -1e9, gain: 1e9 });
+          }, errors);
+          const r = await finish(ctx, errors, false);
+          check("hostile options are clamped", Number.isFinite(r.peak) && r.peak > 0 && r.peak <= 1, `peak ${r.peak.toFixed(3)}`);
+        } catch (e) {
+          check("hostile options are clamped", false, String(e));
+        }
+        let threw = false;
+        try {
+          new Sfx(newCtx(0.1), 1).play("nope");
+        } catch {
+          threw = true;
+        }
+        check("unknown name throws in dev", threw, threw ? "threw" : "did not throw");
+        const right = await render("hit", { pos: { x: 6, y: 0, z: 0 } }, { pos: { x: 0, y: 0, z: 0 }, yaw: 0 }, 1);
+        check("source at +x pans right (yaw 0)", right.balance > 3, `R-L ${right.balance.toFixed(1)} dB`);
+        const turned = await render("hit", { pos: { x: 0, y: 0, z: 6 } }, { pos: { x: 0, y: 0, z: 0 }, yaw: Math.PI / 2 }, 1);
+        check("source ahead is on the left after turning right", turned.balance < -3, `R-L ${turned.balance.toFixed(1)} dB`);
+        const near = await render("hit", { pos: { x: 0, y: 0, z: 3 } }, null, 1);
+        const far = await render("hit", { pos: { x: 0, y: 0, z: 30 } }, null, 1);
+        const drop = 20 * Math.log10(far.loud / near.loud);
+        check("30 m is well down on 3 m (-18 dB before compression)", drop < -10 && drop > -24, `${drop.toFixed(1)} dB`);
+        return out;
+      }
+
+      function analyse(buf, withPcm, from) {
+        const sr = buf.sampleRate, skip = Math.round(from * sr);
+        const L = buf.getChannelData(0).subarray(skip), R = buf.getChannelData(1).subarray(skip), n = L.length;
+        let peak = 0, sl = 0, sr2 = 0;
+        for (let i = 0; i < n; i++) {
+          const a = Math.abs(L[i]), b = Math.abs(R[i]);
+          if (a > peak) peak = a;
+          if (b > peak) peak = b;
+          sl += L[i] * L[i];
+          sr2 += R[i] * R[i];
+        }
+        const floor = peak * 1e-3;
+        let last = 0;
+        for (let i = n - 1; i >= 0; i--) if (Math.abs(L[i]) > floor || Math.abs(R[i]) > floor) { last = i; break; }
+        let ss = 0;
+        for (let i = 0; i <= last; i++) ss += L[i] * L[i] + R[i] * R[i];
+        const rms = Math.sqrt(ss / (2 * (last + 1)));
+        // Short-term loudness: loudest 50 ms window (10 ms hop), a better "how loud does it hit" than whole-sound RMS.
+        const win = Math.round(sr * 0.05), hop = Math.round(sr * 0.01);
+        let loud = 0;
+        for (let s = 0; s <= Math.max(0, last - win); s += hop) {
+          let w = 0;
+          for (let i = s; i < s + win && i < n; i++) w += L[i] * L[i] + R[i] * R[i];
+          loud = Math.max(loud, Math.sqrt(w / (2 * win)));
+        }
+        const mono = new Float32Array(last + 1);
+        for (let i = 0; i <= last; i++) mono[i] = (L[i] + R[i]) / 2;
+        const spec = spectrum(mono, sr);
+        const res = {
+          rate: sr, dur: (last + 1) / sr, peak, rms, loud, centroid: spec.centroid, hf: spec.hf,
+          balance: 10 * Math.log10((sr2 + 1e-20) / (sl + 1e-20)),
+        };
+        if (withPcm) res.pcm = pcm16(L, R, Math.min(n, last + 1 + Math.round(sr * 0.05)));
+        return res;
+      }
+
+      /** Power-weighted spectral centroid and share of power above 5 kHz (a harshness hint). */
+      function spectrum(x, sr) {
+        const N = 2048, acc = new Float64Array(N / 2), re = new Float64Array(N), im = new Float64Array(N);
+        for (let s = 0; s < x.length; s += N) {
+          for (let i = 0; i < N; i++) {
+            re[i] = (x[s + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+            im[i] = 0;
+          }
+          fft(re, im);
+          for (let k = 0; k < N / 2; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
+        }
+        let num = 0, den = 0, high = 0;
+        for (let k = 0; k < N / 2; k++) {
+          const f = (k * sr) / N;
+          num += f * acc[k];
+          den += acc[k];
+          if (f >= 5000) high += acc[k];
+        }
+        return { centroid: den > 0 ? num / den : 0, hf: den > 0 ? high / den : 0 };
+      }
+
+      function fft(re, im) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len >> 1;
+          for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let j = 0; j < half; j++) {
+              const a = i + j, b = a + half;
+              const br = re[b] * cr - im[b] * ci, bi = re[b] * ci + im[b] * cr;
+              re[b] = re[a] - br; im[b] = im[a] - bi;
+              re[a] += br; im[a] += bi;
+              const t = cr * wr - ci * wi;
+              ci = cr * wi + ci * wr;
+              cr = t;
+            }
+          }
+        }
+      }
+
+      /** Interleaved 16-bit PCM, base64, for the wav files. */
+      function pcm16(L, R, frames) {
+        const out = new Int16Array(frames * 2);
+        for (let i = 0; i < frames; i++) {
+          out[2 * i] = Math.max(-32768, Math.min(32767, Math.round(L[i] * 32767)));
+          out[2 * i + 1] = Math.max(-32768, Math.min(32767, Math.round(R[i] * 32767)));
+        }
+        const bytes = new Uint8Array(out.buffer);
+        let s = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+      }
+
+      window.__sfxCheck = { ready: true, names: [...SFX_NAMES], render, stress, stack, guards, chainGain };
+    </script>
+  </body>
+</html>

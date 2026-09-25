@@ -1,6 +1,7 @@
 node_modules/
 dist/
 qa/captures/
+qa/audio/
 *.log
 .env
 .env.*

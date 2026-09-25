@@ -19,6 +19,9 @@ Stack: Babylon.js 9 + Havok physics + TypeScript + Vite. Keyboard + mouse first,
 - `src/input/`: actions, default bindings, keyboard+mouse (pointer lock), gamepad, scripted input, input hub
 - `src/sim/`: world, player controller (Havok character controller), lock-on, arena colliders, targets
 - `src/view/`: stage (engine, lights, post), Twilight looks, arena visuals, rigs (primitive hero, dummies), camera rig
+- `src/combat/`: pure combat rules and data (`types.ts` and `events.ts` are the shared contract; `moves/` holds move data)
+- `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound)
+- `src/core/settings.ts`: validated player settings in localStorage (shake, sparks, hitstop, HUD layout, volume, mouse)
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
 - `tools/capture.mjs` + `tools/screens.json`: named deterministic screens -> screenshots
@@ -53,6 +56,12 @@ Screens are deterministic: seed 1, paused, input from the screen's script. Add a
 ```
 npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, RMB lock-on, look while a button is held, chords, WASD
 ```
+
+```
+npm run sfx-check                                 # renders every synthesized sound offline in headless Edge -> qa/audio/*.wav + peak/RMS/length table; fails on silence or clipping
+```
+
+With `npm run dev` running, http://localhost:5190/tools/sfx-check.html is a listening page. Which event plays which sound: `src/audio/eventSounds.ts`.
 
 Scripted screens bypass the device layer, so `input-check` is the check for anything in `src/input/keyboardMouse.ts`. Mouse buttons come from Pointer Events (`buttons` bitmask); Babylon's scene pointer handling is detached because it cancels `pointerdown`, which makes browsers drop mouse events while a button is held.
 
