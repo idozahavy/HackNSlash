@@ -1,0 +1,4 @@
+{
+  "dv-string": { "look": "plaza", "camera": [0, 0.1], "setup": [{ "call": "hitboxes", "args": [true] }], "script": [{ "at": 0, "tap": ["attack"] }, { "at": 14, "tap": ["attack"] }], "frames": 22, "after": [{ "call": "setCamera", "args": [-2, 0.45] }] },
+  "dv-imps-guard": { "look": "plaza", "camera": [0, 0.1], "setup": [{ "call": "hitboxes", "args": [true] }, { "call": "spawn", "args": ["imp", 4, 0, 3] }], "script": [{ "at": 30, "press": ["guard"] }], "frames": 90, "after": [{ "call": "setCamera", "args": [-2.2, 0.55] }] }
+}
