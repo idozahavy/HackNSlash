@@ -1,0 +1,14 @@
+{
+  "command": "design-scheme",
+  "mode": "import design/mockups/feel-lab.html",
+  "phase": 5,
+  "completed": ["detect", "interview", "audit", "directions"],
+  "directions": {
+    "A": "design/references/direction-a.html (Twilight Stack, imported) - CHOSEN base",
+    "B": "design/references/direction-b.html (Razor Dusk) - parts adopted",
+    "C": "design/references/direction-c.html (Crescent Deck) - rejected"
+  },
+  "pick": "A + from B: style section (rank, hits, damage, scoring), HP number text beside the health bar instead of the 'Vitality' label, top-centre enemy health bar; plus an 'F' key helper beside the surge bar",
+  "approvals": [],
+  "updated": "2026-09-25"
+}

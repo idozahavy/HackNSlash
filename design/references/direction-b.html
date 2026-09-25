@@ -1,0 +1,1085 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Razor Dusk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,100..900&family=Sofia+Sans+Condensed:ital,wght@0,300..900;1,300..900&display=swap">
+<style>
+/* =====================================================================
+   DIRECTION B - RAZOR DUSK
+   White structure, colour only for meaning. Hairlines + accent slashes,
+   cut corners (clip-path, zero rounding), italic condensed type,
+   hard offset shadows instead of panels, a huge style rank cut in two.
+   All HUD sizes are px at the 1600x900 reference; the game scales the
+   HUD root by viewport height / 900 (1280x720 = 0.8).
+   ===================================================================== */
+:root{
+  --ink:#0d0b11; --deep:#1c0d30; --panel:#150a24; --sh:#0a0510;
+  --slab:rgba(14,7,24,.82);
+  --white:#f7f3fb; --steel:#b4a8c6; --dim:#6f6582;
+  --hair:rgba(247,243,251,.46); --hair-lo:rgba(247,243,251,.18);
+  --cyan:#4de8ff; --mag:#ff3d9a; --danger:#ff5566;
+  --acc:#ff8a3d;
+  --hatch:repeating-linear-gradient(-60deg,rgba(247,243,251,.09) 0 2px,transparent 2px 8px);
+  --hatch-d:repeating-linear-gradient(-60deg,rgba(255,85,102,.34) 0 2px,transparent 2px 7px);
+  --disp:"Archivo","Arial Narrow",sans-serif;
+  --ui:"Sofia Sans Condensed","Arial Narrow",sans-serif;
+  --ts-s:1px 0 0 var(--sh),-1px 0 0 var(--sh),0 1px 0 var(--sh),0 -1px 0 var(--sh),2px 2px 0 var(--sh);
+  --ts-m:2px 0 0 var(--sh),-2px 0 0 var(--sh),0 2px 0 var(--sh),0 -2px 0 var(--sh),1.5px 1.5px 0 var(--sh),-1.5px -1.5px 0 var(--sh),1.5px -1.5px 0 var(--sh),-1.5px 1.5px 0 var(--sh),4px 4px 0 var(--sh);
+  --ts-l:3px 0 0 var(--sh),-3px 0 0 var(--sh),0 3px 0 var(--sh),0 -3px 0 var(--sh),2px 2px 0 var(--sh),-2px -2px 0 var(--sh),2px -2px 0 var(--sh),-2px 2px 0 var(--sh),9px 9px 0 var(--sh);
+  color-scheme:dark;
+}
+[data-area="plaza"]{--acc:#ff8a3d}
+[data-area="neon"]{--acc:#ff3d9a}
+[data-area="golden"]{--acc:#ffb347}
+[data-area="eclipse"]{--acc:#ff2a4a}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#0d0b11}
+body{min-width:1700px;color:var(--white);font-family:var(--ui);font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus{outline:none}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- shared: cut box (frame + fill + hard shadow) ---------- */
+.cx{position:relative;--c:10px;--frame:var(--hair);--fill:var(--slab);
+  --clip:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));
+  --clip-in:polygon(calc(var(--c) - .4px) 0,100% 0,100% calc(100% - var(--c) + .4px),calc(100% - var(--c) + .4px) 100%,0 100%,0 calc(var(--c) - .4px))}
+.cx::before{content:"";position:absolute;inset:0;transform:translate(var(--sx,3px),var(--sy,3px));background:var(--sc,var(--sh));clip-path:var(--clip);transition:background-color .08s}
+.cx > .face{position:absolute;inset:0;background:var(--frame);clip-path:var(--clip);transition:transform .08s}
+.cx > .face::before{content:"";position:absolute;inset:1px;background:var(--fill);clip-path:var(--clip-in)}
+.cx > :not(.face){position:relative}
+
+/* ---------- key glyph chips (white, deep text, slanted cut) ---------- */
+.kbd{display:inline-block;flex:none;filter:drop-shadow(2px 2px 0 var(--sh));vertical-align:middle;line-height:0}
+.kbd > span{display:grid;place-items:center;min-width:26px;height:24px;padding:0 9px;background:var(--white);color:var(--deep);font:italic 800 15px/1 var(--disp);font-stretch:85%;letter-spacing:.05em;text-transform:uppercase;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+.kbd.sm > span{height:20px;min-width:22px;font-size:14px;padding:0 8px;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%)}
+.kbd.lg > span{height:32px;min-width:36px;font-size:19px;padding:0 12px;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.kbd.xl > span{height:46px;min-width:48px;font-size:28px;padding:0 14px;clip-path:polygon(11px 0,100% 0,calc(100% - 11px) 100%,0 100%)}
+.kbd.dim > span{background:#8d819f;color:var(--panel)}
+.kbd.pad > span{width:32px;height:32px;min-width:0;padding:0;font-size:18px;clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
+.kbd.bump > span{height:26px;min-width:46px;font-size:15px;clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% 100%,0 100%,0 9px)}
+
+/* ---------- razor slash (tapered accent stroke with hard shadow) ---------- */
+.slash{position:absolute;display:block;filter:drop-shadow(2px 3px 0 var(--sh));pointer-events:none}
+.slash > i{position:absolute;inset:0;background:var(--acc);clip-path:polygon(0 78%,100% 0,97% 100%,0 100%)}
+
+/* ---------- generic bar (blade, cell, decay, lock) ---------- */
+.bar{position:relative;height:var(--h,6px);--shape:polygon(0 0,100% 0,100% 100%,0 100%);--c:var(--acc)}
+.bar::before{content:"";position:absolute;inset:0;transform:translate(3px,3px);background:var(--sh);clip-path:var(--shape)}
+.bar > .trk{position:absolute;inset:0;clip-path:var(--shape);background:rgba(10,5,16,.66);overflow:hidden}
+.bar > .trk::after{content:"";position:absolute;inset:0;box-shadow:inset 0 1px 0 rgba(247,243,251,.5)}
+.bar .trail,.bar .fill,.bar .flash{position:absolute;inset:0;transform-origin:var(--o,left) 50%}
+.bar .trail{background:var(--white);transform:scaleX(var(--t,0))}
+.bar .fill{background:var(--c);transform:scaleX(var(--v,1))}
+.bar .fill::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:rgba(255,255,255,.6)}
+.bar .flash{background:#fff;opacity:0}
+
+/* ======================= SCREEN (1600x900 reference) ======================= */
+.mount{position:relative;overflow:hidden;background:var(--deep);flex:none}
+.screen{position:absolute;left:0;top:0;width:1600px;height:900px;overflow:hidden;transform-origin:0 0;background:var(--deep) center/cover no-repeat;color:var(--white);font-family:var(--ui);font-size:17px;line-height:1.2;contain:strict;--k:1}
+.hud{position:absolute;inset:0}
+
+/* ---- readout (top-left, the only HUD slab: it is a sandbox tool) ---- */
+.ro{position:absolute;left:44px;top:36px;width:292px;padding:12px 16px 12px 26px;background:var(--slab);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.ro::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--acc)}
+.ro::after{content:"";position:absolute;left:26px;right:18px;top:0;height:1px;background:var(--hair)}
+.ro-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.ro-head b{font:italic 800 18px/1 var(--disp);font-stretch:75%;letter-spacing:.16em;text-transform:uppercase}
+.ro-tag{font:italic 700 14px/1 var(--ui);letter-spacing:.16em;text-transform:uppercase;color:var(--steel)}
+.ro-head .kbd{margin-left:auto}
+.ro-list > div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0 4px;border-bottom:1px solid var(--hair-lo)}
+.ro-list dt{font:italic 700 15px/1 var(--ui);letter-spacing:.1em;text-transform:uppercase;color:var(--steel);white-space:nowrap}
+.ro-list dd{font:italic 700 21px/1 var(--disp);font-stretch:80%;font-variant-numeric:tabular-nums;text-align:right}
+.ro-list .mv{border-bottom:0;padding-top:8px;flex-wrap:wrap}
+.ro-list .mv dd{font-size:19px;letter-spacing:.02em;padding-left:16px;position:relative}
+.ro-list .mv dd::before{content:"";position:absolute;left:0;top:50%;width:10px;height:3px;margin-top:-2px;background:var(--acc);transform:skewX(-30deg)}
+
+/* ---- lock-on plate (top centre, above the arena) ---- */
+.lock{position:absolute;top:30px;left:560px;width:480px;display:flex;justify-content:center}
+.lock-on{display:flex;flex-direction:column;align-items:center;gap:9px;width:100%}
+.lock-row{display:flex;align-items:center;gap:12px;max-width:100%;min-width:0}
+.lock-mark{flex:none;width:13px;height:13px;border:2px solid var(--acc);transform:rotate(45deg);box-shadow:0 0 0 1.5px var(--sh),3px 3px 0 var(--sh)}
+.lock-name{min-width:0;font:italic 800 25px/1.15 var(--disp);font-stretch:72%;letter-spacing:.12em;text-transform:uppercase;text-shadow:var(--ts-m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 6px 5px 3px}
+.lock-name.fit1{font-size:22px;font-stretch:62%;letter-spacing:.06em}
+.lock-name.fit2{font-size:20px;font-stretch:62%;letter-spacing:.02em}
+.lock-pct{flex:none;font:italic 700 19px/1 var(--disp);font-stretch:80%;font-variant-numeric:tabular-nums;text-shadow:var(--ts-s)}
+.lock-bar{width:440px;--h:7px;--c:var(--danger);--shape:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+.lock-none{display:none;align-items:center;gap:10px;padding:4px 16px 8px;font:italic 800 19px/1 var(--disp);font-stretch:75%;letter-spacing:.16em;text-transform:uppercase;color:var(--white);text-shadow:var(--ts-s);background:linear-gradient(90deg,var(--hair) 50%,transparent 0) 0 100%/8px 1px repeat-x}
+.lock-none .lock-mark{border-color:var(--steel)}
+.lock-none small{font:italic 700 15px/1 var(--ui);letter-spacing:.1em;color:var(--white)}
+.screen[data-lock="none"] .lock-on{display:none}
+.screen[data-lock="none"] .lock-none{display:flex}
+
+/* ---- style rank (top-right): huge letter cut in two + word + decay ---- */
+.rank{position:absolute;right:40px;top:14px;display:flex;flex-direction:column;align-items:flex-end}
+.rank-top{position:relative;display:flex;align-items:flex-end}
+.rank-side{position:relative;z-index:3;display:flex;flex-direction:column;align-items:flex-end;gap:12px;margin:0 16px 8px 0;max-width:300px}
+.rank-word{position:relative;font:italic 900 54px/.9 var(--disp);font-stretch:62%;letter-spacing:.04em;text-transform:uppercase;text-align:right;text-shadow:var(--ts-m);padding:2px 8px 4px 0}
+.rank-word .w{display:inline-block}
+.rank-word .blade{position:absolute;inset:-14% 0 -14% 0;transform:translateX(-100%);opacity:0;pointer-events:none}
+.rank-word .blade::after{content:"";position:absolute;right:-4px;top:0;bottom:0;width:7px;background:var(--white);transform:skewX(-18deg);box-shadow:4px 0 0 var(--acc),7px 3px 0 var(--sh)}
+.decay{width:236px;--h:6px;--o:right;--shape:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+.rank-letter{position:relative;--fs:236px;font:italic 900 var(--fs)/.8 var(--disp);font-stretch:62%;color:var(--white);padding:0 12px 0 6px;letter-spacing:-.01em}
+.rank[data-rank="SS"] .rank-letter{--fs:190px}
+.rank[data-rank="SSS"] .rank-letter{--fs:156px;letter-spacing:-.04em}
+.rank[data-rank="SSS"] .rank-word{font-size:46px}
+.rank[data-rank="SSS"] .rank-side{max-width:250px}
+.rank-letter .sz{display:block;visibility:hidden;white-space:nowrap}
+.rank-letter .h{position:absolute;inset:0;padding:inherit;white-space:nowrap;text-shadow:var(--ts-l);z-index:2}
+.rank-letter .top{transform:translate(-6px,-5px)}
+.rank-letter .bot{transform:translate(2px,3px)}
+.rank-letter .cut{position:absolute;display:block;height:10px;transform-origin:0 50%;z-index:1;filter:drop-shadow(0 3px 0 var(--sh))}
+.rank-letter .cut > i{position:absolute;inset:0;background:var(--acc);clip-path:polygon(0 42%,100% 0,100% 100%,0 58%)}
+.rank-letter.prev{position:absolute;right:0;bottom:0;opacity:0;pointer-events:none}
+.combo{display:flex;align-items:baseline;gap:9px;margin:6px 12px 0 0}
+.combo .hits{font:italic 900 64px/.85 var(--disp);font-stretch:66%;font-variant-numeric:tabular-nums;text-shadow:var(--ts-m);transform-origin:100% 80%}
+.combo .u{font:italic 800 19px/1 var(--disp);font-stretch:75%;letter-spacing:.22em;text-transform:uppercase;text-shadow:var(--ts-s)}
+.combo2{display:flex;align-items:baseline;gap:9px;margin:8px 12px 0 0}
+.combo2 b{font:italic 800 27px/1 var(--disp);font-stretch:72%;font-variant-numeric:tabular-nums;text-shadow:var(--ts-s)}
+.combo2 .u{font:italic 700 15px/1 var(--ui);letter-spacing:.16em;text-transform:uppercase;text-shadow:var(--ts-s)}
+
+/* ---- health stack (bottom-right): long thin blades ---- */
+.vit{position:absolute;right:44px;bottom:34px;display:flex;flex-direction:column;align-items:flex-end;gap:9px}
+.vrow{display:flex;align-items:center;gap:12px}
+.hilt{flex:none;width:4px;height:28px;background:var(--white);transform:skewX(-20deg);box-shadow:2px 2px 0 var(--sh)}
+.hilt.sm{height:18px;width:3px}
+.vnum{width:118px;display:flex;align-items:flex-end;gap:7px}
+.vnum b{font:italic 800 46px/.8 var(--disp);font-stretch:68%;font-variant-numeric:tabular-nums;text-shadow:var(--ts-m)}
+.vnum span{display:flex;flex-direction:column;gap:2px;padding-bottom:1px}
+.vnum small{font:italic 800 15px/1 var(--ui);letter-spacing:.12em;text-transform:uppercase;text-shadow:var(--ts-s)}
+.vnum small + small{color:var(--white);font-weight:600;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.vnum.sm b{font-size:28px}
+.hp-stack{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.hpb{width:426px;--h:13px;--o:right;--shape:polygon(0 100%,46px 0,100% 0,100% 100%)}
+.mpb{width:300px;--h:7px;--o:right;--c:var(--cyan);--shape:polygon(0 100%,28px 0,100% 0,100% 100%)}
+.ticks{width:426px;height:5px;background:repeating-linear-gradient(to left,var(--hair) 0 1px,transparent 1px 42.6px);filter:drop-shadow(1px 1px 0 var(--sh))}
+.cells{display:none;gap:5px}
+.cell{width:38px;--h:15px;--o:right;--shape:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+.screen[data-hp="cells"] .cells{display:flex}
+.screen[data-hp="cells"] .hpb,.screen[data-hp="cells"] .ticks{display:none}
+.surge{display:flex;align-items:center;gap:10px;margin-right:146px}
+.surge .lbl{font:italic 800 15px/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;text-shadow:var(--ts-s)}
+.segs{display:flex;gap:5px;filter:drop-shadow(2px 2px 0 var(--sh))}
+.segs i{width:12px;height:18px;background:rgba(10,5,16,.66);box-shadow:inset 0 1px 0 var(--hair);clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+.segs i.on{background:var(--mag);box-shadow:inset 0 1px 0 rgba(255,255,255,.75)}
+.surge .pct{font:italic 700 17px/1 var(--disp);font-stretch:80%;font-variant-numeric:tabular-nums;text-shadow:var(--ts-s)}
+
+/* ---- command cluster (bottom-left): reaction, magic deck, items, weapon ---- */
+.cmd{position:absolute;left:44px;bottom:34px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+.react{position:relative;display:flex;align-items:center;margin:0 0 10px 2px}
+.react .kbd{z-index:2}
+.react-slab{position:relative;margin-left:-14px;height:48px;padding:0 50px 0 30px;display:flex;align-items:center;--rs:polygon(14px 0,100% 0,calc(100% - 24px) 100%,0 100%)}
+.react-slab::before{content:"";position:absolute;inset:0;transform:translate(5px,5px);background:var(--sh);clip-path:var(--rs)}
+.react-slab .rface{position:absolute;inset:0;background:var(--acc);clip-path:var(--rs);overflow:hidden}
+.react-slab .glint{position:absolute;top:-10%;bottom:-10%;left:0;width:22px;background:rgba(255,255,255,.6);transform:translateX(-40px) skewX(-24deg);animation:glint 1.8s cubic-bezier(.6,0,.2,1) infinite}
+@keyframes glint{0%{transform:translateX(-40px) skewX(-24deg)}45%,100%{transform:translateX(300px) skewX(-24deg)}}
+.react-slab b{position:relative;font:italic 900 36px/1 var(--disp);font-stretch:66%;letter-spacing:.12em;color:var(--ink);text-transform:uppercase}
+.react .tail{position:absolute;left:calc(100% - 20px);top:21px;width:110px;height:7px}
+.react .timer{position:absolute;left:44px;right:30px;bottom:-11px;height:3px;background:var(--white);transform-origin:left;transform:scaleX(.62);box-shadow:2px 2px 0 var(--sh)}
+.deck-head{display:flex;align-items:center;gap:10px;width:550px}
+.deck-head b{font:italic 800 19px/1 var(--disp);font-stretch:75%;letter-spacing:.2em;text-transform:uppercase;text-shadow:var(--ts-s)}
+.deck-head .rule{flex:1;height:1px;background:var(--hair);box-shadow:1px 1px 0 var(--sh)}
+.deck-mp{font:italic 700 17px/1 var(--disp);font-stretch:80%;letter-spacing:.06em;color:var(--cyan);text-shadow:var(--ts-s)}
+.deck-mp b{font:inherit;font-variant-numeric:tabular-nums;font-size:21px}
+.deck-n{font:italic 700 15px/1 var(--ui);letter-spacing:.12em;text-transform:uppercase;text-shadow:var(--ts-s)}
+.deck.items .deck-head{opacity:.92}
+.deck.items .chev{width:9px;height:9px;margin-right:4px;border-right:2px solid var(--white);border-bottom:2px solid var(--white);transform:rotate(-45deg) skewX(10deg);box-shadow:2px 2px 0 var(--sh)}
+.cards{display:flex;gap:10px;margin-top:11px}
+.card{width:130px;height:96px;--c:14px;--frame:var(--hair);--fill:var(--slab)}
+.card .body{position:absolute;inset:0;padding:10px 11px 9px 13px;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr auto auto;align-items:end}
+.card .gl{position:absolute !important;right:-10px;top:14px;width:64px;height:64px;color:var(--white);opacity:.17;transform:skewX(-8deg)}
+.card .kbd{align-self:start;justify-self:start}
+.card .nm{grid-column:1/3;font:italic 800 25px/1 var(--disp);font-stretch:72%;letter-spacing:.05em;text-transform:uppercase}
+.card .cost{grid-column:1/3;margin-top:5px;font:italic 700 16px/1 var(--disp);font-stretch:80%;letter-spacing:.06em;color:var(--cyan);font-variant-numeric:tabular-nums}
+.card .tag{position:absolute;right:8px;top:9px;padding:3px 7px 3px 9px;font:italic 800 13px/1 var(--disp);font-stretch:80%;letter-spacing:.1em;background:var(--danger);color:var(--ink);clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);display:none}
+.card.off{--frame:var(--hair-lo);--fill:var(--hatch),linear-gradient(var(--slab),var(--slab))}
+.card.off .nm,.card.off .gl{color:#8d819f}
+.card.off .cost{color:var(--danger)}
+.card.empty{--frame:var(--hair-lo);--fill:var(--hatch),linear-gradient(rgba(14,7,24,.55),rgba(14,7,24,.55))}
+.card.empty .nm{color:var(--steel);font-size:20px;letter-spacing:.18em}
+.card.empty .cost{color:var(--steel)}
+.card.err{--frame:var(--danger);--fill:var(--hatch-d),linear-gradient(var(--slab),var(--slab))}
+.card.err .cost{color:var(--danger)}
+.card.err .tag{display:block}
+.card.err .gl{display:none}
+.wpn{display:flex;align-items:center;gap:13px;margin-top:6px}
+.w-cur{position:relative;display:flex;align-items:center;gap:9px;padding:0 4px 8px 0}
+.w-cur svg{width:30px;height:30px;filter:drop-shadow(2px 2px 0 var(--sh))}
+.w-cur b{font:italic 900 38px/1 var(--disp);font-stretch:64%;letter-spacing:.1em;text-transform:uppercase;text-shadow:var(--ts-m)}
+.w-cur .slash{left:36px;right:-18px;bottom:-1px;height:7px}
+.w-sep{width:1px;height:36px;background:var(--hair);transform:skewX(-20deg);box-shadow:1px 1px 0 var(--sh)}
+.w-next{display:flex;align-items:center;gap:8px}
+.w-next svg{width:22px;height:22px;color:var(--steel);filter:drop-shadow(2px 2px 0 var(--sh))}
+.w-next span{display:flex;flex-direction:column;gap:3px}
+.w-next small{font:italic 700 14px/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--steel);text-shadow:var(--ts-s)}
+.w-next b{font:italic 800 21px/1 var(--disp);font-stretch:72%;letter-spacing:.1em;text-transform:uppercase;color:#ddd4e8;text-shadow:var(--ts-s)}
+
+/* ======================= MOTION (rank-up B -> A, HP damage trail) ======================= */
+.motion .hpb{--v:.9 !important;--t:.9 !important}
+.play .rank-letter.prev{animation:prevOut calc(var(--k)*420ms) linear both}
+@keyframes prevOut{0%,55%{opacity:1}100%{opacity:0}}
+.play .rank-letter.prev .top{animation:splitTop calc(var(--k)*380ms) cubic-bezier(.3,0,.2,1) calc(var(--k)*70ms) both}
+.play .rank-letter.prev .bot{animation:splitBot calc(var(--k)*380ms) cubic-bezier(.3,0,.2,1) calc(var(--k)*70ms) both}
+@keyframes splitTop{from{transform:translate(-6px,-5px)}to{transform:translate(-78px,-20px)}}
+@keyframes splitBot{from{transform:translate(2px,3px)}to{transform:translate(72px,16px)}}
+.play .rank-letter.prev .cut > i{animation:cutFlash calc(var(--k)*200ms) linear both}
+.play .rank-letter .cut{animation:strike calc(var(--k)*90ms) cubic-bezier(.2,0,0,1) both}
+.play .rank-letter.cur .cut{animation-delay:calc(var(--k)*380ms);animation-duration:calc(var(--k)*110ms)}
+@keyframes strike{from{transform:rotate(var(--ang)) scaleX(0)}to{transform:rotate(var(--ang)) scaleX(1)}}
+@keyframes cutFlash{0%,40%{background:#fff}100%{background:var(--acc)}}
+.play .rank-letter.cur{animation:slam calc(var(--k)*210ms) cubic-bezier(.2,1.45,.4,1) calc(var(--k)*200ms) both;transform-origin:88% 72%}
+@keyframes slam{from{opacity:0;transform:scale(1.5)}35%{opacity:1}to{opacity:1;transform:none}}
+.play .rank-letter.cur .top{animation:joinTop calc(var(--k)*170ms) cubic-bezier(.2,0,0,1) calc(var(--k)*230ms) both}
+.play .rank-letter.cur .bot{animation:joinBot calc(var(--k)*170ms) cubic-bezier(.2,0,0,1) calc(var(--k)*230ms) both}
+@keyframes joinTop{from{transform:translate(-46px,-12px)}to{transform:translate(-6px,-5px)}}
+@keyframes joinBot{from{transform:translate(44px,11px)}to{transform:translate(2px,3px)}}
+.play .rank-letter.cur .cut > i{animation:cutFlash calc(var(--k)*300ms) linear calc(var(--k)*380ms) both}
+.play .rank-word .w{animation:wipe calc(var(--k)*240ms) cubic-bezier(.5,0,.1,1) calc(var(--k)*430ms) both}
+@keyframes wipe{from{clip-path:inset(-30% 100% -30% 0)}to{clip-path:inset(-30% -8% -30% -6%)}}
+.play .rank-word .blade{animation:blade calc(var(--k)*300ms) cubic-bezier(.5,0,.1,1) calc(var(--k)*430ms) forwards}
+@keyframes blade{0%{opacity:1;transform:translateX(-100%)}80%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(0)}}
+.play .decay .fill{animation:refill calc(var(--k)*170ms) ease-out calc(var(--k)*430ms) both,drain calc(var(--k)*9000ms) linear calc(var(--k)*650ms) forwards}
+@keyframes refill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes drain{from{transform:scaleX(1)}to{transform:scaleX(.55)}}
+.play .combo .hits{animation:bump calc(var(--k)*240ms) cubic-bezier(.2,1.6,.4,1) calc(var(--k)*300ms) both}
+@keyframes bump{from{transform:scale(1.4)}to{transform:none}}
+.play .hpb .fill{animation:hpDrop 1ms linear calc(var(--k)*1100ms) both}
+@keyframes hpDrop{from{transform:scaleX(.9)}to{transform:scaleX(.742)}}
+.play .hpb .trail{animation:trail calc(var(--k)*1100ms) cubic-bezier(.45,0,.2,1) calc(var(--k)*1100ms) both}
+@keyframes trail{0%,40%{transform:scaleX(.9)}100%{transform:scaleX(.742)}}
+.play .hpb .flash{animation:flash calc(var(--k)*200ms) linear calc(var(--k)*1100ms) forwards}
+@keyframes flash{from{opacity:.95}to{opacity:0}}
+.play .vit{animation:jolt calc(var(--k)*220ms) linear calc(var(--k)*1100ms) both}
+@keyframes jolt{0%{transform:none}20%{transform:translate(-7px,2px)}40%{transform:translate(6px,-2px)}60%{transform:translate(-3px,1px)}80%{transform:translate(2px,0)}100%{transform:none}}
+/* reduced motion: cross-fades only, trail fades instead of sliding, no jolt / flash / glint */
+.rm .react-slab .glint{animation:none;opacity:0}
+.rm.play .rank-letter.prev{animation:fadeOut calc(var(--k)*150ms) linear both}
+.rm.play .rank-letter .top,.rm.play .rank-letter .bot,.rm.play .rank-letter .cut,.rm.play .rank-letter .cut > i,.rm.play .rank-word .blade,.rm.play .combo .hits,.rm.play .vit,.rm.play .hpb .flash{animation:none}
+.rm.play .rank-letter.prev .top,.rm.play .rank-letter.prev .bot{transform:none}
+.rm.play .rank-letter.cur{animation:fadeIn calc(var(--k)*150ms) linear calc(var(--k)*120ms) both}
+.rm.play .rank-word .w{animation:fadeIn calc(var(--k)*150ms) linear calc(var(--k)*120ms) both}
+.rm.play .decay .fill{animation:drain calc(var(--k)*9000ms) linear both}
+.rm.play .hpb .trail{animation:trailFade calc(var(--k)*900ms) linear calc(var(--k)*1100ms) both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes fadeOut{from{opacity:1}to{opacity:0}}
+@keyframes trailFade{0%,45%{transform:scaleX(.9);opacity:1}99%{transform:scaleX(.9);opacity:0}100%{transform:scaleX(.742);opacity:0}}
+@media (prefers-reduced-motion: reduce){ .react-slab .glint{animation:none;opacity:0} }
+
+/* ======================= MENU COMPONENTS ======================= */
+/* focus ring: accent corner brackets outside the element (keyboard / gamepad) */
+.fr{position:relative}
+.fr::after{content:"";position:absolute;inset:-7px;pointer-events:none;opacity:0;
+  background:
+   linear-gradient(var(--acc) 0 0) 0 0/14px 2px,linear-gradient(var(--acc) 0 0) 0 0/2px 14px,
+   linear-gradient(var(--acc) 0 0) 100% 0/14px 2px,linear-gradient(var(--acc) 0 0) 100% 0/2px 14px,
+   linear-gradient(var(--acc) 0 0) 0 100%/14px 2px,linear-gradient(var(--acc) 0 0) 0 100%/2px 14px,
+   linear-gradient(var(--acc) 0 0) 100% 100%/14px 2px,linear-gradient(var(--acc) 0 0) 100% 100%/2px 14px;
+  background-repeat:no-repeat}
+.fr.is-focus::after,.fr:focus-visible::after{opacity:1}
+
+.btn{display:inline-grid;place-items:center;height:48px;min-width:180px;padding:0 28px;--c:10px;--frame:var(--white);--fill:var(--white);--tx:var(--deep);--sc:transparent;--sx:5px;--sy:5px;font:italic 800 18px/1 var(--disp);font-stretch:75%;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.btn .lbl{color:var(--tx);transition:transform .08s}
+.btn.sec{--frame:rgba(247,243,251,.72);--fill:var(--panel);--tx:var(--white)}
+.btn.dgr{--frame:var(--danger);--fill:var(--panel);--tx:var(--danger)}
+.btn.is-hover,.btn:not(.is-dis):hover{--sc:var(--acc)}
+.btn.is-hover .face,.btn.is-hover .lbl,.btn:not(.is-dis):hover .face,.btn:not(.is-dis):hover .lbl{transform:translate(-2px,-2px)}
+.btn.sec.is-hover,.btn.sec:not(.is-dis):hover{--fill:#2a1c3c}
+.btn.dgr.is-hover,.btn.dgr:not(.is-dis):hover{--fill:var(--danger);--tx:var(--ink)}
+.btn.is-focus,.btn:focus-visible{--frame:var(--white)}
+.btn.dgr.is-focus,.btn.dgr:focus-visible{--frame:var(--danger)}
+.btn.is-dis{--frame:rgba(247,243,251,.2);--fill:var(--hatch),linear-gradient(var(--panel),var(--panel));--tx:#8d819f;cursor:not-allowed}
+.btn.sm{height:38px;min-width:0;padding:0 18px;font-size:16px;--c:8px}
+
+.menu{position:relative;width:780px;--c:26px;--frame:var(--hair);--fill:var(--panel);--sx:9px;--sy:9px;--sc:rgba(0,0,0,.6);padding:32px 40px 32px 54px}
+.menu .edge{position:absolute !important;left:0;top:26px;bottom:0;width:7px;background:var(--acc)}
+.menu-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:16px}
+.eyebrow{font:italic 800 15px/1 var(--ui);letter-spacing:.26em;text-transform:uppercase;color:var(--steel)}
+.menu-title{position:relative;margin-top:6px;font:italic 900 70px/.88 var(--disp);font-stretch:62%;letter-spacing:.03em;text-transform:uppercase;padding-bottom:10px}
+.menu-title .slash{left:-8px;right:-40px;bottom:0;height:8px}
+.hint{display:flex;gap:9px;align-items:center;font:italic 700 15px/1 var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--steel)}
+.hint + .hint{margin-left:10px}
+.tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--hair-lo);padding-bottom:0}
+.tab{position:relative;padding:12px 16px 15px;font:italic 800 19px/1 var(--disp);font-stretch:75%;letter-spacing:.16em;text-transform:uppercase;color:var(--steel)}
+.tab.on{color:var(--white)}
+.tab.on .slash{left:10px;right:2px;bottom:-3px;height:7px}
+.tab.is-hover,.tab:hover{color:var(--white)}
+.tab.is-hover::before,.tab:not(.on):hover::before{content:"";position:absolute;left:14px;right:10px;bottom:-1px;height:1px;background:var(--white)}
+.tabs .kbd{margin:0 6px}
+.subhead{display:flex;align-items:center;gap:12px;margin:22px 0 4px;font:italic 800 15px/1 var(--ui);letter-spacing:.26em;text-transform:uppercase;color:var(--steel)}
+.subhead::after{content:"";flex:1;height:1px;background:var(--hair-lo)}
+.set-row{position:relative;display:grid;grid-template-columns:240px 1fr 76px;align-items:center;gap:20px;min-height:66px;padding:10px 14px 10px 16px;border-bottom:1px solid var(--hair-lo)}
+.set-row.is-focus{background:rgba(247,243,251,.05)}
+.set-row.is-focus::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;background:var(--acc);transform:skewX(-12deg)}
+.set-lbl b{display:block;font:italic 800 23px/1 var(--disp);font-stretch:75%;letter-spacing:.03em}
+.set-lbl small{display:block;margin-top:5px;font:400 15px/1.3 var(--ui);color:var(--steel)}
+.set-row output{font:italic 800 25px/1 var(--disp);font-stretch:75%;font-variant-numeric:tabular-nums;text-align:right}
+.help{margin-top:18px;padding:2px 0 2px 18px;border-left:2px solid var(--hair);max-width:62ch;font:400 18px/1.5 var(--ui);color:#e4dcee}
+.help b{font-weight:700;color:var(--white)}
+.menu-foot{display:flex;flex-wrap:wrap;gap:18px 18px;margin-top:26px;align-items:center}
+.menu-foot .hints{display:flex;gap:16px;margin-left:auto}
+.err-bar{position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;margin-top:20px;padding:14px 16px 14px 20px;--c:10px;--frame:var(--danger);--fill:var(--hatch-d),linear-gradient(#1f0b22,#1f0b22)}
+.err-bar .bang{display:grid;place-items:center;width:30px;height:30px;background:var(--danger);color:var(--ink);font:italic 900 22px/1 var(--disp);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.err-bar b{display:block;font:italic 800 21px/1.1 var(--disp);font-stretch:75%;letter-spacing:.04em;color:var(--white)}
+.err-bar p{margin-top:4px;font:400 16px/1.35 var(--ui);color:#eadfee}
+
+/* slider */
+.slider{position:relative;height:40px;--v:.5}
+.slider .s-trk{position:absolute;left:0;right:0;top:12px;height:7px;background:rgba(247,243,251,.13);box-shadow:inset 0 1px 0 var(--hair);clip-path:polygon(3px 0,100% 0,calc(100% - 3px) 100%,0 100%)}
+.slider .s-fill{position:absolute;left:0;right:0;top:12px;height:7px;background:var(--acc);transform-origin:left;transform:scaleX(var(--v));clip-path:polygon(3px 0,100% 0,calc(100% - 3px) 100%,0 100%)}
+.slider .s-ticks{position:absolute;left:0;right:0;top:23px;height:5px;background:repeating-linear-gradient(90deg,var(--hair) 0 1px,transparent 1px 25%);border-right:1px solid var(--hair)}
+.slider .s-lab{position:absolute;left:0;right:0;top:30px;display:flex;justify-content:space-between;font:italic 600 13px/1 var(--ui);letter-spacing:.06em;color:var(--steel)}
+.slider .s-thumb{position:absolute;top:3px;left:calc(var(--v) * 100%);width:10px;height:26px;margin-left:-5px;background:var(--white);transform:skewX(-18deg);box-shadow:3px 3px 0 var(--sh)}
+.slider.is-focus .s-thumb,.slider:focus-visible .s-thumb{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--acc),4px 4px 0 3px var(--sh)}
+.slider.is-dis{opacity:.45}
+/* toggle */
+.tgl{position:relative;width:60px;height:26px;flex:none}
+.tgl .t-trk{position:absolute;inset:0;background:rgba(247,243,251,.62);clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.tgl .t-trk::before{content:"";position:absolute;inset:1px;background:var(--panel);clip-path:polygon(7.6px 0,100% 0,calc(100% - 7.6px) 100%,0 100%)}
+.tgl .t-knob{position:absolute;top:5px;left:8px;width:22px;height:16px;background:var(--steel);clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);transition:transform .12s}
+.tgl.on .t-trk{background:var(--acc)}
+.tgl.on .t-trk::before{background:var(--acc)}
+.tgl.on .t-knob{background:var(--ink);transform:translateX(22px)}
+.tgl.is-dis{opacity:.4}
+.tgl-wrap{display:flex;align-items:center;gap:12px;font:italic 800 17px/1 var(--disp);font-stretch:80%;letter-spacing:.14em;text-transform:uppercase}
+/* segmented */
+.segd{display:inline-flex;gap:5px}
+.sg{height:40px;padding:0 20px 0 18px;--c:0px;display:inline-flex;align-items:center;gap:10px;font:italic 800 17px/1 var(--disp);font-stretch:78%;letter-spacing:.14em;text-transform:uppercase;--frame:var(--hair);--fill:var(--panel);--sx:0px;--sy:0px;--sc:transparent}
+.sg,.sg::before,.sg > .face{--clip:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);--clip-in:polygon(9.6px 0,100% 0,calc(100% - 9.6px) 100%,0 100%)}
+.sg .lbl{color:var(--steel)}
+.sg.on{--frame:var(--white);--fill:var(--white)}
+.sg.on .lbl{color:var(--deep)}
+.mini-blade{width:34px;height:6px;background:currentColor;clip-path:polygon(0 100%,10px 0,100% 0,100% 100%)}
+.mini-cells{display:flex;gap:2px}
+.mini-cells i{width:8px;height:7px;background:currentColor;clip-path:polygon(2px 0,100% 0,calc(100% - 2px) 100%,0 100%)}
+.sg .mini-blade,.sg .mini-cells{color:var(--steel)}
+.sg.on .mini-blade,.sg.on .mini-cells{color:var(--deep)}
+/* spawn list */
+.spawn{width:780px;--c:26px;--frame:var(--hair);--fill:var(--panel);--sx:9px;--sy:9px;--sc:rgba(0,0,0,.6);padding:28px 36px 28px 54px}
+.spawn .edge{position:absolute !important;left:0;top:26px;bottom:0;width:7px;background:var(--acc)}
+.sp-cols,.srow{display:grid;grid-template-columns:1fr 150px 130px;align-items:center;gap:18px}
+.sp-cols{padding:0 14px 8px 16px;border-bottom:1px solid var(--hair);font:italic 800 14px/1 var(--ui);letter-spacing:.24em;text-transform:uppercase;color:var(--steel);margin-top:14px}
+.srow{position:relative;min-height:62px;padding:8px 14px 8px 16px;border-bottom:1px solid var(--hair-lo)}
+.srow.is-focus{background:rgba(247,243,251,.05)}
+.srow.is-focus::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;background:var(--acc);transform:skewX(-12deg)}
+.s-enemy{display:flex;align-items:center;gap:14px}
+.s-enemy svg{width:28px;height:28px;flex:none;color:var(--white)}
+.s-enemy b{display:block;font:italic 800 22px/1 var(--disp);font-stretch:75%;letter-spacing:.04em}
+.s-enemy small{display:block;margin-top:4px;font:400 15px/1.2 var(--ui);color:var(--steel)}
+.stepper{display:flex;align-items:center;gap:6px}
+.st-b{width:34px;height:30px;--c:0px;--frame:rgba(247,243,251,.62);--fill:var(--panel);--sx:0px;--sy:0px;--sc:transparent;display:grid;place-items:center;font:italic 800 20px/1 var(--disp)}
+.st-b,.st-b::before,.st-b > .face{--clip:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);--clip-in:polygon(6.6px 0,100% 0,calc(100% - 6.6px) 100%,0 100%)}
+.st-b.is-dis{--frame:rgba(247,243,251,.18);color:#6f6582}
+.stepper output{width:42px;text-align:center;font:italic 800 25px/1 var(--disp);font-stretch:75%;font-variant-numeric:tabular-nums}
+.na{font:italic 700 15px/1 var(--ui);letter-spacing:.1em;color:var(--steel);text-transform:uppercase}
+
+/* ======================= PAGE CHROME ======================= */
+.page{width:1640px;margin:0 auto;padding:40px 0 90px}
+.top{display:grid;grid-template-columns:1fr 600px;gap:40px;align-items:end;padding-bottom:30px;border-bottom:1px solid var(--hair-lo)}
+.top .eyebrow{margin-bottom:12px}
+.top h1{position:relative;display:inline-block;font:italic 900 132px/.82 var(--disp);font-stretch:62%;letter-spacing:.02em;text-transform:uppercase;padding:0 30px 16px 0}
+.top h1 .slash{left:-10px;right:-60px;bottom:4px;height:12px}
+.top .lede{margin-top:18px;max-width:760px;font:400 20px/1.5 var(--ui);color:#e4dcee}
+.facts{list-style:none;display:grid;gap:12px}
+.facts li{display:grid;grid-template-columns:108px 1fr;gap:14px;padding-bottom:12px;border-bottom:1px solid var(--hair-lo);font:400 16px/1.45 var(--ui);color:#e4dcee}
+.facts li b{font:italic 800 14px/1.6 var(--ui);letter-spacing:.22em;text-transform:uppercase;color:var(--steel)}
+code{font:italic 700 .95em/1 var(--disp);font-stretch:80%;letter-spacing:.03em;color:var(--white)}
+.pl{display:flex;align-items:center;gap:16px;margin:64px 0 16px;font:italic 800 28px/1 var(--disp);font-stretch:70%;letter-spacing:.06em;text-transform:uppercase}
+.pl .id{display:grid;place-items:center;height:32px;padding:0 13px;background:var(--white);color:var(--ink);font-size:21px;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.pl em{font:italic 600 15px/1 var(--ui);letter-spacing:.14em;color:var(--steel);font-style:italic}
+.pl .ctl{margin-left:auto}
+.cap{display:flex;align-items:center;gap:10px;margin:0 0 8px;font:italic 800 15px/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--steel)}
+.cap b{color:var(--white)}
+.note{margin-top:14px;max-width:1180px;font:400 16px/1.5 var(--ui);color:var(--steel)}
+.note b{color:var(--white);font-weight:700}
+.row{display:flex;gap:24px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px}
+.sheet{position:relative;padding:40px;background:linear-gradient(rgba(13,11,17,.88),rgba(13,11,17,.88)),url(bg/lock.jpg) center/cover}
+.sheet-grid{display:grid;grid-template-columns:780px minmax(0,1fr);gap:40px;align-items:start}
+.blk{margin-bottom:34px}
+.blk > h3{display:flex;align-items:center;gap:12px;margin-bottom:14px;font:italic 800 15px/1 var(--ui);letter-spacing:.26em;text-transform:uppercase;color:var(--steel)}
+.blk > h3::after{content:"";flex:1;height:1px;background:var(--hair-lo)}
+.states{display:grid;grid-template-columns:92px repeat(4,minmax(0,1fr));gap:14px 16px;align-items:center}
+.states .hd{font:italic 700 14px/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--steel);text-align:center}
+.states .rl{font:italic 800 15px/1 var(--ui);letter-spacing:.18em;text-transform:uppercase;color:var(--white)}
+.stbox{display:grid;place-items:center;height:84px;border:1px solid var(--hair-lo);background:rgba(21,10,36,.7)}
+.stbox .btn{min-width:0;padding:0 18px}
+.ctlgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ctlbox{position:relative;padding:16px 18px 18px;border:1px solid var(--hair-lo);background:rgba(21,10,36,.7)}
+.ctlbox .cap{margin-bottom:14px}
+.chips{display:flex;flex-wrap:wrap;gap:22px 26px;align-items:flex-end}
+.chip{display:flex;flex-direction:column;align-items:center;gap:8px;font:italic 700 13px/1 var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--steel)}
+.spec{display:grid;grid-template-columns:230px 1fr;border-top:1px solid var(--hair-lo)}
+.spec > div{padding:16px 0;border-bottom:1px solid var(--hair-lo)}
+.spec .meta{font:400 14px/1.45 var(--ui);color:var(--steel);padding-right:20px}
+.spec .meta b{display:block;font:italic 800 15px/1.2 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--white)}
+.t-rank{font:italic 900 236px/.8 var(--disp);font-stretch:62%}
+.t-disp{font:italic 900 70px/.9 var(--disp);font-stretch:62%;letter-spacing:.03em;text-transform:uppercase}
+.t-title{font:italic 800 40px/1 var(--disp);font-stretch:70%;letter-spacing:.06em;text-transform:uppercase}
+.t-head{font:italic 800 25px/1.1 var(--disp);font-stretch:75%;letter-spacing:.03em}
+.t-num{font:italic 800 46px/1 var(--disp);font-stretch:68%;font-variant-numeric:tabular-nums}
+.t-label{font:italic 800 17px/1 var(--disp);font-stretch:75%;letter-spacing:.2em;text-transform:uppercase}
+.t-body{font:400 18px/1.5 var(--ui);max-width:62ch;color:#ece5f3}
+.t-cap{font:italic 600 15px/1.35 var(--ui);color:var(--steel)}
+.sw-real{position:relative;height:210px;background:url(bg/lock.jpg) 50% 12%/1600px auto;display:flex;align-items:center;gap:26px;padding:0 30px;overflow:hidden}
+.sw-real.dark{background-image:url(bg/eclipse.jpg);background-position:50% 30%}
+.sw-real .sw{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.sw-real .sw i{display:block;width:90px;height:44px;background:var(--x);clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);filter:drop-shadow(3px 3px 0 var(--sh))}
+.sw-real .sw b{font:italic 900 40px/.9 var(--disp);font-stretch:66%;color:var(--x);text-shadow:var(--ts-m)}
+.sw-real .sw small{font:italic 800 14px/1 var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--white);text-shadow:var(--ts-s)}
+.sw-panel{display:grid;grid-template-columns:repeat(7,1fr);gap:0;border:1px solid var(--hair-lo);background:var(--panel)}
+.sw-panel .sw{padding:14px 16px 16px;border-right:1px solid var(--hair-lo)}
+.sw-panel .sw:nth-child(7n){border-right:0}
+.sw-panel .sw:nth-child(n+8){border-top:1px solid var(--hair-lo)}
+.sw-panel i{display:block;height:34px;background:var(--x);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);margin-bottom:10px}
+.sw-panel b{display:block;font:italic 800 17px/1.1 var(--disp);font-stretch:78%;letter-spacing:.06em;text-transform:uppercase}
+.sw-panel code{font:600 14px/1.4 var(--ui);color:var(--steel);letter-spacing:.04em}
+.sw-panel small{display:block;font:400 14px/1.35 var(--ui);color:var(--steel)}
+.sw-panel .cr{display:block;margin-top:6px;font:italic 800 15px/1 var(--disp);font-stretch:80%;color:var(--white)}
+.scales{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:40px}
+.sp-row{display:flex;align-items:flex-end;gap:18px}
+.sp-row div{display:flex;flex-direction:column;align-items:center;gap:8px;font:italic 700 13px/1 var(--ui);color:var(--steel)}
+.sp-row i{display:block;background:var(--acc);height:28px}
+.cut-row,.sh-row{display:flex;gap:22px;align-items:flex-end}
+.cut-row div,.sh-row div{display:flex;flex-direction:column;align-items:center;gap:10px;font:italic 700 13px/1.2 var(--ui);color:var(--steel);text-align:center}
+.cut-row .cx{width:74px;height:56px;--fill:#2a1c3c;--frame:var(--hair);--sx:0px;--sy:0px;--sc:transparent}
+.sh-row i{display:block;width:74px;height:48px;background:var(--white)}
+.accs{display:grid;grid-template-columns:repeat(4,280px);gap:34px}
+.acc-meta{margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center}
+.acc-meta .big{grid-row:1/4;width:74px;height:74px;display:grid;place-items:center;background:var(--acc);color:var(--ink);font:italic 900 34px/1 var(--disp);font-stretch:66%;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.acc-meta span{font:400 14px/1.2 var(--ui);color:var(--steel)}
+.acc-meta span b{font:italic 800 15px/1 var(--disp);font-stretch:80%;color:var(--white)}
+.mo-ctl{display:flex;align-items:center;gap:28px;margin-bottom:20px}
+.mo-ctl .tgl-wrap{cursor:pointer;font-size:16px}
+.mo-ctl .stat{font:400 15px/1.4 var(--ui);color:var(--steel)}
+.mo-cols{display:grid;grid-template-columns:600px 600px;gap:48px}
+.mo-cols .col{gap:10px}
+.foot{margin-top:70px;padding-top:24px;border-top:1px solid var(--hair-lo);display:grid;grid-template-columns:repeat(3,1fr);gap:40px;font:400 15px/1.5 var(--ui);color:var(--steel)}
+.foot b{display:block;margin-bottom:6px;font:italic 800 14px/1.2 var(--ui);letter-spacing:.22em;text-transform:uppercase;color:var(--white)}
+</style>
+</head>
+<body data-area="plaza">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="g-fire" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 1.5 15.6 8.6H13.5L18.8 14.6 12 22.5 5.2 14.6 10.5 8.6H8.4ZM12 13.2 13.9 16.3 12 19.4 10.1 16.3Z"/></symbol>
+  <symbol id="g-ice" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1 13.9 10.1 23 12 13.9 13.9 12 23 10.1 13.9 1 12 10.1 10.1Z"/></symbol>
+  <symbol id="g-thunder" viewBox="0 0 24 24"><path fill="currentColor" d="M14.8 1 4.8 13.6H11L8.6 23 19.2 9.6H13Z"/></symbol>
+  <symbol id="g-heal" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5 2H15L14 9H21L20 14.5H13L12 22H6.5L7.5 14.5H1.5L2.5 9H8.5Z"/></symbol>
+  <symbol id="g-blade" viewBox="0 0 24 24"><path fill="currentColor" d="M20 2.2 21.8 4 9.2 16.6 7.4 14.8ZM4.6 12.4 6 11 13 18 11.6 19.4ZM7.2 16.1 8 16.9 3.4 21.5 2.5 20.6Z"/></symbol>
+  <symbol id="g-fist" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M6 8.5 9 4.5H19L22 8.5V15.5L18 20H9L6 16.5ZM9.5 8H18.5V10H9.5ZM2 10H4.5V16H2Z"/></symbol>
+  <symbol id="g-imp" viewBox="0 0 24 24"><path fill="currentColor" d="M4 3 9 8H15L20 3 18.5 11 21 21H14.5L12 16 9.5 21H3L5.5 11Z"/></symbol>
+  <symbol id="g-wisp" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2 17 9 12 16 7 9ZM12 6 14.1 9 12 12 9.9 9ZM5 18H19L17.5 21H6.5Z"/></symbol>
+  <symbol id="g-brute" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 1.5 21 5V13L12 22.5 3 13V5ZM12 5.5 7 7.5V12.5L12 18Z"/></symbol>
+  <symbol id="g-gunner" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M11 1H13V7H11ZM11 17H13V23H11ZM1 11H7V13H1ZM17 11H23V13H17ZM12 8.5 15.5 12 12 15.5 8.5 12Z"/></symbol>
+  <symbol id="g-dummy" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5 1.5H14.5V6.5H9.5ZM7 8H17L16 15H13V22H11V15H8ZM3 9.5H7V11.5H3ZM17 9.5H21V11.5H17Z"/></symbol>
+</svg>
+
+<!-- ===================== HUD TEMPLATE (cloned into every pane) ===================== -->
+<template id="tpl-screen">
+<div class="screen" data-area="plaza" data-hp="stack" data-lock="dummy">
+ <div class="hud">
+  <section class="ro" aria-label="Sandbox readout">
+    <header class="ro-head"><b>Readout</b><span class="ro-tag">Sandbox</span><span class="kbd sm"><span>F1</span></span></header>
+    <dl class="ro-list">
+      <div><dt>Hits</dt><dd data-k="ro-hits">27</dd></div>
+      <div><dt>Combo dmg</dt><dd data-k="ro-combo">3,412</dd></div>
+      <div><dt>Last hit</dt><dd data-k="ro-last">186</dd></div>
+      <div><dt>DPS</dt><dd data-k="ro-dps">412.6</dd></div>
+      <div><dt>Style pts</dt><dd data-k="ro-pts">+8,450</dd></div>
+      <div class="mv"><dt>Last move</dt><dd data-k="ro-move">Sunset Cleave</dd></div>
+    </dl>
+  </section>
+
+  <section class="lock" aria-label="Lock-on target">
+    <div class="lock-on">
+      <div class="lock-row"><i class="lock-mark"></i><b class="lock-name" data-k="lock-name">Training Dummy</b><span class="lock-pct"><span data-k="lock-pct">68</span>%</span></div>
+      <div class="bar lock-bar" style="--v:.68;--t:.79"><div class="trk"><i class="trail"></i><i class="fill"></i></div></div>
+    </div>
+    <div class="lock-none"><i class="lock-mark"></i><b>No target</b><span class="kbd sm"><span>RMB</span></span><small>to lock</small></div>
+  </section>
+
+  <section class="rank" data-rank="A" aria-label="Style rank">
+    <div class="rank-top">
+      <div class="rank-side">
+        <div class="rank-word"><span class="w" data-k="word">Aurora</span><i class="blade"></i></div>
+        <div class="bar decay" style="--v:.72"><div class="trk"><i class="fill"></i></div></div>
+      </div>
+      <div class="rank-letter prev" aria-hidden="true"><span class="sz">B</span><span class="h top">B</span><span class="h bot">B</span><i class="cut"><i></i></i></div>
+      <div class="rank-letter cur"><span class="sz" data-k="L">A</span><span class="h top" data-k="L" aria-hidden="true">A</span><span class="h bot" data-k="L" aria-hidden="true">A</span><i class="cut"><i></i></i></div>
+    </div>
+    <div class="combo"><b class="hits" data-k="hits">27</b><span class="u">Hits</span></div>
+    <div class="combo2"><b data-k="cdmg">3,412</b><span class="u">Combo dmg</span></div>
+  </section>
+
+  <section class="vit" aria-label="Health, magic, surge">
+    <div class="surge"><span class="lbl">Surge</span><span class="segs"><i></i><i></i><i></i><i></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></div>
+    <div class="vrow">
+      <div class="hp-stack">
+        <div class="bar hpb" style="--v:.742;--t:.86"><div class="trk"><i class="trail"></i><i class="fill"></i><i class="flash"></i></div></div>
+        <div class="cells"></div>
+        <i class="ticks"></i>
+      </div>
+      <i class="hilt"></i>
+      <div class="vnum"><b data-k="hp">742</b><span><small>HP</small><small>/1000</small></span></div>
+    </div>
+    <div class="vrow">
+      <div class="bar mpb" style="--v:.38"><div class="trk"><i class="fill"></i></div></div>
+      <i class="hilt sm"></i>
+      <div class="vnum sm"><b data-k="mp">38</b><span><small>MP</small><small>/100</small></span></div>
+    </div>
+  </section>
+
+  <section class="cmd" aria-label="Commands">
+    <div class="react">
+      <span class="kbd xl"><span>E</span></span>
+      <div class="react-slab"><span class="rface"><i class="glint"></i></span><b>Counter</b></div>
+      <i class="slash tail"><i></i></i>
+      <i class="timer"></i>
+    </div>
+    <div class="deck magic">
+      <header class="deck-head"><span class="kbd"><span>Shift</span></span><b>Magic</b><i class="rule"></i><span class="deck-mp"><b data-k="mp2">38</b> MP</span></header>
+      <div class="cards">
+        <div class="card cx" data-slot="1"><span class="face"></span><div class="body"><span class="kbd"><span>1</span></span><svg class="gl"><use href="#g-fire"/></svg><i class="tag">No MP</i><b class="nm" data-k="c1">Fire</b><em class="cost" data-k="c1c">8 MP</em></div></div>
+        <div class="card cx" data-slot="2"><span class="face"></span><div class="body"><span class="kbd"><span>2</span></span><svg class="gl"><use href="#g-ice"/></svg><i class="tag">No MP</i><b class="nm" data-k="c2">Ice</b><em class="cost" data-k="c2c">12 MP</em></div></div>
+        <div class="card cx off" data-slot="3"><span class="face"></span><div class="body"><span class="kbd dim"><span>3</span></span><svg class="gl"><use href="#g-thunder"/></svg><i class="tag">No MP</i><b class="nm" data-k="c3">Thunder</b><em class="cost" data-k="c3c">45 MP</em></div></div>
+        <div class="card cx" data-slot="4"><span class="face"></span><div class="body"><span class="kbd"><span>4</span></span><svg class="gl"><use href="#g-heal"/></svg><i class="tag">No MP</i><b class="nm" data-k="c4">Heal</b><em class="cost" data-k="c4c">30 MP</em></div></div>
+      </div>
+    </div>
+    <div class="deck items">
+      <header class="deck-head"><span class="kbd"><span>Tab</span></span><b>Items</b><i class="rule"></i><span class="deck-n">3 ready</span><i class="chev"></i></header>
+    </div>
+    <div class="wpn">
+      <span class="kbd"><span>Q</span></span>
+      <div class="w-cur"><svg><use href="#g-blade"/></svg><b>Blade</b><i class="slash"><i></i></i></div>
+      <i class="w-sep"></i>
+      <div class="w-next"><svg><use href="#g-fist"/></svg><span><small>Next</small><b>Gauntlets</b></span></div>
+      <span class="kbd"><span>R</span></span>
+    </div>
+  </section>
+ </div>
+</div>
+</template>
+
+<main class="page">
+
+<!-- ===================== HEADER ===================== -->
+<header class="top">
+  <div>
+    <div class="eyebrow">HackNSlash · HUD &amp; menus · design direction B</div>
+    <h1>Razor Dusk<i class="slash"><i></i></i></h1>
+    <p class="lede">A white, razor-thin HUD in which colour only means something: the area accent marks what is active, selected or yours, cyan is magic, magenta is surge, red is danger. Hairlines, cut corners and hard offset shadows stand in for panels. The style rank is huge, and each new rank letter is cut in two by an accent slash while its word wipes in behind a blade.</p>
+  </div>
+  <ul class="facts">
+    <li><b>Palette</b><span>White <code>#f7f3fb</code> and steel <code>#b4a8c6</code> on deep violet <code>#1c0d30</code>. Area accent (Plaza <code>#ff8a3d</code>, Neon <code>#ff3d9a</code>, Golden <code>#ffb347</code>, Eclipse <code>#ff2a4a</code>) marks state only. Cyan <code>#4de8ff</code> for MP, magenta <code>#ff3d9a</code> for surge, danger <code>#ff5566</code> plus hatching.</span></li>
+    <li><b>Type</b><span><b style="all:unset;color:var(--white)">Archivo</b> (variable, italic, 62% width, 700–900) for display, the rank and all numbers, with tabular figures. <b style="all:unset;color:var(--white)">Sofia Sans Condensed</b> for labels (italic, uppercase) and help text (upright). Both are OFL and can be self-hosted as woff2.</span></li>
+    <li><b>Signature</b><span>The rank letter is cut along a 10° line. Its accent slash runs out past the letter above the word. On rank-up the old letter splits along that cut, the new one slams in, and its word appears behind a white blade.</span></li>
+    <li><b>vs A</b><span>A has chunky skewed bars, rounded white key chips, a chromatic word and gradient strips. B uses thin tapered blades, cut chips, no gradients and no rounding. Its only filled slab is the reaction prompt.</span></li>
+  </ul>
+</header>
+
+<!-- ===================== B1 ===================== -->
+<h2 class="pl"><span class="id">B1</span>Combat HUD / Plaza<em id="b1-size">1600 × 900 · accent #ff8a3d</em>
+  <span class="ctl segd" role="radiogroup" aria-label="Preview size">
+    <button class="sg cx on" role="radio" aria-checked="true" data-size="1"><span class="face"></span><span class="lbl">1600 × 900</span></button>
+    <button class="sg cx" role="radio" aria-checked="false" data-size=".8"><span class="face"></span><span class="lbl">1280 × 720</span></button>
+  </span>
+</h2>
+<div class="mount" id="b1" data-o='{"bg":"lock"}' data-v='{"scale":1}'></div>
+<p class="note"><b>Edges only:</b> the readout sits top-left, the lock plate top-centre above the skyline, the rank top-right, health bottom-right and commands bottom-left, so the hero and the locked dummy in the middle stay clear. <b>Accent = state:</b> your HP, the lock mark, the active weapon, the rank slash and the reaction prompt. Everything structural is white. <b>No panels over the sky:</b> text gets a 1–3 px ink outline plus a hard offset shadow, so it keeps its edge on any backdrop. The readout and the deck cards are the only slabs, because they are tools you read, not the scene.</p>
+
+<!-- ===================== B2 ===================== -->
+<h2 class="pl"><span class="id">B2</span>Brightest and darkest areas<em>800 × 450 previews + 1:1 detail crops</em></h2>
+<div class="row">
+  <div class="col">
+    <div class="cap"><b>B2a</b> Golden Hour · accent #ffb347</div>
+    <div class="mount" data-o='{"bg":"golden"}' data-v='{"scale":0.5}'></div>
+    <div class="cap"><b>1:1</b> rank over the brightest sky</div>
+    <div class="mount" data-o='{"bg":"golden"}' data-v='{"x":1040,"y":0,"w":560,"h":350}'></div>
+    <div class="cap"><b>1:1</b> health stack</div>
+    <div class="mount" data-o='{"bg":"golden"}' data-v='{"x":980,"y":730,"w":620,"h":170}'></div>
+  </div>
+  <div class="col">
+    <div class="cap"><b>B2b</b> Eclipse · accent #ff2a4a</div>
+    <div class="mount" data-o='{"bg":"eclipse"}' data-v='{"scale":0.5}'></div>
+    <div class="cap"><b>1:1</b> rank over the darkest sky</div>
+    <div class="mount" data-o='{"bg":"eclipse"}' data-v='{"x":1040,"y":0,"w":560,"h":350}'></div>
+    <div class="cap"><b>1:1</b> health stack</div>
+    <div class="mount" data-o='{"bg":"eclipse"}' data-v='{"x":980,"y":730,"w":620,"h":170}'></div>
+  </div>
+</div>
+<p class="note"><b>Legibility without panels:</b> every glyph carries an ink outline plus an offset shadow, so text keeps well over 4.5:1 against its own edge on the peach Golden sky and on the black-red Eclipse walls. In Eclipse the accent and danger reds sit close together. The enemy bar still reads as danger because it has its own place (top centre) and a pinker red, and danger states always add hatching.</p>
+
+<!-- ===================== B3 ===================== -->
+<h2 class="pl"><span class="id">B3</span>Cells health variant / Neon Dusk<em>800 × 450 + 1:1 crop · accent #ff3d9a</em></h2>
+<div class="row">
+  <div class="mount" data-o='{"bg":"neon","hp":"cells"}' data-v='{"scale":0.5}'></div>
+  <div class="col">
+    <div class="cap"><b>1:1</b> ten 100-HP shards · 742 / 1000 after an 860 → 742 hit</div>
+    <div class="mount" data-o='{"bg":"neon","hp":"cells"}' data-v='{"x":980,"y":700,"w":620,"h":200}'></div>
+    <p class="note" style="max-width:620px">Cells use the same blade language, split into ten slanted shards that drain from the tip (left) toward the hilt. A partly drained shard keeps its remainder on the hilt side. The white trail spans across shard gaps, so one big hit still reads as one hit. In Neon the accent and surge are both magenta; the surge keeps its own row, its segment shape and its label.</p>
+  </div>
+</div>
+
+<!-- ===================== B4 ===================== -->
+<h2 class="pl"><span class="id">B4</span>Area accents<em>right-hand HUD strip at 50% over each area</em></h2>
+<div class="accs" id="accs"></div>
+<p class="note">Only the accent changes per area: HP fill, rank slash, decay bar, lock mark, active weapon, focus brackets and the reaction slab. <b>Text on the accent is always ink</b> <code>#0d0b11</code> (contrast shown per swatch). White text never sits on the accent.</p>
+
+<!-- ===================== B5 ===================== -->
+<h2 class="pl"><span class="id">B5</span>Component sheet<em>pause / settings, states, spawn menu, glyphs, type, colour, scales</em></h2>
+<section class="sheet" data-area="plaza">
+  <div class="sheet-grid">
+    <div class="col" style="gap:44px">
+      <!-- settings panel -->
+      <div class="menu cx">
+        <span class="face"></span><i class="edge"></i>
+        <div class="menu-head">
+          <div><div class="eyebrow">Paused</div><div class="menu-title">Settings<i class="slash"><i></i></i></div></div>
+          <div style="display:flex"><span class="hint"><span class="kbd"><span>Esc</span></span>Resume</span><span class="hint"><span class="kbd pad"><span>B</span></span>Back</span></div>
+        </div>
+        <nav class="tabs" role="tablist">
+          <span class="kbd bump"><span>LB</span></span>
+          <button class="tab on" role="tab" aria-selected="true">Controls<i class="slash"><i></i></i></button>
+          <button class="tab is-hover" role="tab">Video</button>
+          <button class="tab" role="tab">Audio</button>
+          <button class="tab" role="tab">HUD</button>
+          <span class="kbd bump"><span>RB</span></span>
+        </nav>
+        <div class="subhead">Camera</div>
+        <div class="set-row">
+          <div class="set-lbl"><b>Invert Y</b><small>Flip vertical camera look.</small></div>
+          <div class="tgl-wrap"><div class="tgl fr" role="switch" aria-checked="false" tabindex="0"><i class="t-trk"></i><i class="t-knob"></i></div><span>Off</span></div>
+          <output></output>
+        </div>
+        <div class="set-row fr is-focus">
+          <div class="set-lbl"><b>Screen shake</b><small>Camera kick when hits land.</small></div>
+          <div class="slider is-focus" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-valuenow="150" aria-label="Screen shake" style="--v:.75"><i class="s-trk"></i><i class="s-fill"></i><i class="s-ticks"></i><i class="s-thumb"></i><span class="s-lab"><span>0</span><span>50</span><span>100</span><span>150 · default</span><span>200</span></span></div>
+          <output>150%</output>
+        </div>
+        <div class="set-row">
+          <div class="set-lbl"><b>Hit sparks</b><small>Particle density per hit.</small></div>
+          <div class="slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-valuenow="100" aria-label="Hit sparks" style="--v:.5"><i class="s-trk"></i><i class="s-fill"></i><i class="s-ticks"></i><i class="s-thumb"></i><span class="s-lab"><span>0</span><span>50</span><span>100 · default</span><span>150</span><span>200</span></span></div>
+          <output>100%</output>
+        </div>
+        <p class="help"><b>Screen shake</b> sets how hard the camera kicks when a hit lands. 150% is the default; 0% turns it off. Lower it if fast strings make the target hard to track.</p>
+        <div class="menu-foot">
+          <button class="btn cx"><span class="face"></span><span class="lbl">Resume</span></button>
+          <button class="btn cx sec"><span class="face"></span><span class="lbl">Restore defaults</span></button>
+          <button class="btn cx dgr"><span class="face"></span><span class="lbl">Quit to title</span></button>
+        </div>
+      </div>
+
+      <!-- spawn menu -->
+      <div class="spawn cx">
+        <span class="face"></span><i class="edge"></i>
+        <div class="menu-head" style="margin-bottom:4px">
+          <div><div class="eyebrow">Sandbox · arena 1</div><div class="menu-title" style="font-size:54px">Spawn<i class="slash"><i></i></i></div></div>
+          <div style="display:flex"><span class="hint"><span class="kbd pad"><span>X</span></span>Spawn</span><span class="hint"><span class="kbd pad"><span>Y</span></span>Reset</span></div>
+        </div>
+        <div class="sp-cols"><span>Enemy</span><span>Count</span><span>AI</span></div>
+        <div class="srow"><div class="s-enemy"><svg><use href="#g-imp"/></svg><div><b>Imp swarm</b><small>Fast melee, surrounds you</small></div></div>
+          <div class="stepper"><button class="st-b cx" aria-label="Fewer"><span class="face"></span><span>−</span></button><output>4</output><button class="st-b cx" aria-label="More"><span class="face"></span><span>+</span></button></div>
+          <div class="tgl-wrap"><div class="tgl on" role="switch" aria-checked="true"><i class="t-trk"></i><i class="t-knob"></i></div><span>On</span></div></div>
+        <div class="srow fr is-focus"><div class="s-enemy"><svg><use href="#g-wisp"/></svg><div><b>Wisp flyer</b><small>Airborne caster, slow orbs</small></div></div>
+          <div class="stepper"><button class="st-b cx"><span class="face"></span><span>−</span></button><output>2</output><button class="st-b cx"><span class="face"></span><span>+</span></button></div>
+          <div class="tgl-wrap"><div class="tgl on"><i class="t-trk"></i><i class="t-knob"></i></div><span>On</span></div></div>
+        <div class="srow"><div class="s-enemy"><svg><use href="#g-brute"/></svg><div><b>Shield brute</b><small>Blocks frontal hits</small></div></div>
+          <div class="stepper"><button class="st-b cx"><span class="face"></span><span>−</span></button><output>1</output><button class="st-b cx"><span class="face"></span><span>+</span></button></div>
+          <div class="tgl-wrap"><div class="tgl"><i class="t-trk"></i><i class="t-knob"></i></div><span>Off</span></div></div>
+        <div class="srow"><div class="s-enemy"><svg><use href="#g-gunner"/></svg><div><b>Gunner</b><small>Ranged pressure</small></div></div>
+          <div class="stepper"><button class="st-b cx is-dis" aria-disabled="true"><span class="face"></span><span>−</span></button><output>0</output><button class="st-b cx"><span class="face"></span><span>+</span></button></div>
+          <div class="tgl-wrap"><div class="tgl on"><i class="t-trk"></i><i class="t-knob"></i></div><span>On</span></div></div>
+        <div class="srow"><div class="s-enemy"><svg><use href="#g-dummy"/></svg><div><b>Training dummy</b><small>Reacts, never attacks</small></div></div>
+          <div class="stepper"><button class="st-b cx"><span class="face"></span><span>−</span></button><output>3</output><button class="st-b cx"><span class="face"></span><span>+</span></button></div>
+          <div class="tgl-wrap"><div class="tgl is-dis"><i class="t-trk"></i><i class="t-knob"></i></div><span class="na">No AI</span></div></div>
+        <div class="menu-foot">
+          <button class="btn cx"><span class="face"></span><span class="lbl">Spawn</span></button>
+          <button class="btn cx sec"><span class="face"></span><span class="lbl">Reset arena</span></button>
+          <button class="btn cx dgr"><span class="face"></span><span class="lbl">Clear all</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="blk">
+        <h3>Buttons · states</h3>
+        <div class="states">
+          <span></span><span class="hd">Default</span><span class="hd">Hover</span><span class="hd">Focus (pad / keys)</span><span class="hd">Disabled</span>
+          <span class="rl">Primary</span>
+          <div class="stbox"><button class="btn cx"><span class="face"></span><span class="lbl">Resume</span></button></div>
+          <div class="stbox"><button class="btn cx is-hover"><span class="face"></span><span class="lbl">Resume</span></button></div>
+          <div class="stbox"><button class="btn cx fr is-focus"><span class="face"></span><span class="lbl">Resume</span></button></div>
+          <div class="stbox"><button class="btn cx is-dis" aria-disabled="true"><span class="face"></span><span class="lbl">Resume</span></button></div>
+          <span class="rl">Secondary</span>
+          <div class="stbox"><button class="btn cx sec"><span class="face"></span><span class="lbl">Defaults</span></button></div>
+          <div class="stbox"><button class="btn cx sec is-hover"><span class="face"></span><span class="lbl">Defaults</span></button></div>
+          <div class="stbox"><button class="btn cx sec fr is-focus"><span class="face"></span><span class="lbl">Defaults</span></button></div>
+          <div class="stbox"><button class="btn cx sec is-dis" aria-disabled="true"><span class="face"></span><span class="lbl">Defaults</span></button></div>
+          <span class="rl">Danger</span>
+          <div class="stbox"><button class="btn cx dgr"><span class="face"></span><span class="lbl">Quit</span></button></div>
+          <div class="stbox"><button class="btn cx dgr is-hover"><span class="face"></span><span class="lbl">Quit</span></button></div>
+          <div class="stbox"><button class="btn cx dgr fr is-focus"><span class="face"></span><span class="lbl">Quit</span></button></div>
+          <div class="stbox"><button class="btn cx dgr is-dis" aria-disabled="true"><span class="face"></span><span class="lbl">Quit</span></button></div>
+        </div>
+        <p class="note" style="font-size:15px">Hover lifts the face 2 px over an accent hard shadow. Focus draws accent corner brackets outside the shape, so it shows even while the mouse hovers something else. Disabled drops to a hatch fill.</p>
+      </div>
+
+      <div class="blk">
+        <h3>Controls</h3>
+        <div class="ctlgrid">
+          <div class="ctlbox"><div class="cap">Slider · <b>Screen shake 150%</b></div>
+            <div style="display:grid;grid-template-columns:1fr 70px;gap:16px;align-items:center"><div class="slider" style="--v:.75"><i class="s-trk"></i><i class="s-fill"></i><i class="s-ticks"></i><i class="s-thumb"></i><span class="s-lab"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span></span></div><output class="t-head num" style="text-align:right">150%</output></div></div>
+          <div class="ctlbox"><div class="cap">Slider · focus</div>
+            <div style="display:grid;grid-template-columns:1fr 70px;gap:16px;align-items:center"><div class="slider fr is-focus" style="--v:.75"><i class="s-trk"></i><i class="s-fill"></i><i class="s-ticks"></i><i class="s-thumb"></i><span class="s-lab"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span></span></div><output class="t-head num" style="text-align:right">150%</output></div></div>
+          <div class="ctlbox"><div class="cap">Toggle · <b>Invert Y</b></div>
+            <div style="display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center">
+              <div class="tgl-wrap"><div class="tgl"><i class="t-trk"></i><i class="t-knob"></i></div><span>Off</span></div>
+              <div class="tgl-wrap"><div class="tgl on"><i class="t-trk"></i><i class="t-knob"></i></div><span>On</span></div>
+              <div class="tgl-wrap"><div class="tgl fr is-focus"><i class="t-trk"></i><i class="t-knob"></i></div><span style="color:var(--steel)">Focus</span></div>
+              <div class="tgl-wrap"><div class="tgl is-dis"><i class="t-trk"></i><i class="t-knob"></i></div><span style="color:var(--dim)">Off</span></div>
+            </div></div>
+          <div class="ctlbox"><div class="cap">Segmented · <b>Health</b></div>
+            <div style="display:flex;gap:26px;align-items:center;flex-wrap:wrap">
+              <span class="segd" role="radiogroup" aria-label="Health"><button class="sg cx on" role="radio" aria-checked="true"><span class="face"></span><i class="mini-blade"></i><span class="lbl">Stack</span></button><button class="sg cx" role="radio" aria-checked="false"><span class="face"></span><span class="mini-cells"><i></i><i></i><i></i><i></i></span><span class="lbl">Cells</span></button></span>
+              <span class="segd fr is-focus"><button class="sg cx on"><span class="face"></span><i class="mini-blade"></i><span class="lbl">Stack</span></button><button class="sg cx"><span class="face"></span><span class="mini-cells"><i></i><i></i><i></i><i></i></span><span class="lbl">Cells</span></button></span>
+            </div></div>
+          <div class="ctlbox" style="grid-column:1/3"><div class="cap">Tabs · default / hover / focus / active</div>
+            <div class="tabs" style="border:0">
+              <button class="tab">Audio</button><button class="tab is-hover">Video</button><button class="tab fr is-focus">HUD</button><button class="tab on">Controls<i class="slash"><i></i></i></button>
+            </div></div>
+        </div>
+      </div>
+
+      <div class="blk">
+        <h3>Key glyphs</h3>
+        <div class="chips">
+          <div class="chip"><span class="kbd lg"><span>Shift</span></span>Magic deck</div>
+          <div class="chip"><span class="kbd lg"><span>Tab</span></span>Items deck</div>
+          <div class="chip"><span class="kbd lg"><span>E</span></span>Reaction</div>
+          <div class="chip"><span class="kbd lg"><span>1</span></span>Slot</div>
+          <div class="chip"><span class="kbd"><span>Q</span></span>Weapon</div>
+          <div class="chip"><span class="kbd sm"><span>RMB</span></span>Small</div>
+          <div class="chip"><span class="kbd pad"><span>A</span></span>A</div>
+          <div class="chip"><span class="kbd pad"><span>B</span></span>B</div>
+          <div class="chip"><span class="kbd pad"><span>X</span></span>X</div>
+          <div class="chip"><span class="kbd pad"><span>Y</span></span>Y</div>
+          <div class="chip"><span class="kbd bump"><span>LB</span></span>LB</div>
+          <div class="chip"><span class="kbd bump"><span>RB</span></span>RB</div>
+        </div>
+        <p class="note" style="font-size:15px">Keyboard chips are slanted to match the italic type. Face buttons are octagons and bumpers have chamfered shoulders. All are white with deep-violet text (from the audit keep list), with a 2 px hard shadow and no rounding.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="blk" style="margin-top:40px">
+    <h3>Type scale · actual size at 1600 × 900 (×0.8 at 1280 × 720)</h3>
+    <div class="spec">
+      <div class="meta"><b>Rank</b>Archivo 900 italic · 62% width · 236 px · line 0.8</div><div class="t-rank" style="display:flex;gap:40px;align-items:flex-end">A<span style="font-size:156px;letter-spacing:-.04em">SSS</span></div>
+      <div class="meta"><b>Display</b>Archivo 900 italic · 62% · 70 px · tracking 0.03em</div><div class="t-disp">Settings · Sunset Cleave</div>
+      <div class="meta"><b>Title</b>Archivo 800 italic · 70% · 40 px · 0.06em</div><div class="t-title">Training Dummy</div>
+      <div class="meta"><b>Heading</b>Archivo 800 italic · 75% · 25 px</div><div class="t-head">Screen shake · Wisp flyer · Restore defaults</div>
+      <div class="meta"><b>Numbers</b>Archivo 800 italic · 68% · 46 px · tabular figures</div><div class="t-num">742 / 1000 · 12,480 · 412.6 · 0,186</div>
+      <div class="meta"><b>Label</b>Archivo 800 italic · 75% · 17 px · 0.2em · caps</div><div class="t-label">Hold Shift for magic · Tab for items · E counter</div>
+      <div class="meta"><b>Body</b>Sofia Sans Condensed 400 · 18 px · line 1.5 · max 62ch</div><div class="t-body">Screen shake sets how hard the camera kicks when a hit lands. Lower it if fast strings make the target hard to track; the change applies from the next hit.</div>
+      <div class="meta"><b>Caption</b>Sofia Sans Condensed 600 italic · 15 px (smallest HUD text, 12 px at 720p)</div><div class="t-cap">Applies from the next hit. Default 150%. Particle density per hit.</div>
+    </div>
+  </div>
+
+  <div class="blk">
+    <h3>Colour on its real background</h3>
+    <div class="row" style="gap:0">
+      <div class="sw-real" style="flex:1" id="sw-bright"></div>
+      <div class="sw-real dark" style="flex:1" id="sw-dark"></div>
+    </div>
+    <div class="sw-panel" id="sw-panel" style="margin-top:18px"></div>
+  </div>
+
+  <div class="blk" style="margin-bottom:0">
+    <div class="scales">
+      <div><h3 class="cap" style="margin-bottom:16px">Spacing · 4 px base</h3>
+        <div class="sp-row" id="sp-row"></div></div>
+      <div><h3 class="cap" style="margin-bottom:16px">Corners · cut, never rounded</h3>
+        <div class="cut-row">
+          <div><span class="cx" style="--c:0px;display:block"><span class="face"></span></span>0<br>bars</div>
+          <div><span class="cx" style="--c:5px;display:block"><span class="face"></span></span>5<br>chips</div>
+          <div><span class="cx" style="--c:10px;display:block"><span class="face"></span></span>10<br>buttons</div>
+          <div><span class="cx" style="--c:14px;display:block"><span class="face"></span></span>14<br>cards</div>
+          <div><span class="cx" style="--c:26px;display:block"><span class="face"></span></span>26<br>panels</div>
+        </div></div>
+      <div><h3 class="cap" style="margin-bottom:16px">Shadow · hard offset, zero blur</h3>
+        <div class="sh-row">
+          <div><i style="box-shadow:2px 2px 0 #000"></i>2<br>text, chips</div>
+          <div><i style="box-shadow:4px 4px 0 #000"></i>4<br>labels, bars</div>
+          <div><i style="box-shadow:9px 9px 0 #000"></i>9<br>rank, panels</div>
+          <div><i style="box-shadow:5px 5px 0 var(--acc)"></i>5 accent<br>hover</div>
+        </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== B6 ===================== -->
+<h2 class="pl"><span class="id">B6</span>Stress · long strings, empty and error states</h2>
+<div class="row">
+  <div class="col">
+    <div class="cap"><b>B6a</b> worst case over Golden Hour · SSS, 12,480, 40-char name, 0 MP</div>
+    <div class="mount" data-o='{"bg":"golden","stress":true,"lock":"long"}' data-v='{"scale":0.5}'></div>
+  </div>
+  <div class="col">
+    <div class="cap"><b>B6b</b> 1:1 · SSS "Sunset Sky Shatter" wraps to two lines, the letters step down to 156 px</div>
+    <div class="mount" data-o='{"bg":"golden","stress":true,"lock":"long"}' data-v='{"x":900,"y":0,"w":700,"h":420}'></div>
+  </div>
+</div>
+<div class="row" style="margin-top:24px">
+  <div class="col">
+    <div class="cap"><b>B6c</b> 1:1 · 40-character enemy name fits by dropping to 62% width</div>
+    <div class="mount" data-o='{"bg":"golden","stress":true,"lock":"long"}' data-v='{"x":540,"y":14,"w":520,"h":96}'></div>
+  </div>
+  <div class="col">
+    <div class="cap"><b>B6d</b> 1:1 · empty state: no lock target</div>
+    <div class="mount" data-o='{"bg":"golden","stress":true,"lock":"none"}' data-v='{"x":540,"y":14,"w":520,"h":96}'></div>
+  </div>
+</div>
+<div class="row" style="margin-top:24px">
+  <div class="col">
+    <div class="cap"><b>B6e</b> 1:1 · 0 MP, Fire pressed (not-enough-MP flash), empty slot 4</div>
+    <div class="mount" data-o='{"bg":"golden","stress":true,"lock":"long"}' data-v='{"x":20,"y":520,"w":620,"h":380}'></div>
+  </div>
+  <div class="col">
+    <div class="cap"><b>B6f</b> Settings · HUD tab, long help text, save error</div>
+    <div class="menu cx" data-area="plaza">
+      <span class="face"></span><i class="edge"></i>
+      <div class="menu-head">
+        <div><div class="eyebrow">Paused</div><div class="menu-title">Settings<i class="slash"><i></i></i></div></div>
+        <div style="display:flex"><span class="hint"><span class="kbd"><span>Esc</span></span>Resume</span></div>
+      </div>
+      <nav class="tabs"><span class="kbd bump"><span>LB</span></span><button class="tab">Controls</button><button class="tab">Video</button><button class="tab">Audio</button><button class="tab on">HUD<i class="slash"><i></i></i></button><span class="kbd bump"><span>RB</span></span></nav>
+      <div class="set-row fr is-focus" style="grid-template-columns:200px 1fr">
+        <div class="set-lbl"><b>Health</b><small>How your HP is drawn.</small></div>
+        <div><span class="segd"><button class="sg cx on"><span class="face"></span><i class="mini-blade"></i><span class="lbl">Stack</span></button><button class="sg cx"><span class="face"></span><span class="mini-cells"><i></i><i></i><i></i><i></i></span><span class="lbl">Cells</span></button></span></div>
+      </div>
+      <p class="help"><b>Stack</b> draws health as one long blade, with a white trail showing the damage you just took. <b>Cells</b> splits it into ten 100 HP shards so you can count hits at a glance. Both show the same values, and both keep the trail for 0.4 s after a hit so you can see what a single attack cost. If the HUD feels crowded at 1280&nbsp;×&nbsp;720, Cells is usually easier to read, because each shard stays at least 38 px wide at every supported size.</p>
+      <div class="err-bar cx" role="alert"><span class="face"></span><span class="bang">!</span><div><b>Settings could not be saved</b><p>Browser storage is full or blocked. Your changes stay active until you close the game.</p></div><button class="btn cx sec sm"><span class="face"></span><span class="lbl">Retry</span></button></div>
+      <div class="menu-foot">
+        <button class="btn cx"><span class="face"></span><span class="lbl">Resume</span></button>
+        <button class="btn cx sec is-dis" aria-disabled="true"><span class="face"></span><span class="lbl">Restore defaults</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== B7 ===================== -->
+<h2 class="pl"><span class="id">B7</span>Motion · rank-up B → A and the HP damage trail</h2>
+<div class="mo-ctl">
+  <button class="btn cx" id="replay"><span class="face"></span><span class="lbl">Replay</span></button>
+  <label class="tgl-wrap"><span class="tgl" id="slow" role="switch" aria-checked="false" tabindex="0"><i class="t-trk"></i><i class="t-knob"></i></span><span>Slow ×4</span></label>
+  <label class="tgl-wrap"><span class="tgl" id="force-rm" role="switch" aria-checked="false" tabindex="0"><i class="t-trk"></i><i class="t-knob"></i></span><span>Force reduced motion (left)</span></label>
+  <span class="stat" id="rm-stat"></span>
+</div>
+<div class="mo-cols">
+  <div class="col" id="mo-full">
+    <div class="cap"><b>Full motion</b></div>
+    <div class="mount" data-o='{"bg":"lock","motion":true}' data-v='{"x":1040,"y":0,"w":560,"h":360}'></div>
+    <div class="mount" data-o='{"bg":"lock","motion":true}' data-v='{"x":1000,"y":750,"w":600,"h":150}'></div>
+  </div>
+  <div class="col" id="mo-rm">
+    <div class="cap"><b>Reduced motion</b> · prefers-reduced-motion or the in-game toggle</div>
+    <div class="mount" data-o='{"bg":"lock","motion":true,"rm":true}' data-v='{"x":1040,"y":0,"w":560,"h":360}'></div>
+    <div class="mount" data-o='{"bg":"lock","motion":true,"rm":true}' data-v='{"x":1000,"y":750,"w":600,"h":150}'></div>
+  </div>
+</div>
+<p class="note"><b>Rank-up (0.7 s):</b> the B is struck along its cut (90 ms) and its halves slide apart along the line. The A slams in at 170% scale and its halves close along the same cut. The slash strikes white, then settles to the accent. The word "Aurora" appears behind a white blade moving left to right, and the decay bar refills and starts to drain. <b>Hit at 1.1 s:</b> HP drops at once, the blade flashes white, the stack jolts 7 px, and the white trail holds for 0.44 s before sliding to the new value. <b>Reduced:</b> letters and word cross-fade in 150 ms. The trail fades out instead of sliding. There is no jolt, flash or glint. Decay still drains because it carries information. Only transform, opacity and a small clip-path wipe are animated.</p>
+
+<footer class="foot">
+  <div><b>Fonts</b>Archivo (Omnibus-Type, OFL) as one variable file per style, using the width axis at 62–80%. Sofia Sans Condensed (Lettersoup, OFL), roman and italic. This sheet loads both from Google Fonts; the game ships them as local woff2 (about 180 KB total for Latin).</div>
+  <div><b>Performance</b>No blur anywhere. Hard shadows are text-shadow or a duplicated clipped shape, never a blurred box-shadow. The few drop-shadow filters in this sheet (chips, deck cards) become pre-offset duplicates in the game. Bars and trails animate scaleX only.</div>
+  <div><b>Scale</b>Every HUD size is px at the 1600 × 900 reference, and the HUD root scales by viewport height / 900. The smallest HUD text is 15 px (12 px at 720p) and the smallest blade is 7 px tall (5.6 px). Use the size toggle on B1 to check 1280 × 720.</div>
+</footer>
+</main>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const TPL = $("#tpl-screen");
+  const BG = { lock: "bg/lock.jpg", golden: "bg/golden.jpg", eclipse: "bg/eclipse.jpg", neon: "bg/neon.jpg" };
+  const AREA = { lock: "plaza", golden: "golden", eclipse: "eclipse", neon: "neon" };
+  const clamp = v => Math.max(0, Math.min(1, v));
+  const setK = (root, k, v) => $$(`[data-k="${k}"]`, root).forEach(e => { e.textContent = v; });
+
+  function buildCells(s, hp, prev) {
+    const wrap = $(".cells", s); wrap.textContent = "";
+    for (let i = 10; i >= 1; i--) { // DOM left -> right = shard 10 .. shard 1 (hilt side)
+      const lo = (i - 1) * 100;
+      const b = document.createElement("div");
+      b.className = "bar cell";
+      b.style.setProperty("--v", clamp((hp - lo) / 100).toFixed(3));
+      b.style.setProperty("--t", clamp((prev - lo) / 100).toFixed(3));
+      b.innerHTML = '<div class="trk"><i class="trail"></i><i class="fill"></i></div>';
+      wrap.appendChild(b);
+    }
+  }
+
+  function makeScreen(o) {
+    const s = TPL.content.firstElementChild.cloneNode(true);
+    const bg = o.bg || "lock";
+    s.style.backgroundImage = `url(${BG[bg]})`;
+    s.dataset.area = o.area || AREA[bg];
+    s.dataset.hp = o.hp || "stack";
+    s.dataset.lock = o.lock || "dummy";
+    buildCells(s, 742, 860);
+    if (o.lock === "long") setK(s, "lock-name", "Abyssal Warden of the Eclipsed Cathedral");
+    if (o.stress) {
+      $(".rank", s).dataset.rank = "SSS";
+      setK(s, "L", "SSS"); setK(s, "word", "Sunset Sky Shatter");
+      setK(s, "hits", "148"); setK(s, "cdmg", "12,480");
+      setK(s, "ro-hits", "148"); setK(s, "ro-combo", "12,480"); setK(s, "ro-last", "1,206");
+      setK(s, "ro-dps", "2,941.3"); setK(s, "ro-pts", "+48,900"); setK(s, "ro-move", "Rising Crescent Launcher");
+      setK(s, "mp", "0"); setK(s, "mp2", "0");
+      $(".mpb", s).style.setProperty("--v", "0");
+      $(".decay", s).style.setProperty("--v", ".91");
+      const cards = $$(".card", s);
+      cards[0].classList.add("err"); setK(cards[0], "c1c", "Need 8 MP");
+      cards[1].classList.add("off"); $(".kbd", cards[1]).classList.add("dim");
+      cards[2].classList.add("off");
+      const e = cards[3]; e.classList.add("empty"); $(".kbd", e).classList.add("dim");
+      $(".gl", e).style.display = "none"; setK(e, "c4", "Empty"); setK(e, "c4c", "Assign in menu");
+      $(".react", s).style.visibility = "hidden";
+      setK(s, "lock-pct", "100");
+      $(".lock-bar", s).style.cssText = "--v:1;--t:0";
+    }
+    if (o.motion) { s.classList.add("motion"); setK(s, "hp", "900"); }
+    if (o.rm) s.classList.add("rm");
+    return s;
+  }
+
+  function mount(host) {
+    const o = JSON.parse(host.dataset.o || "{}");
+    const v = Object.assign({ x: 0, y: 0, w: 1600, h: 900, scale: 1 }, JSON.parse(host.dataset.v || "{}"));
+    host.textContent = "";
+    const s = makeScreen(o);
+    host.style.width = v.w * v.scale + "px"; host.style.height = v.h * v.scale + "px";
+    s.style.transform = `scale(${v.scale}) translate(${-v.x}px, ${-v.y}px)`;
+    host.appendChild(s);
+    return s;
+  }
+
+  // ---- B4: area accent strips ----
+  const accs = $("#accs");
+  [["lock", "Plaza", "#ff8a3d"], ["neon", "Neon Dusk", "#ff3d9a"], ["golden", "Golden Hour", "#ffb347"], ["eclipse", "Eclipse", "#ff2a4a"]].forEach(([bg, name, hex]) => {
+    const c = document.createElement("div");
+    c.className = "col"; c.style.gap = "10px"; c.dataset.area = AREA[bg];
+    c.innerHTML = `<div class="cap"><b>${name}</b> ${hex}</div>
+      <div class="mount" data-o='{"bg":"${bg}"}' data-v='{"x":1040,"y":0,"w":560,"h":900,"scale":0.5}'></div>
+      <div class="acc-meta"><span class="big">742</span>
+        <span><b data-cr="${hex}|#0d0b11"></b> ink text on accent</span>
+        <span><b data-cr="${hex}|#1c0d30"></b> accent on deep violet</span>
+        <span><b data-cr="${hex}|#150a24"></b> accent on menu panel</span></div>`;
+    accs.appendChild(c);
+  });
+
+  const screens = $$(".mount").map(mount);
+
+  // ---- B1 size toggle (reference scale 1 vs 0.8) ----
+  const b1 = $("#b1");
+  $$("[data-size]").forEach(btn => btn.addEventListener("click", () => {
+    const k = +btn.dataset.size;
+    b1.dataset.v = JSON.stringify({ scale: k });
+    b1.style.width = 1600 * k + "px"; b1.style.height = 900 * k + "px";
+    $(".screen", b1).style.transform = `scale(${k})`;
+    $$("[data-size]").forEach(b => { b.classList.toggle("on", b === btn); b.setAttribute("aria-checked", b === btn); });
+    $("#b1-size").textContent = (k === 1 ? "1600 × 900" : "1280 × 720") + " · accent #ff8a3d";
+  }));
+
+  // ---- contrast helpers ----
+  const lum = hex => { const h = hex.replace("#", ""); const c = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const fmt = r => r.toFixed(1) + ":1";
+
+  // ---- colour swatches ----
+  const TOK = [
+    ["White", "#f7f3fb", "Text, frames, trail, rank"], ["Steel", "#b4a8c6", "Secondary text"], ["Dim", "#6f6582", "Disabled only"],
+    ["Cyan", "#4de8ff", "MP, magic costs"], ["Magenta", "#ff3d9a", "Trigger Surge"], ["Danger", "#ff5566", "Enemy HP, errors + hatch"],
+    ["Deep violet", "#1c0d30", "Chip text, base"], ["Plaza", "#ff8a3d", "Accent · state"], ["Neon", "#ff3d9a", "Accent · state"],
+    ["Golden", "#ffb347", "Accent · state"], ["Eclipse", "#ff2a4a", "Accent · state"], ["Panel", "#150a24", "Menu panels"], ["Ink", "#0d0b11", "Page, text on accent"], ["Shade", "#0a0510", "Hard shadows"]
+  ];
+  $("#sw-panel").innerHTML = TOK.map(([n, h, r]) => `<div class="sw" style="--x:${h}"><i style="${h === '#150a24' || h === '#0d0b11' || h === '#0a0510' || h === '#1c0d30' ? 'box-shadow:inset 0 0 0 1px rgba(247,243,251,.3)' : ''}"></i><b>${n}</b><code>${h}</code><small>${r}</small><span class="cr">${fmt(cr(h, "#150a24"))} on panel</span></div>`).join("");
+  const REAL = [["White", "#f7f3fb"], ["Steel", "#b4a8c6"], ["Plaza", "#ff8a3d"], ["Cyan", "#4de8ff"], ["Magenta", "#ff3d9a"], ["Danger", "#ff5566"]];
+  ["#sw-bright", "#sw-dark"].forEach((id, i) => {
+    $(id).innerHTML = REAL.map(([n, h]) => `<div class="sw" style="--x:${h}"><i></i><b>742</b><small>${n}</small></div>`).join("") + `<div class="cap" style="position:absolute;left:30px;bottom:12px;margin:0;color:var(--white);text-shadow:var(--ts-s)">${i ? "over Eclipse walls (darkest)" : "over the Plaza sky (bright)"}</div>`;
+  });
+  $$("[data-cr]").forEach(e => { const [a, b] = e.dataset.cr.split("|"); e.textContent = fmt(cr(a, b)); });
+  $("#sp-row").innerHTML = [2, 4, 8, 12, 16, 24, 32, 48].map(n => `<div><i style="width:${n}px"></i>${n}</div>`).join("");
+
+  // ---- rank letter cut geometry (a fixed 10 deg line through the letter's middle) ----
+  const ANG = 10, TAN = Math.tan(ANG * Math.PI / 180);
+  function cutLetter(L, ext) {
+    const W = L.offsetWidth, H = L.offsetHeight; if (!W) return;
+    const y0 = H * 0.54 - (W / 2) * TAN, y = x => y0 + x * TAN;
+    const xl = -W * 2, xr = W * 3;
+    const P = pts => "polygon(" + pts.map(p => `${p[0].toFixed(1)}px ${p[1].toFixed(1)}px`).join(",") + ")";
+    $(".top", L).style.clipPath = P([[xl, -H], [xr, -H], [xr, y(xr)], [xl, y(xl)]]);
+    $(".bot", L).style.clipPath = P([[xl, y(xl)], [xr, y(xr)], [xr, 2 * H], [xl, 2 * H]]);
+    const cut = $(".cut", L), th = Math.max(6, Math.round(H * 0.052));
+    const x1 = -ext, x2 = W + 18;
+    cut.style.height = th + "px";
+    cut.style.left = x1 + "px"; cut.style.top = (y(x1) - th / 2).toFixed(1) + "px";
+    cut.style.width = ((x2 - x1) / Math.cos(ANG * Math.PI / 180)).toFixed(1) + "px";
+    cut.style.setProperty("--ang", ANG + "deg");
+    cut.style.transform = `rotate(${ANG}deg)`;
+  }
+  function layoutRanks() {
+    screens.forEach(s => {
+      const side = $(".rank-side", s);
+      const ext = side.offsetWidth + 24;
+      $$(".rank-letter", s).forEach(L => cutLetter(L, ext));
+    });
+  }
+  function fitNames() {
+    screens.forEach(s => {
+      const n = $(".lock-name", s); n.classList.remove("fit1", "fit2");
+      if (n.scrollWidth > n.clientWidth) n.classList.add("fit1");
+      if (n.scrollWidth > n.clientWidth) n.classList.add("fit2");
+    });
+  }
+  const relayout = () => { fitNames(); layoutRanks(); };
+  relayout();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(relayout);
+
+  // ---- motion ----
+  const moScreens = $$("#mo-full .screen, #mo-rm .screen");
+  const osRM = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let timers = [];
+  function replay() {
+    timers.forEach(clearTimeout); timers = [];
+    const k = $("#slow").classList.contains("on") ? 4 : 1;
+    moScreens.forEach(s => {
+      s.style.setProperty("--k", k);
+      s.classList.remove("play"); void s.offsetWidth; s.classList.add("play");
+      setK(s, "hp", "900");
+    });
+    timers.push(setTimeout(() => moScreens.forEach(s => setK(s, "hp", "742")), 1100 * k));
+  }
+  function applyRM() {
+    const forced = $("#force-rm").classList.contains("on") || osRM.matches;
+    $$("#mo-full .screen").forEach(s => s.classList.toggle("rm", forced));
+    $("#rm-stat").textContent = osRM.matches ? "Your system asks for reduced motion, so both columns use the fallback." : "System setting: full motion.";
+  }
+  function bindToggle(id, after) {
+    const t = $(id);
+    const flip = () => { t.classList.toggle("on"); t.setAttribute("aria-checked", t.classList.contains("on")); t.nextElementSibling.style.color = ""; after(); };
+    t.closest("label").addEventListener("click", e => { e.preventDefault(); flip(); });
+    t.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } });
+  }
+  bindToggle("#slow", replay);
+  bindToggle("#force-rm", () => { applyRM(); replay(); });
+  $("#replay").addEventListener("click", replay);
+  osRM.addEventListener && osRM.addEventListener("change", applyRM);
+  applyRM();
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(replay, 150));
+})();
+</script>
+</body>
+</html>

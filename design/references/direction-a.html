@@ -1,0 +1,1160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Direction A · Twilight Stack</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Saira+Condensed:wght@500;600;700&display=swap">
+<style>
+/* =====================================================================
+   TOKENS  (Direction A: Twilight Stack, imported from feel-lab.html hud-twi)
+   ===================================================================== */
+:root {
+  color-scheme: dark;
+  --ink: #0d0b11;          /* page, letterbox */
+  --deep: #1c0d30;         /* panels, chip text, cel ink outline */
+  --deep-2: #261640;       /* raised row, hover */
+  --deep-3: #3a2552;       /* tracks, disabled fills */
+  --line: #4a3a66;         /* decorative dividers only (not a UI boundary) */
+  --edge: #7d7190;         /* control borders: 4.0:1 on deep */
+  --dis: #8a7f9c;          /* disabled text: 4.9:1 on deep */
+  --text: #f4eef8;         /* the one text white (replaces #ece6f1) */
+  --muted: #b3a8c4;        /* 8.1:1 on deep */
+  --chip: #f4eef8;         /* key chip fill */
+  --or: #ff8a3d; --mag: #ff3d9a; --cy: #4de8ff; --gold: #ffd36b;
+  --danger: #ff4d5e;       /* errors, enemy HP, destructive */
+  --plate: rgba(28, 13, 48, .9);
+  --accent: #ff8a3d; --accent-hi: #ffd36b; --accent-lo: #ff5a1f;
+  --surge: var(--mag);
+  --f-display: "Big Shoulders Display", "Saira Condensed", "Arial Narrow", sans-serif;
+  --f-ui: "Saira Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  --slant: -14deg;         /* panels, slots, buttons, tabs */
+  --slant-bar: -24deg;     /* bars, gauges, segments */
+}
+[data-area="plaza"]   { --accent: #ff8a3d; --accent-hi: #ffd36b; --accent-lo: #ff5a1f; --surge: var(--mag); }
+[data-area="neon"]    { --accent: #ff3d9a; --accent-hi: #ffb8dc; --accent-lo: #d4127a; --surge: #ffb347; }
+[data-area="golden"]  { --accent: #ffb347; --accent-hi: #fff0b8; --accent-lo: #ff8a1f; --surge: var(--mag); }
+[data-area="eclipse"] { --accent: #ff2a4a; --accent-hi: #ff9aa8; --accent-lo: #c0102e; --surge: var(--mag); }
+
+/* =====================================================================
+   PAGE SHELL
+   ===================================================================== */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ink); color: var(--text); }
+body { font-family: var(--f-ui); font-size: 17px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+.page { max-width: 1632px; margin: 0 auto; padding: 36px 16px 96px; }
+code { font-family: var(--f-ui); font-weight: 700; color: var(--accent-hi); letter-spacing: .02em; }
+.tn { white-space: nowrap; }
+.tn .d { display: inline-block; width: var(--dw, .5em); text-align: center; font-style: inherit; }
+
+.top { position: relative; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 48px; align-items: end; padding-bottom: 28px; border-bottom: 2px solid var(--deep-3); }
+@media (max-width: 1000px) { .top { grid-template-columns: minmax(0, 1fr); } }
+.kicker { font-weight: 700; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.top h1 { margin: 6px 0 10px; font-family: var(--f-display); font-weight: 900; font-style: italic; font-size: clamp(56px, 8vw, 112px); line-height: .88; letter-spacing: .01em; text-transform: uppercase; }
+.top h1 .a { display: inline-block; color: var(--deep); background: var(--accent); padding: 0 .16em 0 .1em; margin-right: .12em; transform: skewX(var(--slant)); }
+.top h1 .a span { display: inline-block; transform: skewX(14deg); }
+.top h1 .w { text-shadow: .045em 0 0 var(--cy), -.045em 0 0 var(--mag); }
+.lede { margin: 0; color: var(--muted); font-size: 18px; max-width: 62ch; }
+.lede b { color: var(--text); font-weight: 600; }
+.changes { padding: 18px 22px 18px 20px; background: var(--deep); border-left: 6px solid var(--accent); font-size: 15.5px; line-height: 1.35; }
+.changes ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.changes h2 { margin: 0 0 4px; font-family: var(--f-display); font-weight: 800; font-size: 16px; letter-spacing: .2em; text-transform: uppercase; }
+.changes li { position: relative; padding-left: 18px; color: var(--muted); }
+.changes li::before { content: ""; position: absolute; left: 0; top: .5em; width: 8px; height: 8px; background: var(--accent); transform: skewX(var(--slant-bar)); }
+.changes li b { color: var(--text); font-weight: 600; }
+.nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.nav a { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; color: var(--muted); text-decoration: none; font-family: var(--f-display); font-weight: 800; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; background: var(--deep); transform: skewX(var(--slant)); }
+.nav a > span { display: inline-flex; gap: 8px; transform: skewX(14deg); }
+.nav a b { color: var(--accent); }
+.nav a:hover { color: var(--text); background: var(--deep-2); }
+.nav a:focus-visible { outline: 3px solid var(--cy); outline-offset: 3px; }
+
+.sec { margin-top: 72px; scroll-margin-top: 16px; }
+.sec-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; margin-bottom: 22px; }
+.sec-h .id { font-family: var(--f-display); font-weight: 900; font-style: italic; font-size: 30px; line-height: 1.1; color: var(--deep); background: var(--accent); padding: 0 12px 0 10px; transform: skewX(var(--slant)); }
+.sec-h h2 { margin: 0; font-family: var(--f-display); font-weight: 800; font-size: 30px; letter-spacing: .12em; text-transform: uppercase; }
+.sec-h p { flex-basis: 100%; margin: 0; color: var(--muted); max-width: 88ch; }
+.pane { margin: 0 0 28px; min-width: 0; }
+.pane-lbl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; font-weight: 700; font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.pane-lbl b { color: var(--text); }
+.pane-lbl .tag { color: var(--deep); background: var(--accent); padding: 1px 8px; transform: skewX(var(--slant)); font-weight: 700; }
+.pane-note { margin: 10px 0 0; color: var(--muted); font-size: 15px; max-width: 110ch; }
+.pane-note b { color: var(--text); font-weight: 600; }
+.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 1000px) { .row2 { grid-template-columns: minmax(0, 1fr); } }
+.fit { position: relative; overflow: hidden; }
+.fit > * { transform-origin: 0 0; }
+.crop { position: relative; overflow: hidden; background: #000; }
+.crop > .screen { position: absolute; }
+.acc-body { display: grid; grid-template-columns: minmax(0, 560px) minmax(170px, 1fr); gap: 16px; align-items: stretch; }
+@media (max-width: 700px) { .acc-body { grid-template-columns: minmax(0, 1fr); } }
+.acc-crop { min-width: 0; }
+.acc-meta { display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 14px 16px; background: var(--deep); border-left: 6px solid var(--accent); font-size: 14.5px; line-height: 1.35; color: var(--muted); }
+.acc-meta b { color: var(--text); font-weight: 700; }
+.acc-sw { display: block; height: 40px; margin: 0 6px 2px 4px; background: linear-gradient(90deg, var(--accent-lo), var(--accent) 45%, var(--accent-hi)); transform: skewX(var(--slant-bar)); }
+.acc-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.bar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 12px; }
+
+/* =====================================================================
+   SCREEN (16:9 pane) + HUD — all HUD geometry in cqw, 1cqw = 16px at 1600
+   ===================================================================== */
+.screen { position: relative; width: 1600px; height: 900px; container-type: size; overflow: hidden; background: #000 center / cover no-repeat; }
+.screen.s720 { width: 1280px; height: 720px; }
+.hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--f-display); color: var(--text);
+  --o: max(1px, .11cqw);
+  --ink-t: calc(var(--o) * -1) 0 0 var(--deep), var(--o) 0 0 var(--deep), 0 calc(var(--o) * -1) 0 var(--deep), 0 var(--o) 0 var(--deep),
+           calc(var(--o) * -.7) calc(var(--o) * -.7) 0 var(--deep), calc(var(--o) * .7) calc(var(--o) * -.7) 0 var(--deep),
+           calc(var(--o) * -.7) calc(var(--o) * .7) 0 var(--deep), calc(var(--o) * .7) calc(var(--o) * .7) 0 var(--deep);
+}
+.hud kbd { display: inline-grid; place-items: center; min-width: 1.5cqw; height: 1.5cqw; padding: 0 .35cqw; border-radius: .3cqw; background: var(--chip); color: var(--deep);
+  font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .95cqw); line-height: 1; letter-spacing: .02em; text-shadow: none; font-style: normal; box-shadow: 0 0 0 max(1px, .08cqw) var(--deep); flex: none; }
+.hud kbd.held { background: var(--accent); color: var(--deep); box-shadow: 0 0 0 max(1px, .08cqw) var(--deep), 0 0 .8cqw color-mix(in srgb, var(--accent) 70%, transparent); }
+.hud kbd.hollow { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 max(1px, .1cqw) var(--muted); }
+.hud kbd.mouse { padding: 0 .3cqw; }
+.hud kbd.mouse svg { width: .8cqw; height: 1.1cqw; }
+
+/* --- left column: (cells) + readout + hit counter --- */
+.t-left { position: absolute; left: 2.8cqw; top: 2.4cqw; display: flex; flex-direction: column; align-items: flex-start; gap: 1.3cqw; }
+.t-read { position: relative; width: 17.5cqw; padding: .7cqw 1cqw .85cqw 1.1cqw; background: var(--plate); border-left: .3cqw solid var(--accent);
+  clip-path: polygon(0 0, calc(100% - 1.1cqw) 0, 100% 1.1cqw, 100% 100%, 0 100%); }
+.t-read-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: .45cqw; font-weight: 800; font-size: 1.05cqw; letter-spacing: .2em; text-transform: uppercase; }
+.t-read-h small { font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .72cqw); letter-spacing: .2em; color: var(--deep); background: var(--accent); padding: 0 .5cqw; transform: skewX(var(--slant)); margin-right: .6cqw; }
+.t-read dl { display: grid; grid-template-columns: 1fr auto; column-gap: 1cqw; row-gap: .15cqw; margin: 0; }
+.t-read dt { align-self: center; font-family: var(--f-ui); font-weight: 600; font-size: max(11px, .82cqw); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.t-read dd { margin: 0; font-family: var(--f-ui); font-weight: 700; font-size: max(12px, 1.08cqw); text-align: right; }
+.t-read dd em { font-style: normal; color: var(--muted); font-weight: 600; font-size: max(11px, .82cqw); letter-spacing: .14em; margin-left: .4cqw; }
+.t-read .mv { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: .8cqw; margin-top: .45cqw; padding-top: .5cqw; border-top: 1px solid rgba(244, 238, 248, .14); }
+.t-read .mv span { font-family: var(--f-ui); font-weight: 600; font-size: max(11px, .82cqw); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.t-read .mvn { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: .8cqw; }
+.t-read .mvn b { font-weight: 800; font-size: 1.3cqw; letter-spacing: .06em; line-height: 1.1; text-transform: uppercase; color: var(--accent-hi); }
+.t-read .mvn i { font-style: normal; font-family: var(--f-ui); font-weight: 700; font-size: max(12px, 1cqw); white-space: nowrap; }
+.t-read .mvn > i::before { content: ""; display: inline-block; width: .45cqw; height: .75cqw; margin-right: .35cqw; background: linear-gradient(var(--accent), var(--mag)); transform: skewX(var(--slant-bar)); }
+.t-read .empty-msg { grid-column: 1 / -1; margin-top: .4cqw; font-family: var(--f-ui); font-weight: 500; font-size: max(12px, .95cqw); line-height: 1.3; color: var(--muted); }
+.t-read dd.nil { color: var(--dis); }
+
+.t-hits { display: flex; align-items: baseline; gap: .8cqw; }
+.t-hits > b { --dw: .53em; font-weight: 900; font-style: italic; font-size: 4.6cqw; line-height: 1; text-shadow: var(--ink-t), .3cqw .3cqw 0 var(--mag); }
+.t-hits .lbl { display: block; font-weight: 800; font-size: 1.6cqw; letter-spacing: .2em; line-height: 1.05; color: #ffc48f; text-shadow: var(--ink-t); text-transform: uppercase; }
+.t-hits .dmg { display: block; font-family: var(--f-ui); font-weight: 600; font-size: 1.2cqw; letter-spacing: .12em; text-shadow: var(--ink-t); }
+
+/* --- cells health (variant) --- */
+.t-cellsbox { display: flex; flex-direction: column; align-items: flex-start; gap: .45cqw; }
+.t-cellsbox .t-vit { gap: .6cqw; }
+.cells { display: flex; gap: .3cqw; padding-left: .3cqw; }
+.cells i { width: 2cqw; height: 1.5cqw; transform: skewX(-20deg); border: .1cqw solid rgba(255, 255, 255, .45); box-shadow: 0 0 0 max(1px, .08cqw) var(--deep);
+  background: linear-gradient(90deg, var(--accent) 0 calc(var(--f, 1) * 100%), #fff calc(var(--f, 1) * 100%) calc(var(--gf, 1) * 100%), rgba(20, 8, 36, .8) calc(var(--gf, 1) * 100%)); }
+
+/* --- lock-on target plate (top-right) --- */
+.t-target { position: absolute; right: 2.8cqw; top: 2.4cqw; width: 23cqw; display: flex; flex-direction: column; align-items: flex-end; gap: .4cqw; }
+.t-tname { display: flex; align-items: flex-start; justify-content: flex-end; gap: .6cqw; max-width: 100%; }
+.t-tname > span { padding: .12cqw .2cqw; font-weight: 800; font-size: 1.35cqw; line-height: 1.08; letter-spacing: .1em; text-transform: uppercase; text-align: right; text-shadow: var(--ink-t);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.t-tname svg { flex: none; width: 1.3cqw; height: 1.3cqw; margin-top: .2cqw; filter: drop-shadow(0 0 max(1px, .1cqw) var(--deep)); }
+.t-bar.foe { width: 23cqw; height: .95cqw; }
+.t-bar.foe i { transform-origin: left center; }
+.t-bar.foe i.f { background: linear-gradient(90deg, #c0183a, var(--danger) 55%, #ff9aa8); }
+.t-bar.foe::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 calc(10% - .15cqw), rgba(28, 13, 48, .85) calc(10% - .15cqw) 10%); }
+.t-tsub { display: flex; gap: .5cqw; min-height: 1.2cqw; }
+.t-tsub em { font-style: normal; font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .8cqw); letter-spacing: .22em; text-transform: uppercase; color: var(--deep); background: var(--mag); padding: 0 .55cqw; transform: skewX(var(--slant)); }
+.t-target.none { gap: 0; }
+.t-target.none .t-tname > span { font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .95cqw); letter-spacing: .18em; color: var(--muted); display: flex; align-items: center; gap: .5cqw; }
+.t-target.none svg { opacity: .7; }
+
+/* --- style rank (top-right) --- */
+.t-style { position: absolute; right: 2.8cqw; top: 17%; display: flex; flex-direction: column; align-items: flex-end; }
+.t-rankbox { position: relative; display: grid; justify-items: end;
+  filter: drop-shadow(var(--o) 0 0 var(--deep)) drop-shadow(calc(var(--o) * -1) 0 0 var(--deep)) drop-shadow(0 var(--o) 0 var(--deep)) drop-shadow(0 calc(var(--o) * -1) 0 var(--deep)) drop-shadow(.35cqw .35cqw 0 var(--deep)) drop-shadow(0 0 1.2cqw rgba(255, 61, 154, .5)); }
+.t-rank { grid-area: 1 / 1; font-weight: 900; font-style: italic; font-size: 10.5cqw; line-height: .85; padding-right: .6cqw;
+  background: linear-gradient(170deg, #fff 20%, var(--gold) 40%, var(--accent) 60%, var(--mag)); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: .12cqw rgba(255, 255, 255, .35); transform-origin: 70% 70%; }
+.t-style.multi .t-rank { font-size: 8.4cqw; letter-spacing: -.03em; }
+.t-plate { position: relative; margin-top: .35cqw; padding: .35cqw 1.1cqw .6cqw 3.4cqw; display: flex; flex-direction: column; align-items: flex-end; gap: .5cqw;
+  background: linear-gradient(270deg, var(--plate) 62%, rgba(28, 13, 48, .35)); border-right: .3cqw solid var(--accent); clip-path: polygon(1.6cqw 0, 100% 0, 100% 100%, 0 100%); }
+.t-plate::after { content: ""; position: absolute; inset: 0; background: linear-gradient(270deg, var(--accent), rgba(0, 0, 0, 0) 75%); opacity: 0; pointer-events: none; }
+.t-wordbox { display: grid; justify-items: end; }
+.t-word { grid-area: 1 / 1; max-width: 24cqw; text-align: right; font-family: var(--f-ui); font-weight: 700; font-style: italic; font-size: 2cqw; line-height: 1.05; letter-spacing: .14em; text-transform: uppercase;
+  text-shadow: .2cqw 0 0 var(--cy), -.2cqw 0 0 var(--mag); transform-origin: 100% 50%; }
+.t-style.multi .t-word { letter-spacing: .08em; }
+.t-gauge { position: relative; width: 13cqw; height: .45cqw; transform: skewX(var(--slant-bar)); background: rgba(255, 255, 255, .16); }
+.t-gauge i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(var(--v, 0)); background: linear-gradient(90deg, var(--accent), var(--mag)); }
+.t-gauge i.g { transform: scaleX(var(--g, 0)); background: rgba(255, 255, 255, .38); }
+.rk-slash { position: absolute; left: -30%; top: 38%; width: 160%; height: 1.3cqw; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 35%, #fff 65%, rgba(255, 255, 255, 0)); transform-origin: left center; transform: rotate(-16deg) scaleX(0); }
+
+/* --- commands (bottom-left): reaction prompt, hints, dual decks --- */
+.t-cmds { position: absolute; left: 2.8cqw; bottom: 2.6cqw; display: flex; flex-direction: column; align-items: flex-start; gap: .8cqw; }
+.t-hints { display: flex; flex-direction: column; align-items: flex-start; gap: .45cqw; font-family: var(--f-ui); font-weight: 600; font-size: 1.1cqw; letter-spacing: .1em; text-transform: uppercase; text-shadow: var(--ink-t); }
+.t-hints > span { display: flex; align-items: center; gap: .45cqw; }
+.t-react { padding: .4cqw 2.4cqw .4cqw .45cqw; font-size: 1.4cqw; transform: skewX(var(--slant)); background: linear-gradient(90deg, var(--mag) 55%, rgba(255, 61, 154, 0)); animation: reactPulse .5s ease-in-out infinite alternate; }
+.t-react b { font-family: var(--f-display); font-weight: 900; letter-spacing: .12em; color: #fff; text-shadow: var(--ink-t); }
+.t-react kbd { min-width: 1.8cqw; height: 1.8cqw; font-size: 1.1cqw; }
+@keyframes reactPulse { to { filter: brightness(1.3); } }
+.t-deck { display: flex; flex-direction: column; align-items: flex-start; gap: .4cqw; }
+.t-deck-lbl { display: flex; align-items: center; gap: .55cqw; font-weight: 800; font-size: 1.15cqw; letter-spacing: .18em; text-transform: uppercase; text-shadow: var(--ink-t); }
+.t-mpnow { margin-left: .3cqw; font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .95cqw); letter-spacing: .12em; color: var(--cy); }
+.t-mpnow.zero { color: var(--muted); }
+.t-slots { display: grid; grid-template-columns: repeat(2, 10.6cqw); gap: .4cqw .55cqw; padding-left: .35cqw; }
+.t-slot { position: relative; display: flex; align-items: center; gap: .6cqw; height: 2.3cqw; padding: 0 .9cqw 0 .45cqw; transform: skewX(var(--slant));
+  background: var(--plate); border-left: .3cqw solid var(--cy); font-weight: 800; font-size: 1.2cqw; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.t-slot .cost { margin-left: auto; display: flex; align-items: center; font-family: var(--f-ui); font-weight: 700; font-size: max(11px, 1cqw); letter-spacing: .04em; color: var(--cy); }
+.t-slot .cost::before { content: ""; width: .5cqw; height: .5cqw; margin-right: .35cqw; background: currentColor; transform: rotate(45deg); }
+.t-slot.nomp { background: repeating-linear-gradient(-45deg, rgba(28, 13, 48, .92) 0 .45cqw, rgba(58, 37, 82, .92) .45cqw .6cqw); border-left-color: var(--edge); color: #a79dba; }
+.t-slot.nomp kbd { background: #a79dba; }
+.t-slot.nomp .cost { color: var(--danger); }
+.t-slot.empty { background: rgba(28, 13, 48, .6); border-left-color: rgba(244, 238, 248, .35); box-shadow: inset 0 0 0 max(1px, .1cqw) rgba(244, 238, 248, .28); }
+.t-slot.empty .nm { font-family: var(--f-ui); font-weight: 600; font-size: max(11px, .9cqw); letter-spacing: .22em; color: var(--muted); }
+.t-slot.flash { border-left-color: var(--danger); color: #fff; box-shadow: 0 0 0 max(1px, .12cqw) var(--danger), 0 0 1.4cqw rgba(255, 77, 94, .6);
+  background: linear-gradient(90deg, rgba(255, 77, 94, .45), var(--plate) 70%); animation: nompFlash 1.8s infinite; }
+.t-slot.flash .cost { color: var(--deep); background: var(--danger); padding: 0 .4cqw 0 .3cqw; }
+.t-slot.flash .cost::before { background: var(--deep); }
+.t-warn { font-style: normal; font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .82cqw); letter-spacing: .18em; color: var(--deep); background: var(--danger); padding: 0 .55cqw; margin-left: .2cqw; transform: skewX(var(--slant)); text-shadow: none; }
+@keyframes nompFlash {
+  0% { translate: 0 0; filter: brightness(1.8); } 4% { translate: -.35cqw 0; } 8% { translate: .35cqw 0; } 12% { translate: -.2cqw 0; } 16% { translate: .1cqw 0; filter: brightness(1.1); }
+  20%, 100% { translate: 0 0; filter: none; }
+}
+.t-deck.collapsed { opacity: .78; }
+.t-deck.collapsed .t-deck-lbl { font-size: 1cqw; }
+.t-pips { display: inline-flex; gap: .28cqw; margin-left: .2cqw; }
+.t-pips i { width: .9cqw; height: .55cqw; transform: skewX(var(--slant-bar)); background: var(--pip, var(--accent)); box-shadow: 0 0 0 max(1px, .08cqw) var(--deep); }
+.t-pips i.off { background: transparent; box-shadow: inset 0 0 0 max(1px, .1cqw) rgba(244, 238, 248, .55); }
+
+/* --- stack health + weapon hex (bottom-right) --- */
+.t-br { position: absolute; right: 2.8cqw; bottom: 2.8cqw; display: flex; align-items: flex-end; gap: 1.3cqw; }
+.t-stack { display: flex; flex-direction: column; align-items: flex-end; gap: .45cqw; }
+.t-vit { display: flex; align-items: baseline; gap: .7cqw; }
+.t-lbl { font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .85cqw); letter-spacing: .22em; text-transform: uppercase; color: var(--muted); text-shadow: var(--ink-t); }
+.t-hpnum { display: inline-grid; font-family: var(--f-ui); font-weight: 700; font-size: 1.2cqw; line-height: 1; text-shadow: var(--ink-t); grid-auto-flow: column; align-items: baseline; }
+.t-hpnum small { font-size: max(11px, .85cqw); color: var(--muted); margin-left: .15cqw; }
+.t-hpnum .hpn { display: inline-grid; justify-items: end; }
+.t-hpnum .hpn > span { grid-area: 1 / 1; }
+.t-hpnum .n-old { opacity: 0; }
+.t-bar { position: relative; height: 1.25cqw; transform: skewX(var(--slant-bar)); background: rgba(20, 8, 36, .8); border: .1cqw solid rgba(255, 255, 255, .38); box-shadow: 0 0 0 max(1px, .08cqw) var(--deep); }
+.t-bar i { position: absolute; inset: 0; transform-origin: right center; transform: scaleX(var(--v, 1)); }
+.t-bar i.g { transform: scaleX(var(--g, 1)); background: #fff; box-shadow: 0 0 .6cqw rgba(255, 255, 255, .7); }
+.t-bar.hp { width: 24cqw; }
+.t-bar.hp i.f { background: linear-gradient(90deg, var(--accent-lo), var(--accent) 40%, var(--accent-hi)); box-shadow: 0 0 .8cqw color-mix(in srgb, var(--accent) 60%, transparent); }
+.t-bar.hp::after { content: ""; position: absolute; inset: -.25cqw; box-shadow: 0 0 0 .15cqw #fff; opacity: 0; }
+.t-mprow { display: flex; align-items: center; gap: .6cqw; }
+.t-mpnum { font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .95cqw); line-height: 1; color: var(--cy); text-shadow: var(--ink-t); }
+.t-mpnum.zero { color: var(--muted); }
+.t-bar.mp { width: 17cqw; height: .7cqw; }
+.t-bar.mp i.f { background: linear-gradient(90deg, #1b8bff, var(--cy)); }
+.t-bar.mp.zero { border-color: rgba(77, 232, 255, .55); background: repeating-linear-gradient(90deg, rgba(20, 8, 36, .85) 0 1cqw, rgba(58, 37, 82, .85) 1cqw 1.1cqw); }
+.t-seg { display: flex; gap: .3cqw; }
+.t-seg i { width: 1.5cqw; height: .7cqw; transform: skewX(var(--slant-bar)); background: rgba(255, 255, 255, .16); box-shadow: 0 0 0 max(1px, .08cqw) rgba(28, 13, 48, .85); }
+.t-seg i.on { background: var(--surge); box-shadow: 0 0 .6cqw var(--surge); }
+.hud.surging .t-seg i.on { animation: trigpulse .3s infinite alternate; }
+@keyframes trigpulse { to { box-shadow: 0 0 1.6cqw var(--surge); filter: brightness(1.5); } }
+.t-weap { position: relative; display: flex; flex-direction: column; align-items: center; gap: .4cqw; }
+.t-next { display: flex; align-items: center; gap: .35cqw; white-space: nowrap; font-family: var(--f-ui); font-weight: 700; font-size: max(11px, .85cqw); letter-spacing: .14em; text-transform: uppercase; text-shadow: var(--ink-t); }
+.t-next em { font-style: normal; color: var(--muted); }
+.t-hex { position: relative; width: 6.4cqw; height: 7.2cqw; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: linear-gradient(160deg, var(--accent), var(--mag) 60%, #5a1a8a); }
+.t-hex-in { position: absolute; inset: .3cqw; clip-path: inherit; background: linear-gradient(160deg, rgba(28, 13, 48, .15), rgba(28, 13, 48, .6)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15cqw; }
+.t-hex svg { width: 2.6cqw; height: 2.6cqw; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 .1cqw 0 var(--deep)); }
+.t-hex b { font-weight: 900; font-size: 1cqw; letter-spacing: .08em; text-transform: uppercase; text-shadow: var(--ink-t); }
+.t-weap kbd { position: absolute; bottom: .1cqw; }
+.t-weap kbd.q { left: -.5cqw; } .t-weap kbd.r { right: -.5cqw; }
+
+/* --- lock-on reticle in the scene --- */
+.t-lock { position: absolute; width: 5cqw; height: 5cqw; margin: -2.5cqw 0 0 -2.5cqw; }
+.t-lock svg { width: 100%; height: 100%; overflow: visible; animation: spin 3s linear infinite; filter: drop-shadow(0 0 .25cqw var(--deep)); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- safe zones overlay (toggle on A1) --- */
+.t-safe { position: absolute; inset: 0; display: none; pointer-events: none; }
+.show-safe .t-safe { display: block; }
+.t-safe .edge { position: absolute; inset: 2.4cqw 2.8cqw 2.6cqw; outline: 1px dashed rgba(77, 232, 255, .7); }
+.t-safe .keep { position: absolute; left: 30%; right: 30%; top: 16%; bottom: 19%; background: rgba(77, 232, 255, .08); outline: 2px dashed var(--cy); }
+.t-safe span { position: absolute; left: .6cqw; top: .5cqw; font-family: var(--f-ui); font-weight: 700; font-size: 1cqw; letter-spacing: .18em; color: var(--cy); text-transform: uppercase; text-shadow: var(--ink-t); }
+
+/* =====================================================================
+   MENU COMPONENTS (px; menus are 1x from 1280 to 1920)
+   ===================================================================== */
+.k { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 4px; background: var(--chip); color: var(--deep); font-family: var(--f-ui); font-weight: 700; font-size: 15px; line-height: 1; letter-spacing: .02em; font-style: normal; box-shadow: 0 0 0 1px var(--deep); flex: none; }
+.k.held { background: var(--accent); }
+.k.off { background: var(--deep-3); color: var(--dis); box-shadow: inset 0 0 0 1px var(--edge); }
+.k.pad { width: 26px; min-width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 15px; position: relative; }
+.k.bump { min-width: 42px; height: 22px; font-size: 13px; letter-spacing: .06em; border-radius: 0; }
+.k.bump.l { clip-path: polygon(22% 0, 100% 0, 100% 100%, 0 100%, 0 45%); }
+.k.bump.r { clip-path: polygon(0 0, 78% 0, 100% 45%, 100% 100%, 0 100%); }
+.k.mouse { padding: 0 6px; }
+.k.mouse svg { width: 13px; height: 18px; }
+.k.lg { min-width: 30px; height: 30px; font-size: 18px; }
+.k.pad.lg { width: 32px; height: 32px; font-size: 18px; }
+.pos { width: 14px; height: 14px; flex: none; }
+.pos circle { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.pos circle.on { fill: var(--text); stroke: var(--text); }
+
+.menu-scene { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 36px; padding: 48px 40px; overflow: hidden;
+  background: linear-gradient(rgba(13, 11, 17, .8), rgba(13, 11, 17, .8)), url(bg/lock.jpg) center / cover; }
+.menu-scene::before { content: ""; position: absolute; left: -10%; right: -10%; top: 58%; height: 160px; background: var(--accent); opacity: .07; transform: rotate(-8deg); pointer-events: none; }
+.m-panel { position: relative; background: var(--deep); border-left: 6px solid var(--accent); padding: 26px 30px 24px 30px; clip-path: polygon(0 0, calc(100% - 28px) 0, 100% 28px, 100% 100%, 0 100%); }
+.m-panel::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 118px; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(244, 238, 248, .035) 0 2px, transparent 2px 12px); }
+.m-panel.settings { width: 760px; max-width: 100%; }
+.m-panel.spawn { width: 700px; max-width: 100%; }
+.m-head { position: relative; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.m-kicker { font-weight: 700; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.m-title { margin: 2px 0 0; font-family: var(--f-display); font-weight: 900; font-style: italic; font-size: 52px; line-height: .92; letter-spacing: .03em; text-transform: uppercase; }
+.m-hints { display: flex; flex-wrap: wrap; gap: 8px 16px; font-weight: 600; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.m-hints > span { display: inline-flex; align-items: center; gap: 6px; }
+.m-tabs { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; margin: 20px 0 6px; border-bottom: 2px solid var(--deep-3); }
+.m-tabs .k { margin-bottom: 9px; }
+.m-tabs .k.l { margin-right: 8px; } .m-tabs .k.r { margin-left: 8px; }
+.m-tab { appearance: none; border: 0; margin: 0 0 -2px; height: 42px; padding: 0 20px; background: transparent; color: var(--muted); cursor: pointer;
+  font-family: var(--f-display); font-weight: 800; font-size: 17px; letter-spacing: .16em; text-transform: uppercase; transform: skewX(var(--slant)); border-bottom: 2px solid transparent; }
+.m-tab > span { display: inline-block; transform: skewX(14deg); }
+.m-tab:hover, .m-tab.is-hover { color: var(--text); background: var(--deep-2); border-bottom-color: var(--edge); }
+.m-tab[aria-selected="true"] { color: var(--deep); background: var(--accent); border-bottom-color: var(--accent); }
+.m-tab:disabled { color: var(--dis); cursor: not-allowed; background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(58, 37, 82, .7) 6px 8px); border-bottom-color: transparent; }
+
+.m-rows { display: flex; flex-direction: column; }
+.m-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 28px; padding: 13px 16px 13px 14px; border-left: 3px solid transparent; }
+.m-row + .m-row { border-top: 1px solid rgba(74, 58, 102, .55); }
+.m-row:hover, .m-row.is-hover { background: var(--deep-2); }
+.m-row.is-focus, .m-row:has(:focus-visible) { background: var(--deep-2); border-left-color: var(--accent); }
+.m-row .lab { font-weight: 600; font-size: 19px; line-height: 1.2; }
+.m-row .help { grid-column: 1; margin: 0; font-weight: 500; font-size: 15px; line-height: 1.4; color: var(--muted); max-width: 52ch; }
+.m-row .ctl { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+.m-row .fx::after { display: none !important; }
+.m-foot { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 16px; margin-top: 20px; padding-top: 18px; border-top: 2px solid var(--deep-3); }
+.m-legend { margin-left: auto; display: flex; gap: 14px; font-weight: 600; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.m-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* focus = lock-on brackets (keyboard + gamepad). Cyan 12.4:1 on deep */
+.fx { position: relative; outline: none; }
+.fx:focus-visible::after, .fx.is-focus::after, .m-row.is-focus::after, .m-row:has(:focus-visible)::after, .sp-row.is-focus::after, .sp-row:has(:focus-visible)::after {
+  content: ""; position: absolute; inset: -6px; pointer-events: none; z-index: 2;
+  background:
+    linear-gradient(var(--cy) 0 0) left top / 14px 3px, linear-gradient(var(--cy) 0 0) left top / 3px 14px,
+    linear-gradient(var(--cy) 0 0) right top / 14px 3px, linear-gradient(var(--cy) 0 0) right top / 3px 14px,
+    linear-gradient(var(--cy) 0 0) left bottom / 14px 3px, linear-gradient(var(--cy) 0 0) left bottom / 3px 14px,
+    linear-gradient(var(--cy) 0 0) right bottom / 14px 3px, linear-gradient(var(--cy) 0 0) right bottom / 3px 14px;
+  background-repeat: no-repeat; box-shadow: inset 0 0 0 1px rgba(77, 232, 255, .45); animation: lockIn .16s cubic-bezier(.2, .9, .3, 1);
+}
+.m-row.is-focus::after, .m-row:has(:focus-visible)::after, .sp-row.is-focus::after, .sp-row:has(:focus-visible)::after { inset: -4px -6px; }
+@keyframes lockIn { from { inset: -16px; opacity: 0; } }
+
+/* buttons */
+.m-btn { appearance: none; border: 0; position: relative; display: inline-flex; align-items: center; height: 46px; padding: 0 28px; cursor: pointer; color: var(--text); background: transparent;
+  font-family: var(--f-display); font-weight: 800; font-size: 17px; letter-spacing: .16em; text-transform: uppercase; transform: skewX(var(--slant)); transition: background-color .08s, translate .08s; }
+.m-btn > span { display: inline-flex; align-items: center; gap: 10px; transform: skewX(14deg); white-space: nowrap; }
+.m-btn.primary { background: var(--accent); color: var(--deep); }
+.m-btn.primary:hover, .m-btn.primary.is-hover { background: var(--accent-hi); translate: 3px 0; }
+.m-btn.primary:active { background: var(--accent-lo); translate: 0 0; }
+.m-btn.secondary { box-shadow: inset 0 0 0 2px var(--muted); }
+.m-btn.secondary:hover, .m-btn.secondary.is-hover { background: var(--deep-3); box-shadow: inset 0 0 0 2px var(--text); translate: 3px 0; }
+.m-btn.danger { color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); padding-left: 38px; }
+.m-btn.danger::before { content: ""; position: absolute; left: 8px; top: 8px; bottom: 8px; width: 14px; background: repeating-linear-gradient(45deg, var(--danger) 0 3px, transparent 3px 7px); }
+.m-btn.danger:hover, .m-btn.danger.is-hover { background: var(--danger); color: var(--deep); translate: 3px 0; }
+.m-btn.danger:hover::before, .m-btn.danger.is-hover::before { background: repeating-linear-gradient(45deg, var(--deep) 0 3px, transparent 3px 7px); }
+.m-btn:disabled { cursor: not-allowed; color: var(--dis); background: repeating-linear-gradient(-45deg, var(--deep-2) 0 6px, var(--deep-3) 6px 8px); box-shadow: inset 0 0 0 2px var(--deep-3); translate: 0 0; }
+.m-btn.danger:disabled::before { background: repeating-linear-gradient(45deg, var(--edge) 0 3px, transparent 3px 7px); }
+.m-btn.sm { height: 36px; padding: 0 18px; font-size: 15px; }
+.m-btn .k { transform: none; }
+
+/* slider (role=slider, arrow keys) */
+.m-slider { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; padding: 6px 4px; --v: 75%; }
+.m-slider .chev { width: 14px; color: var(--cy); font-weight: 700; font-size: 20px; line-height: 1; opacity: 0; text-align: center; }
+.m-slider.is-focus .chev, .m-slider:focus-visible .chev, .m-row.is-focus .chev, .m-row:has(:focus-visible) .chev { opacity: 1; }
+.m-track { position: relative; width: 230px; height: 10px; transform: skewX(var(--slant-bar)); background: var(--deep-3); box-shadow: inset 0 0 0 1px var(--edge); }
+.m-track .fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--v); background: linear-gradient(90deg, var(--accent-lo), var(--accent)); }
+.m-track .ref { position: absolute; left: 50%; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--muted); }
+.m-track .thumb { position: absolute; left: var(--v); top: 50%; width: 12px; height: 26px; margin: -13px 0 0 -6px; background: var(--text); box-shadow: 0 0 0 2px var(--deep), 3px 3px 0 var(--mag); transition: height .08s, margin .08s; }
+.m-slider:hover .thumb, .m-slider.is-hover .thumb { height: 30px; margin-top: -15px; }
+.m-slider:hover .m-track, .m-slider.is-hover .m-track { box-shadow: inset 0 0 0 1px var(--muted); }
+.m-val { --dw: .5em; min-width: 4.2ch; font-weight: 700; font-size: 20px; text-align: right; }
+.m-slider.is-disabled { cursor: not-allowed; }
+.m-slider.is-disabled .fill { background: var(--edge); }
+.m-slider.is-disabled .thumb { background: var(--dis); box-shadow: 0 0 0 2px var(--deep); }
+.m-slider.is-disabled .ref { background: var(--line); }
+.m-slider.is-disabled .m-val { color: var(--dis); }
+
+/* toggle (role=switch) */
+.m-switch { appearance: none; border: 0; background: transparent; padding: 4px; display: inline-flex; align-items: center; gap: 12px; cursor: pointer; color: var(--text);
+  font-family: var(--f-ui); font-weight: 700; font-size: 15px; letter-spacing: .18em; text-transform: uppercase; }
+.m-switch .trk { position: relative; width: 58px; height: 26px; transform: skewX(var(--slant)); background: var(--deep-3); box-shadow: inset 0 0 0 2px var(--edge); transition: background-color .1s; }
+.m-switch .knob { position: absolute; top: 4px; left: 4px; width: 22px; height: 18px; background: var(--muted); transition: left .1s, background-color .1s; }
+.m-switch .st { min-width: 3.2ch; text-align: left; }
+.m-switch .lab2 { font-weight: 600; font-size: 19px; letter-spacing: .02em; text-transform: none; margin-right: 6px; }
+.m-switch[aria-checked="true"] .trk { background: var(--accent); box-shadow: none; }
+.m-switch[aria-checked="true"] .knob { left: 32px; background: var(--deep); }
+.m-switch:hover .trk, .m-switch.is-hover .trk { box-shadow: inset 0 0 0 2px var(--text); }
+.m-switch[aria-checked="true"]:hover .trk, .m-switch[aria-checked="true"].is-hover .trk { background: var(--accent-hi); box-shadow: none; }
+.m-switch:disabled { cursor: not-allowed; color: var(--dis); }
+.m-switch:disabled .trk { background: repeating-linear-gradient(-45deg, var(--deep-2) 0 5px, var(--deep-3) 5px 7px); box-shadow: inset 0 0 0 2px var(--deep-3); }
+.m-switch:disabled .knob { background: var(--edge); }
+.m-switch.sm .trk { width: 46px; height: 22px; } .m-switch.sm .knob { width: 17px; height: 14px; }
+.m-switch.sm[aria-checked="true"] .knob { left: 25px; }
+.m-switch.sm { font-size: 14px; gap: 8px; }
+
+/* segmented choice (radiogroup) */
+.m-seg { display: inline-flex; gap: 4px; padding: 4px; }
+.m-seg button { appearance: none; border: 0; position: relative; display: inline-flex; align-items: center; height: 40px; padding: 0 18px; cursor: pointer; transform: skewX(var(--slant));
+  background: var(--deep-2); box-shadow: inset 0 0 0 1px var(--edge); color: var(--muted); font-family: var(--f-display); font-weight: 800; font-size: 16px; letter-spacing: .14em; text-transform: uppercase; }
+.m-seg button > span { display: inline-flex; align-items: center; gap: 9px; transform: skewX(14deg); }
+.m-seg button:hover, .m-seg button.is-hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.m-seg button[aria-checked="true"] { background: var(--accent); color: var(--deep); box-shadow: none; }
+.m-seg button:disabled { cursor: not-allowed; color: var(--dis); background: repeating-linear-gradient(-45deg, var(--deep-2) 0 5px, var(--deep-3) 5px 7px); box-shadow: inset 0 0 0 1px var(--deep-3); }
+.m-seg button[aria-checked="true"]:disabled { background: var(--edge); color: var(--deep); }
+.m-seg svg { width: 22px; height: 16px; }
+.m-seg.sm button { height: 34px; padding: 0 12px; font-size: 14px; }
+
+/* spawn list rows */
+.sp-head, .sp-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 132px 110px; align-items: center; gap: 16px; }
+.sp-head { margin: 18px 0 4px; padding: 0 16px; font-weight: 700; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
+.sp-head span:first-child { grid-column: 1 / 3; }
+.sp-head span:nth-child(2) { text-align: center; }
+.sp-row { position: relative; min-height: 64px; padding: 8px 16px 8px 13px; border-left: 3px solid transparent; }
+.sp-row + .sp-row { border-top: 1px solid rgba(74, 58, 102, .55); }
+.sp-row:hover, .sp-row.is-hover { background: var(--deep-2); }
+.sp-row.is-focus, .sp-row:has(:focus-visible) { background: var(--deep-2); border-left-color: var(--accent); }
+.sp-row .fx::after { display: none !important; }
+.sp-ico { width: 42px; height: 42px; display: grid; place-items: center; background: var(--deep-3); transform: skewX(var(--slant)); color: var(--accent-hi); }
+.sp-ico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: skewX(14deg); }
+.sp-name { font-family: var(--f-display); font-weight: 800; font-size: 19px; letter-spacing: .1em; line-height: 1.15; text-transform: uppercase; }
+.sp-desc { font-weight: 500; font-size: 14.5px; line-height: 1.3; color: var(--muted); }
+.sp-row.is-off .sp-name { color: var(--muted); }
+.sp-row.is-off .sp-ico { color: var(--dis); background: var(--deep-2); }
+.sp-row.is-disabled { cursor: not-allowed; }
+.sp-row.is-disabled .sp-name, .sp-row.is-disabled .sp-desc { color: var(--dis); }
+.sp-row.is-disabled .sp-ico { color: var(--dis); background: repeating-linear-gradient(-45deg, var(--deep-2) 0 5px, var(--deep-3) 5px 7px); }
+.stepper { display: inline-flex; align-items: center; justify-self: center; gap: 2px; }
+.st-b { appearance: none; border: 0; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; transform: skewX(var(--slant)); background: var(--deep-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge);
+  font-family: var(--f-ui); font-weight: 700; font-size: 20px; line-height: 1; }
+.st-b:hover { background: var(--accent); color: var(--deep); box-shadow: none; }
+.st-b:disabled { cursor: not-allowed; color: var(--dis); background: transparent; box-shadow: inset 0 0 0 1px var(--deep-3); }
+.st-n { --dw: .5em; min-width: 46px; text-align: center; font-weight: 700; font-size: 22px; }
+.sp-row.is-off .st-n { color: var(--muted); }
+.sp-ai { justify-self: start; }
+.sp-na { font-weight: 600; font-size: 14px; letter-spacing: .16em; color: var(--dis); text-transform: uppercase; padding-left: 4px; }
+
+/* error banner (inside settings) */
+.m-error { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; margin: 14px 0 4px; padding: 14px 16px 14px 14px;
+  background: linear-gradient(90deg, rgba(255, 77, 94, .2), rgba(255, 77, 94, .06)); border-left: 6px solid var(--danger); }
+.m-error .ico { width: 30px; height: 30px; display: grid; place-items: center; background: var(--danger); color: var(--deep); font-family: var(--f-display); font-weight: 900; font-size: 22px; transform: skewX(var(--slant)); }
+.m-error b { display: block; font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; color: #ffb3bb; }
+.m-error p { margin: 2px 0 0; font-size: 15px; line-height: 1.4; color: var(--text); }
+
+/* =====================================================================
+   SHEET LAYOUT (component sheet, specimen, swatches, scales)
+   ===================================================================== */
+.states { display: flex; flex-direction: column; gap: 14px; }
+.st-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: stretch; }
+@media (max-width: 900px) { .st-row { grid-template-columns: minmax(0, 1fr); } }
+.st-name { padding: 12px 0 0; font-family: var(--f-display); font-weight: 800; font-size: 17px; letter-spacing: .14em; text-transform: uppercase; border-top: 2px solid var(--deep-3); }
+.st-name small { display: block; margin-top: 4px; font-family: var(--f-ui); font-weight: 500; font-size: 14px; letter-spacing: .02em; text-transform: none; color: var(--muted); line-height: 1.35; }
+.st-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; }
+.st-cell { position: relative; min-height: 104px; display: flex; align-items: center; justify-content: center; padding: 34px 20px 20px; background: var(--deep); border-left: 3px solid var(--deep-3); }
+.st-cell::before { content: attr(data-state); position: absolute; left: 12px; top: 8px; font-weight: 700; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
+.st-row.wide .st-cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+.st-row.wide .st-cell { padding: 34px 16px 16px; }
+.st-row.wide .st-cell > div { background: transparent !important; }
+.st-cell[data-state="Focus"] { border-left-color: var(--cy); }
+.st-cell[data-state="Focus"]::before { color: var(--cy); }
+
+.sheet { background: var(--deep); padding: 22px 24px; border-left: 6px solid var(--accent); }
+.sheet h3 { margin: 0 0 14px; font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-spacing: .18em; text-transform: uppercase; }
+.sheet h3 small { font-family: var(--f-ui); font-weight: 500; font-size: 14px; letter-spacing: .02em; text-transform: none; color: var(--muted); margin-left: 10px; }
+.chips-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px 18px; align-items: center; }
+.chips-grid > .cap { font-weight: 700; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
+.chips-grid > .set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.chips-grid .pair { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+.spec { display: flex; flex-direction: column; }
+.spec-row { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 8px 28px; align-items: center; padding: 16px 0; border-top: 1px solid var(--deep-3); }
+@media (max-width: 900px) { .spec-row { grid-template-columns: minmax(0, 1fr); } }
+.spec-meta b { display: block; font-family: var(--f-display); font-weight: 800; font-size: 16px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent-hi); }
+.spec-meta span { display: block; font-size: 14px; line-height: 1.35; color: var(--muted); }
+.spec-sample { min-width: 0; overflow-wrap: anywhere; }
+
+.sw-strip { display: flex; flex-wrap: wrap; gap: 14px 12px; }
+.sw { width: 142px; }
+.sw i { display: block; height: 46px; transform: skewX(var(--slant)); margin: 0 8px 8px 6px; box-shadow: 0 0 0 1px rgba(244, 238, 248, .12); }
+.sw b { display: block; font-family: var(--f-display); font-weight: 800; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; }
+.sw span { display: block; font-size: 13.5px; line-height: 1.3; color: var(--muted); }
+.sw .cr { color: var(--text); font-weight: 700; }
+.scene-strip { position: relative; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding: 26px 24px; background: url(bg/golden.jpg) 0 12% / 1600px auto; }
+.scene-strip .demo { font-family: var(--f-display); font-weight: 800; font-size: 26px; letter-spacing: .14em; text-transform: uppercase; }
+.scene-strip .demo small { display: block; font-family: var(--f-ui); font-weight: 700; font-size: 13px; letter-spacing: .16em; }
+.inked { --o: 2px; text-shadow: -2px 0 0 var(--deep), 2px 0 0 var(--deep), 0 -2px 0 var(--deep), 0 2px 0 var(--deep), -1.4px -1.4px 0 var(--deep), 1.4px -1.4px 0 var(--deep), -1.4px 1.4px 0 var(--deep), 1.4px 1.4px 0 var(--deep); }
+.plate-demo { padding: 12px 18px 12px 16px; background: var(--plate); border-left: 5px solid var(--accent); display: grid; gap: 4px; }
+.plate-demo span { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
+
+.scales { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.sc-list { display: flex; flex-direction: column; gap: 10px; }
+.sc-item { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 14px; font-size: 14.5px; color: var(--muted); }
+.sc-item b { font-family: var(--f-ui); font-weight: 700; color: var(--text); font-size: 15px; letter-spacing: .06em; }
+.sp-box { height: 18px; background: var(--accent); transform: skewX(var(--slant-bar)); }
+.rad-box { width: 64px; height: 40px; background: var(--deep-3); box-shadow: inset 0 0 0 2px var(--edge); }
+.sh-box { width: 96px; height: 46px; display: grid; place-items: center; background: var(--deep-2); font-family: var(--f-display); font-weight: 900; font-style: italic; font-size: 26px; }
+
+/* motion cards */
+.mcard { background: var(--deep); padding: 16px 16px 18px; border-left: 6px solid var(--accent); min-width: 0; }
+.mcard h3 { margin: 0 0 4px; font-family: var(--f-display); font-weight: 800; font-size: 20px; letter-spacing: .16em; text-transform: uppercase; }
+.mcard p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
+.mcard .fit + .fit { margin-top: 10px; }
+.mcard dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 14px 0 0; font-size: 14.5px; }
+.mcard dt { font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 12.5px; color: var(--muted); padding-top: 2px; }
+.mcard dd { margin: 0; }
+.os-note { font-weight: 600; font-size: 14px; letter-spacing: .08em; color: var(--cy); }
+
+/* ---------- motion: rank-up + damage trail (transform/opacity only) ---------- */
+.play .rk-old { animation: rkOut .16s ease-in both; }
+.play .rk-new { animation: rkIn .42s cubic-bezier(.2, 1.6, .4, 1) .12s both; }
+.play .rk-slash { animation: rkSlash .3s ease-out .05s both; }
+.play .wd-old { animation: fadeOut .12s linear both; }
+.play .wd-new { animation: wdIn .42s cubic-bezier(.2, .9, .3, 1) .16s both; }
+.play .t-plate::after { animation: flashOut .5s ease-out .12s both; }
+.play .t-gauge i.f { animation: gaugeDecay 6s linear .55s both; }
+.play .t-gauge i.g { animation: fadeOut .2s linear both; }
+.play .t-bar.hp i.f { animation: hpDrop 2.4s linear both; }
+.play .t-bar.hp i.g { animation: ghostDrain 2.4s linear both; }
+.play .t-bar.hp::after { animation: barFlash 2.4s linear both; }
+.play .t-stack { animation: hitShake .3s linear .3s both; }
+.play .n-old { animation: numOld 2.4s linear both; }
+.play .n-new { animation: numNew 2.4s linear both; }
+@keyframes rkOut { to { transform: translateX(1.5cqw) scale(.7); opacity: 0; } }
+@keyframes rkIn { from { transform: scale(1.9) rotate(-8deg); opacity: 0; filter: brightness(2.2); } 30% { opacity: 1; } }
+@keyframes rkSlash { 0% { opacity: 1; transform: rotate(-16deg) scaleX(0); } 55% { opacity: 1; transform: rotate(-16deg) scaleX(1); } 100% { opacity: 0; transform: rotate(-16deg) scaleX(1) translateX(8%); } }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes wdIn { from { opacity: 0; transform: scaleX(1.7); text-shadow: 1.4cqw 0 0 var(--cy), -1.4cqw 0 0 var(--mag); } 40% { opacity: 1; } }
+@keyframes flashOut { from { opacity: .9; } to { opacity: 0; } }
+@keyframes gaugeDecay { from { transform: scaleX(1); } to { transform: scaleX(.18); } }
+@keyframes hpDrop { 0%, 12.4% { transform: scaleX(.84); } 12.5%, 100% { transform: scaleX(.52); } }
+@keyframes ghostDrain { 0%, 41.6% { transform: scaleX(.84); } 75%, 100% { transform: scaleX(.52); } }
+@keyframes ghostFade { 0%, 41.6% { transform: scaleX(.84); opacity: 1; } 54% { transform: scaleX(.84); opacity: 0; } 54.1%, 100% { transform: scaleX(.52); opacity: 0; } }
+@keyframes barFlash { 0%, 12.4% { opacity: 0; } 12.5% { opacity: 1; } 22%, 100% { opacity: 0; } }
+@keyframes hitShake { 0% { translate: 0 0; } 20% { translate: -.45cqw .15cqw; } 40% { translate: .4cqw -.1cqw; } 60% { translate: -.25cqw 0; } 80% { translate: .12cqw 0; } 100% { translate: 0 0; } }
+@keyframes numOld { 0%, 12.4% { opacity: 1; } 12.5%, 100% { opacity: 0; } }
+@keyframes numNew { 0%, 12.4% { opacity: 0; } 12.5%, 100% { opacity: 1; } }
+
+/* reduced motion: forced (.rm on the card or on <html>) */
+.rm .play .rk-old, .rm .play .wd-old { animation: fadeOut .15s linear both; }
+.rm .play .rk-new, .rm .play .wd-new { animation: fadeIn .15s linear .1s both; }
+.rm .play .rk-slash, .rm .play .t-plate::after, .rm .play .t-stack, .rm .play .t-bar.hp::after { animation: none; }
+.rm .play .t-bar.hp i.g { animation: ghostFade 2.4s linear both; }
+.rm .t-react, .rm .hud.surging .t-seg i.on, .rm .t-slot.flash, .rm .t-lock svg, .rm .fx::after { animation: none !important; }
+.rm .m-btn, .rm .m-switch .knob, .rm .m-switch .trk { transition: none; }
+/* reduced motion: from the OS */
+@media (prefers-reduced-motion: reduce) {
+  .motion-auto .play .rk-old, .motion-auto .play .wd-old { animation: fadeOut .15s linear both; }
+  .motion-auto .play .rk-new, .motion-auto .play .wd-new { animation: fadeIn .15s linear .1s both; }
+  .motion-auto .play .rk-slash, .motion-auto .play .t-plate::after, .motion-auto .play .t-stack, .motion-auto .play .t-bar.hp::after { animation: none; }
+  .motion-auto .play .t-bar.hp i.g { animation: ghostFade 2.4s linear both; }
+  .t-react, .hud.surging .t-seg i.on, .t-slot.flash, .t-lock svg, .fx::after { animation: none !important; }
+  .m-btn, .m-switch .knob, .m-switch .trk { transition: none; }
+}
+/* narrow windows (the sheet itself, not the game) */
+@media (max-width: 640px) {
+  .menu-scene { padding: 24px 12px; }
+  .m-panel { padding: 20px 16px 18px 16px; }
+  .m-tab { padding: 0 12px; font-size: 15px; letter-spacing: .1em; }
+  .m-tabs .k.bump { display: none; }
+  .m-row { grid-template-columns: minmax(0, 1fr); }
+  .m-row .ctl { grid-column: 1; grid-row: auto; justify-self: start; }
+  .m-track { width: 130px; }
+  .m-slider .chev { display: none; }
+  .sp-head { display: none; }
+  .sp-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .sp-row .stepper, .sp-row .sp-ai { grid-column: 2; justify-self: start; }
+  .m-legend { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="page" data-area="plaza">
+
+  <header class="top">
+    <div>
+      <div class="kicker">Direction A · imported from the Feel Lab · approved in rounds 3 and 3b</div>
+      <h1><span class="a"><span>A</span></span>Twilight <span class="w">Stack</span></h1>
+      <p class="lede">The <b>hud-twi</b> layer from <code>feel-lab.html</code>, kept as approved: <b>skewed Stack bars with a white damage trail</b>, a <b>cyan/magenta split</b> on the style word, <b>white key chips with deep-violet text</b> and panels that lead with a <b>solid accent bar</b>. Big Shoulders Display for display, Saira Condensed for UI. The same language is extended here to menus, states, stress cases and motion.</p>
+    </div>
+    <div class="changes">
+      <h2>Changes from the Feel Lab</h2>
+      <ul>
+      <li><b>Rank words from round 5a</b> (Dusk to Sunset Sky Shatter). Letter, gradient and decaying bar are unchanged.</li>
+      <li><b>Items deck on Tab</b> (round 4c). The deck-set pips are gone because deck sets were not requested.</li>
+      <li><b>The LV hex now shows the active weapon</b>, because levels are not decided yet. The orb counter is gone (no currency yet).</li>
+      <li><b>Cel ink outline:</b> every HUD glyph gets a 2 px deep-violet outline, so white text stays readable (AA) over the Golden Hour sky.</li>
+      <li><b>New pieces in the same language:</b> lock-on target plate, sandbox readout, MP costs on deck slots, and a lock-on bracket focus ring for menus.</li>
+      <li><b>No tabular figures</b> in either font (measured). Numbers are set in fixed-width digit cells instead.</li>
+      </ul>
+    </div>
+    <nav class="nav" aria-label="Panes">
+      <a href="#a1"><span><b>A1</b>Combat HUD</span></a>
+      <a href="#a2"><span><b>A2</b>Bright / dark</span></a>
+      <a href="#a3"><span><b>A3</b>Cells</span></a>
+      <a href="#a4"><span><b>A4</b>Area accents</span></a>
+      <a href="#a5"><span><b>A5</b>Components</span></a>
+      <a href="#a6"><span><b>A6</b>Stress</span></a>
+      <a href="#a7"><span><b>A7</b>Motion</span></a>
+    </nav>
+  </header>
+
+  <!-- ============================== A1 ============================== -->
+  <section class="sec" id="a1">
+    <div class="sec-h"><span class="id">A1</span><h2>Combat HUD</h2>
+      <p>Locked on to a staggered training dummy, magic deck held open. Everything sits on the edges: you, your commands and the readout on the left; the target and the style rank on the right; your health in the bottom-right corner.</p></div>
+    <div class="bar-tools">
+      <button class="m-switch fx" role="switch" aria-checked="false" id="safe-toggle"><span class="lab2">Show safe zones</span><span class="trk"><span class="knob"></span></span><span class="st">Off</span></button>
+    </div>
+    <figure class="pane">
+      <figcaption class="pane-lbl"><span class="tag">A1</span><b>Combat HUD / Plaza</b> · 1600×900 · bg/lock.jpg</figcaption>
+      <div class="fit" data-w="1600" data-h="900"><div class="screen" id="main-screen" data-hud="main"></div></div>
+    </figure>
+    <figure class="pane">
+      <figcaption class="pane-lbl"><span class="tag">A1b</span><b>Same HUD at 1280×720</b> · native size, smallest target resolution</figcaption>
+      <div class="fit" data-w="1280" data-h="720"><div class="screen s720" data-hud="main"></div></div>
+      <p class="pane-note">All HUD geometry is in <b>cqw</b>, so the layout is identical at every 16:9 size. Small text stops shrinking at <b>11 px</b> (caption and chip sizes use <code>max(11px, …)</code>). At 1280 the smallest HUD text is 11 px and the style word is 25.6 px.</p>
+    </figure>
+  </section>
+
+  <!-- ============================== A2 ============================== -->
+  <section class="sec" id="a2">
+    <div class="sec-h"><span class="id">A2</span><h2>Brightest and darkest areas</h2>
+      <p>The same HUD over Golden Hour (a sky of about 0.53 luminance behind the top corners) and Eclipse (near black). White text on that sky with no outline is about 1.8:1. Every glyph carries the deep-violet ink outline, and text-heavy blocks sit on 90% plates, so the contrast is measured against the ink: white 16:1, muted 8.1:1.</p></div>
+    <div class="row2">
+      <figure class="pane">
+        <figcaption class="pane-lbl"><span class="tag">A2a</span><b>Golden Hour</b> · 800×450 (1600 HUD at 50%) · accent amber</figcaption>
+        <div class="fit" data-w="1600" data-h="900" data-max="800"><div class="screen" data-hud="golden"></div></div>
+      </figure>
+      <figure class="pane">
+        <figcaption class="pane-lbl"><span class="tag">A2b</span><b>Eclipse</b> · 800×450 (1600 HUD at 50%) · accent red</figcaption>
+        <div class="fit" data-w="1600" data-h="900" data-max="800"><div class="screen" data-hud="eclipse"></div></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============================== A3 ============================== -->
+  <section class="sec" id="a3">
+    <div class="sec-h"><span class="id">A3</span><h2>Cells health variant</h2>
+      <p>Selectable in Settings / HUD. Vitality becomes 12 cells of 100 HP in the top-left, with MP and the Trigger Surge under them. The damage trail shows as white in the cell being drained. The sandbox readout and the hit counter stack under the cells; the weapon hex stays in the bottom-right corner.</p></div>
+    <figure class="pane" style="max-width: 800px">
+      <figcaption class="pane-lbl"><span class="tag">A3</span><b>Cells / Neon Dusk</b> · 800×450 (1600 HUD at 50%) · accent magenta, Surge in amber</figcaption>
+      <div class="fit" data-w="1600" data-h="900" data-max="800"><div class="screen" data-hud="cells"></div></div>
+    </figure>
+  </section>
+
+  <!-- ============================== A4 ============================== -->
+  <section class="sec" id="a4">
+    <div class="sec-h"><span class="id">A4</span><h2>Area accents</h2>
+      <p>The accent takes the orange slot of the Twilight trio. It paints the HP fill, the weapon hex, the leading bar on panels, the deck label chip while held, primary buttons and selected tabs. MP is always cyan. Surge is always magenta, except in Neon Dusk, where magenta is the accent: there Surge switches to amber so it never matches HP.</p></div>
+    <div class="row2" id="acc-grid"></div>
+  </section>
+
+  <!-- ============================== A5 ============================== -->
+  <section class="sec" id="a5">
+    <div class="sec-h"><span class="id">A5</span><h2>Component sheet</h2>
+      <p>Pause menu over the dimmed arena: settings on the left, the sandbox spawn menu on the right. The panels are solid deep violet with the accent bar and a clipped corner; there is no blur. Focus is a <b>lock-on bracket</b>, the same cyan as the lock-on reticle, and it works without a mouse. Rows take the focus, and left/right changes the value, as on a console.</p></div>
+
+    <figure class="pane">
+      <figcaption class="pane-lbl"><span class="tag">A5a</span><b>Pause / settings + spawn menu</b> · real size · the focused row is Screen shake (gamepad focus)</figcaption>
+      <div class="menu-scene">
+        <section class="m-panel settings" aria-label="Settings">
+          <header class="m-head">
+            <div><div class="m-kicker">Paused · Sandbox</div><h3 class="m-title">Settings</h3></div>
+            <div class="m-hints"><span><kbd class="k">Esc</kbd><kbd class="k pad">B</kbd>Back</span></div>
+          </header>
+          <div class="m-tabs" role="tablist" aria-label="Settings sections">
+            <kbd class="k bump l">LB</kbd>
+            <button class="m-tab fx" role="tab" aria-selected="false"><span>Controls</span></button>
+            <button class="m-tab fx" role="tab" aria-selected="false"><span>Video</span></button>
+            <button class="m-tab fx" role="tab" aria-selected="false"><span>Audio</span></button>
+            <button class="m-tab fx" role="tab" aria-selected="true"><span>HUD</span></button>
+            <kbd class="k bump r">RB</kbd>
+          </div>
+          <div class="m-rows">
+            <div class="m-row">
+              <span class="lab">Health layout</span>
+              <p class="help">Stack: bars in the bottom-right corner. Cells: 100 HP per cell, top-left.</p>
+              <div class="ctl"><div class="m-seg" role="radiogroup" aria-label="Health layout">
+                <button class="fx" role="radio" aria-checked="true"><span><svg viewBox="0 0 22 16" aria-hidden="true"><path d="M5 2h16l-2 4H3zM8 8h13l-1.5 3H6.5zM11 13h10l-1 2H10z" fill="currentColor"/></svg>Stack</span></button>
+                <button class="fx" role="radio" aria-checked="false"><span><svg viewBox="0 0 22 16" aria-hidden="true"><path d="M2 12l2-8h4l-2 8zM8 12l2-8h4l-2 8zM14 12l2-8h4l-2 8z" fill="currentColor"/></svg>Cells</span></button>
+              </div></div>
+            </div>
+            <div class="m-row is-focus">
+              <span class="lab">Screen shake</span>
+              <p class="help">Camera shake on heavy hits. 100% is the reference feel; 0% turns it off.</p>
+              <div class="ctl"><div class="m-slider fx" role="slider" tabindex="0" aria-label="Screen shake" aria-valuemin="0" aria-valuemax="200" aria-valuenow="150" data-step="10" style="--v:75%"><span class="chev">‹</span><span class="m-track"><span class="fill"></span><span class="ref"></span><span class="thumb"></span></span><span class="chev">›</span><span class="m-val tn">150%</span></div></div>
+            </div>
+            <div class="m-row">
+              <span class="lab">Hit sparks</span>
+              <p class="help">How many sparks and streaks a hit throws.</p>
+              <div class="ctl"><div class="m-seg sm" role="radiogroup" aria-label="Hit sparks">
+                <button class="fx" role="radio" aria-checked="false"><span>Off</span></button>
+                <button class="fx" role="radio" aria-checked="false"><span>Light</span></button>
+                <button class="fx" role="radio" aria-checked="true"><span>Normal</span></button>
+                <button class="fx" role="radio" aria-checked="false"><span>Dense</span></button>
+              </div></div>
+            </div>
+            <div class="m-row">
+              <span class="lab">Sandbox readout</span>
+              <p class="help">Hits, damage, DPS and style points in the top-left corner.</p>
+              <div class="ctl"><button class="m-switch fx" role="switch" aria-checked="true" aria-label="Sandbox readout"><span class="trk"><span class="knob"></span></span><span class="st">On</span></button></div>
+            </div>
+          </div>
+          <footer class="m-foot">
+            <button class="m-btn primary fx"><span>Resume</span></button>
+            <button class="m-btn secondary fx"><span>Restore defaults</span></button>
+            <button class="m-btn danger fx"><span>Quit sandbox</span></button>
+            <div class="m-legend"><span><kbd class="k pad">A</kbd>Select</span><span><kbd class="k pad">Y</kbd>Defaults</span></div>
+          </footer>
+        </section>
+
+        <section class="m-panel spawn" aria-label="Spawn menu">
+          <header class="m-head">
+            <div><div class="m-kicker">Sandbox</div><h3 class="m-title">Spawn</h3></div>
+            <div class="m-hints"><span><kbd class="k">←</kbd><kbd class="k">→</kbd>Count</span><span><kbd class="k pad">X</kbd>AI</span></div>
+          </header>
+          <div class="sp-head"><span>Enemy</span><span>Count</span><span>AI</span></div>
+          <div class="sp-list" id="spawn-list"></div>
+          <footer class="m-foot">
+            <button class="m-btn primary fx"><span>Spawn <span class="tn" id="spawn-total">12</span></span></button>
+            <button class="m-btn secondary fx"><span>Reset arena</span></button>
+            <button class="m-btn danger fx"><span>Clear all</span></button>
+          </footer>
+        </section>
+      </div>
+    </figure>
+
+    <figure class="pane">
+      <figcaption class="pane-lbl"><span class="tag">A5b</span><b>States</b> · default, hover, focus (keyboard / gamepad) and disabled, each drawn separately</figcaption>
+      <div class="states" id="states"></div>
+    </figure>
+
+    <div class="row2" style="align-items:start">
+      <figure class="pane sheet">
+        <h3>Key glyphs <small>white chip, deep-violet text; held = accent</small></h3>
+        <div class="chips-grid">
+          <span class="cap">Keyboard + mouse</span>
+          <div class="set">
+            <kbd class="k">Shift</kbd><kbd class="k">Tab</kbd><kbd class="k">E</kbd><kbd class="k">1</kbd><kbd class="k">Q</kbd><kbd class="k">R</kbd><kbd class="k">F</kbd><kbd class="k">Esc</kbd>
+            <kbd class="k mouse" aria-label="Right mouse button"><svg viewBox="0 0 16 22" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="19" rx="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 2v8" stroke="currentColor" stroke-width="2"/><path d="M8 2.2a6 6 0 0 1 6 6V10H8z" fill="currentColor"/></svg></kbd>
+          </div>
+          <span class="cap">Gamepad</span>
+          <div class="set">
+            <span class="pair"><kbd class="k pad">A</kbd><svg class="pos" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="2.5" r="2"/><circle cx="2.5" cy="7" r="2"/><circle cx="11.5" cy="7" r="2"/><circle class="on" cx="7" cy="11.5" r="2"/></svg></span>
+            <span class="pair"><kbd class="k pad">B</kbd><svg class="pos" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="2.5" r="2"/><circle cx="2.5" cy="7" r="2"/><circle class="on" cx="11.5" cy="7" r="2"/><circle cx="7" cy="11.5" r="2"/></svg></span>
+            <span class="pair"><kbd class="k pad">X</kbd><svg class="pos" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="2.5" r="2"/><circle class="on" cx="2.5" cy="7" r="2"/><circle cx="11.5" cy="7" r="2"/><circle cx="7" cy="11.5" r="2"/></svg></span>
+            <span class="pair"><kbd class="k pad">Y</kbd><svg class="pos" viewBox="0 0 14 14" aria-hidden="true"><circle class="on" cx="7" cy="2.5" r="2"/><circle cx="2.5" cy="7" r="2"/><circle cx="11.5" cy="7" r="2"/><circle cx="7" cy="11.5" r="2"/></svg></span>
+            <kbd class="k bump l">LB</kbd><kbd class="k bump r">RB</kbd>
+          </div>
+          <span class="cap">States</span>
+          <div class="set">
+            <span class="pair"><kbd class="k">Shift</kbd>Default</span>
+            <span class="pair"><kbd class="k held">Shift</kbd>Held</span>
+            <span class="pair"><kbd class="k off">3</kbd>Unavailable</span>
+          </div>
+          <span class="cap">Large (prompts)</span>
+          <div class="set">
+            <span class="pair"><kbd class="k lg">E</kbd>Counter</span>
+            <span class="pair"><kbd class="k pad lg">Y</kbd>Counter</span>
+          </div>
+        </div>
+        <p class="pane-note">A dot map next to each face button shows its position, so A/B/X/Y also reads on pads that print other symbols. No color coding, because the chips have to stay white.</p>
+      </figure>
+
+      <figure class="pane sheet">
+        <h3>Spacing, radius, slant, shadow</h3>
+        <div class="scales">
+          <div class="sc-list">
+            <div class="sc-item"><b>sp-1 · 4</b><i class="sp-box" style="width:4px"></i></div>
+            <div class="sc-item"><b>sp-2 · 8</b><i class="sp-box" style="width:8px"></i></div>
+            <div class="sc-item"><b>sp-3 · 12</b><i class="sp-box" style="width:12px"></i></div>
+            <div class="sc-item"><b>sp-4 · 16</b><i class="sp-box" style="width:16px"></i></div>
+            <div class="sc-item"><b>sp-5 · 24</b><i class="sp-box" style="width:24px"></i></div>
+            <div class="sc-item"><b>sp-6 · 32</b><i class="sp-box" style="width:32px"></i></div>
+            <div class="sc-item"><b>sp-7 · 48</b><i class="sp-box" style="width:48px"></i></div>
+            <div class="sc-item"><b>HUD</b><span>.3 / .6 / 1.2 cqw; edge margin 2.8 cqw</span></div>
+          </div>
+          <div class="sc-list">
+            <div class="sc-item"><b>r-0</b><span style="display:flex;gap:12px;align-items:center"><i class="rad-box"></i>panels, bars, buttons</span></div>
+            <div class="sc-item"><b>r-chip · 4</b><span style="display:flex;gap:12px;align-items:center"><i class="rad-box" style="border-radius:4px"></i>key chips only</span></div>
+            <div class="sc-item"><b>r-pad · 50%</b><span style="display:flex;gap:12px;align-items:center"><i class="rad-box" style="border-radius:50%;width:40px"></i>face buttons only</span></div>
+            <div class="sc-item"><b>slant −14°</b><span style="display:flex;gap:12px;align-items:center"><i class="rad-box" style="transform:skewX(-14deg)"></i>panels, slots, tabs</span></div>
+            <div class="sc-item"><b>slant −24°</b><span style="display:flex;gap:12px;align-items:center"><i class="rad-box" style="transform:skewX(-24deg);height:16px"></i>bars, gauges</span></div>
+          </div>
+          <div class="sc-list">
+            <div class="sc-item"><b>ink-line</b><span style="display:flex;gap:12px;align-items:center"><span class="sh-box inked" style="background:url(bg/golden.jpg) 0 10%/800px auto">27</span>all HUD text</span></div>
+            <div class="sc-item"><b>ink-offset</b><span style="display:flex;gap:12px;align-items:center"><span class="sh-box" style="text-shadow:5px 5px 0 var(--mag)">27</span>hit count only</span></div>
+            <div class="sc-item"><b>glow</b><span style="display:flex;gap:12px;align-items:center"><span class="sh-box"><i style="width:70px;height:10px;background:var(--accent);transform:skewX(-24deg);box-shadow:0 0 13px color-mix(in srgb,var(--accent) 60%,transparent)"></i></span>resource bars only</span></div>
+            <div class="sc-item"><b>lift</b><span>none: menus dim the scene (80% ink) instead of casting shadows</span></div>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <figure class="pane sheet">
+      <h3>Typography <small>actual size · HUD sizes shown at 1600 wide (1 cqw = 16 px) · menus in px</small></h3>
+      <div class="spec" id="spec"></div>
+    </figure>
+
+    <figure class="pane sheet">
+      <h3>Color <small>on the panel and on the brightest scene · contrast computed live</small></h3>
+      <div class="sw-strip" id="swatches"></div>
+      <div class="scene-strip" style="margin-top:20px" aria-label="Colors on the Golden Hour sky">
+        <div class="demo" style="color:#fff">Aurora<small>bare white · <span id="bare-cr"></span></small></div>
+        <div class="demo inked" style="color:#fff">Aurora<small>ink outline · 16:1 to its ink</small></div>
+        <div class="demo inked" style="color:#fff;text-shadow:-2px 0 0 var(--deep),2px 0 0 var(--deep),0 -2px 0 var(--deep),0 2px 0 var(--deep),3px 0 0 var(--cy),-3px 0 0 var(--mag)"><i style="font-style:italic;font-family:var(--f-ui);font-weight:700">Aurora</i><small>ink + chromatic split</small></div>
+        <div class="plate-demo" id="plate-demo"></div>
+      </div>
+    </figure>
+  </section>
+
+  <!-- ============================== A6 ============================== -->
+  <section class="sec" id="a6">
+    <div class="sec-h"><span class="id">A6</span><h2>Stress</h2>
+      <p>Long strings, empty states and error states at real size. Rules: multi-letter ranks shrink to 80% with tighter tracking; target names wrap to two lines and then truncate; numbers use digit cells, so "12,480" keeps its width; the style word wraps at spaces.</p></div>
+    <figure class="pane">
+      <figcaption class="pane-lbl"><span class="tag">A6a</span><b>Worst case over Golden Hour</b> · 1600×900 · SSS rank, 40-character boss name, 5-digit combo, 0 MP, empty slot, not-enough-MP flash, full Surge</figcaption>
+      <div class="fit" data-w="1600" data-h="900"><div class="screen" data-hud="stress"></div></div>
+    </figure>
+    <div class="pane-lbl" style="margin-top:8px"><span class="tag">A6b</span><b>Empty states</b> · crops at real size</div>
+    <div class="row2" id="empty-grid"></div>
+    <div class="pane-lbl" style="margin-top:8px"><span class="tag">A6c</span><b>Error states</b></div>
+    <div class="row2">
+      <figure class="pane">
+        <figcaption class="pane-lbl"><b>Not enough MP</b></figcaption>
+        <div class="fit" data-w="780" data-h="360"><div class="crop" style="width:780px;height:360px"><div class="screen" data-hud="x-flash" style="left:0;top:-540px"></div></div></div>
+        <p class="pane-note">Shift+3 pressed with 14 MP. The Thunder slot shakes once and flashes, its cost turns into a red pill, and "Not enough MP" appears on the deck label for 1 s (looped here so you can see it). With reduced motion the slot does not shake; it just stays red for 1 s.</p>
+      </figure>
+      <figure class="pane">
+        <figcaption class="pane-lbl"><b>Settings could not be saved</b></figcaption>
+        <div class="menu-scene" style="padding:24px">
+          <section class="m-panel settings" aria-label="Settings with save error" style="width:100%">
+            <header class="m-head"><div><div class="m-kicker">Paused · Sandbox</div><h3 class="m-title" style="font-size:40px">Settings</h3></div></header>
+            <div class="m-rows" style="margin-top:12px">
+              <div class="m-row">
+                <span class="lab">Screen shake</span>
+                <p class="help">Camera shake on heavy hits, launches and plunge slams. 100% is the feel the combat was tuned with; 0% turns shake off completely. Values above 150% can make a lock-on target harder to track during long air combos.</p>
+                <div class="ctl"><div class="m-slider fx" role="slider" tabindex="0" aria-label="Screen shake" aria-valuemin="0" aria-valuemax="200" aria-valuenow="150" data-step="10" style="--v:75%"><span class="m-track" style="width:170px"><span class="fill"></span><span class="ref"></span><span class="thumb"></span></span><span class="m-val tn">150%</span></div></div>
+              </div>
+            </div>
+            <div class="m-error" role="alert">
+              <span class="ico" aria-hidden="true">!</span>
+              <div><b>Settings could not be saved</b><p>The browser blocked storage for this page. Your changes apply until you close the tab.</p></div>
+              <button class="m-btn secondary sm fx"><span>Retry</span></button>
+            </div>
+            <footer class="m-foot"><button class="m-btn primary fx"><span>Resume</span></button><button class="m-btn secondary fx"><span>Restore defaults</span></button></footer>
+          </section>
+        </div>
+        <p class="pane-note">The error sits inside the panel, right above the footer, so it is next to the buttons it affects. It says what failed and what still works, in plain words, and offers Retry. Long help text wraps at 52 characters and never pushes the control off the row.</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============================== A7 ============================== -->
+  <section class="sec" id="a7">
+    <div class="sec-h"><span class="id">A7</span><h2>Motion</h2>
+      <p>The rank-up from B Blazing to A Aurora, and a 320 HP hit with the white damage trail. Only transform and opacity move (plus one short text-shadow on the word), so the HUD holds 60 fps. On the left: full motion, or the fallback if your system asks for reduced motion. On the right: the reduced-motion fallback, always.</p></div>
+    <div class="bar-tools">
+      <button class="m-btn primary fx" id="replay"><span>Replay</span></button>
+      <button class="m-switch fx" role="switch" aria-checked="false" id="rm-toggle"><span class="lab2">Force reduced motion (whole page)</span><span class="trk"><span class="knob"></span></span><span class="st">Off</span></button>
+      <span class="os-note" id="os-note"></span>
+    </div>
+    <div class="row2">
+      <div class="mcard motion-auto">
+        <h3>Full motion</h3>
+        <p>Follows <code>prefers-reduced-motion</code> and the switch above.</p>
+        <div class="fit" data-w="760" data-h="250"><div class="crop" style="width:760px;height:250px"><div class="screen" data-hud="m" style="left:-840px;top:-125px"></div></div></div>
+        <div class="fit" data-w="760" data-h="190"><div class="crop" style="width:760px;height:190px"><div class="screen" data-hud="m" style="left:-840px;top:-710px"></div></div></div>
+        <dl>
+          <dt>Rank-up</dt><dd>Old letter out in 160 ms; white slash in 300 ms; new letter slams in over 420 ms (scale 1.9 → 1, −8°, overshoot); the word opens its chromatic split from 1.4 to 0.2 cqw; the plate flashes the accent; then the bar decays over 6 s.</dd>
+          <dt>Damage trail</dt><dd>HP drops at once; the white trail holds 0.7 s and then drains at 40% of the bar per second; the stack shakes for 0.3 s and the frame flashes white.</dd>
+        </dl>
+      </div>
+      <div class="mcard rm">
+        <h3>Reduced motion</h3>
+        <p>No scale, rotation, slash or shake. Crossfades only.</p>
+        <div class="fit" data-w="760" data-h="250"><div class="crop" style="width:760px;height:250px"><div class="screen" data-hud="m" style="left:-840px;top:-125px"></div></div></div>
+        <div class="fit" data-w="760" data-h="190"><div class="crop" style="width:760px;height:190px"><div class="screen" data-hud="m" style="left:-840px;top:-710px"></div></div></div>
+        <dl>
+          <dt>Rank-up</dt><dd>The letter and word crossfade in 150 ms. The bar still decays, because it carries information and moves slowly.</dd>
+          <dt>Damage trail</dt><dd>HP drops at once; the trail holds 0.7 s and fades out in place instead of draining. The reaction prompt, Surge and error flashes stop pulsing and stay lit, and the lock-on reticle stops spinning.</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------- data ---------- */
+const BG = { plaza: "bg/lock.jpg", neon: "bg/neon.jpg", golden: "bg/golden.jpg", eclipse: "bg/eclipse.jpg" };
+const tn = v => String(v).replace(/\d/g, d => `<i class="d">${d}</i>`);
+const fmt = n => Number(n).toLocaleString("en-US");
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ICON = {
+  blade: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-9 9M20 4l-1 4-8 8M20 4l-4 1-8 8M6 14l4 4M4 20l3-3"/></svg>',
+  gauntlets: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V6a2 2 0 0 1 4 0v4M10 9V5a2 2 0 0 1 4 0v5M14 9.5V6a2 2 0 0 1 4 0v7c0 4-3 7-7 7s-6-2-6-5v-3a2 2 0 0 1 3-1"/></svg>',
+  guns: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15l2 2v2H9l-1 5H5l1-5H3z"/></svg>'
+};
+const LOCK = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8L92 50 50 92 8 50z" fill="none" stroke="#4de8ff" stroke-width="4" stroke-dasharray="18 12"/><path d="M50 38l12 12-12 12-12-12z" fill="#ff3d9a"/></svg>';
+const LOCK_ICO = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5L18.5 10 10 18.5 1.5 10z" fill="none" stroke="#4de8ff" stroke-width="2.4"/><path d="M10 6.5l3.5 3.5-3.5 3.5-3.5-3.5z" fill="#ff3d9a"/></svg>';
+const LOCK_ICO_OFF = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5L18.5 10 10 18.5 1.5 10z" fill="none" stroke="#b3a8c4" stroke-width="2" stroke-dasharray="3 2.4"/></svg>';
+const MOUSE_R = '<svg viewBox="0 0 16 22" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="19" rx="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 2v8" stroke="currentColor" stroke-width="2"/><path d="M8 2.2a6 6 0 0 1 6 6V10H8z" fill="currentColor"/></svg>';
+const SPELLS = [{ k: "1", n: "Fire", c: 6 }, { k: "2", n: "Ice", c: 8 }, { k: "3", n: "Thunder", c: 18 }, { k: "4", n: "Heal", c: 12 }];
+
+const BASE = {
+  area: "plaza", hp: "stack", hpNow: 620, hpMax: 1000, ghost: .84, mpNow: 14, mpMax: 60, surge: 6, surging: false,
+  rank: "A", word: "Aurora", gauge: .58, gaugeGhost: .66, hits: 27, dmg: 3412,
+  target: { name: "Training Dummy", hp: .64, ghost: .71, tag: "Stagger" }, noTarget: false,
+  readout: { hits: "27", combo: "3,412", last: "186", dps: "412.6", move: "Sunset Cleave", style: "+48", rate: "×1.4", rank: "A" },
+  react: "Counter", hints: [["F", "Surge"]], deck: "magic", spells: SPELLS, flash: null, items: [1, 1, 1, 0],
+  weapon: "blade", weaponName: "Blade", next: "Gauntlets", lock: [48.2, 41.6], motion: null
+};
+const STATES = {
+  main: {},
+  golden: { area: "golden", bg: "golden", lock: [28.3, 44] },
+  eclipse: { area: "eclipse", bg: "eclipse", lock: [28.3, 43] },
+  cells: { area: "neon", bg: "neon", hp: "cells", lock: [28.4, 42] },
+  stress: {
+    area: "golden", bg: "golden", hpNow: 412, ghost: .52, mpNow: 0, surge: 10, surging: true, lock: [28.3, 44],
+    rank: "SSS", word: "Sunset Sky Shatter", gauge: .92, gaugeGhost: .95, hits: 108, dmg: 12480,
+    target: { name: "Obsidian Cathedral Warden of the Eclipse", hp: .38, ghost: .47, tag: "Boss" },
+    readout: { hits: "108", combo: "12,480", last: "1,248", dps: "1,873.4", move: "Full-Charge Ground Shockwave", style: "+126", rate: "×2.0", rank: "SSS" },
+    react: "Surge Finale", flash: "1", spells: [SPELLS[0], SPELLS[1], SPELLS[2], { k: "4", empty: true }], items: [1, 0, 0, 0],
+    weapon: "gauntlets", weaponName: "Gauntlets", next: "Guns"
+  },
+  "e-notarget": { target: null, noTarget: true, rank: "D", word: "Dusk", gauge: .12, gaugeGhost: .2, react: null },
+  "e-empty": { mpNow: 40, spells: [SPELLS[0], SPELLS[1], SPELLS[2], { k: "4", empty: true }], react: null },
+  "e-zero": { mpNow: 0, react: null },
+  "e-nohits": { hits: 0, readout: { empty: true }, react: null },
+  "x-flash": { flash: "3", react: null },
+  m: { motion: { from: "B", fromWord: "Blazing", hpFrom: 840 }, hpNow: 520, ghost: .52, gauge: .18, gaugeGhost: 0, react: null }
+};
+const ACC = [
+  { area: "plaza", name: "Plaza", hex: "#ff8a3d", note: "Surge magenta" },
+  { area: "neon", name: "Neon Dusk", hex: "#ff3d9a", note: "Surge switches to amber #ffb347" },
+  { area: "golden", name: "Golden Hour", hex: "#ffb347", note: "Surge magenta" },
+  { area: "eclipse", name: "Eclipse", hex: "#ff2a4a", note: "Surge magenta; enemy HP keeps its tick marks to stay distinct" }
+];
+for (const a of ACC) STATES["acc-" + a.area] = { area: a.area, bg: a.area, react: null };
+
+/* ---------- HUD builder ---------- */
+function kb(k, cls = "") { return `<kbd class="${cls}">${k}</kbd>`; }
+function mpRow(s) {
+  const z = s.mpNow === 0 ? " zero" : "";
+  return `<div class="t-mprow"><span class="t-mpnum tn${z}">${tn(s.mpNow)}</span><div class="t-bar mp${z}" style="--v:${(s.mpNow / s.mpMax).toFixed(3)}"><i class="f"></i></div></div>`;
+}
+function segs(s) { let h = ""; for (let i = 0; i < 10; i++) h += `<i class="${i < s.surge ? "on" : ""}"></i>`; return `<div class="t-seg">${h}</div>`; }
+function hpNum(s) {
+  const now = s.motion ? `<span class="hpn"><span class="n-old">${tn(fmt(s.motion.hpFrom))}</span><span class="n-new">${tn(fmt(s.hpNow))}</span></span>` : tn(fmt(s.hpNow));
+  return `<span class="t-hpnum tn">${now}<small>/${tn(fmt(s.hpMax))}</small></span>`;
+}
+function cellsBlock(s) {
+  const hp = s.hpNow / s.hpMax; let c = "";
+  for (let i = 0; i < 12; i++) c += `<i style="--f:${clamp(hp * 12 - i, 0, 1).toFixed(3)};--gf:${clamp(Math.max(s.ghost, hp) * 12 - i, 0, 1).toFixed(3)}"></i>`;
+  return `<div class="t-cellsbox"><div class="t-vit"><span class="t-lbl">Vitality</span>${hpNum(s)}</div><div class="cells">${c}</div>${mpRow(s)}${segs(s)}</div>`;
+}
+function readBlock(r) {
+  if (r.empty) return `<div class="t-read"><div class="t-read-h">Readout<small>Sandbox</small></div><dl>
+    <dt>Hits</dt><dd class="nil">—</dd><dt>Combo dmg</dt><dd class="nil">—</dd><dt>Last hit</dt><dd class="nil">—</dd><dt>DPS</dt><dd class="nil">—</dd>
+    <p class="empty-msg">No hits yet. Hit a dummy to start the readout.</p></dl></div>`;
+  return `<div class="t-read"><div class="t-read-h">Readout<small>Sandbox</small></div><dl>
+    <dt>Hits</dt><dd class="tn">${tn(r.hits)}</dd>
+    <dt>Combo dmg</dt><dd class="tn">${tn(r.combo)}</dd>
+    <dt>Last hit</dt><dd class="tn">${tn(r.last)}</dd>
+    <dt>DPS</dt><dd class="tn">${tn(r.dps)}</dd>
+    <dt>Surge fill</dt><dd class="tn">${tn(r.rate)}<em>RANK ${r.rank}</em></dd>
+    <div class="mv"><span>Last move</span><span>Style pts</span></div>
+    <div class="mvn"><b>${r.move}</b><i class="tn">${tn(r.style)}</i></div></dl></div>`;
+}
+function slot(sp, s) {
+  if (sp.empty) return `<div class="t-slot empty">${kb(sp.k, "hollow")}<span class="nm">Empty</span></div>`;
+  const flash = s.flash === sp.k, no = sp.c > s.mpNow;
+  const cls = flash ? "flash" : no ? "nomp" : "";
+  const cost = tn(sp.c);
+  return `<div class="t-slot ${cls}">${kb(sp.k)}<span class="nm">${sp.n}</span><span class="cost tn">${cost}</span></div>`;
+}
+function deckOpen(s) {
+  return `<div class="t-deck"><span class="t-deck-lbl">${kb("Shift", "held")}Magic<span class="t-mpnow tn${s.mpNow === 0 ? " zero" : ""}">MP ${tn(s.mpNow)}</span>${s.flash ? '<em class="t-warn">Not enough MP</em>' : ""}</span><div class="t-slots">${s.spells.map(sp => slot(sp, s)).join("")}</div></div>`;
+}
+function deckClosed(key, label, pips, color) {
+  return `<div class="t-deck collapsed"><span class="t-deck-lbl">${kb(key)}${label}<span class="t-pips" style="--pip:${color}">${pips.map(p => `<i class="${p ? "" : "off"}"></i>`).join("")}</span></span></div>`;
+}
+function hud(s) {
+  const lock = s.lock && s.target ? `<div class="t-lock" style="left:${s.lock[0]}%;top:${s.lock[1]}%">${LOCK}</div>` : "";
+  let left = "";
+  if (s.hp === "cells") left += cellsBlock(s);
+  if (s.readout) left += readBlock(s.readout);
+  if (s.hits) left += `<div class="t-hits"><b class="tn">${tn(s.hits)}</b><div><span class="lbl">Hits</span><span class="dmg tn">DMG ${tn(fmt(s.dmg))}</span></div></div>`;
+  let target = "";
+  if (s.target) target = `<div class="t-target"><div class="t-tname"><span>${s.target.name}</span>${LOCK_ICO}</div>
+      <div class="t-bar foe" style="--v:${s.target.hp};--g:${s.target.ghost}"><i class="g"></i><i class="f"></i></div>
+      <div class="t-tsub">${s.target.tag ? `<em>${s.target.tag}</em>` : ""}</div></div>`;
+  else if (s.noTarget) target = `<div class="t-target none"><div class="t-tname"><span>${kb(MOUSE_R, "mouse")}Lock on</span>${LOCK_ICO_OFF}</div></div>`;
+  const m = s.motion;
+  const style = `<div class="t-style${s.rank.length > 1 ? " multi" : ""}">
+      <div class="t-rankbox">${m ? `<span class="t-rank rk-old">${m.from}</span>` : ""}<span class="t-rank rk-new">${s.rank}</span>${m ? '<i class="rk-slash"></i>' : ""}</div>
+      <div class="t-plate"><div class="t-wordbox">${m ? `<span class="t-word wd-old">${m.fromWord}</span>` : ""}<span class="t-word wd-new">${s.word}</span></div>
+      <div class="t-gauge" style="--v:${s.gauge};--g:${s.gaugeGhost}"><i class="g"></i><i class="f"></i></div></div></div>`;
+  const hints = (s.react ? `<span class="t-react">${kb("E")}<b>${s.react}</b></span>` : "") + s.hints.map(([k, n]) => `<span>${kb(k)}${n}</span>`).join("");
+  const decks = (s.deck === "magic" ? deckOpen(s) : deckClosed("Shift", "Magic", s.spells.map(x => !x.empty), "var(--cy)")) + deckClosed("Tab", "Items", s.items, "var(--accent)");
+  const cmds = `<div class="t-cmds"><div class="t-hints">${hints}</div>${decks}</div>`;
+  const stack = s.hp === "stack" ? `<div class="t-stack"><div class="t-vit"><span class="t-lbl">Vitality</span>${hpNum(s)}</div>
+      <div class="t-bar hp" style="--v:${(s.hpNow / s.hpMax).toFixed(3)};--g:${Math.max(s.ghost, s.hpNow / s.hpMax).toFixed(3)}"><i class="g"></i><i class="f"></i></div>${mpRow(s)}${segs(s)}</div>` : "";
+  const weap = `<div class="t-weap"><span class="t-next"><em>Next</em>${s.next}</span><div class="t-hex"><div class="t-hex-in">${ICON[s.weapon]}<b>${s.weaponName}</b></div></div>${kb("Q", "q")}${kb("R", "r")}</div>`;
+  const safe = `<div class="t-safe"><div class="edge"><span>Edge margin 2.8 cqw</span></div><div class="keep"><span>Keep clear · hero + lock target</span></div></div>`;
+  return `<div class="hud${s.surging ? " surging" : ""}${m ? " play" : ""}" data-area="${s.area}">${lock}<div class="t-left">${left}</div>${target}${style}${cmds}<div class="t-br">${stack}${weap}</div>${safe}</div>`;
+}
+
+/* ---------- build dynamic sections ---------- */
+const accGrid = document.getElementById("acc-grid");
+accGrid.innerHTML = ACC.map(a => `<figure class="pane" data-area="${a.area}">
+  <figcaption class="pane-lbl"><span class="tag">A4</span><b>${a.name}</b> · ${a.hex} · crop at real size</figcaption>
+  <div class="acc-body">
+    <div class="acc-crop"><div class="fit" data-w="560" data-h="300"><div class="crop" style="width:560px;height:300px"><div class="screen" data-hud="acc-${a.area}" style="left:-1020px;top:-600px"></div></div></div></div>
+    <div class="acc-meta">
+      <i class="acc-sw"></i>
+      <span><b data-cr="${a.hex}"></b> on deep violet<br>deep text on it <b data-cr2="${a.hex}"></b></span>
+      <div class="acc-ctl"><button class="m-btn primary sm" tabindex="-1"><span>Resume</span></button><button class="m-tab" aria-selected="true" tabindex="-1" style="height:34px"><span>HUD</span></button><kbd class="k held">Shift</kbd></div>
+      <span>${a.note}</span>
+    </div>
+  </div></figure>`).join("");
+
+const emptyGrid = document.getElementById("empty-grid");
+const EMPTY = [
+  ["e-notarget", "No lock target", "The plate folds into a quiet hint (right mouse button: lock on). The rank has fallen back to D Dusk.", -820, -10],
+  ["e-nohits", "No hits yet", "The readout shows dashes and one plain sentence. The hit counter stays hidden until the first hit.", 0, -10],
+  ["e-empty", "Empty deck slot", "Hollow chip, outlined slot, no cost. The collapsed deck shows the same gap as a hollow pip.", 0, -540],
+  ["e-zero", "0 MP", "The MP bar shows empty ticks and a muted 0. Spells in the deck go grey and hatched, with red costs.", -820, -540]
+];
+emptyGrid.innerHTML = EMPTY.map(([k, t, d, x, y]) => `<figure class="pane"><figcaption class="pane-lbl"><b>${t}</b></figcaption>
+  <div class="fit" data-w="780" data-h="360"><div class="crop" style="width:780px;height:360px"><div class="screen" data-hud="${k}" style="left:${x}px;top:${y}px"></div></div></div><p class="pane-note">${d}</p></figure>`).join("");
+
+document.querySelectorAll("[data-hud]").forEach(el => {
+  const s = Object.assign({}, BASE, STATES[el.dataset.hud] || {});
+  el.style.backgroundImage = `url(${BG[s.bg || s.area]})`;
+  el.innerHTML = hud(s);
+});
+
+/* spawn list */
+const ENEMY = {
+  dummy: '<svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="3"/><path d="M12 9v11M6 12h12M8 21h8"/></svg>',
+  imp: '<svg viewBox="0 0 24 24"><path d="M5 4l3.5 5h7L19 4M7 9.5c0 6 2.2 10.5 5 10.5s5-4.5 5-10.5"/><path d="M10 13.5h.01M14 13.5h.01"/></svg>',
+  wisp: '<svg viewBox="0 0 24 24"><path d="M12 3c3 4 6 6 6 10a6 6 0 0 1-12 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 0-6 2-9z"/></svg>',
+  brute: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M12 7v10"/></svg>',
+  gunner: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>'
+};
+const SPAWN = [
+  { ico: "dummy", n: "Training dummy", d: "Stands still. Takes every hit.", c: 3, ai: null },
+  { ico: "imp", n: "Imp swarm", d: "Fast melee. Surrounds you.", c: 6, ai: true, st: "is-hover" },
+  { ico: "wisp", n: "Wisp flyer", d: "Airborne caster. Slow orbs.", c: 2, ai: true, st: "is-focus" },
+  { ico: "brute", n: "Shield brute", d: "Blocks frontal hits. Launch it or flank it.", c: 1, ai: false },
+  { ico: "gunner", n: "Gunner", d: "Ranged pressure from the edge.", c: 0, ai: true }
+];
+function spawnRow(e, i) {
+  const off = e.c === 0 ? " is-off" : "";
+  const ai = e.ai === null ? `<span class="sp-na">No AI</span>` :
+    `<button class="m-switch sm fx" role="switch" aria-checked="${e.ai}" aria-label="${e.n} AI"><span class="trk"><span class="knob"></span></span><span class="st">${e.ai ? "On" : "Off"}</span></button>`;
+  return `<div class="sp-row ${e.st || ""}${off}" role="listitem" data-i="${i}"><span class="sp-ico" aria-hidden="true">${ENEMY[e.ico]}</span>
+    <div><div class="sp-name">${e.n}</div><div class="sp-desc">${e.d}</div></div>
+    <div class="stepper"><button class="st-b fx" aria-label="Fewer ${e.n}" data-d="-1"${e.c === 0 ? " disabled" : ""}>–</button><span class="st-n tn">${tn(e.c)}</span><button class="st-b fx" aria-label="More ${e.n}" data-d="1">+</button></div>
+    <div class="sp-ai">${ai}</div></div>`;
+}
+document.getElementById("spawn-list").innerHTML = SPAWN.map(spawnRow).join("");
+
+/* state matrix */
+const STATE_ROWS = [
+  ["Button · primary", "Accent fill, deep text.", s => `<button class="m-btn primary fx ${s}"${s === "dis" ? " disabled" : ""}><span>Resume</span></button>`],
+  ["Button · secondary", "Muted outline.", s => `<button class="m-btn secondary fx ${s}"${s === "dis" ? " disabled" : ""}><span>Restore defaults</span></button>`],
+  ["Button · danger", "Red outline plus hazard stripes, so it never relies on color alone.", s => `<button class="m-btn danger fx ${s}"${s === "dis" ? " disabled" : ""}><span>Quit sandbox</span></button>`],
+  ["Tab", "Selected = accent fill (see A5a).", s => `<div class="m-tabs" style="margin:0;border:0"><button class="m-tab fx ${s}"${s === "dis" ? " disabled" : ""}><span>Audio</span></button></div>`],
+  ["Slider", "Screen shake; the 100% reference tick. Chevrons appear on focus.", s => `<div class="m-slider fx ${s === "dis" ? "is-disabled" : s}" style="--v:75%"><span class="chev">‹</span><span class="m-track" style="width:150px"><span class="fill"></span><span class="ref"></span><span class="thumb"></span></span><span class="chev">›</span><span class="m-val tn">${tn(150)}%</span></div>`],
+  ["Toggle", "Invert Y. The state is also written out (ON / OFF).", s => `<button class="m-switch fx ${s}" role="switch" aria-checked="${s === "is-hover" ? "false" : "true"}"${s === "dis" ? " disabled" : ""}><span class="lab2">Invert Y</span><span class="trk"><span class="knob"></span></span><span class="st">${s === "is-hover" ? "Off" : "On"}</span></button>`],
+  ["Segmented", "Health: Stack | Cells.", s => `<div class="m-seg" role="radiogroup"><button class="fx" role="radio" aria-checked="true"${s === "dis" ? " disabled" : ""}><span>Stack</span></button><button class="fx ${s}" role="radio" aria-checked="false"${s === "dis" ? " disabled" : ""}><span>Cells</span></button></div>`],
+  ["Spawn row", "The row takes the focus; left/right changes the count.", s => `<div style="width:100%;background:var(--deep)">${spawnRow({ ico: "imp", n: "Imp swarm", d: "Fast melee.", c: 6, ai: true, st: s === "dis" ? "is-disabled" : s }, 9)}</div>`]
+];
+const ST = [["Default", ""], ["Hover", "is-hover"], ["Focus", "is-focus"], ["Disabled", "dis"]];
+document.getElementById("states").innerHTML = STATE_ROWS.map(([n, d, f]) => `<div class="st-row${n === "Spawn row" ? " wide" : ""}"><div class="st-name">${n}<small>${d}</small></div>
+  <div class="st-cells">${ST.map(([lab, cls]) => `<div class="st-cell" data-state="${lab}">${f(cls)}</div>`).join("")}</div></div>`).join("");
+document.querySelectorAll('#states .sp-row.is-disabled button').forEach(b => b.disabled = true);
+
+/* typography specimen */
+const SPEC = [
+  ["rank", "Big Shoulders Display 900 italic · 10.5 cqw (168 px) · gradient + ink", `<span class="hud" style="position:static;display:inline-block"><span class="t-rankbox" style="display:inline-grid;--o:2px"><span class="t-rank" style="font-size:168px;-webkit-text-stroke:2px rgba(255,255,255,.35)">A</span></span></span><span class="hud" style="position:static;display:inline-block;margin-left:24px"><span class="t-rankbox" style="display:inline-grid;--o:2px"><span class="t-rank" style="font-size:134px;letter-spacing:-.03em;-webkit-text-stroke:2px rgba(255,255,255,.35)">SSS</span></span></span>`],
+  ["count", "Big Shoulders Display 900 italic · 4.6 cqw (74 px) · digit cells .53 em · magenta offset", `<span style="font-family:var(--f-display);font-weight:900;font-style:italic;font-size:74px;line-height:1;--dw:.53em;text-shadow:5px 5px 0 var(--mag)" class="tn">${tn("27")}</span><span style="font-family:var(--f-display);font-weight:800;font-size:26px;letter-spacing:.2em;color:#ffc48f;margin-left:14px">HITS</span>`],
+  ["title", "Big Shoulders Display 900 italic · 52 px · +.03 em · uppercase", `<span style="font-family:var(--f-display);font-weight:900;font-style:italic;font-size:52px;letter-spacing:.03em;text-transform:uppercase;line-height:1">Settings</span>`],
+  ["word", "Saira Condensed 700 italic · 2 cqw (32 px) · +.14 em · cyan/magenta split .2 cqw", `<span style="font-weight:700;font-style:italic;font-size:32px;letter-spacing:.14em;text-transform:uppercase;text-shadow:3px 0 0 var(--cy),-3px 0 0 var(--mag)">Sunset Sky Shatter</span>`],
+  ["heading", "Big Shoulders Display 800 · 22 px · +.14 em", `<span style="font-family:var(--f-display);font-weight:800;font-size:22px;letter-spacing:.14em;text-transform:uppercase">Spawn enemies into the arena</span>`],
+  ["label", "Big Shoulders Display 800 · 1.15 cqw (18 px) · +.18 em · deck labels, slots", `<span style="font-family:var(--f-display);font-weight:800;font-size:18px;letter-spacing:.18em;text-transform:uppercase">Magic · hold Shift, then press 1 to 4</span>`],
+  ["row", "Saira Condensed 600 · 19 px · setting names", `<span style="font-weight:600;font-size:19px">Screen shake · Invert Y · Health layout</span>`],
+  ["body", "Saira Condensed 500 · 16 px / 1.45 · help text, max 52 ch", `<span style="font-weight:500;font-size:16px;line-height:1.45;color:var(--muted);display:block;max-width:52ch">Camera shake on heavy hits. 100% is the reference feel; 0% turns it off. The change applies on the next hit.</span>`],
+  ["number", "Saira Condensed 700 · 1.2 cqw (19 px) · digit cells .5 em (no tnum in the font)", `<span class="tn" style="font-weight:700;font-size:19px;display:inline-grid;justify-items:end;line-height:1.3">${["12,480", "3,412", "412.6", "186"].map(n => `<span>${tn(n)}</span>`).join("")}</span><span style="margin-left:28px;color:var(--muted);font-size:15px">right-aligned numbers line up by digit</span>`],
+  ["caption", "Saira Condensed 700 · .85 cqw (13.6 px, min 11 px) · +.22 em · uppercase", `<span style="font-weight:700;font-size:13.6px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)">Vitality · Next · Last move · Style pts</span>`],
+  ["key", "Saira Condensed 700 · .95 cqw (15 px) on a white chip", `<span style="display:inline-flex;gap:8px"><kbd class="k">Shift</kbd><kbd class="k">Tab</kbd><kbd class="k">E</kbd><kbd class="k">1</kbd></span>`]
+];
+document.getElementById("spec").innerHTML = SPEC.map(([t, m, s]) => `<div class="spec-row"><div class="spec-meta"><b>${t}</b><span>${m}</span></div><div class="spec-sample">${s}</div></div>`).join("");
+
+/* contrast */
+function lum(hex) { const n = parseInt(hex.slice(1), 16); return [16, 8, 0].map(s => { let v = ((n >> s) & 255) / 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0); }
+function cr(a, b) { const x = lum(a), y = lum(b); return ((Math.max(x, y) + .05) / (Math.min(x, y) + .05)).toFixed(1); }
+const SW = [
+  ["text", "#f4eef8", "all text"], ["muted", "#b3a8c4", "labels, help"], ["disabled", "#8a7f9c", "disabled text"], ["edge", "#7d7190", "control borders"],
+  ["accent · plaza", "#ff8a3d", "HP, primary"], ["magenta", "#ff3d9a", "Surge, reaction"], ["cyan", "#4de8ff", "MP, lock, focus"], ["gold", "#ffd36b", "rank, highlights"],
+  ["danger", "#ff4d5e", "errors, enemy HP"], ["chip", "#f4eef8", "key chips"], ["deep", "#1c0d30", "panels, ink"], ["ink", "#0d0b11", "page"]
+];
+document.getElementById("swatches").innerHTML = SW.map(([n, h, u]) => `<div class="sw"><i style="background:${h}"></i><b style="color:${h === "#1c0d30" || h === "#0d0b11" ? "var(--text)" : h}">${n}</b><span>${h} · ${u}</span><span><span class="cr">${h === "#1c0d30" ? "base" : cr(h, "#1c0d30") + ":1"}</span> on deep</span></div>`).join("");
+document.getElementById("bare-cr").textContent = cr("#ffffff", "#d1c07b") + ":1, fails";
+const worst = "#352844"; /* 90% plate over a street lamp (#ecebd9) */
+document.getElementById("plate-demo").innerHTML = [["#f4eef8", "Text"], ["#b3a8c4", "Muted"], ["#4de8ff", "Cyan"], ["#ff8a3d", "Accent"]].map(([h, n]) => `<span style="color:${h}">${n} · ${cr(h, worst)}:1 worst case</span>`).join("") + `<span style="color:var(--muted);font-weight:500;font-size:13px;letter-spacing:.04em">90% plate over a street lamp = ${worst}</span>`;
+document.querySelectorAll("[data-cr]").forEach(b => b.textContent = cr(b.dataset.cr, "#1c0d30") + ":1");
+document.querySelectorAll("[data-cr2]").forEach(b => b.textContent = cr("#1c0d30", b.dataset.cr2) + ":1");
+
+/* ---------- fit panes to the column ---------- */
+function fitAll() {
+  document.querySelectorAll(".fit").forEach(f => {
+    const w = +f.dataset.w, h = +f.dataset.h, max = +(f.dataset.max || w);
+    const avail = f.parentElement.clientWidth || w;
+    const k = Math.min(max, avail) / w;
+    f.style.width = (w * k) + "px"; f.style.height = (h * k) + "px";
+    f.firstElementChild.style.transform = k === 1 ? "" : `scale(${k})`;
+  });
+}
+fitAll(); addEventListener("resize", fitAll);
+
+/* ---------- interactions (real controls) ---------- */
+document.querySelectorAll('.m-switch').forEach(sw => sw.addEventListener("click", () => {
+  const on = sw.getAttribute("aria-checked") !== "true"; sw.setAttribute("aria-checked", on);
+  const st = sw.querySelector(".st"); if (st) st.textContent = on ? "On" : "Off";
+}));
+document.getElementById("safe-toggle").addEventListener("click", e => document.getElementById("main-screen").classList.toggle("show-safe", e.currentTarget.getAttribute("aria-checked") === "true"));
+document.querySelectorAll('.m-seg').forEach(g => {
+  const opts = [...g.querySelectorAll('[role="radio"]')];
+  opts.forEach((b, i) => {
+    b.addEventListener("click", () => { opts.forEach(o => o.setAttribute("aria-checked", o === b)); });
+    b.addEventListener("keydown", e => { const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!d) return; e.preventDefault(); const n = opts[(i + d + opts.length) % opts.length]; n.focus(); n.click(); });
+  });
+});
+document.querySelectorAll('.m-tabs[role="tablist"]').forEach(t => t.querySelectorAll('.m-tab').forEach(b => b.addEventListener("click", () => t.querySelectorAll('.m-tab').forEach(o => o.setAttribute("aria-selected", o === b)))));
+document.querySelectorAll('.m-slider[role="slider"]').forEach(sl => {
+  const set = v => { v = clamp(Math.round(v / 10) * 10, 0, 200); sl.setAttribute("aria-valuenow", v); sl.style.setProperty("--v", (v / 2) + "%"); sl.querySelector(".m-val").innerHTML = tn(v) + "%"; };
+  sl.addEventListener("keydown", e => { const v = +sl.getAttribute("aria-valuenow"); if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); set(v + 10); } if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); set(v - 10); } });
+  const trk = sl.querySelector(".m-track");
+  trk.addEventListener("pointerdown", e => { const r = trk.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 200); sl.focus(); });
+});
+document.getElementById("spawn-list").addEventListener("click", e => {
+  const b = e.target.closest(".st-b"); if (!b) return;
+  const row = b.closest(".sp-row"), n = row.querySelector(".st-n"), c = clamp(parseInt(n.textContent) + (+b.dataset.d), 0, 20);
+  n.innerHTML = tn(c); row.classList.toggle("is-off", c === 0); row.querySelector('[data-d="-1"]').disabled = c === 0;
+  const total = [...document.querySelectorAll("#spawn-list .st-n")].reduce((a, x) => a + parseInt(x.textContent), 0);
+  document.getElementById("spawn-total").innerHTML = tn(total);
+});
+
+/* ---------- motion ---------- */
+function replay() {
+  document.querySelectorAll('.mcard .hud').forEach(h => { h.classList.remove("play"); void h.offsetWidth; h.classList.add("play"); });
+}
+document.getElementById("replay").addEventListener("click", replay);
+document.getElementById("rm-toggle").addEventListener("click", e => { document.documentElement.classList.toggle("rm", e.currentTarget.getAttribute("aria-checked") === "true"); replay(); });
+const mq = matchMedia("(prefers-reduced-motion: reduce)");
+const osNote = () => document.getElementById("os-note").textContent = mq.matches ? "Your system asks for reduced motion, so the left card shows the fallback too." : "Your system allows full motion.";
+osNote(); mq.addEventListener("change", osNote);
+</script>
+</body>
+</html>
