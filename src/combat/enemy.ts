@@ -1,5 +1,6 @@
 import { BRAINS, type AttackTokens, type Intent, type RandomSource, type Sense } from "./ai";
 import { trackUntil, type ActiveHit } from "./fighter";
+import { GUARD } from "./guard";
 import { HitTracker } from "./hits";
 import { activeEnd, dangerFrame, type EnemyAttack, type EnemyStats } from "./moves/enemies";
 import type { EnemyView, HitDef, MoveDef, ProjectileKind } from "./types";
@@ -189,11 +190,17 @@ export class EnemyMind {
     this.aimLocked = false;
   }
 
+  /** Brute: still carries its shield (a Shield Crash keeps it down far longer than a guard break). */
+  get hasShield(): boolean {
+    return this.stats.guards && this.shieldDown <= GUARD.shieldDown;
+  }
+
   private writeView(forced: EnemyView["state"] | null): void {
     const v = this.view;
     const a = this.attack;
     v.move = a?.move ?? null;
     v.frame = this.frame;
+    if (this.stats.guards) v.shield = this.hasShield;
     if (forced) {
       v.state = forced;
       v.tell = 0;

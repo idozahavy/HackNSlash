@@ -29,8 +29,8 @@ export type GameEvent =
   | { type: "guardBreak"; defender: number; pos: Vec3 }
   | { type: "jump"; actor: number; pos: Vec3 }
   | { type: "land"; actor: number; pos: Vec3; hard: boolean }
-  /** A charge level was reached while holding attack. */
-  | { type: "charge"; actor: number; level: 1 | 2 }
+  /** A charge level was reached while holding attack (or Shoot: `gun`). */
+  | { type: "charge"; actor: number; level: 1 | 2; gun?: boolean }
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
   | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3 }
@@ -48,6 +48,10 @@ export type GameEvent =
   | { type: "lock"; target: number | null }
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
-  | { type: "deck"; deck: "magic" | "items"; open: boolean };
+  | { type: "deck"; deck: "magic" | "items"; open: boolean }
+  /** A deck slot could not be used: not enough MP, or no items of that kind left (HUD "deny"). */
+  | { type: "castFail"; reason: "mp" | "empty"; slot: string }
+  /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others). */
+  | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3 };
 
 export type GameEventType = GameEvent["type"];

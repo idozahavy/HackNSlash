@@ -131,6 +131,19 @@ export function installDebugApi(game: Game): void {
       game.loop.advance(0);
       return game.world.snapshot();
     },
+    /** Sandbox reset: dummies back, hero at full HP / MP, item counts refilled. */
+    resetSandbox(...args: unknown[]) {
+      noArgs("resetSandbox", args);
+      game.world.resetSandbox();
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
+    /** Add Trigger Surge meter: bars 1..10 (3 bars are needed to trigger it with F). */
+    giveMeter(bars: unknown) {
+      if (typeof bars !== "number" || !Number.isInteger(bars) || bars < 1 || bars > 10) throw new Error("giveMeter(bars) takes an integer 1..10");
+      game.world.giveMeter(bars);
+      return game.world.snapshot();
+    },
     /** Enemy AI on / off (off: they stand still but still react to hits). */
     setAi(on: unknown) {
       if (typeof on !== "boolean") throw new Error("setAi(on) takes true or false");

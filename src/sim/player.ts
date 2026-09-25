@@ -1,11 +1,13 @@
 import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
+import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName } from "../combat/decks";
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
+import { Guns } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
-import { BLADE } from "../combat/movesets";
-import { freshFighterView, freshHurtView, PLAYER_ID, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
+import { BLADE, MELEE } from "../combat/movesets";
+import { freshFighterView, freshHurtView, PLAYER_ID, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
@@ -58,6 +60,10 @@ export const HERO = {
   guardBrake: 12,
   /** Turn rate while guarding (rad/s): guard turns toward the lock target or the stick, never walks. */
   guardTurnRate: 10,
+  /** Gauntlets: an attack on a staggered enemy within this reach (plus its radius) grabs it. */
+  grabReach: 1.6,
+  /** A deck slot pressed while the hero is busy is used within this many frames, if he frees up. */
+  slotBuffer: 12,
 };
 
 const HEIGHT = 1.8;
@@ -83,6 +89,14 @@ export interface PlayerStepCtx {
   auto: Target | null;
   emit(e: GameEvent): void;
   spawn(kind: ProjectileKind, move: MoveDef, use: number): void;
+  /** Pistols fired (the world aims and spawns the bullet). */
+  shoot(charged: boolean): void;
+  /** A move's effect frame (heal, item, reaction strike). */
+  effect(id: string, move: MoveDef): void;
+  /** A holding move lets its grabbed victim go. */
+  release(move: MoveDef): void;
+  /** Sim frame (muzzle flash timing). */
+  frame: number;
 }
 
 /**
@@ -115,8 +129,22 @@ export class Player {
   ko = false;
   /** Invulnerable frames left after getting up. */
   invuln = 0;
+  /** Magic points (spells). */
+  readonly mp = new MpMeter();
+  /** Item counts (items deck). */
+  readonly items = new ItemBag();
+  /** Deck state for the HUD (open deck, slots, costs / counts, usable). */
+  readonly deck: DeckView = freshDeckView();
+  /** Twin pistols (Shoot): trigger logic + view. */
+  readonly guns = new Guns();
+  /** Trigger Surge running (set by the world each step): faster moves, light-hit armor. */
+  surgeActive = false;
+  /** Move speed while surging (SurgeDef.attackSpeed, set by the world). */
+  surgeSpeed = 1;
   /** Hitstop frames left: the body and its move stand still. */
   freeze = 0;
+  private readonly decks = new Decks();
+  private pendingSlot: { deck: DeckName; slot: number; left: number } | null = null;
   private coyote = 0;
   private jumpBuffer = 0;
   /** Touched the floor at the end of the last step (the fighter hears about it next step). */
@@ -145,9 +173,42 @@ export class Player {
     return this.hurt.reaction !== null;
   }
 
-  /** Enemies may hit (and attack) the hero: not knocked down, getting up, knocked out or in wake-up frames. */
+  /** Enemies may hit (and attack) the hero: not knocked down, getting up, knocked out, in wake-up frames or a reaction command. */
   get vulnerable(): boolean {
-    return !this.knocked && !this.hurt.down && this.getUpLeft === 0 && this.invuln === 0 && !this.ko;
+    return !this.knocked && !this.hurt.down && this.getUpLeft === 0 && this.invuln === 0 && !this.ko && !this.fighter.move?.invuln;
+  }
+
+  /** A reaction command can start now: anything but reeling, knocked out or hitstop (it cuts any move short, KH-style). */
+  get canAct(): boolean {
+    return !this.hurtActive && this.freeze === 0 && !this.ko;
+  }
+
+  /** Start a move outside the combo graph (grab hold, reaction command); drops the guard. */
+  forceMove(m: MoveDef, emit: (e: GameEvent) => void): void {
+    if (this.guard.up) this.dropGuard();
+    this.fighter.forceMove(m);
+    emit({ type: "moveStart", actor: PLAYER_ID, move: m.id });
+  }
+
+  /** Teleport next to a reaction target, keeping every other state. */
+  warp(x: number, z: number, yaw: number): void {
+    this.pos.set(x, this.pos.y, z);
+    this.prevPos.copyFrom(this.pos);
+    this.yaw = yaw;
+    this.cc.setPosition(new Vector3(x, this.pos.y + HEIGHT / 2, z));
+  }
+
+  heal(hp: number): void {
+    this.hp = Math.min(this.hpMax, this.hp + Math.max(0, Math.round(hp)));
+  }
+
+  /** Sandbox reset: full HP / MP, items refilled, weapon kept. */
+  refill(): void {
+    this.hp = this.hpMax;
+    this.mp.value = this.mp.max;
+    this.items.refill();
+    this.guns.reset();
+    writeDeckView(this.deck, this.decks.open, this.mp, this.items);
   }
 
   /** Guard state for the guard rule (combat/guard.ts). */
@@ -159,6 +220,9 @@ export class Player {
     this.prevPos.copyFrom(this.pos);
     if (this.invuln > 0) this.invuln--;
     const f = this.fighter;
+    this.mp.step(dt);
+    f.speed = this.surgeActive ? this.surgeSpeed : 1;
+    this.combat.surge = this.surgeActive;
 
     // camera-relative wish direction
     const cy = input.cameraYaw;
@@ -166,19 +230,28 @@ export class Player {
     const wishZ = -Math.sin(cy) * input.moveX + Math.cos(cy) * input.moveY;
     const wishLen = Math.hypot(wishX, wishZ);
 
-    // command context for an attack press: lock direction or far gap-closer
+    // command context for an attack press: lock direction (or, holding a grab, the stick against the
+    // facing: pull back = suplex), far gap-closer, grab on a staggered target
     const lock = ctx.lock;
-    const dir = lock ? directionCommand({ x: wishX, z: wishZ }, { x: lock.pos.x - this.pos.x, z: lock.pos.z - this.pos.z }) : null;
+    const holding = f.move?.holds === true;
+    const ref = lock ? { x: lock.pos.x - this.pos.x, z: lock.pos.z - this.pos.z } : holding ? forwardOf(this.yaw) : null;
+    const dir = ref ? directionCommand({ x: wishX, z: wishZ }, ref) : null;
     const far = !lock && ctx.auto !== null && flatDist(this.pos, ctx.auto.pos) > BLADE.timing.farMin;
+    const aimT = lock ?? ctx.auto;
+    const grab = aimT !== null && aimT.alive && aimT.hurt.reaction === "stagger" && flatDist(this.pos, aimT.pos) <= aimT.radius + HERO.grabReach;
 
+    this.stepDecks(input, ctx);
     if (this.freeze > 0) {
       this.freeze--;
-      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far });
+      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab });
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
+      this.stepGuns(input, ctx, false);
       return;
     }
     if (this.hurtActive) {
       this.stepHurt(dt, ctx);
+      this.stepGuns(input, ctx, false);
+      writeDeckView(this.deck, this.decks.open, this.mp, this.items);
       return;
     }
 
@@ -188,11 +261,19 @@ export class Player {
     this.coyote = this.grounded ? MOVE.coyoteTime : Math.max(0, this.coyote - dt);
     this.jumpBuffer = input.pressed.jump ? MOVE.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
 
+    // weapon swap (instant; neutral or from a cancel frame, so the new weapon's opener can chain)
+    if ((input.pressed.swapNext || input.pressed.swapPrev) && !holding) {
+      const i = MELEE.indexOf(f.set as (typeof MELEE)[number]);
+      const next = MELEE[(i + (input.pressed.swapNext ? 1 : MELEE.length - 1)) % MELEE.length]!;
+      if (f.swap(next)) ctx.emit({ type: "weaponSwap", weapon: next.weapon });
+    }
+    this.useSlot(ctx);
+
     let jumped = false;
     if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
-      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far });
+      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab });
       for (const e of f.events) {
         switch (e.type) {
           case "moveStart":
@@ -212,11 +293,18 @@ export class Player {
           case "spawn":
             ctx.spawn(e.kind, e.move, f.useId);
             break;
+          case "effect":
+            ctx.effect(e.id, e.move);
+            break;
+          case "release":
+            ctx.release(e.move);
+            break;
           case "landHit":
             break;
         }
       }
     }
+    this.stepGuns(input, ctx, !this.guard.up && !f.move?.holds && (!f.move || (f.landFrame < 0 && f.frame >= f.move.cancelFrom)));
 
     // jump: from neutral, the charge stance, the guard, or cancelling a move past its interrupt frame
     if (!jumped && this.jumpBuffer > 0 && this.coyote > 0 && (this.guard.up || f.canInterrupt())) {
@@ -298,14 +386,68 @@ export class Player {
       this.justLanded = true;
       ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: f.move?.landHit !== undefined || land.fall > MOVE.hardLand });
     }
+    writeDeckView(this.deck, this.decks.open, this.mp, this.items);
+  }
+
+  /** Deck modifiers (open / close events) and slot presses (kept a few frames if the hero is busy). */
+  private stepDecks(input: InputFrame, ctx: PlayerStepCtx): void {
+    const p = input.pressed;
+    const picked = this.decks.step(input.held.magicDeck, input.held.itemDeck, [p.slot1, p.slot2, p.slot3, p.slot4]);
+    for (const e of this.decks.events) ctx.emit({ type: "deck", deck: e.deck, open: e.open });
+    if (picked) this.pendingSlot = { ...picked, left: HERO.slotBuffer };
+    else if (this.pendingSlot && --this.pendingSlot.left <= 0) this.pendingSlot = null;
+  }
+
+  /** Casts the pending spell / uses the pending item once the hero can act (MP / count checked at use). */
+  private useSlot(ctx: PlayerStepCtx): void {
+    const s = this.pendingSlot;
+    const f = this.fighter;
+    if (!s || !(this.guard.up || f.canInterrupt())) return;
+    this.pendingSlot = null;
+    const pos = this.xyz();
+    let move: MoveDef;
+    if (s.deck === "magic") {
+      const spell = SPELLS[MAGIC_SLOTS[s.slot]!];
+      if (!this.mp.spend(spell.cost)) {
+        ctx.emit({ type: "castFail", reason: "mp", slot: spell.id });
+        return;
+      }
+      ctx.emit({ type: "spell", actor: PLAYER_ID, spell: spell.id, pos });
+      move = spell.move;
+    } else {
+      const item = ITEMS[ITEM_SLOTS[s.slot]!];
+      if (!this.items.use(item.id)) {
+        ctx.emit({ type: "castFail", reason: "empty", slot: item.id });
+        return;
+      }
+      ctx.emit({ type: "item", actor: PLAYER_ID, item: item.id });
+      move = item.move;
+    }
+    this.forceMove(move, ctx.emit);
+  }
+
+  /** Pistols: rapid shots, charge, charged release. `canFire` = neutral, air, or past the move's cancel frame. */
+  private stepGuns(input: InputFrame, ctx: PlayerStepCtx, canFire: boolean): void {
+    const g = this.guns;
+    g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame);
+    for (const e of g.events) {
+      if (e.type === "charge") ctx.emit({ type: "charge", actor: PLAYER_ID, level: 1, gun: true });
+      else ctx.shoot(e.charged);
+    }
   }
 
   /**
    * An enemy hit landed (not guarded). Interrupts whatever the hero was doing; knockback / launch / slam
    * knock him down, anything else flinches him for the hit's stun (clamped).
    */
-  takeHit(r: HitResult, frame: number): void {
+  takeHit(r: HitResult, frame: number, armor = false): void {
     const h = this.hurt;
+    if (armor) {
+      // Trigger Surge: a light hit only flashes; the hero keeps acting
+      h.lastHitFrame = frame;
+      h.dir = { ...r.dir };
+      return;
+    }
     this.interruptAll();
     h.lastHitFrame = frame;
     h.dir = { ...r.dir };
@@ -372,7 +514,7 @@ export class Player {
     const g = this.guard;
     const f = this.fighter;
     if (g.up) {
-      if (held && this.grounded) {
+      if (held && this.grounded && !f.move) {
         g.held++;
         return true;
       }

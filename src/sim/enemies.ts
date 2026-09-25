@@ -32,6 +32,9 @@ export class Enemy implements Target {
   respawnIn = 0;
   /** Frames since death (-1 while alive). */
   deadFor = -1;
+  /** Ice: frames left at half speed (AI, walking, attack frames). */
+  slow = 0;
+  private slowAcc = 0;
   readonly prevPos: Vector3;
   readonly spawn: Vector3;
   readonly hurt = freshHurtView();
@@ -76,6 +79,23 @@ export class Enemy implements Target {
   /** Shield up right now (brute, free, not reeling). */
   get guarding(): boolean {
     return this.alive && this.mind.canGuard && !this.stunned;
+  }
+
+  /** Ice: slow the AI to half speed for `frames` (refreshes, never shortens). */
+  freeze(frames: number): void {
+    this.slow = Math.max(this.slow, frames);
+    this.enemy.slow = this.slow;
+  }
+
+  /** Counts the slow down; returns whether the AI acts this step (every step, or every other one while slowed). */
+  tickSlow(): boolean {
+    if (this.slow <= 0) return true;
+    this.slow--;
+    this.enemy.slow = this.slow;
+    this.slowAcc += 0.5;
+    if (this.slowAcc < 1) return false;
+    this.slowAcc -= 1;
+    return true;
   }
 
   /** Muzzle / cast point (world). */

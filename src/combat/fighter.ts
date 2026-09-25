@@ -16,6 +16,8 @@ export interface FighterInput {
   dir: Direction | null;
   /** Unlocked and the auto target is far (gap-closer). */
   far: boolean;
+  /** The aim target is staggered within grab reach (gauntlets: the press grabs). */
+  grab?: boolean;
 }
 
 export type FighterEvent =
@@ -26,7 +28,11 @@ export type FighterEvent =
   | { type: "follow"; up: number }
   | { type: "spawn"; kind: ProjectileKind; move: MoveDef }
   /** A plunge touched down (its landing hit starts now). */
-  | { type: "landHit"; move: MoveDef };
+  | { type: "landHit"; move: MoveDef }
+  /** A move's non-hit effect frame (heal, item, reaction strike). */
+  | { type: "effect"; id: string; move: MoveDef }
+  /** A holding move lets its grabbed victim go (throw / suplex / air slam). */
+  | { type: "release"; move: MoveDef };
 
 /** How the body should move this step. */
 export interface FighterMotion {
@@ -55,8 +61,14 @@ export interface ActiveHit {
  * Combat state machine for one fighter: current move and frame, input buffer, chain / pause timing,
  * charge stance, launcher follow, plunge landing, air float budget, blade availability. Pure logic:
  * the sim body feeds it one FighterInput per step, applies `motion()` and tests `activeHits()`.
+ *
+ * Phase 4: the moveset can be swapped (weapon swap at neutral or a cancel frame), `speed` > 1 plays
+ * moves faster (Trigger Surge; frame events of skipped frames still fire), and the sim can force a move
+ * that is not in the combo graph (grab hold, spells, items, reaction commands).
  */
 export class Fighter {
+  /** Moves of the weapon in hand. */
+  set: Moveset;
   move: MoveDef | null = null;
   frame = 0;
   /** Frames since a plunge landed (-1 = not in a landing phase). */
@@ -70,18 +82,23 @@ export class Fighter {
   charging = false;
   chargeFrames = 0;
   chargeLevel: 0 | 1 | 2 = 0;
+  /** Move playback speed (Trigger Surge: 1.15). Root motion scales with it so distances stay the same. */
+  speed = 1;
   /** Local step counter; stands still during hitstop so buffers and multi-hit cadence do too. */
   tick = 0;
   readonly tracker = new HitTracker();
   /** Events from the last step (cleared at the start of each step). */
   readonly events: FighterEvent[] = [];
-  private buffer: { at: number; dir: Direction | null; far: boolean } | null = null;
+  private buffer: { at: number; dir: Direction | null; far: boolean; grab: boolean } | null = null;
   private heldSincePress = false;
   private holdFromStart = false;
   private last: { id: string; endedAt: number } | null = null;
+  private frameAcc = 0;
 
-  constructor(readonly set: Moveset, readonly view: FighterView) {
+  constructor(set: Moveset, readonly view: FighterView) {
+    this.set = set;
     this.floatLeft = set.timing.floatBudget;
+    this.writeView();
   }
 
   step(inp: FighterInput): void {
@@ -103,14 +120,18 @@ export class Fighter {
         handled = true;
       }
     }
-    if (!handled) this.advance(inp, air);
+    const before = this.move;
+    const skipped = handled ? [] : this.advance(inp, air);
     this.consumeBuffer(air);
-    if (this.move) this.frameEffects(inp, air);
+    if (this.move) {
+      if (this.move === before) for (const f of skipped) this.frameEffects(inp, air, f, false);
+      this.frameEffects(inp, air, this.frame, true);
+    }
     this.writeView();
   }
 
   /** Hitstop: time stands still, but presses are still buffered. */
-  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far">): void {
+  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab">): void {
     this.events.length = 0;
     this.notePress(inp);
   }
@@ -135,7 +156,7 @@ export class Fighter {
     const hang = !m.float || (air && this.floatLeft > 0);
     for (const seg of m.motion ?? []) {
       if (f < seg.from || f >= seg.to) continue;
-      if (seg.forward !== undefined && out.forward === null) out.forward = seg.stopOnHit && this.connected ? 0 : seg.forward;
+      if (seg.forward !== undefined && out.forward === null) out.forward = seg.stopOnHit && this.connected ? 0 : seg.forward * this.speed;
       if (!hang) continue;
       if (seg.up !== undefined && out.up === null) out.up = seg.up;
       if (seg.gravity !== undefined) out.gravity = seg.gravity;
@@ -176,15 +197,49 @@ export class Fighter {
     this.buffer = null;
   }
 
+  /**
+   * Weapon swap: allowed in neutral (also mid-air or in the charge stance) and from a move's cancel
+   * frame (swap-cancel). A buffered press then resolves with the new weapon, so its opener chains.
+   */
+  swap(set: Moveset): boolean {
+    if (set === this.set) return false;
+    const m = this.move;
+    if (m && (this.landFrame >= 0 || this.frame < m.cancelFrom)) return false;
+    if (m) this.endMove(false);
+    this.stopCharge();
+    this.set = set;
+    this.writeView();
+    return true;
+  }
+
+  /**
+   * Starts a move outside the combo graph (grab hold, spell, item, reaction command), dropping whatever
+   * was running. The caller announces it (moveStart). Frame-0 effects of forced moves do not fire, so
+   * their data keeps effects at frame 1 or later.
+   */
+  forceMove(m: MoveDef): void {
+    if (this.move) this.endMove(false);
+    this.stopCharge();
+    this.buffer = null;
+    this.start(m, false);
+    this.events.length = 0;
+    this.writeView();
+  }
+
   /** The thrown blade came back. */
   catchBlade(): void {
     this.bladeOut = true;
     this.view.bladeOut = true;
   }
 
-  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far">): void {
+  /** Blade moves need the blade in hand; the other weapons are always ready. */
+  private get armed(): boolean {
+    return this.set.weapon !== "blade" || this.bladeOut;
+  }
+
+  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab">): void {
     if (inp.attackPressed) {
-      this.buffer = { at: this.tick, dir: inp.dir, far: inp.far };
+      this.buffer = { at: this.tick, dir: inp.dir, far: inp.far, grab: inp.grab ?? false };
       this.heldSincePress = true;
     }
     if (!inp.attackHeld) {
@@ -193,30 +248,42 @@ export class Fighter {
     }
   }
 
-  private advance(inp: FighterInput, air: boolean): void {
+  /** Advances the move (or charge); returns the frames a fast (Surge) step skipped over. */
+  private advance(inp: FighterInput, air: boolean): number[] {
     const m = this.move;
     if (m) {
       if (this.landFrame >= 0) {
         if (++this.landFrame >= (m.landRecovery ?? 0)) this.endMove(false);
-      } else if (++this.frame >= m.frames) {
-        this.endMove(!air && inp.attackHeld);
+        return [];
       }
-      return;
+      this.frameAcc += this.speed;
+      const n = Math.max(1, Math.floor(this.frameAcc));
+      this.frameAcc -= n;
+      const skipped: number[] = [];
+      for (let k = 1; k < n && this.frame + k < m.frames; k++) skipped.push(this.frame + k);
+      this.frame += n;
+      if (this.frame >= m.frames) {
+        this.finish(m, !air && inp.attackHeld);
+        return [];
+      }
+      return skipped;
     }
-    if (!this.charging) return;
+    if (!this.charging) return [];
     if (!inp.attackHeld) {
       const level = this.chargeLevel;
       this.stopCharge();
-      const next = level > 0 ? this.set.charge(level as 1 | 2, air) : null;
-      if (next && this.bladeOut) this.start(next, false);
-      return;
+      const next = level > 0 ? (this.set.charge(level as 1 | 2, air) ?? this.set.charge(1, air)) : null;
+      if (next && this.armed) this.start(next, false);
+      return [];
     }
     this.chargeFrames++;
     const t = this.set.timing;
-    if (this.chargeFrames === t.charge1 || this.chargeFrames === t.charge2) {
-      this.chargeLevel = this.chargeFrames === t.charge1 ? 1 : 2;
+    const two = this.chargeFrames === t.charge2 && this.set.charge(2, false) !== null;
+    if (this.chargeFrames === t.charge1 || two) {
+      this.chargeLevel = two ? 2 : 1;
       this.events.push({ type: "charge", level: this.chargeLevel });
     }
+    return [];
   }
 
   private consumeBuffer(air: boolean): void {
@@ -230,12 +297,12 @@ export class Fighter {
     const m = this.move;
     const cancellable = !m || this.frame >= m.cancelFrom;
     if (!cancellable) return;
-    if (!this.bladeOut) {
+    if (!this.armed) {
       if (!m) this.buffer = null;
       return;
     }
     const last = !m && this.last ? { id: this.last.id, since: this.tick - this.last.endedAt } : null;
-    const r = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far });
+    const r = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far, grab: b.grab });
     if (r) {
       this.buffer = null;
       this.start(r.move, true);
@@ -247,6 +314,7 @@ export class Fighter {
   private start(m: MoveDef, byPress: boolean): void {
     this.move = m;
     this.frame = 0;
+    this.frameAcc = 0;
     this.landFrame = -1;
     this.connected = false;
     this.useId++;
@@ -255,20 +323,29 @@ export class Fighter {
     this.events.push({ type: "moveStart", move: m });
   }
 
-  private frameEffects(inp: FighterInput, air: boolean): void {
+  /** Frame events at frame `f` (`main` = the step's own frame, which also spends the float budget). */
+  private frameEffects(inp: FighterInput, air: boolean, f: number, main: boolean): void {
     const m = this.move!;
     if (this.landFrame >= 0) {
       if (m.landHit && this.landFrame === m.landHit.from) this.events.push({ type: "swing", move: m, heavy: m.landHit.heavy ?? false });
       return;
     }
-    const f = this.frame;
     for (const h of m.hits) if (h.from === f) this.events.push({ type: "swing", move: m, heavy: h.heavy ?? false });
     if (m.spawn && m.spawn.at === f) {
       this.events.push({ type: "spawn", kind: m.spawn.kind, move: m });
       if (this.set.projectiles.get(m.spawn.kind)?.seek?.returns) this.bladeOut = false;
     }
     if (m.follow && m.follow.at === f && this.holdFromStart && inp.attackHeld && !air) this.events.push({ type: "follow", up: m.follow.up });
-    if (m.float && air && this.floatLeft > 0) this.floatLeft--;
+    if (m.effect && m.effect.at === f) this.events.push({ type: "effect", id: m.effect.id, move: m });
+    if (m.release && m.release.at === f) this.events.push({ type: "release", move: m });
+    if (main && m.float && air && this.floatLeft > 0) this.floatLeft--;
+  }
+
+  /** A move ran to its end: chain to its `next` move, else maybe into the charge stance. */
+  private finish(m: MoveDef, toCharge: boolean): void {
+    const next = m.next ? (this.set.moves.get(m.next) ?? null) : null;
+    this.endMove(next ? false : toCharge);
+    if (next) this.start(next, false);
   }
 
   private endMove(toCharge: boolean): void {
@@ -278,7 +355,7 @@ export class Fighter {
     this.frame = 0;
     this.landFrame = -1;
     // Held attack past the end of the move it started: charge stance (neutral, ground only).
-    if (toCharge && this.holdFromStart && this.bladeOut && this.set.charge(1, false)) {
+    if (toCharge && this.holdFromStart && this.armed && this.set.charge(1, false)) {
       this.charging = true;
       this.chargeFrames = 0;
       this.chargeLevel = 0;
@@ -301,6 +378,7 @@ export class Fighter {
     v.bladeOut = this.bladeOut;
     v.land = this.landFrame;
     v.floatLeft = this.floatLeft;
+    v.weapon = this.set.weapon;
   }
 }
 

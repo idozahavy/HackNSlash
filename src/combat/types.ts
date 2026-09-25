@@ -51,6 +51,8 @@ export interface HitDef {
   heavy?: boolean;
   /** Ignores guard (shield brute, guarding enemies). */
   breaksGuard?: boolean;
+  /** Ice: the victim's AI and animation run at half speed for this many frames. */
+  freeze?: number;
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */
@@ -84,6 +86,8 @@ export interface ProjectileDef {
   ground?: boolean;
   /** Keeps going after a hit. */
   pierce?: boolean;
+  /** Bursts where it ends (Fire): `hit` lands on every other target within `radius`. */
+  burst?: { radius: number; hit: HitDef };
 }
 
 export interface MoveDef {
@@ -114,6 +118,16 @@ export interface MoveDef {
   landRecovery?: number;
   /** Air move that keeps the attacker hanging; spends the per-jump float budget. */
   float?: boolean;
+  /** Non-hit effect at a frame (spell heal, item use, reaction strike); the sim dispatches on `id`. */
+  effect?: { at: number; id: string };
+  /** Gauntlets: a grabbed victim stays held (pinned in front) while this move runs. */
+  holds?: boolean;
+  /** Gauntlets: the held victim is let go at `at` with `hit` (throw / suplex / air slam), placed at local `to` first. `thrown` = it becomes a missile that hits others. */
+  release?: { at: number; hit: HitDef; thrown?: boolean; to?: Vec3 };
+  /** Starts this move (same moveset) when this one ends on its own (grab hold -> auto throw). */
+  next?: string;
+  /** The attacker cannot be hit while this move runs (reaction commands). */
+  invuln?: boolean;
 }
 
 /**
@@ -122,8 +136,9 @@ export interface MoveDef {
  * toward / away / side: lock-on held + stick toward / away from / sideways to the target + attack.
  * far: unlocked attack while the soft/auto target is far (KH gap-closer).
  * charge1 / charge2: attack released after holding it to charge level 1 / 2.
+ * grab: attack while the aim target is staggered and within reach (gauntlets grab it).
  */
-export type Command = "attack" | "pause" | "toward" | "away" | "side" | "far" | "charge1" | "charge2";
+export type Command = "attack" | "pause" | "toward" | "away" | "side" | "far" | "charge1" | "charge2" | "grab";
 
 /**
  * Edge of the combo graph. `from: null` = from neutral (not in a move, or in the charge stance for
@@ -153,6 +168,8 @@ export interface FighterView {
   land?: number;
   /** Air hang frames left this jump (float budget); landing refills it. */
   floatLeft?: number;
+  /** Melee weapon in hand (blade / gauntlets); pistols are always available on Shoot. */
+  weapon?: Weapon;
 }
 
 /** Victim state the view reads for hit reactions. */
@@ -188,6 +205,50 @@ export interface EnemyView {
   guarding: boolean;
   /** Unit aim direction for ranged enemies (gunner, wisp), world space. */
   aim: Vec3;
+  /** Frames left of the Ice slow (AI and animation at half speed); 0 / undefined = none. */
+  slow?: number;
+  /** Shield brute: still carries its shield (false after a Shield Crash ripped it off, until it regrows). */
+  shield?: boolean;
+}
+
+/** Twin pistols state the view / HUD read (aim pose, charge glow, muzzle flash). */
+export interface GunView {
+  /** Frames Shoot has been held past the charge start (0 = not charging). */
+  charge: number;
+  /** 1 = charged shot ready (release fires it). */
+  level: 0 | 1;
+  /** Sim frame of the last shot (-1 = never), for muzzle flashes. */
+  lastShot: number;
+  /** Unit aim direction of the last shot (world). */
+  aim: Vec3;
+}
+
+/** One deck slot for the HUD. */
+export interface DeckSlotView {
+  /** Spell or item id (fire / ice / thunder / heal, potion / ether / elixir / megaPotion). */
+  id: string;
+  name: string;
+  /** MP cost (magic deck). */
+  cost?: number;
+  /** Items left (items deck). */
+  count?: number;
+  /** Enough MP / items left. */
+  usable: boolean;
+}
+
+/** Shortcut decks (decision 3b / 4c): hold Shift = magic, hold Tab = items, then 1-4. */
+export interface DeckView {
+  open: "magic" | "items" | null;
+  magic: DeckSlotView[];
+  items: DeckSlotView[];
+}
+
+/** Reaction command prompt on E (decision 3b / 6). */
+export interface ReactionView {
+  /** counter / shieldCrash / snare / finisher, or null when nothing is available. */
+  command: string | null;
+  /** Actor the command would act on. */
+  target: number | null;
 }
 
 /** Player guard state the view / HUD read. */
@@ -214,7 +275,7 @@ export interface ProjectileView {
 }
 
 export function freshFighterView(): FighterView {
-  return { state: "free", move: null, frame: 0, charge: 0, chargeLevel: 0, bladeOut: true, surge: false };
+  return { state: "free", move: null, frame: 0, charge: 0, chargeLevel: 0, bladeOut: true, surge: false, weapon: "blade" };
 }
 
 export function freshHurtView(): HurtView {

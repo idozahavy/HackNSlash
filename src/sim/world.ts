@@ -1,18 +1,22 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
 import { AttackTokens, type Sense } from "../combat/ai";
+import { ITEMS, SPELL_PROJECTILES, SPELL_TUNING, SPELLS, type ItemId } from "../combat/decks";
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, resolveGuard } from "../combat/guard";
+import { GUN_MOVES, GUN_PROJECTILES, GUNS } from "../combat/guns";
 import { resolveHit, type HitResult } from "../combat/hits";
 import { ENEMIES, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
-import { BLADE } from "../combat/movesets";
+import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
+import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
+import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
 import { Readout } from "../combat/readout";
 import { StyleMeter } from "../combat/style";
-import { SurgeMeter } from "../combat/surge";
-import { PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type Team, type Vec3 } from "../combat/types";
-import { yawTo } from "../combat/vec";
+import { SURGE_MAX, SurgeMeter } from "../combat/surge";
+import { PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type ReactionView, type Team, type Vec3, type Weapon } from "../combat/types";
+import { localToWorld, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
 import { Dummy, type Target } from "./actors";
@@ -31,8 +35,11 @@ const MAX_HITSTOP = 10;
 /** Sandbox spawn limits: per call, and enemies alive at once. */
 export const MAX_SPAWN = 30;
 export const MAX_ENEMIES = 60;
+/** A thrown enemy stays a missile at most this many frames (or until it lands and slows down). */
+export const THROW_FRAMES = 60;
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
+const HERO_SHOTS = new Map<ProjectileKind, ProjectileDef>([...SPELL_PROJECTILES, ...GUN_PROJECTILES].map((p) => [p.kind, p]));
 
 export interface WorldOptions {
   /** Frames attacker and victim freeze on a melee hit (decision: 0 ms). */
@@ -51,6 +58,25 @@ interface Shot {
   move: MoveDef;
   /** Player shots hit targets (enemies, dummies); enemy shots hit the hero. */
   team: Team;
+}
+
+/** One hit the hero lands (melee, projectile, throw, reaction). */
+interface HeroHit {
+  move: MoveDef;
+  /** Move use (style variety). */
+  use: number;
+  def: HitDef;
+  /** Push / hit direction comes from here (see pushFrom for projectiles). */
+  from: Vec3;
+  fromYaw: number;
+  /** Where the hit comes from, for the contact point. */
+  source: Vec3;
+  /** Melee: hitstop for the hero, MP refill. */
+  melee: boolean;
+  /** Where it comes from for a shield's front check. */
+  guardFrom: Vec3;
+  /** Hit event weapon when the move's own does not say (reaction commands: the weapon in hand). */
+  weapon?: Weapon;
 }
 
 /**
@@ -74,17 +100,24 @@ export class World {
   readonly style = new StyleMeter();
   readonly surge = new SurgeMeter();
   readonly readout = new Readout();
+  /** Reaction command prompt on E (HUD). */
+  readonly reaction: ReactionView = freshReactionView();
   hitstopFrames: number;
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
-  /**
-   * Phase 4 hook: after a perfect guard the attacker is staggered and a Counter reaction command is
-   * available ("reactionAvailable" events open / close it). `left` counts the window down.
-   */
+  /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
   counter: { target: number; left: number } | null = null;
+  /** Gauntlets: the target held by a grab (pinned in front of the hero), or null. */
+  held: { id: number } | null = null;
+  /** Thrown enemies still flying as missiles. */
+  private readonly thrown: { id: number; left: number; hits: Set<number>; move: MoveDef; use: number }[] = [];
+  /** The reaction command being performed (its strike lands at the move's effect frame). */
+  private reacting: { command: ReactionCommand; target: number } | null = null;
   private readonly shots: Shot[] = [];
   private nextId = 1;
   private nextShotId = 1;
+  private gunUse = 0;
+  private regenAcc = 0;
   private lastLock: number | null = null;
   private events: GameEvent[] = [];
 
@@ -107,18 +140,26 @@ export class World {
       this.lastLock = lockId;
       this.emit({ type: "lock", target: lockId });
     }
+    this.stepSurge(input.pressed.surge, dt);
+    if (input.pressed.reaction) this.useReaction();
     p.step(input, dt, {
       lock: this.lock.target,
       targets: this.targets,
       auto: this.lock.auto,
+      frame: this.frame,
       emit: (e) => this.emit(e),
       spawn: (kind, move, use) => this.spawnProjectile(kind, move, use),
+      shoot: (charged) => this.shoot(charged),
+      effect: (id, move) => this.effect(id, move),
+      release: (move) => this.release(move),
     });
     this.playerHits();
+    this.stepHeld();
     this.stepEnemies(dt);
     this.stepProjectiles(dt);
     this.stepTargets(dt);
     this.stepCounter();
+    this.updatePrompt();
     this.scene.getPhysicsEngine()?._step(dt); // teleports kinematic dummy colliders; dynamic bodies (debris later) advance
     const rank = this.style.rank;
     this.style.step(dt);
@@ -155,10 +196,22 @@ export class World {
   resetDummies(): void {
     for (const t of this.targets) {
       if (t.enemy) continue;
+      if (this.held?.id === t.id) this.held = null;
       const wasDead = !t.alive;
       t.respawn();
       if (wasDead) this.emit({ type: "spawn", actor: t.id, kind: t.kind, pos: xyz(t.pos) });
     }
+  }
+
+  /** Sandbox reset: dummies back, hero at full HP / MP, item counts refilled. */
+  resetSandbox(): void {
+    this.resetDummies();
+    this.player.refill();
+  }
+
+  /** Debug: add Trigger Surge meter (1 bar = 10). */
+  giveMeter(bars: number): void {
+    this.surge.value = Math.max(0, Math.min(SURGE_MAX, this.surge.value + bars * (SURGE_MAX / 10)));
   }
 
   /**
@@ -196,6 +249,7 @@ export class World {
   /** Sandbox: remove every enemy and enemy projectile at once (no death events). */
   clearEnemies(): void {
     for (const e of this.enemies) {
+      if (this.held?.id === e.id) this.held = null;
       e.dispose();
       this.targets.splice(this.targets.indexOf(e), 1);
     }
@@ -207,7 +261,7 @@ export class World {
       this.emit({ type: "projectileEnd", id: s.p.id, kind: s.p.def.kind, pos: xyz(s.p.pos) });
       this.removeShot(i);
     }
-    this.closeCounter();
+    this.counter = null;
   }
 
   /** Sandbox AI toggle. Off: enemies drop their attacks and stand idle (they still react to hits). */
@@ -219,6 +273,12 @@ export class World {
     return this.enemies.find((e) => e.id === id) ?? null;
   }
 
+  targetById(id: number): Target | null {
+    return this.targets.find((t) => t.id === id) ?? null;
+  }
+
+  // ---------------------------------------------------------------- hero offence
+
   private playerHits(): void {
     const p = this.player;
     const f = p.fighter;
@@ -226,60 +286,64 @@ export class World {
     if (!m || p.freeze > 0) return;
     for (const { def, slot } of f.activeHits()) {
       for (const t of this.targets) {
-        if (!t.alive || !f.tracker.canHit(def, slot, t.id, f.tick)) continue;
+        if (!t.alive || t.id === this.held?.id || !f.tracker.canHit(def, slot, t.id, f.tick)) continue;
         if (!shapeHits(def.shape, p.pos, p.yaw, t)) continue;
         f.tracker.record(slot, t.id, f.tick);
         f.connected = true;
-        this.applyHit(m, f.useId, def, p.pos, p.yaw, shapeSource(def.shape, p.pos, p.yaw), t, true, p.pos);
+        this.applyHit({ move: m, use: f.useId, def, from: p.pos, fromYaw: p.yaw, source: shapeSource(def.shape, p.pos, p.yaw), melee: true, guardFrom: p.pos }, t);
       }
     }
   }
 
-  /**
-   * Damage, reaction, meters, readout, events and hitstop for one hit the hero landed. `guardFrom` is
-   * where the hit comes from for a shield's front check (the hero, also for his projectiles).
-   */
-  private applyHit(move: MoveDef, use: number, def: HitDef, from: Vec3, fromYaw: number, source: Vec3, t: Target, melee: boolean, guardFrom: Vec3): void {
+  /** Damage, reaction, meters, readout, events and hitstop for one hit the hero landed. */
+  private applyHit(h: HeroHit, t: Target): void {
+    const { move, def } = h;
     const e = t instanceof Enemy ? t : null;
+    const damageMul = this.surge.active ? this.surge.def.damageMul : 1;
     if (e?.guarding) {
-      const outcome = resolveGuard({ up: true, held: Infinity, canPerfect: false }, def, t.pos, t.yaw, guardFrom);
+      const outcome = resolveGuard({ up: true, held: Infinity, canPerfect: false }, def, t.pos, t.yaw, h.guardFrom);
       if (outcome === "block") {
-        const r = resolveHit(def, from, fromYaw, t.pos, { guarding: true });
+        const r = resolveHit(def, h.from, h.fromYaw, t.pos, { guarding: true });
         t.body.vel.x += r.push.x;
         t.body.vel.z += r.push.z;
-        this.emit({ type: "guard", defender: t.id, attacker: PLAYER_ID, perfect: false, pos: contactPoint(source, t) });
+        this.emit({ type: "guard", defender: t.id, attacker: PLAYER_ID, perfect: false, pos: contactPoint(h.source, t) });
         return;
       }
       if (outcome === "break") {
-        e.mind.shieldDown = GUARD.shieldDown;
-        this.emit({ type: "guardBreak", defender: t.id, pos: contactPoint(source, t) });
+        e.mind.shieldDown = Math.max(e.mind.shieldDown, GUARD.shieldDown);
+        this.emit({ type: "guardBreak", defender: t.id, pos: contactPoint(h.source, t) });
       }
     }
-    const r = resolveHit(def, from, fromYaw, t.pos);
+    const r = resolveHit(def, h.from, h.fromYaw, t.pos, { damageMul });
     t.hp = Math.max(0, t.hp - r.damage);
     const killed = t.hp <= 0;
-    if (e?.mind.armored(def) && !killed) {
+    if (!killed && def.reaction === "grab" && !this.held) {
+      this.attach(t);
+    } else if (e?.mind.armored(def) && !killed) {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
     } else {
-      t.body.applyHit(r, this.frame);
+      t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
       t.yaw = Math.atan2(-r.dir.x, -r.dir.z); // turn to face the hit
     }
+    if (def.freeze && e && !killed) e.freeze(def.freeze);
+    if (h.melee) this.player.mp.onMeleeHit();
     const rank = this.style.rank;
-    const pts = this.style.addHit(move.id, use, r.style);
+    const pts = this.style.addHit(move.id, h.use, r.style);
     this.surge.onHit(r.damage, this.style.rank);
     this.readout.onHit(this.frame, r.damage, move.name, pts);
     this.emit({
-      type: "hit", attacker: PLAYER_ID, target: t.id, move: move.id, weapon: move.weapon, damage: r.damage,
-      reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(source, t), dir: r.dir, heavy: r.heavy, killed,
+      type: "hit", attacker: PLAYER_ID, target: t.id, move: move.id, weapon: h.weapon ?? move.weapon, damage: r.damage,
+      reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(h.source, t), dir: r.dir, heavy: r.heavy, killed,
     });
     this.rankChanged(rank);
     if (this.hitstopFrames > 0 && !killed) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
       t.body.freeze = Math.max(t.body.freeze, this.hitstopFrames + 1);
-      if (melee) this.player.freeze = Math.max(this.player.freeze, this.hitstopFrames);
+      if (h.melee) this.player.freeze = Math.max(this.player.freeze, this.hitstopFrames);
     }
     if (killed) {
+      if (this.held?.id === t.id) this.held = null;
       if (e) {
         e.mind.cancel(this.tokens, 0);
         e.kill();
@@ -290,6 +354,212 @@ export class World {
     }
   }
 
+  // ---------------------------------------------------------------- grab, hold, throw
+
+  /** A grab connected: pin the victim in front of the hero; a ground grab goes into the Hold. */
+  private attach(t: Target): void {
+    const p = this.player;
+    this.held = { id: t.id };
+    t.body.reset();
+    t.hurt.lastHitFrame = this.frame;
+    if (t instanceof Enemy) t.mind.cancel(this.tokens, MIND.interruptCooldown);
+    if (!p.fighter.move?.holds) p.forceMove(GAUNTLETS.move(HOLD_MOVE), (ev) => this.emit(ev));
+    this.pin(t);
+  }
+
+  private pin(t: Target): void {
+    const p = this.player;
+    const at = localToWorld(p.pos, p.yaw, { x: 0, y: p.grounded ? 0.35 : -0.4, z: p.radius + t.radius + 0.35 });
+    t.pos.set(at.x, Math.max(0, at.y), at.z);
+    t.body.vel.x = t.body.vel.y = t.body.vel.z = 0;
+    const hv = t.hurt;
+    hv.reaction = "grab";
+    hv.stun = Math.max(hv.stun, 30);
+    hv.airborne = true; // lifted: collider parked, no ground friction
+    hv.down = false;
+  }
+
+  /** Keeps the held victim pinned while a holding move runs; drops it otherwise (hero hit, move over). */
+  private stepHeld(): void {
+    const h = this.held;
+    if (!h) return;
+    const t = this.targetById(h.id);
+    const p = this.player;
+    if (!t || !t.alive) {
+      this.held = null;
+      return;
+    }
+    if (!p.fighter.move?.holds || p.hurtActive) {
+      this.drop(t);
+      return;
+    }
+    this.pin(t);
+  }
+
+  /** Lets a held victim fall where it is (no damage). */
+  private drop(t: Target): void {
+    this.held = null;
+    this.freeFromHold(t);
+    const dir = { x: Math.sin(this.player.yaw), y: 0, z: Math.cos(this.player.yaw) };
+    t.body.applyHit({ damage: 0, reaction: "flinch", push: { x: 0, y: 0, z: 0 }, dir, stun: 20, style: 0, heavy: false, blocked: false }, this.frame);
+  }
+
+  private freeFromHold(t: Target): void {
+    t.body.reset();
+    if (t.pos.y > 0.05) t.hurt.airborne = true;
+  }
+
+  /** A holding move's release frame: throw / suplex / air slam the held victim. */
+  private release(move: MoveDef): void {
+    const h = this.held;
+    const rel = move.release;
+    if (!h || !rel) return;
+    const t = this.targetById(h.id);
+    this.held = null;
+    if (!t || !t.alive) return;
+    const p = this.player;
+    const f = p.fighter;
+    if (rel.to) {
+      const at = localToWorld(p.pos, p.yaw, rel.to);
+      t.pos.set(at.x, Math.max(0, at.y), at.z);
+    }
+    this.freeFromHold(t);
+    move.hits.forEach((_, slot) => f.tracker.record(slot, t.id, f.tick)); // its shockwave spares the victim
+    this.applyHit({ move, use: f.useId, def: rel.hit, from: p.pos, fromYaw: p.yaw, source: centerOf(t), melee: true, guardFrom: p.pos }, t);
+    const thrown = rel.thrown === true && t.alive;
+    if (thrown) this.thrown.push({ id: t.id, left: THROW_FRAMES, hits: new Set([t.id]), move, use: f.useId });
+    this.emit({ type: "throw", actor: PLAYER_ID, target: t.id, thrown, pos: xyz(t.pos) });
+  }
+
+  /** Thrown enemies crash into others: each target once per throw. */
+  private stepThrown(): void {
+    for (let i = this.thrown.length - 1; i >= 0; i--) {
+      const th = this.thrown[i]!;
+      const t = this.targetById(th.id);
+      const v = t?.body.vel;
+      const flying = t && t.alive && v && --th.left > 0 && (t.hurt.airborne || Math.hypot(v.x, v.z) > 3);
+      if (!flying) {
+        this.thrown.splice(i, 1);
+        continue;
+      }
+      for (const o of this.targets) {
+        if (o === t || !o.alive || th.hits.has(o.id) || o.id === this.held?.id || !touching(t, o)) continue;
+        th.hits.add(o.id);
+        this.applyHit({ move: th.move, use: th.use, def: THROWN_HIT, from: pushFrom(o.pos, v, t.pos), fromYaw: Math.atan2(v.x, v.z), source: centerOf(t), melee: false, guardFrom: t.pos }, o);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- surge, effects, reactions
+
+  /** F toggles the Trigger Surge (needs 3 of 10 bars); it drains, regenerates HP and speeds moves up. */
+  private stepSurge(pressed: boolean, dt: number): void {
+    const s = this.surge;
+    const p = this.player;
+    if (pressed) {
+      if (s.active) {
+        s.deactivate();
+        this.emit({ type: "surge", on: false });
+      } else if (!p.ko && s.activate()) {
+        this.emit({ type: "surge", on: true });
+      }
+    }
+    if (s.drain(dt)) this.emit({ type: "surge", on: false });
+    if (s.active) {
+      this.regenAcc += s.def.regenPerSec * dt;
+      const whole = Math.floor(this.regenAcc);
+      if (whole > 0) {
+        this.regenAcc -= whole;
+        p.heal(whole);
+      }
+    }
+    p.surgeActive = s.active;
+    p.surgeSpeed = s.def.attackSpeed;
+  }
+
+  /** A move's effect frame: heals, items, reaction strikes. */
+  private effect(id: string, move: MoveDef): void {
+    const p = this.player;
+    if (id === "heal") {
+      p.heal((SPELLS.heal.heal ?? 0) * p.hpMax);
+    } else if (id.startsWith("item.")) {
+      const item = ITEMS[id.slice(5) as ItemId];
+      if (!item) return;
+      p.heal(item.hp * p.hpMax);
+      p.mp.add(item.mp * p.mp.max);
+    } else if (id.startsWith("react.")) {
+      this.reactionStrike(move);
+    }
+  }
+
+  /** E: perform the prompted reaction command (warps next to the target for melee ones). */
+  private useReaction(): void {
+    const cmd = this.reaction.command as ReactionCommand | null;
+    const id = this.reaction.target;
+    const p = this.player;
+    if (!cmd || id === null || !p.canAct) return;
+    const t = this.targetById(id);
+    if (!t || !t.alive) return;
+    const R = REACTIONS[cmd];
+    if (R.warp) {
+      const dx = p.pos.x - t.pos.x;
+      const dz = p.pos.z - t.pos.z;
+      const l = Math.hypot(dx, dz);
+      const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
+      const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
+      clampInto(at, ARENA_RADIUS - 1);
+      p.warp(at.x, at.z, Math.atan2(t.pos.x - at.x, t.pos.z - at.z));
+    } else {
+      p.yaw = yawTo(p.pos, t.pos);
+    }
+    p.forceMove(R.move, (ev) => this.emit(ev));
+    this.reacting = { command: cmd, target: id };
+    if (cmd === "counter") this.counter = null;
+    this.emit({ type: "reactionUsed", command: cmd });
+  }
+
+  /** The reaction move's strike frame: applied straight to the chosen target. */
+  private reactionStrike(move: MoveDef): void {
+    const r = this.reacting;
+    this.reacting = null;
+    if (!r) return;
+    const t = this.targetById(r.target);
+    if (!t || !t.alive) return;
+    const p = this.player;
+    const R = REACTIONS[r.command];
+    const mul = this.surge.active ? this.surge.def.damageMul : 1;
+    const def = r.command === "finisher" ? { ...R.hit, damage: Math.ceil(t.hp / mul) } : R.hit;
+    this.applyHit({ move, use: p.fighter.useId, def, from: p.pos, fromYaw: p.yaw, source: centerOf(t), melee: true, guardFrom: p.pos, weapon: p.fighter.set.weapon }, t);
+    if (r.command === "shieldCrash" && t instanceof Enemy) t.mind.shieldDown = SHIELD_CRASH_FRAMES;
+  }
+
+  /** Recomputes the one reaction prompt (priority, then nearest); announces command changes. */
+  private updatePrompt(): void {
+    const p = this.player;
+    let pick: { command: ReactionCommand; target: number } | null = null;
+    if (!p.hurtActive && !p.ko && !p.fighter.move?.invuln) {
+      const cands: ReactionCandidate[] = [];
+      for (const t of this.targets) {
+        if (!t.alive || t.id === this.held?.id) continue;
+        const e = t instanceof Enemy ? t : null;
+        cands.push({
+          id: t.id, kind: t.kind, enemy: e !== null, dist: Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z), hp: t.hp, hpMax: t.hpMax,
+          staggered: t.hurt.reaction === "stagger", airborne: t.hurt.airborne, down: t.hurt.down,
+          shieldDown: e?.mind.shieldDown ?? 0, hasShield: e?.mind.hasShield ?? false,
+          hovering: e !== null && e.stats.hover > 0 && !t.hurt.down && !t.hurt.airborne && t.pos.y >= e.stats.hover * 0.8,
+        });
+      }
+      pick = pickReaction(cands, this.counter?.target ?? null);
+    }
+    const command = pick?.command ?? null;
+    const changed = command !== this.reaction.command;
+    this.reaction.command = command;
+    this.reaction.target = pick?.target ?? null;
+    if (changed) this.emit({ type: "reactionAvailable", command });
+  }
+
+  // ---------------------------------------------------------------- enemies
+
   /** Enemy brains, bodies, telegraphs, melee hits on the hero and projectile releases (id order). */
   private stepEnemies(dt: number): void {
     if (this.enemies.length === 0) return;
@@ -297,7 +567,9 @@ export class World {
     const playerDown = !p.vulnerable;
     const slots = this.impSlots();
     for (const e of this.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.id === this.held?.id) continue;
+      const acts = e.tickSlow() || e.stunned; // Ice: the AI thinks every other step; a hit is felt at once
+      if (!acts) continue;
       const m = e.mind;
       m.step({
         sense: this.sense(e, playerDown, slots.get(e.id)),
@@ -357,7 +629,7 @@ export class World {
    */
   private impSlots(): Map<number, { x: number; z: number }> {
     const out = new Map<number, { x: number; z: number }>();
-    const imps = this.enemies.filter((e) => e.alive && e.kind === "imp");
+    const imps = this.enemies.filter((e) => e.alive && e.kind === "imp" && e.id !== this.held?.id);
     const first = imps[0];
     if (!first) return out;
     const p = this.player.pos;
@@ -386,7 +658,8 @@ export class World {
 
   /**
    * An enemy hit (melee or projectile) reaches the hero: guard rule first (perfect / block / break),
-   * otherwise damage and a hit reaction. `guardFrom` is where it comes from for the front check.
+   * otherwise damage and a hit reaction (Surge: light hits do not interrupt). `guardFrom` is where it
+   * comes from for the front check.
    */
   private hitPlayer(attacker: number, move: MoveDef, def: HitDef, from: Vec3, fromYaw: number, source: Vec3, guardFrom: Vec3): void {
     const p = this.player;
@@ -412,7 +685,7 @@ export class World {
         this.emit({ type: "guardBreak", defender: PLAYER_ID, pos: at });
         return;
       case "none":
-        p.takeHit(r, this.frame);
+        p.takeHit(r, this.frame, this.surge.armors(r.reaction));
         this.emit({
           type: "hit", attacker, target: PLAYER_ID, move: move.id, weapon: move.weapon, damage: r.damage,
           reaction: p.hurt.reaction ?? r.reaction, pos: at, dir: r.dir, heavy: r.heavy, killed: false,
@@ -432,32 +705,75 @@ export class World {
     e.body.applyHit(r, this.frame);
     e.yaw = Math.atan2(-dir.x, -dir.z);
     e.mind.cancel(this.tokens, MIND.interruptCooldown);
-    if (e.stats.guards) e.mind.shieldDown = GUARD.shieldDown;
-    const open = this.counter !== null;
+    if (e.stats.guards) e.mind.shieldDown = Math.max(e.mind.shieldDown, GUARD.shieldDown);
     this.counter = { target: e.id, left: GUARD.stagger };
-    if (!open) this.emit({ type: "reactionAvailable", command: "counter" });
   }
 
   private stepCounter(): void {
     const c = this.counter;
     if (!c) return;
     const e = this.enemyById(c.target);
-    if (--c.left <= 0 || !e || !e.alive) this.closeCounter();
+    if (--c.left <= 0 || !e || !e.alive) this.counter = null;
   }
 
-  private closeCounter(): void {
-    if (!this.counter) return;
-    this.counter = null;
-    this.emit({ type: "reactionAvailable", command: null });
-  }
+  // ---------------------------------------------------------------- projectiles
 
+  /** A move's projectile: blade throw / waves from the weapon, and the spells (Fire, the Blizzard fan, Thunder bolts). */
   private spawnProjectile(kind: ProjectileKind, move: MoveDef, use: number): void {
-    const def = BLADE.projectiles.get(kind);
-    if (!def) return;
     const p = this.player;
+    const def = p.fighter.set.projectiles.get(kind) ?? BLADE.projectiles.get(kind) ?? HERO_SHOTS.get(kind);
+    if (!def) return;
+    if (kind === "ice") {
+      const n = SPELL_TUNING.iceShards;
+      for (let k = 0; k < n; k++) {
+        const yaw = p.yaw + (((k / (n - 1)) * 2 - 1) * SPELL_TUNING.iceSpread * Math.PI) / 180;
+        this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, yaw, null), move, "player");
+      }
+      return;
+    }
+    if (kind === "thunder") {
+      for (const at of this.thunderPoints()) {
+        const from = { x: at.x, y: at.y + SPELL_TUNING.thunderHeight, z: at.z };
+        this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir: { x: 0, y: -1, z: 0 } }), move, "player");
+      }
+      return;
+    }
     const target = def.seek ? (this.lock.target ?? this.lock.auto) : null;
-    const shot = new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, target?.id ?? null);
-    this.addShot(shot, move, "player");
+    this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, target?.id ?? null), move, "player");
+  }
+
+  /** Thunder: the chests of up to 3 targets nearest the hero within range (fliers too); none = bolts around him. */
+  private thunderPoints(): Vec3[] {
+    const p = this.player;
+    const near = this.targets
+      .filter((t) => t.alive && t.id !== this.held?.id && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) <= SPELL_TUNING.thunderRange)
+      .map((t) => ({ t, d: Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) }))
+      .sort((a, b) => a.d - b.d || a.t.id - b.t.id)
+      .slice(0, SPELL_TUNING.thunderBolts);
+    if (near.length > 0) return near.map(({ t }) => centerOf(t));
+    return [0, 1, 2].map((k) => localToWorld(p.pos, p.yaw + (k - 1) * 1.2, { x: 0, y: 1, z: 3 }));
+  }
+
+  /** Pistols: aim at the lock / soft / auto target's chest (else straight ahead); the hero turns to it from neutral. */
+  private shoot(charged: boolean): void {
+    const p = this.player;
+    const def = GUN_PROJECTILES.find((d) => d.kind === (charged ? "bulletCharged" : "bullet"))!;
+    const target = this.lock.target ?? this.lock.auto;
+    if (target && !p.fighter.move) p.yaw = yawTo(p.pos, target.pos);
+    const from = localToWorld(p.pos, p.yaw, GUNS.muzzle);
+    let dir: Vec3 = { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
+    if (target) {
+      const c = centerOf(target);
+      const l = Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z);
+      if (l > 1e-3) dir = { x: (c.x - from.x) / l, y: (c.y - from.y) / l, z: (c.z - from.z) / l };
+    }
+    const move = charged ? GUN_MOVES.charged : GUN_MOVES.shot;
+    this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, ++this.gunUse, p.pos, p.yaw, null, { from, dir }), move, "player");
+    const aim = p.guns.view.aim;
+    aim.x = dir.x;
+    aim.y = dir.y;
+    aim.z = dir.z;
+    this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir });
   }
 
   /** Orb / bullet from an enemy's muzzle along its aim. */
@@ -485,8 +801,8 @@ export class World {
       arenaRadius: ARENA_RADIUS,
       ownerCenter: (owner: number) => (owner === PLAYER_ID ? { x: player.pos.x, y: player.pos.y + 1.1, z: player.pos.z } : null),
       targetCenter: (id: number) => {
-        const t = this.targets.find((x) => x.id === id);
-        return t && t.alive ? { x: t.pos.x, y: t.pos.y + t.height * 0.55, z: t.pos.z } : null;
+        const t = this.targetById(id);
+        return t && t.alive ? centerOf(t) : null;
       },
     };
     for (const s of this.shots) {
@@ -495,14 +811,17 @@ export class World {
       if (!shot.done) {
         if (s.team === "player") {
           for (const t of this.targets) {
-            if (t.alive && shot.tryHit(t.id, t)) this.applyHit(s.move, shot.use, shot.def.hit, shot.pos, shot.yaw, shot.hitCenter(), t, false, player.pos);
+            if (!t.alive || t.id === this.held?.id || !shot.tryHit(t.id, t)) continue;
+            // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
+            const from = pushFrom(t.pos, shot.vel, player.pos);
+            this.applyHit({ move: s.move, use: shot.use, def: shot.def.hit, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: player.pos }, t);
           }
         } else if (player.vulnerable && shot.tryHit(PLAYER_ID, player)) {
           // guard check from where the shot came from (a little back along its flight)
           const v = shot.vel;
           const l = Math.hypot(v.x, v.y, v.z) || 1;
           const back = { x: shot.pos.x - (v.x / l) * 2, y: shot.pos.y - (v.y / l) * 2, z: shot.pos.z - (v.z / l) * 2 };
-          this.hitPlayer(shot.owner, s.move, shot.def.hit, back, shot.yaw, shot.hitCenter(), back);
+          this.hitPlayer(shot.owner, s.move, shot.def.hit, pushFrom(player.pos, v, back), shot.yaw, shot.hitCenter(), back);
         }
       }
       s.view.yaw = shot.yaw;
@@ -511,9 +830,23 @@ export class World {
       if (shot.done) {
         this.emit({ type: "projectileEnd", id: shot.id, kind: shot.def.kind, pos: xyz(shot.pos) });
         if (shot.def.seek?.returns && shot.owner === PLAYER_ID) player.fighter.catchBlade();
+        if (shot.def.burst && s.team === "player") this.burst(s);
       }
     }
     for (let i = this.shots.length - 1; i >= 0; i--) if (this.shots[i]!.p.done) this.removeShot(i);
+  }
+
+  /** Fire's burst: every other target near where it ended takes the burst hit, pushed outward. */
+  private burst(s: Shot): void {
+    const shot = s.p;
+    const b = shot.def.burst!;
+    const c = shot.pos;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id || !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age)) continue;
+      const d = Math.hypot(t.pos.x - c.x, t.pos.z - c.z);
+      if (d > b.radius + t.radius || c.y < t.pos.y - 1 || c.y > t.pos.y + t.height + 1) continue;
+      this.applyHit({ move: s.move, use: shot.use, def: b.hit, from: { x: c.x, y: t.pos.y, z: c.z }, fromYaw: shot.yaw, source: c, melee: false, guardFrom: c }, t);
+    }
   }
 
   private removeShot(i: number): void {
@@ -522,8 +855,11 @@ export class World {
     this.projectiles.splice(this.projectiles.indexOf(view), 1);
   }
 
+  // ---------------------------------------------------------------- bodies
+
   private stepTargets(dt: number): void {
     for (const t of this.targets) {
+      if (t.id === this.held?.id) continue; // pinned in the hero's grip
       if (!t.alive) {
         if (t.enemy) {
           t.body.step(dt, ARENA_RADIUS); // a corpse still falls
@@ -538,6 +874,7 @@ export class World {
       const land = t.body.step(dt, ARENA_RADIUS);
       if (land) this.emit({ type: "land", actor: t.id, pos: xyz(t.pos), hard: land.hard });
     }
+    this.stepThrown();
     this.removeCorpses();
     this.separate();
     for (const t of this.targets) t.syncCollider();
@@ -558,22 +895,23 @@ export class World {
    * authoritative). Standing dummies already block the hero through Havok; this covers the airborne
    * ones (the hero carries a juggled dummy along with an air spin) and knockback slides. Downed
    * dummies are stepped over, so they are left alone. Heavy bodies (dummies, brutes) give way less:
-   * an imp swarm flows round a dummy instead of shoving it.
+   * an imp swarm flows round a dummy instead of shoving it. A held victim is left where the grip puts it.
    */
   private separate(): void {
     const ts = this.targets;
+    const heldId = this.held?.id;
     const weight = (t: Target) => (t.kind === "dummy" || t.kind === "brute" ? 3 : 1);
     for (let i = 0; i < ts.length; i++) {
       const a = ts[i]!;
-      if (!a.alive) continue;
+      if (!a.alive || a.id === heldId) continue;
       for (let j = i + 1; j < ts.length; j++) {
         const b = ts[j]!;
-        if (b.alive) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
+        if (b.alive && b.id !== heldId) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
       }
       const p = this.player;
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
-    for (const t of ts) if (t.alive) t.body.keepInside(ARENA_RADIUS);
+    for (const t of ts) if (t.alive && t.id !== heldId) t.body.keepInside(ARENA_RADIUS);
   }
 
   /** Plain-data view of the state for tools and tests. */
@@ -590,6 +928,8 @@ export class World {
         bladeOut: c.bladeOut, floatLeft: p.fighter.floatLeft, hp: p.hp, hpMax: p.hpMax,
         guard: { up: p.guard.up, held: p.guard.held, lastPerfect: p.guard.lastPerfect },
         hurt: { reaction: p.hurt.reaction, down: p.hurt.down, stun: p.hurt.stun, getUp: p.hurt.getUp ?? 0, ko: p.ko, invuln: p.invuln },
+        weapon: c.weapon ?? "blade", mp: r(p.mp.value), mpMax: p.mp.max, items: { ...p.items.counts }, deck: p.deck.open,
+        guns: { charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
       },
       lock: this.lock.target?.id ?? null,
       soft: this.lock.soft?.id ?? null,
@@ -600,14 +940,17 @@ export class World {
       enemies: this.enemies.map((e) => ({
         id: e.id, kind: e.kind, hp: e.hp, alive: e.alive, state: e.enemy.state, move: e.enemy.move?.id ?? null, frame: e.enemy.frame,
         tell: e.enemy.tell, guarding: e.enemy.guarding, pos: v3(e.pos), yaw: r(e.yaw), aim: v3(e.enemy.aim),
-        reaction: e.hurt.reaction, airborne: e.hurt.airborne, down: e.hurt.down, cooldown: e.mind.cooldown,
+        reaction: e.hurt.reaction, airborne: e.hurt.airborne, down: e.hurt.down, cooldown: e.mind.cooldown, slow: e.slow, shield: e.enemy.shield ?? null,
       })),
       ai: this.ai,
       tokens: this.tokens.count,
       counter: this.counter ? { ...this.counter } : null,
+      reaction: { ...this.reaction },
+      held: this.held?.id ?? null,
       projectiles: this.shots.map((s) => ({ id: s.p.id, kind: s.p.def.kind, owner: s.p.owner, pos: v3(s.p.pos), phase: s.p.phase, age: s.p.age })),
       style: { rank: this.style.rank, name: this.style.name, points: r(this.style.points) },
       surge: r(this.surge.value),
+      surgeActive: this.surge.active,
       readout: this.readout.snapshot(),
     };
   }
@@ -620,6 +963,27 @@ export class World {
 
 function xyz(v: Vec3): Vec3 {
   return { x: v.x, y: v.y, z: v.z };
+}
+
+function centerOf(t: Target): Vec3 {
+  return { x: t.pos.x, y: t.pos.y + t.height * 0.55, z: t.pos.z };
+}
+
+/**
+ * Where a moving hit "comes from" so the push follows its travel direction (projectiles, thrown bodies):
+ * one metre back along the horizontal velocity from the victim. Slow or hovering (seeking blade, thunder
+ * bolt) = `fallback` (usually the owner, so it pushes owner -> victim).
+ */
+function pushFrom(victim: Vec3, vel: Vec3, fallback: Vec3): Vec3 {
+  const l = Math.hypot(vel.x, vel.z);
+  if (l < 0.5) return fallback;
+  return { x: victim.x - vel.x / l, y: victim.y, z: victim.z - vel.z / l };
+}
+
+/** Two targets' capsules touch (thrown bodies). */
+function touching(a: Target, b: Target): boolean {
+  if (a.pos.y > b.pos.y + b.height || b.pos.y > a.pos.y + a.height) return false;
+  return Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) <= a.radius + b.radius + 0.25;
 }
 
 /** Pulls a ground point inside a circle around the arena center. */

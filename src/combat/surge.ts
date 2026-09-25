@@ -57,6 +57,40 @@ export class SurgeMeter {
     return g;
   }
 
+  /** Enough meter to trigger (3 of the 10 bars for DT classic). */
+  get canActivate(): boolean {
+    return !this.active && this.value >= this.def.minToActivate;
+  }
+
+  /** 0..10 bars for the HUD. */
+  get bars(): number {
+    return (this.value / SURGE_MAX) * 10;
+  }
+
+  activate(): boolean {
+    if (!this.canActivate) return false;
+    this.active = true;
+    return true;
+  }
+
+  deactivate(): void {
+    this.active = false;
+  }
+
+  /** One step of drain while active; returns true when the meter ran dry this step (surge ends). */
+  drain(dt: number): boolean {
+    if (!this.active) return false;
+    this.value = Math.max(0, this.value - this.def.drainPerSec * dt);
+    if (this.value > 0) return false;
+    this.active = false;
+    return true;
+  }
+
+  /** Light hits (flinch weight) do not interrupt the hero while active. */
+  armors(reaction: string): boolean {
+    return this.active && this.def.superArmor === "light" && reaction !== "knockback" && reaction !== "launch" && reaction !== "slam";
+  }
+
   reset(): void {
     this.value = 0;
     this.active = false;

@@ -1,4 +1,4 @@
-import type { Command, ComboEdge, MoveDef, ProjectileDef, ProjectileKind } from "./types";
+import type { Command, ComboEdge, MoveDef, ProjectileDef, ProjectileKind, Weapon } from "./types";
 
 /** Timing windows the resolver needs (COMBO_TIMING in moves/blade.ts is the blade's set). */
 export interface ComboTiming {
@@ -40,6 +40,8 @@ export interface ComboContext {
   dir: Direction | null;
   /** Unlocked and the auto target is between farMin and farMax. */
   far: boolean;
+  /** The aim target is staggered and within grab reach (gauntlets turn the press into a grab). */
+  grab?: boolean;
 }
 
 export interface Resolved {
@@ -52,8 +54,11 @@ export interface Resolved {
 export class Moveset {
   readonly moves = new Map<string, MoveDef>();
   readonly projectiles = new Map<ProjectileKind, ProjectileDef>();
+  /** The weapon these moves belong to (from the first move). */
+  readonly weapon: Weapon;
 
   constructor(moves: readonly MoveDef[], readonly edges: readonly ComboEdge[], projectiles: readonly ProjectileDef[], readonly timing: ComboTiming) {
+    this.weapon = moves[0]?.weapon ?? "blade";
     for (const m of moves) this.moves.set(m.id, m);
     for (const p of projectiles) this.projectiles.set(p.kind, p);
     for (const e of edges) {
@@ -69,26 +74,31 @@ export class Moveset {
   }
 
   /**
-   * Hybrid resolution (decision round 2). Priority: lock-on direction > far gap-closer > chain / pause
-   * branch > neutral attack. A command with no matching edge falls through to the next one, so e.g. a
-   * sideways stick in the air still does the air string. `from: null` edges only fire from neutral, so a
-   * finisher's recovery cannot be cut short by restarting the string.
+   * Hybrid resolution (decision round 2). Priority: grab on a staggered target (no stick command) >
+   * lock-on direction > far gap-closer > chain / pause branch > neutral attack. A command with no
+   * matching edge falls through to the next one, so e.g. a sideways stick in the air still does the air
+   * string, and the blade (no grab edge) just attacks a staggered enemy. `from: null` edges only fire
+   * from neutral, so a finisher's recovery cannot be cut short by restarting the string.
    */
   resolve(ctx: ComboContext): Resolved | null {
     const cur = ctx.current;
     if (cur && !ctx.cancellable) return null;
     const t = this.timing;
+    // an edge from exactly the current move beats a "*" edge (holding a grab: away = suplex, not the launcher)
     const tryCmd = (command: Command, from: (e: ComboEdge) => boolean): Resolved | null => {
+      let fallback: Resolved | null = null;
       for (const edge of this.edges) {
         if (edge.on !== command || edge.air !== ctx.air || !from(edge)) continue;
-        return { command, edge, move: this.move(edge.to) };
+        if (cur && edge.from === cur.id) return { command, edge, move: this.move(edge.to) };
+        fallback ??= { command, edge, move: this.move(edge.to) };
       }
-      return null;
+      return fallback;
     };
     // "*" = neutral, or any move of the same weapon past its cancel frame
     const anyFrom = (e: ComboEdge) =>
       e.from === "*" ? !cur || this.move(e.to).weapon === cur.weapon : cur ? e.from === cur.id : e.from === null;
     const found =
+      (ctx.grab && !ctx.dir && tryCmd("grab", anyFrom)) ||
       (ctx.dir && tryCmd(ctx.dir, anyFrom)) ||
       (ctx.far && tryCmd("far", anyFrom)) ||
       (cur
