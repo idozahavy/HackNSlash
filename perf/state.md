@@ -225,6 +225,9 @@ the spawn freezes outright.
 - Profiles: `npm run perf -- --scenario crowd30,fx --profile` (prof/perf/*.cpuprofile, DevTools > Performance)
 - Sim: `npm run bench:sim`; bundle: `node bench/bundle.mjs`; startup: `npm run perf -- --scenario startup --runs 3`
 
+## Fix decision (2026-09-26)
+User answer: **all Safe fixes** -> PERF-001 (prewarm rig pools) and PERF-006 (context attributes). PERF-002..005 and 007..009 stay reported (look changes / structural need a separate decision).
+
 ## Resume point
 Report done. Next: the single fix question (lead). Before applying any fix, re-run the affected baseline
 metrics on a quiet machine (no parallel SwiftShader captures) - several A/B magnitudes above were taken
