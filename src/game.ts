@@ -23,6 +23,10 @@ import { applySettings, restoreDefaults, type SettingsTargets } from "./ui/menus
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
 
+/** Low-HP warning threshold (fraction of max HP) and heartbeat period in seconds. */
+const LOW_HP = 0.25;
+const HEARTBEAT_S = 0.9;
+
 /** Wires input -> fixed-step world -> view, and runs the render loop. */
 export class Game {
   readonly loop: FixedLoop;
@@ -32,6 +36,8 @@ export class Game {
   private hudHidden = false;
   /** Sim time (s) of the last HUD draw: the HUD's motion runs on sim time, so paused captures are deterministic. */
   private hudClock = 0;
+  /** Sim time of the next low-HP heartbeat (0 = not beating). */
+  private nextBeat = 0;
   /** Hitbox / hurtbox overlay (__game.hitboxes(true)); costs nothing while off. */
   private readonly debugView: DebugViewHook;
   /** Pause menu (Esc / Start / lost pointer lock) and the frame-data panel (sandbox tool). */
@@ -136,10 +142,26 @@ export class Game {
     const now = (this.world.frame + alpha) * STEP;
     const dt = Math.max(0, now - this.hudClock);
     this.hudClock = now;
+    this.heartbeat(now);
     if (this.hudHidden) return;
     const layout = this.view.settings.healthLayout;
     this.hud.update(this.hud.demo ?? buildHudState(this.world, { area: this.stage.lookName, layout, events }, this.hudState), dt);
     this.framePanel.update(this.world);
+  }
+
+  /**
+   * Low-HP heartbeat (decision round 7), same rule as HudState.lowHp: under 25% HP and not knocked out.
+   * Paced on sim time, so it stops with the pause menu and follows slow-mo.
+   */
+  private heartbeat(now: number): void {
+    const p = this.world.player;
+    if (p.ko || p.hp >= p.hpMax * LOW_HP) {
+      this.nextBeat = 0;
+      return;
+    }
+    if (now < this.nextBeat) return;
+    this.sfx.play("heartbeat");
+    this.nextBeat = now + HEARTBEAT_S;
   }
 
   /**
