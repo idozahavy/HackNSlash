@@ -8,3 +8,4 @@ qa/audio/
 prof/
 qa/*.log
 qa/full-list.txt
+.claude/worktrees/
