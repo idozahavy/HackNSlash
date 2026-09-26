@@ -1,6 +1,10 @@
 import { LOOK_NAMES, type LookName } from "../view/looks";
 import { parseScript, type ScriptStep } from "../input/scriptInput";
 
+/** arena: the round training plaza (default). field: the free-roam terrain + ruins (round 9). */
+export const SCENE_NAMES = ["arena", "field"] as const;
+export type SceneName = (typeof SCENE_NAMES)[number];
+
 export interface LaunchOptions {
   seed: number;
   look: LookName;
@@ -8,6 +12,7 @@ export interface LaunchOptions {
   paused: boolean;
   debug: boolean;
   script: ScriptStep[] | null;
+  scene: SceneName;
 }
 
 const MAX_SCRIPT_CHARS = 64_000;
@@ -24,6 +29,7 @@ export function readLaunchOptions(search: string): LaunchOptions {
     paused: q.get("paused") === "1",
     debug: q.get("debug") === "1",
     script: null,
+    scene: "arena",
   };
   const seed = q.get("seed");
   if (seed !== null) {
@@ -34,6 +40,11 @@ export function readLaunchOptions(search: string): LaunchOptions {
   if (look !== null) {
     if ((LOOK_NAMES as readonly string[]).includes(look)) opts.look = look as LookName;
     else console.warn(`[params] ignored look "${look.slice(0, 20)}": expected ${LOOK_NAMES.join(", ")}`);
+  }
+  const scene = q.get("scene");
+  if (scene !== null) {
+    if ((SCENE_NAMES as readonly string[]).includes(scene)) opts.scene = scene as SceneName;
+    else console.warn(`[params] ignored scene "${scene.slice(0, 20)}": expected ${SCENE_NAMES.join(", ")}`);
   }
   const script = q.get("script");
   if (script !== null) {

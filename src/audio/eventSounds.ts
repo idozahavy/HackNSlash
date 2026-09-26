@@ -111,6 +111,24 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "deck":
         if (e.open) sfx.play("deckOpen");
         break;
+      // Field scene (round 9): reuse existing sounds rather than adding new recipes (audio/recipes.ts
+      // is shared with other lanes) — a wall kick is a snappy jump, a grab/climb a soft/firm landing,
+      // a drop a quick slip, a zone barrier a Surge-style shimmer opening or closing.
+      case "wallKick":
+        sfx.play("jump", { pos: e.pos, pitch: 5, gain: 1.1 });
+        break;
+      case "ledgeGrab":
+        sfx.play("land", { pos: e.pos, gain: 0.4 });
+        break;
+      case "ledgeClimb":
+        sfx.play("land", { pos: e.pos, gain: 0.9 });
+        break;
+      case "ledgeDrop":
+        sfx.play("dodge", { pos: e.pos, pitch: -3, gain: 0.7 });
+        break;
+      case "zone":
+        sfx.play(e.state === "active" ? "surgeOn" : "surgeOff", { pos: e.pos });
+        break;
       case "moveStart":
       case "projectileEnd":
       case "spawn":

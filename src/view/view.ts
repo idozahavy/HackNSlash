@@ -15,6 +15,7 @@ import { DODGE, HERO } from "../sim/player";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
 import { CameraRig } from "./cameraRig";
+import { buildField } from "./field";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
 import { makeBlob, placeBlob } from "./fx/blobShadow";
@@ -156,14 +157,16 @@ export class View {
   private magnetFade = 0;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
-    this.camera = new CameraRig(stage.camera, settings);
+    // Obstruction pull-in only on the field (round 9): the arena's captures and feel are already tuned
+    // without it, and a raycast there would also catch the training dummies' capsules.
+    this.camera = new CameraRig(stage.camera, settings, world.sceneKind === "field" ? stage.scene : null);
     this.setLook(look);
     this.registerPreviews();
   }
 
   setLook(name: LookName): void {
     this.stage.applyLook(name); // disposes the previous look's meshes (hero, dummies, VFX pools)
-    this.ambient = buildArena(this.stage);
+    this.ambient = this.world.sceneKind === "field" ? buildField(this.stage, this.world) : buildArena(this.stage);
     this.hero = new HeroRig(this.stage);
     this.vfx = new Vfx(this.stage, this.settings);
     // target rigs are matched to target ids every frame (enemies spawn and die at runtime)
@@ -244,7 +247,10 @@ export class View {
     const mp = this.motionPreview;
     const motion = mp === "airJump" || mp === "glide" || mp === "rush" || mp === "dodge" ? mp : (p.motion as string);
     const ground = motion === "run" ? (forwardness > 0.5 ? "run" : "strafe") : "idle";
-    const loco = this.landT > 0 && motion !== "dodge" ? "land" : motion === "airJump" || motion === "glide" || motion === "rush" || motion === "dodge" || motion === "jump" || motion === "fall" ? motion : ground;
+    // field scene (round 9): a wall kick-jump gets its push-off pose; hanging and the brief climb up
+    // (no dedicated climb pose authored) both read as the hang pose.
+    const specialLoco = motion === "airJump" || motion === "glide" || motion === "rush" || motion === "dodge" || motion === "jump" || motion === "fall" || motion === "wallKick" || motion === "hang";
+    const loco = this.landT > 0 && motion !== "dodge" ? "land" : specialLoco ? motion : motion === "climb" ? "hang" : ground;
     if (motion === "dodge") this.rollPose(alpha);
     this.hero.setPose(loco, this.landT > 0 ? 0.05 : motion === "glide" ? 0.2 : 0.14);
 

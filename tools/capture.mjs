@@ -9,9 +9,11 @@
  *
  * Screens come from tools/screens.json plus every tools/screens/*.json (one file per area, so
  * parallel work never edits the same file). A screen:
- *   { "look": "plaza", "camera": [yaw, pitch], "script": [...], "frames": 30,
+ *   { "look": "plaza", "scene": "field", "camera": [yaw, pitch], "script": [...], "frames": 30,
  *     "setup": [{ "call": "name", "args": [] }],   // __game.<name>(...args) before the script
  *     "after": [{ "call": "name", "args": [] }] }  // after the script, before each shot
+ * "scene" is a launch URL param (arena | field, default arena, see src/core/params.ts); it is set once
+ * at page load, unlike "setup" calls which run against the already-loaded scene.
  * Starts a Vite dev server, drives the installed Microsoft Edge (headless) through playwright-core,
  * sets each screen up deterministically (seed 1, paused, scripted input) and writes PNGs to
  * qa/captures/. Prints every path written, console errors, and a JSON state report.
@@ -45,7 +47,7 @@ await withBrowser(5199, async ({ browser, base }) => {
       const s = screens[name];
       const page = await context.newPage();
       const errors = watchErrors(page, base);
-      await openGame(page, base, { paused: "1", seed: "1", look: s.look ?? "plaza" });
+      await openGame(page, base, { paused: "1", seed: "1", look: s.look ?? "plaza", ...(s.scene ? { scene: s.scene } : {}) });
       if (s.camera) await page.evaluate(([y, p]) => window.__game.setCamera(y, p), s.camera);
       await calls(page, s.setup);
       let snap = await page.evaluate(({ script, frames }) => window.__game.runScript(script, frames), { script: s.script ?? [], frames: s.frames ?? 30 });

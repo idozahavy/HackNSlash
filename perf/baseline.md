@@ -24,8 +24,8 @@ regression_threshold_pct: 10
 
 | Metric | Budget | Why |
 |---|---|---|
-| Frame CPU p95, scenarios `empty`, `crowd`, `fx` | <= 16.7 ms | the game targets 60 fps |
-| Frame GPU p95, scenarios `empty`, `crowd`, `fx` | <= 16.7 ms | same, on the measuring machine's GPU |
+| Frame CPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | the game targets 60 fps |
+| Frame GPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | same, on the measuring machine's GPU |
 | Sim step p95 at 30 enemies (headless) | <= 2 ms | leaves the frame to rendering |
 | Startup to `__game.ready`, warm (second visit) | <= 10 s | |
 | Startup to `__game.ready`, cold (fresh browser, empty caches) | <= 30 s | the user accepts a ~30 s first load |
@@ -40,6 +40,12 @@ Re-checked after PERF-001 (933103c): none violated; empty / crowd / fx CPU p95 3
 Re-checked after PERF-008 + PERF-007 (43258c6): none violated; empty / crowd / fx CPU p95 3.63 / 7.04 / 7.52 ms,
 GPU p95 4.93 / 6.68 / 7.15 ms, startup warm 0.71 s, cold 1.10 s. crowd60 (not budgeted): CPU p95 13.1 ms,
 p99 15.7 ms (was 16.2 / 20.8).
+Round 9 phase 10 (field scene, terrain + ruins + encounter zones, no enemies): `field` added to the
+budgeted set. Not violated: CPU p95 3.46 ms, GPU p95 4.65 ms -- both close to the `empty` numbers above
+(210 draws vs. empty's ~339 on the arena; the field's terrain, ruin walls, colonnade, tower and zone
+sigils cost less than the plaza's houses + lamps + weather). Measured on a machine busy with other
+parallel work the whole session (4 of 6 attempts CONTENDED, kept the 2 clean runs); re-run on a quiet
+machine for a tighter number, but both clean runs sit at ~20-28% of the 16.7 ms budget.
 
 ## Intentional tradeoffs (never reported as findings)
 
@@ -66,6 +72,7 @@ p99 15.7 ms (was 16.2 / 20.8).
 
 ```
 npm run perf                                        # empty, crowd, fx: one run each, table + prof/perf/last.json
+npm run perf -- --scenario field                    # field scene (round 9): hero on the terrain near the ruins, no enemies
 npm run perf -- --scenario crowd,crowd30,crowd60    # scaling with the enemy count
 npm run perf -- --scenario crowd30 --ab outline,shadows,glow,post --ab-rounds 3   # in-page A/B of view switches
 npm run perf -- --scenario crowd --cpu-throttle 3   # a 3x slower main thread (low-end laptop CPU)
@@ -88,6 +95,8 @@ Generated from perf/baseline.json (2026-09-26T12:30:00) by `node bench/baseline-
 | `runtime_floor_node` | 40.4 | ms | 42.8, 39.7, 40.4, 40.3, 41.6 | - | floor for the Node-side benches; the browser floor is the empty scenario |
 | `frame_cpu_p95_empty` | 3.63 | ms | 3.84, 3.63, 3.595 | <= 16.7 | CPU time of the whole rAF tick (sim + view + HUD + scene.render). PERF-001 trade: +0.2 ms p95 (pooled rigs are walked by Babylon's per-frame mesh loops) |
 | `frame_gpu_p95_empty` | 4.928 | ms | 4.928, 5.019, 4.907 | <= 16.7 | EXT_disjoint_timer_query, sampled |
+| `frame_cpu_p95_field` | 3.463 | ms | 3.685, 3.24 | <= 16.7 | field scene (round 9): hero on the terrain near the ruins, no enemies. Only 2 of 3 runs came back clean (this machine ran other parallel work the whole session; 4 of 6 attempts were CONTENDED at 19-93% system CPU and dropped) -- re-run on a quiet machine for a tighter number, but both clean runs sit well under budget |
+| `frame_gpu_p95_field` | 4.649 | ms | 4.667, 4.631 | <= 16.7 | same run as frame_cpu_p95_field; EXT_disjoint_timer_query, sampled |
 | `frame_cpu_p95_crowd` | 7.04 | ms | 7.06, 6.87, 7.04 | <= 16.7 | 14 enemies, AI on, blade-string loop. PERF-007 trade: +2..4 % vs the same tree without instancing (6.75) |
 | `frame_gpu_p95_crowd` | 6.675 | ms | 6.611, 6.901, 6.675 | <= 16.7 | PERF-007 trade: +9..11 % vs 6.02 without instancing (instance buffers are refilled per pass) |
 | `frame_cpu_p95_fx` | 7.515 | ms | 7.515, 7.61, 7.42 | <= 16.7 | crowd + Trigger Surge + spells. PERF-007 trade: +8 % vs 6.95 without instancing |

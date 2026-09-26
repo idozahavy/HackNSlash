@@ -53,6 +53,9 @@ export interface MenuHost {
     setAi(on: boolean): void;
     readonly area: LookName;
     setArea(area: LookName): void;
+    /** arena | field (round 9): switching reloads the page (a scene change rebuilds the physics world). */
+    readonly scene: "arena" | "field";
+    gotoScene(scene: "arena" | "field"): void;
     readonly hitboxes: boolean;
     setHitboxes(on: boolean): void;
     readonly frames: boolean;
@@ -78,6 +81,9 @@ const ENEMY_ROWS: { kind: EnemyKind; name: string; desc: string; icon: string }[
 ];
 const AREAS: { value: LookName; label: string }[] = [
   { value: "plaza", label: "Plaza" }, { value: "neon", label: "Neon Dusk" }, { value: "golden", label: "Golden Hour" }, { value: "eclipse", label: "Eclipse" },
+];
+const SCENES: { value: "arena" | "field"; label: string }[] = [
+  { value: "arena", label: "Arena" }, { value: "field", label: "Field" },
 ];
 const STACK_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M5 2h16l-2 4H3zM8 8h13l-1.5 3H6.5zM11 13h10l-1 2H10z" fill="currentColor"/></svg>';
 const CELLS_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M2 12l2-8h4l-2 8zM8 12l2-8h4l-2 8zM14 12l2-8h4l-2 8z" fill="currentColor"/></svg>';
@@ -725,6 +731,7 @@ export class PauseMenu {
     this.actionRow("sandbox", "Reset sandbox", "Enemies gone, dummies back, full HP, MP and items, Surge, style and readout zeroed.", "Reset", "secondary", () => sb.reset());
     this.toggleRow("sandbox", "Enemy AI", "Off: enemies stand idle but still react to hits.", () => sb.ai, (on) => sb.setAi(on));
     this.segRow("sandbox", "Area", "Lighting and HUD accent.", AREAS, () => sb.area, (v) => sb.setArea(v), "wide");
+    this.segRow("sandbox", "Scene", "Arena: the round training plaza. Field: the free-roam terrain and ruins (reloads the page).", SCENES, () => sb.scene, (v) => sb.gotoScene(v));
     this.segRow("sandbox", "Slow motion", "Sim speed while you play.", [{ value: 1, label: "100%" }, { value: 0.5, label: "50%" }, { value: 0.25, label: "25%" }], () => sb.slowmo, (v) => sb.setSlowmo(v));
     el("div", "sub", this.pages.sandbox, "Debug views");
     this.toggleRow("sandbox", "Hitbox view", "Hit, hurt and guard shapes in the arena.", () => sb.hitboxes, (on) => sb.setHitboxes(on));

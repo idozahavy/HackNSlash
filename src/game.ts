@@ -127,7 +127,7 @@ export class Game {
     const stage = Stage.create(canvas);
     const havok = await HavokPhysics();
     const settings = loadSettings();
-    const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs) });
+    const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene });
     const view = new View(stage, world, opts.look, settings);
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
@@ -300,6 +300,15 @@ export class Game {
           return g.stage.lookName;
         },
         setArea: (area) => g.view.setLook(area),
+        get scene() {
+          return g.world.sceneKind;
+        },
+        // a scene switch rebuilds the whole physics world, so it is a reload, not an in-place change
+        gotoScene: (scene) => {
+          const url = new URL(location.href);
+          url.searchParams.set("scene", scene);
+          location.href = url.toString();
+        },
         get hitboxes() {
           return g.debugView.hitboxesOn;
         },

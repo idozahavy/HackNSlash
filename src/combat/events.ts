@@ -67,6 +67,16 @@ export type GameEvent =
   /** An enemy hit or shot would have landed during the dodge's invulnerable frames (World.slowMo starts, style bonus). */
   | { type: "perfectDodge"; actor: number; pos: Vec3; attacker: number }
   /** An enemy shot sent back at `target` (its shooter): by a perfect guard (double damage + stagger) or a swing (bat). */
-  | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number };
+  | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number }
+  /** Wall kick-jump (field scene, round 9): `dir` = the wall's normal (unit, away from the wall). */
+  | { type: "wallKick"; actor: number; pos: Vec3; dir: Vec3 }
+  /** Ledge grab: the hero catches a reachable ledge top and hangs. */
+  | { type: "ledgeGrab"; actor: number; pos: Vec3 }
+  /** Jump pressed while hanging: climbs up onto the ledge. */
+  | { type: "ledgeClimb"; actor: number; pos: Vec3 }
+  /** Moved away or guarded while hanging: drops off the ledge. */
+  | { type: "ledgeDrop"; actor: number; pos: Vec3 }
+  /** Encounter zone lifecycle (field scene): entered (wave spawned, barrier closes) or cleared (barrier drops). */
+  | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 };
 
 export type GameEventType = GameEvent["type"];
