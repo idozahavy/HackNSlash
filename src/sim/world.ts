@@ -640,13 +640,13 @@ export class World {
     this.rankChanged(rank);
     if (def.splash) this.applySplash(def, t.pos, h.melee && move === this.player.fighter.move ? this.player.fighter.tracker : null);
     if ((def.pull || def.reel) && h.melee && !killed) this.lash(def, t, armored);
-    // heavy impact stop (HitDef.stop) rides on top of the setting; it also lands on a kill (the hero's side)
-    const stop = Math.max(this.hitstopFrames, h.melee ? (def.stop ?? 0) : 0);
-    if (stop > 0 && (!killed || h.melee)) {
+    // hitstop comes only from the player's setting (default 0 ms); heavy hits have no extra freeze (user, round 9)
+    const stop = this.hitstopFrames;
+    if (stop > 0 && !killed) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
-      if (!killed) t.body.freeze = Math.max(t.body.freeze, stop + 1);
-      if (h.melee && (!killed || def.stop)) this.player.freeze = Math.max(this.player.freeze, stop);
+      t.body.freeze = Math.max(t.body.freeze, stop + 1);
+      if (h.melee) this.player.freeze = Math.max(this.player.freeze, stop);
     }
     if (killed) {
       if (this.held?.id === t.id) this.held = null;
@@ -983,7 +983,7 @@ export class World {
   private shieldHit(def: HitDef, t: Target, from: Vec3): void {
     const p = this.player;
     const f = p.fighter;
-    const caught: HitDef = { ...def, reaction: "flinch", push: { back: 0, up: 0 }, style: SHIELD_STYLE, splash: undefined, stop: undefined, breaksGuard: true };
+    const caught: HitDef = { ...def, reaction: "flinch", push: { back: 0, up: 0 }, style: SHIELD_STYLE, splash: undefined, breaksGuard: true };
     this.applyHit({ move: f.move!, use: f.useId, def: caught, from, fromYaw: yawTo(from, t.pos), source: centerOf(t), melee: false, guardFrom: from }, t);
     if (t.alive && this.held?.id === t.id) this.pin(t);
   }

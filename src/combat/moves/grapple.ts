@@ -52,8 +52,8 @@ const OVER = at(0, 2.5, 0.15);
 const RIGHT = at(1.45, 0.05, 0.55);
 const LEFT = at(-1.45, 0.05, 0.55);
 const shock = (from: number, side: Vec3): HitDef =>
-  punch(from, from + 3, ball(side.x, 0.4, side.z, 1.9), 8, { reaction: "knockback", push: { back: 5, up: 5 }, stun: 30, heavy: true, stop: 2, style: 6 });
-const slam = (damage: number): HitDef => onVictim(damage, { reaction: "slam", push: { back: 0, up: -4 }, stun: 60, stop: 3, style: 10 });
+  punch(from, from + 3, ball(side.x, 0.4, side.z, 1.9), 8, { reaction: "knockback", push: { back: 5, up: 5 }, stun: 30, heavy: true, style: 6 });
+const slam = (damage: number): HitDef => onVictim(damage, { reaction: "slam", push: { back: 0, up: -4 }, stun: 60, style: 10 });
 
 export const GRAPPLE_MOVES: readonly MoveDef[] = [
   move({
@@ -63,13 +63,13 @@ export const GRAPPLE_MOVES: readonly MoveDef[] = [
     hits: [sweep(12), sweep(22), sweep(32), sweep(42), sweep(52)],
     release: {
       at: 68, stick: true, thrown: true, to: at(0, 0.9, 1.6),
-      hit: onVictim(18, { reaction: "knockback", push: { back: 17, up: 4 }, stun: 44, stop: 4, style: 26 }),
+      hit: onVictim(18, { reaction: "knockback", push: { back: 17, up: 4 }, stun: 44, style: 26 }),
     },
   }),
   move({
     id: "gauntlets.skyToss", name: "Heaven's Toss", frames: 42, cancelFrom: 30, interruptFrom: 20, holds: true,
     carry: [{ at: 6, to: at(0, 0.1, 0.95) }, { at: 14, to: at(0, 2.3, 0.35) }],
-    release: { at: 15, to: at(0, 2.4, 0.5), hit: onVictim(14, { reaction: "launch", push: { back: 0.3, up: 12.5 }, stun: 80, stop: 3, style: 22 }) },
+    release: { at: 15, to: at(0, 2.4, 0.5), hit: onVictim(14, { reaction: "launch", push: { back: 0.3, up: 12.5 }, stun: 80, style: 22 }) },
     follow: { at: 18, up: 15 },
     hits: [],
   }),
@@ -78,7 +78,7 @@ export const GRAPPLE_MOVES: readonly MoveDef[] = [
     carry: [{ at: 10, to: at(0.55, 0.35, -0.5) }, { at: 16, to: at(0.2, 0.15, 1.3) }],
     release: {
       at: 17, thrown: true, roll: { speed: 16, frames: 42 }, to: at(0, 0, 1.3),
-      hit: onVictim(12, { reaction: "knockback", push: { back: 16, up: 0 }, stun: 50, stop: 3, style: 20 }),
+      hit: onVictim(12, { reaction: "knockback", push: { back: 16, up: 0 }, stun: 50, style: 20 }),
     },
     hits: [],
   }),
@@ -90,7 +90,7 @@ export const GRAPPLE_MOVES: readonly MoveDef[] = [
     ],
     heldHits: [{ at: 20, hit: slam(9) }, { at: 40, hit: slam(9) }, { at: 60, hit: slam(10) }],
     hits: [shock(20, RIGHT), shock(40, LEFT), shock(60, RIGHT), shock(82, LEFT)],
-    release: { at: 82, to: LEFT, hit: onVictim(24, { reaction: "slam", push: { back: 1, up: -12 }, stun: 60, stop: 5, style: 28 }) },
+    release: { at: 82, to: LEFT, hit: onVictim(24, { reaction: "slam", push: { back: 1, up: -12 }, stun: 60, style: 28 }) },
   }),
   move({
     id: SHIELD_MOVE, name: "Human Shield", frames: 150, cancelFrom: 6, holds: true, walk: 0.45, shield: true, next: "gauntlets.throw",
@@ -101,9 +101,9 @@ export const GRAPPLE_MOVES: readonly MoveDef[] = [
     id: "gauntlets.piledriver", name: "Starfall Driver", air: true, frames: 100, cancelFrom: 100, holds: true,
     motion: [{ from: 0, to: 10, up: 5 }, { from: 10, to: 100, up: -34 }],
     carry: [{ at: 10, to: at(0, 1.6, 0.2) }, { at: 16, to: at(0, -1.3, 0.3) }],
-    landHit: punch(0, 4, arc(3.8, -180, 180, 0, 1.6), 16, { reaction: "knockback", push: { back: 8, up: 6 }, stun: 34, heavy: true, stop: 4, style: 18 }),
+    landHit: punch(0, 4, arc(3.8, -180, 180, 0, 1.6), 16, { reaction: "knockback", push: { back: 8, up: 6 }, stun: 34, heavy: true, style: 18 }),
     landRecovery: 28,
-    release: { at: -1, onLand: true, to: at(0, 0, 0.6), hit: onVictim(36, { reaction: "slam", push: { back: 1, up: -10 }, stun: 70, stop: 6, style: 34 }) },
+    release: { at: -1, onLand: true, to: at(0, 0, 0.6), hit: onVictim(36, { reaction: "slam", push: { back: 1, up: -10 }, stun: 70, style: 34 }) },
     hits: [],
   }),
 ];

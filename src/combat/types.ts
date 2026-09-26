@@ -75,11 +75,6 @@ export interface HitDef {
   /** Whip (round 9): a landed hit reels the attacker to the victim (at most `frames` frames, stopping `gap` m from its body); the move holds its frame meanwhile. */
   reel?: { frames: number; gap: number };
   /**
-   * Impact stop (round 9 heavies): melee hitstop frames for hero and victim on this hit, on top of the
-   * player's hitstop setting (the larger wins). Heavy hits only, so light strings keep flowing at 0 ms.
-   */
-  stop?: number;
-  /**
    * Scythe hook-and-drag (round 9): a landed hit (not blocked, not a kill) drags the victim along the ground
    * toward the attacker over `frames` frames, ending `to` m from it with its bearing pulled toward the
    * attacker's front (the group bunches up in front of the blade). See combat/moves/scythe.ts hookGoal.

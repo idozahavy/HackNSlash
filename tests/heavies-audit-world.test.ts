@@ -133,16 +133,15 @@ describe("heavies audit: stale buffered presses", () => {
   });
 });
 
-describe("heavies audit: heavy impacts stop time", () => {
-  it("a heavy string hit freezes hero and victim for its own `stop` frames even at the 0 ms hitstop setting", async () => {
+describe("heavy hits do not freeze (user decision, round 9)", () => {
+  it("at the 0 ms hitstop setting a heavy string hit never stops the move", async () => {
     const h = await setup();
     expect(h.world.hitstopFrames).toBe(0);
     const r = play(h, [{ at: 0, tap: ["heavy"] }], 20);
     const hit = r.hits.find((e) => e.move === "blade.h1")!;
     expect(hit).toBeDefined();
-    expect(h.world.player.fighter.move!.hits[0]!.stop).toBeGreaterThan(0);
     const f0 = r.snaps[hit.at]!.player.frame;
-    expect(r.snaps[hit.at + 2]!.player.frame).toBe(f0); // the move stands still for the impact
+    expect(r.snaps[hit.at + 2]!.player.frame).toBe(f0 + 2);
     h.dispose();
   });
 });

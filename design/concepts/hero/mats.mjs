@@ -1,0 +1,43 @@
+// Hero materials: fill + line colour (anime linework is tinted per material, never pure black).
+// dk: dark material (a stronger shadow multiply so the cel tone still reads).
+export const M = {
+  skin: { c: "#fbe0cc", ln: "#8c4a46" },
+  blush: "#f5a3a0",
+  hair: { c: "#eeebf6", ln: "#51447a" },
+  brow: "#8d7fae",
+  coat: { c: "#35497f", ln: "#0f1329", dk: 1 },
+  coatHi: "#4a62a3",
+  lining: { c: "#d92a40", ln: "#470a1a" },
+  shirt: { c: "#2d2b3b", ln: "#0c0b12", dk: 1 },
+  pants: { c: "#3d3c52", ln: "#100f19", dk: 1 },
+  boot: { c: "#5c1f2e", ln: "#1b0710", dk: 1 },
+  sole: { c: "#ece5de", ln: "#5c4c58" },
+  glove: { c: "#2b2433", ln: "#0b080f", dk: 1 },
+  steel: { c: "#59607c", ln: "#141726", dk: 1 },
+  steelHi: { c: "#a9b3cc", ln: "#2a2f45" },
+  brass: { c: "#f0bf5c", ln: "#6b4010" },
+  strap: { c: "#6b3325", ln: "#200a06", dk: 1 },
+  blade: { c: "#3f465f", ln: "#0f111c", dk: 1 },
+  edge: { c: "#e4eaf6", ln: "#3b4260" },
+  wrap: { c: "#c9243a", ln: "#3d0712" },
+  glow: "#ff3d9a",
+  glowCore: "#ffe0ef",
+  white: { c: "#f7f3fb", ln: "#5a4a6a" },
+  iris: ["#6e2a0e", "#d8741c", "#ffc451"],
+  lash: "#2a1418",
+};
+
+export const PALETTE = [
+  ["#35497f", "Nightfall Cobalt", "coat shell: cool against every warm dusk arena"],
+  ["#d92a40", "Ember Red", "coat lining, sword wrap: the DMC red, shown in motion"],
+  ["#eeebf6", "Moonlit Silver", "hair: the brightest value on the body, catches the rim light"],
+  ["#f0bf5c", "Dusk Brass", "buckles, rings, emblem"],
+  ["#5c1f2e", "Black Cherry", "glossy vinyl boots"],
+  ["#ece5de", "Bone Sole", "chunky soles: grounds the figure"],
+  ["#59607c", "Gunmetal", "gauntlet plates"],
+  ["#3f465f", "Nightsteel", "blade body"],
+  ["#ff3d9a", "Surge Magenta", "blade core and gauntlet seam glow (the Twilight surge colour)"],
+  ["#d8741c", "Sunset Amber", "eyes"],
+  ["#fbe0cc", "Warm Ivory", "skin"],
+  ["#2d2b3b", "Soot", "shirt, gloves, trousers"],
+];

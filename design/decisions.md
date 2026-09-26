@@ -143,6 +143,53 @@ Source: `playtest-1.md` (the user's first hands-on session).
 
 | Art direction (after the 2D concept sheets) | **DMC meets vinyl toy, anime feel** (like Fullmetal Alchemist's 3D look), targeted at 16-17-year-olds. The four-direction sheets were "not polished enough": line quality, anatomy/poses, shading and faces all need to be much better. Next: one hero only, polished to a high bar, before the cast. |
 
+| Heavy-hit freeze | **No freeze.** Heavy hits follow the hitstop setting like every other hit (default 0 ms); the builders' extra 3-6-frame impact stop (`HitDef.stop`) was removed. |
+
+### Round 9: game-logic decisions made WITHOUT the user (pending review)
+
+Every rule or behaviour change taken during the round 9 build without asking. Visual-only choices (colours, names, poses, art) are in `round9/confirm.md`. Say "keep" or name a change; each is small to revert.
+
+**Controls and input (lead)**
+- Gamepad: heavy = RB, lock-on moved RB -> R3 (right-stick click), gun cycle = d-pad down, previous melee weapon = d-pad left.
+- Keyboard: Q only cycles forward (blade -> gauntlets -> whip -> scythe -> blade); there is no keyboard key for "previous weapon".
+- Auto-fire: a quick tap on Shoot still fires one shot (8-frame press buffer); holding fires every interval.
+- Switching guns (R) drops a rocket charge in progress.
+- Quick Run faces the run direction while locked, and keeps doing so in a jump taken out of a Quick Run.
+- A heavy press never grabs a staggered enemy, never becomes the unlocked gap-closer lunge, and never starts the LMB-hold charge stance.
+- Heavy resolution order: lock-on + stick heavy command > chain from the current / just-finished move (within the 10-frame chain grace) > neutral heavy. Heavies have no pause branches.
+- Raising guard drops an attack press buffered before it (it used to fire when the guard came down, seconds later).
+- An attack or heavy pressed during hit-freeze is kept and fires on the first free frame.
+
+**Combat rules (builders)**
+- Heavy strings continue across a weapon swap (blade H1, Q, gauntlets H2; a light step continues into the other weapon's L..H mix).
+- The air heavy can also end an air string, not only start from neutral.
+- Holding a button only affects the move that button started (a heavy started while LMB is held no longer drops into the charge stance).
+- Splash stagger (heavy enders, launchers, finishers, charge moves) skips enemies that are juggled, knocked down, held, thrown, caught in a Gravity / Magnet well, armoured, or were hit directly by the same swing.
+- Burst escape: costs 1 Trigger Surge bar (refused with a "denied" sound without one), invulnerable frames 0-12 of 30, breaks out of a flinch or guard-break stagger, works in the air, not while knocked down / rolling / holding a grab.
+- The lock-on heavies (heavyToward / heavyAway) do not use magnetism; the plain heavy string does.
+- The unlocked gap-closer distance now depends on the equipped weapon (whip: from 6 m so a 5 m lash still hits; blade / gauntlets unchanged).
+- A swap between a move's start and its projectile frame keeps that move's own projectile (it used to be lost).
+
+**Weapons (builders)**
+- Whip: brutes cannot be pulled; the lash reels the hero to them instead. Whip pull and scythe hook on the same victim: the newer one wins.
+- Scythe: while the thrown scythe orbits (~2.5 s) the hero can only swap, shoot or cast; its moves are refused until it returns. Wide scythe arcs hit progressively across the swing (far side last), scythe only.
+- Gravity costs 26 MP (was 20) and slams every caught enemy down, standing ones included. Casting it again crushes the running clump first. It takes over a Magnet clump (Magnet then Gravity is a combo).
+- Gravity and Magnet pull only free enemies: no training dummies, not a held or thrown enemy. Being pulled in cancels an enemy's attack and frees its attack slot.
+- Empty magic slot: pressing it does nothing (no MP, no move, no feedback).
+- Shotgun: an extra point-blank blast (12 damage + stagger) within 2.5 m and a 110-degree front arc.
+- Rocket: the enemy it touches takes the direct hit instead of the splash; 40-frame cooldown between rockets.
+- Spread burst shots flinch instead of stagger (avoids 5 reaction prompts at once).
+- Grapple: guard while holding = human shield (it no longer drops the hold); the shield blocks frontal shots and blows within 75 degrees, the held enemy takes the damage and can die, the hero walks at 45 % speed, and after 150 frames the enemy is shoved away.
+- Grapple: every throw homes slightly on the lock target, else the nearest enemy within 35 degrees and 14 m (dummies count).
+- Grapple: Sky Grapple can be cancelled from frame 11 (was 30) so heavy can branch into the piledriver; side effect: dive kick / ground pound also cancel it and drop the enemy.
+
+**Free-roam field (builders)**
+- No training dummies in the field.
+- Wall kick: Jump in the air next to a wall (the one you move toward, push or face) kicks off it without spending the air jump; a second kick off the same wall keeps 60 % of the lift; landing or switching walls resets it.
+- Ledge grab is automatic (no button); Jump climbs, guard or pushing away drops, then 20 frames before the next grab; getting hit while hanging knocks the hero off.
+- Encounter zones: the barrier is a position clamp that holds the hero and the wave inside (enemies cannot be knocked out); a zone re-arms only after the hero leaves; no ambush if the enemy cap is reached; a sandbox reset or clearing enemies inside a zone restores it instead of counting it cleared.
+- The camera pulls in when a wall blocks it (field only).
+
 Bugs from the playtest (fixed without a decision): lock-on halo drawn over the hero; the arm relaxing during a pause-branch wait so the next move snaps out of a rest pose.
 
 ## Pending

@@ -12,10 +12,9 @@ import { A, STANCE, TUCK, TUCK_HIGH, type KeyDef, type TrackDef } from "./trackK
  * stance), and a slower, held follow-through. The 360 enders visibly spin (the `spin` channel) through
  * three turns in one unbroken motion (still turning through the gap, overspinning into the finish).
  *
- * Opus pass, impact timing: heavies carry an impact stop (HitDef.stop) that freezes the hero on the hit's
- * first active frame, so the CONTACT pose has to be there: the cocked hold ends at p 0.65 and the contact
- * key sits on p 0.85 (the view draws the hero one frame behind the sim, frame - 1 + alpha, so that is what the
- * frozen frame shows); before, the stop froze the blade / fist still cocked behind the head.
+ * Impact timing: the CONTACT pose sits on the hit's first active frame: the cocked hold ends at p 0.65 and the
+ * contact key sits on p 0.85 (the view draws the hero one frame behind the sim, frame - 1 + alpha). Heavies have
+ * no impact freeze (user decision, round 9); a hitstop setting above 0 freezes on this contact pose.
  */
 
 // ---------------------------------------------------------------------------------------------

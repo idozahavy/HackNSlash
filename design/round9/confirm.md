@@ -4,7 +4,7 @@ The builders had to pick these details themselves while building round 9. This l
 
 ## Worth your attention first (these change how the game feels)
 
-1. **Heavy hits freeze the action for a moment.** Every heavy hit stops the hero and the enemy for 3-6 frames (`HitDef.stop`), even though you chose 0 ms hitstop as the default. Light strings still flow. Or: no stop, so heavies follow your 0 ms setting too.
+1. ~~Heavy hits freeze the action for a moment.~~ **Decided: no freeze** (removed; heavies follow the hitstop setting). Game-logic choices are also listed in `design/decisions.md` "game-logic decisions made without the user".
 2. **Burst escape (guard + heavy) costs 1 of the 10 Trigger Surge bars** and also breaks you out of a flinch or guard-break stagger (a combo breaker). You are invulnerable for frames 0-12 of the 30-frame move. Or: a cheaper cost, a cost in HP/MP, or no stagger break.
 3. **Gamepad: heavy = RB, lock-on = R3 (right-stick click)**, guard stays on LB. Or: lock on RB and heavy on another button (for example RT, with the item deck moving).
 4. **Grapple input map.** While holding an enemy: heavy = giant swing; away + heavy = sky toss; toward + heavy = bowling; side + heavy = ground slam; guard = human shield; air grab + heavy = piledriver. Attack = toss and away + attack = suplex, as before. Guard no longer drops a held enemy. Or: a different layout, for example shield on away + attack.
