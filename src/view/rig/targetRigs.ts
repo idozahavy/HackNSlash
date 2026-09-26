@@ -8,6 +8,15 @@ import { GunnerRig } from "./enemy/gunner";
 import { ImpRig } from "./enemy/imp";
 import { WispRig } from "./enemy/wisp";
 
+/**
+ * Rigs built per kind when a look is set (behind the loading screen / look switch), so a wave of
+ * spawns binds pooled rigs instead of building meshes mid-fight (perf/state.md PERF-001: a fresh
+ * 14-enemy wave blocked the main thread ~160 ms). Sized for the sandbox's largest single spawn (10) and
+ * the benchmark crowd (8 imps + 2 of each other kind) plus corpses that still hold their rig for
+ * CORPSE_FRAMES; larger crowds still build the extra rigs on demand.
+ */
+export const RIG_PREWARM: Readonly<Record<EnemyKind, number>> = { imp: 12, wisp: 4, brute: 4, gunner: 4 };
+
 const BUILD: Record<EnemyKind, (stage: Stage, env: RigEnv) => EnemyRig> = {
   imp: (s, e) => new ImpRig(s, e),
   wisp: (s, e) => new WispRig(s, e),
@@ -67,6 +76,16 @@ export class TargetRigs {
       r.root.setEnabled(false);
       list.push(r);
     }
+  }
+
+  /** prewarm() every enemy kind to its RIG_PREWARM count. */
+  prewarmAll(counts: Readonly<Record<EnemyKind, number>> = RIG_PREWARM): void {
+    for (const kind of Object.keys(counts) as EnemyKind[]) this.prewarm(kind, counts[kind]);
+  }
+
+  /** Rigs of a kind waiting in the pool (not bound to a target). */
+  pooled(kind: EnemyKind | "dummy"): number {
+    return this.pool.get(kind)?.length ?? 0;
   }
 
   private acquire(tg: Target): TargetRig {

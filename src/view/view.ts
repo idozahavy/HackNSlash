@@ -168,6 +168,8 @@ export class View {
     this.vfx = new Vfx(this.stage, this.settings);
     // target rigs are matched to target ids every frame (enemies spawn and die at runtime)
     this.rigs = new TargetRigs(this.stage, { vfx: this.vfx, shake: (a) => this.camera.addTrauma(a) });
+    // build the enemy rigs now (startup / look switch), not in the frame a wave appears
+    this.rigs.prewarmAll();
     this.projectiles = new ProjectileViews(this.stage, this.vfx);
     this.tether = new Beam(this.stage, "snareTether", hex("#ffffff"), hex(this.stage.look.slash[1]));
     this.tether.mat.setFloat("falloff", 0.05);
