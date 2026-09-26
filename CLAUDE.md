@@ -33,7 +33,7 @@ Read `.claude/skills/design-system/SKILL.md` before any UI work. Tokens: `design
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
 - `tools/capture.mjs` + `tools/screens.json` + `tools/screens/*.json`: named deterministic screens -> screenshots; `perf.mjs`, `input-check.mjs`, `sfx-check.mjs`, `concept-capture.mjs`
-- `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `concepts/` (2D art-direction sheets), mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
+- `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `concepts/` (2D art-direction sheets), `models/` (drop-in 3D model contract: `contract.json`, ChatGPT prompts, reference skeletons), mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
 
 ## How to run
 
@@ -103,7 +103,7 @@ Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.sty
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 
-Art direction: chosen = DMC meets vinyl toy, anime feel (FMA 3D look), 16-17-year-olds; hero sheet `design/concepts/hero.html` in progress; 3D model art waits for approval. The earlier four-direction sheets (2D SVG, rejected as not polished): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
+Art direction: chosen = DMC meets vinyl toy, anime feel (FMA 3D look), 16-17-year-olds. 3D models come from ChatGPT (user decision) through a drop-in contract: `design/models/README.md` (rules), `design/models/contract.json` (source of truth: node names, parents, translations in glTF file space with the character's right at -X, materials, budgets, size boxes), `design/models/prompts/<id>.md` (one self-contained prompt per model, with a Python self-check), `design/models/reference/<id>.reference.glb` (skeleton with placeholders, attach it in ChatGPT). Delivered files go to `public/models/<id>.glb`. `npm run model-check` checks every present file (or `-- path.glb [--as hero]`); `npm run model-prompts` regenerates prompts + references after editing the contract; `tests/model-contract.test.ts` covers the checker. The contract mirrors the procedural rigs: change both together. The earlier four-direction sheets (2D SVG, rejected as not polished): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
 
 ## How to profile
 
