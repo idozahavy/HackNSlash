@@ -903,7 +903,8 @@ export class Player {
     const remaining = d - (r.gap + t.radius + RADIUS);
     // feet to feet, never below the floor, on a low arc (REEL_HOP at mid-flight): the hero leaps along the line
     const k = Math.max(0, Math.min(1, 1 - remaining / r.dist));
-    const dy = Math.max(0, t.pos.y) + REEL_HOP * 4 * k * (1 - k) - this.pos.y;
+    const floor = this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y);
+    const dy = Math.max(floor, t.pos.y) + REEL_HOP * 4 * k * (1 - k) - this.pos.y;
     if (remaining <= 0.05 && Math.abs(dy) < 0.6) {
       this.endReel();
       this.vel.x = this.vel.z = 0;

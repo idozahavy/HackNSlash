@@ -19,15 +19,16 @@ export class ParticleField {
   private n = 0;
   private drawn = 0;
   // structure of arrays, one slot per particle
-  private readonly f: Record<"px" | "py" | "pz" | "vx" | "vy" | "vz" | "age" | "life" | "size" | "grow" | "stretch" | "grav" | "drag", Float32Array>;
+  /** fy: the floor each particle skids on, looked up once at spawn (the field's terrain / a ruin top; 0 on the arena). */
+  private readonly f: Record<"px" | "py" | "pz" | "vx" | "vy" | "vz" | "age" | "life" | "size" | "grow" | "stretch" | "grav" | "drag" | "fy", Float32Array>;
   private readonly c0: Float32Array;
   private readonly c1: Float32Array;
   private readonly pos: Float32Array;
   private readonly col: Float32Array;
 
-  constructor(stage: Stage, name: string, private readonly cap: number, additive: boolean) {
+  constructor(private readonly stage: Stage, name: string, private readonly cap: number, additive: boolean) {
     const mk = () => new Float32Array(cap);
-    this.f = { px: mk(), py: mk(), pz: mk(), vx: mk(), vy: mk(), vz: mk(), age: mk(), life: mk(), size: mk(), grow: mk(), stretch: mk(), grav: mk(), drag: mk() };
+    this.f = { px: mk(), py: mk(), pz: mk(), vx: mk(), vy: mk(), vz: mk(), age: mk(), life: mk(), size: mk(), grow: mk(), stretch: mk(), grav: mk(), drag: mk(), fy: mk() };
     this.c0 = new Float32Array(cap * 4);
     this.c1 = new Float32Array(cap * 4);
     this.pos = new Float32Array(cap * 12);
@@ -67,6 +68,7 @@ export class ParticleField {
     f.px[i] = p.x; f.py[i] = p.y; f.pz[i] = p.z;
     f.vx[i] = v.x; f.vy[i] = v.y; f.vz[i] = v.z;
     f.age[i] = 0; f.life[i] = life; f.size[i] = size; f.grow[i] = grow; f.stretch[i] = stretch; f.grav[i] = grav; f.drag[i] = drag;
+    f.fy[i] = this.stage.ground.floorAt(p.x, p.z, p.y) + 0.02;
     const o = i * 4;
     this.c0[o] = c0.r; this.c0[o + 1] = c0.g; this.c0[o + 2] = c0.b; this.c0[o + 3] = c0.a;
     this.c1[o] = c1.r; this.c1[o + 1] = c1.g; this.c1[o + 2] = c1.b; this.c1[o + 3] = c1.a;
@@ -82,7 +84,7 @@ export class ParticleField {
       f.vx[i]! *= k; f.vz[i]! *= k;
       f.vy[i] = f.vy[i]! * k - f.grav[i]! * dt;
       f.px[i]! += f.vx[i]! * dt; f.py[i]! += f.vy[i]! * dt; f.pz[i]! += f.vz[i]! * dt;
-      if (f.py[i]! < 0.02 && f.vy[i]! < 0) { f.py[i] = 0.02; f.vy[i] = -f.vy[i]! * 0.3; f.vx[i]! *= 0.6; f.vz[i]! *= 0.6; } // skid on the floor
+      if (f.py[i]! < f.fy[i]! && f.vy[i]! < 0) { f.py[i] = f.fy[i]!; f.vy[i] = -f.vy[i]! * 0.3; f.vx[i]! *= 0.6; f.vz[i]! *= 0.6; } // skid on the floor
       i++;
     }
     this.write(cam);

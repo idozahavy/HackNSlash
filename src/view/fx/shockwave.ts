@@ -1,4 +1,5 @@
 import { Mesh, VertexData, type Color3, type ShaderMaterial, type Vector3 } from "@babylonjs/core";
+import { layOnGround } from "../groundFx";
 import type { Stage } from "../stage";
 import { arcMaterial, arcMesh } from "./shaders";
 
@@ -36,7 +37,7 @@ export class Shockwaves {
   private readonly waves: Wave[] = [];
   private next = 0;
 
-  constructor(stage: Stage, core: Color3, edge: Color3) {
+  constructor(private readonly stage: Stage, core: Color3, edge: Color3) {
     for (let i = 0; i < POOL; i++) {
       const disc = arcMesh(stage.scene, "shockDisc", 0.62, 1, -180, 180, 64, "xz");
       const wall = wallMesh(stage, "shockWall", 64);
@@ -54,7 +55,10 @@ export class Shockwaves {
     }
   }
 
-  /** A wave from `at` (its y is the floor under the source). */
+  /**
+   * A wave from `at` (its y is the floor under the source). Within 0.6 m of the floor there it is laid on it,
+   * tilted to a slope (the field; a ruin top stays level); higher up (a burst in the air) it stays level at `at`.
+   */
   start(at: Vector3, o: WaveOpts): void {
     const w = this.waves[this.next]!;
     this.next = (this.next + 1) % POOL;
@@ -63,8 +67,15 @@ export class Shockwaves {
     w.radius = o.radius;
     w.height = o.height ?? 0;
     w.gain = o.gain ?? 2.4;
-    w.disc.position.set(at.x, at.y + 0.04, at.z);
-    w.wall.position.set(at.x, at.y + 0.02, at.z);
+    const ground = this.stage.ground;
+    if (at.y - ground.floorAt(at.x, at.z, at.y + 0.3) < 0.6) {
+      layOnGround(w.disc, ground, at.x, at.y, at.z, 0.04);
+      layOnGround(w.wall, ground, at.x, at.y, at.z, 0.02);
+    } else {
+      w.disc.rotationQuaternion = w.wall.rotationQuaternion = null;
+      w.disc.position.set(at.x, at.y + 0.04, at.z);
+      w.wall.position.set(at.x, at.y + 0.02, at.z);
+    }
     w.disc.setEnabled(true);
     w.wall.setEnabled(w.height > 0);
     this.apply(w);

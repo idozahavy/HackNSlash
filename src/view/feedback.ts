@@ -436,7 +436,7 @@ export class Feedback {
     }
     vfx.embers(this.v, this.slash, e.heavy ? 10 : 5, 0.25, 1.4);
     if (e.heavy) {
-      this.v.y = Math.max(0.05, e.pos.y - 0.9);
+      this.v.y = Math.max(vfx.floorY(e.pos.x, e.pos.z, e.pos.y) + 0.05, e.pos.y - 0.9);
       vfx.ring(this.v, { size: 1.1, life: 0.22, ground: true, gain: 1.4, edge: (this.reapEdge ??= hex(this.look.slash[1])) });
     }
   }

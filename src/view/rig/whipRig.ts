@@ -88,7 +88,7 @@ export class WhipRig {
   private readonly nB = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
 
-  constructor(stage: Stage, hand: TransformNode) {
+  constructor(private readonly stage: Stage, hand: TransformNode) {
     const { scene, look } = stage;
     this.handle = new TransformNode("whipHandle", scene);
     this.handle.parent = hand;
@@ -270,7 +270,8 @@ export class WhipRig {
     const b = HANDLE_LEAD * 3 * s * (1 - s) * (1 - s);
     out.set(hx + (this.t2.x - hx) * s + this.hd.x * b, hy + (this.t2.y - hy) * s + this.hd.y * b, hz + (this.t2.z - hz) * s + this.hd.z * b);
     out.y -= Math.min(SAG_MAX, Math.max(0, WHIP_LENGTH - chord) * SAG) * Math.sin(Math.PI * s);
-    if (out.y < 0.03) out.y = 0.03;
+    const floor = this.stage.ground.floorAt(out.x, out.z, hy) + 0.03; // the floor under it (a slope on the field), not y = 0
+    if (out.y < floor) out.y = floor;
     return out;
   }
 
@@ -320,7 +321,8 @@ export class WhipRig {
       const w = slack * WAVE * Math.sin(Math.PI * 2 * s) * s;
       v.x += sx * w;
       v.z += sz * w;
-      if (v.y < 0.03) v.y = 0.03;
+      const floor = this.stage.ground.floorAt(v.x, v.z, this.H.y) + 0.03; // lies on a slope / ruin top, never in it
+      if (v.y < floor) v.y = floor;
     }
   }
 

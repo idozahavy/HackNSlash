@@ -98,15 +98,16 @@ export class HeavyFx {
         // the ground slam's blows on its victim (the three held slams and the last one that lets go)
         const onVictim = e.target === this.heldId || e.target === this.world.held?.id;
         if (e.move === "gauntlets.groundSlam" && e.reaction === "slam" && onVictim) {
-          this.v.set(e.pos.x, 0, e.pos.z);
+          // on the floor under the slammed body (the field's slope / a ruin top), not world y = 0
+          this.v.set(e.pos.x, this.vfx.floorY(e.pos.x, e.pos.z, e.pos.y), e.pos.z);
           this.waves.start(this.v, { radius: 2.4, life: 0.3, height: 0.8, gain: 2.4 });
           vfx.dustBurst(this.v, 16, 0.7, 5);
           this.camera.addTrauma(0.3);
         } else if (e.move === "gauntlets.piledriver" && e.reaction === "slam") {
-          this.v.set(e.pos.x, 0, e.pos.z);
+          this.v.set(e.pos.x, this.vfx.floorY(e.pos.x, e.pos.z, e.pos.y), e.pos.z);
           this.waves.start(this.v, { radius: 4.1, life: 0.45, height: 1.3, gain: 2.8 });
           vfx.dustBurst(this.v, 30, 1.2, 7);
-          this.v.y = 0.6;
+          this.v.y += 0.6;
           vfx.radial(this.v, 24, 12, this.slash, 6);
           this.camera.addTrauma(0.55);
           this.camera.punch(0.5);

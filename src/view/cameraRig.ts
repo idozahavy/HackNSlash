@@ -50,7 +50,7 @@ export class CameraRig {
     private readonly settings: Pick<Settings, "shake">,
     private readonly scene: Scene | null = null,
     /** The floor under the camera (field terrain): it never dips below it, like the arena's y = 0.4 floor. */
-    private readonly ground: Pick<Ground, "terrainAt"> | null = null,
+    private readonly ground: Pick<Ground, "terrainAt" | "floorAt"> | null = null,
   ) {}
 
   addTrauma(amount: number): void {
@@ -84,7 +84,9 @@ export class CameraRig {
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
     this.pivot.x += (hero.x - this.pivot.x) * k;
     this.pivot.z += (hero.z - this.pivot.z) * k;
-    const up = Math.max(0, hero.y);
+    // height above the floor under the hero (the field's terrain / a ruin top), not above world y = 0: on a
+    // hill the air framing read him as metres up and dropped the orbit into his back
+    const up = Math.max(0, hero.y - (this.ground?.floorAt(hero.x, hero.z, hero.y) ?? 0));
     this.lift = this.snap ? up : this.lift + (up - this.lift) * ky;
     this.pivot.y += (hero.y + 1.5 - up * AIR_LAG - this.pivot.y) * ky;
     this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);

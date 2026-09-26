@@ -20,6 +20,7 @@ import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
 import { HOOK, hookGoal } from "../combat/moves/scythe";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
+import type { FloorFn } from "../combat/reaction";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
 import { Readout } from "../combat/readout";
 import { StyleMeter } from "../combat/style";
@@ -214,6 +215,8 @@ export class World {
    * and the view's shadows / rings ask it instead of assuming y = 0.
    */
   readonly ground: Ground;
+  /** ground.floorAt bound once, for VictimBody.step (asked after each body's horizontal move). */
+  private readonly floorFn: FloorFn;
   /** What the zone system may do to the world (built once: stepZones runs every field step). */
   private readonly zoneHost: ZoneHost;
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
@@ -273,6 +276,8 @@ export class World {
     this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
     this.zones = new ZoneSystem();
     this.ground = this.sceneKind === "field" ? new FieldGround() : FLAT_GROUND;
+    const ground = this.ground;
+    this.floorFn = (x, z, y) => ground.floorAt(x, z, y);
     this.zoneHost = {
       rng: this.rng,
       spawn: (kind, count, near) => this.spawn(kind, count, near),
@@ -776,7 +781,9 @@ export class World {
     const i = this.pulls.findIndex((q) => q.id === t.id);
     if (i >= 0) this.pulls.splice(i, 1);
     t.body.dragTo(HOOK_SCRATCH.x, HOOK_SCRATCH.z, hook.frames);
-    this.emit({ type: "hook", actor: PLAYER_ID, target: t.id, pos: xyz(t.pos), to: { x: HOOK_SCRATCH.x, y: t.pos.y, z: HOOK_SCRATCH.z } });
+    // the drag's end on the floor there (uphill / downhill on the field), not at the victim's current height
+    const toY = this.ground.floorAt(HOOK_SCRATCH.x, HOOK_SCRATCH.z, t.pos.y);
+    this.emit({ type: "hook", actor: PLAYER_ID, target: t.id, pos: xyz(t.pos), to: { x: HOOK_SCRATCH.x, y: toY, z: HOOK_SCRATCH.z } });
   }
 
   // ---------------------------------------------------------------- grab, hold, throw
@@ -1753,7 +1760,7 @@ export class World {
       if (t.id === this.held?.id || this.inWell(t.id)) continue; // pinned in the hero's grip, or a well
       if (!t.alive) {
         if (t.enemy) {
-          t.body.step(dt, this.bounds, this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y)); // a corpse still falls
+          t.body.step(dt, this.bounds, this.floorFn); // a corpse still falls
           continue;
         }
         if (t.respawnIn > 0 && --t.respawnIn === 0) {
@@ -1762,7 +1769,7 @@ export class World {
         }
         continue;
       }
-      const land = t.body.step(dt, this.bounds, this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y));
+      const land = t.body.step(dt, this.bounds, this.floorFn);
       if (land) this.emit({ type: "land", actor: t.id, pos: xyz(t.pos), hard: land.hard });
     }
     this.stepThrown(dt);

@@ -29,6 +29,13 @@ export const VICTIM = {
   stepDown: 0.6,
 };
 
+/**
+ * The floor under (x, z) for a body whose feet are at `y` (sim/ground.ts Ground.floorAt). VictimBody.step
+ * asks it after the step's horizontal move, so a fast slide (bowling), a hook drag or a pull on a slope lands
+ * on the floor where the body now is, not where it was one step ago.
+ */
+export type FloorFn = (x: number, z: number, y: number) => number;
+
 export interface LandInfo {
   hard: boolean;
   /** It bounced (slam) rather than settling. */
@@ -164,11 +171,11 @@ export class VictimBody {
   }
 
   /**
-   * Advances one step. `floorY`: local ground height at this body's (x, z) (0 on the flat arena; the
-   * field scene passes `heightAt(pos.x, pos.z)` so bodies rest on the terrain, not on the world origin
-   * plane). Returns landing info when it touched the floor this step.
+   * Advances one step. `floor`: the ground under the body, as a fixed height (0 on the flat arena) or a
+   * lookup (the field's terrain and ruin tops, World passes Ground.floorAt) asked once, after this step's
+   * horizontal move. Returns landing info when it touched the floor this step.
    */
-  step(dt: number, arenaRadius: number, floorY = 0): LandInfo | null {
+  step(dt: number, arenaRadius: number, floor: number | FloorFn = 0): LandInfo | null {
     const h = this.hurt;
     if (this.freeze > 0) {
       this.freeze--;
@@ -191,6 +198,8 @@ export class VictimBody {
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
+      // looked up from the height it fell from: a fast fall onto a ruin top still finds the top, not the terrain inside it
+      const floorY = typeof floor === "number" ? floor : floor(this.pos.x, this.pos.z, prevY);
       if (this.hover > 0 && !this.juggled && !this.slamPending && this.vel.y <= 0 && this.pos.y <= floorY + this.hover) {
         // a flier that was only bobbed catches itself (at its hover height, or where it is if still rising)
         this.pos.y = Math.max(floorY, Math.min(prevY, floorY + this.hover));
@@ -220,6 +229,7 @@ export class VictimBody {
       this.brake(VICTIM.groundFriction * dt);
       this.pos.x += this.vel.x * dt;
       this.pos.z += this.vel.z * dt;
+      const floorY = typeof floor === "number" ? floor : floor(this.pos.x, this.pos.z, this.pos.y);
       if (h.down) {
         if (--this.downLeft <= 0) {
           h.down = false;

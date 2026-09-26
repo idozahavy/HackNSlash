@@ -196,8 +196,10 @@ export class Projectile {
     const k = Math.min(1, this.age / ORBIT.grow, (o.frames - this.age) / ORBIT.grow);
     const r = o.radius * (ORBIT.minRadius + (1 - ORBIT.minRadius) * (1 - (1 - k) * (1 - k)));
     this.pos.x = c.x + Math.sin(this.orbitAng) * r;
-    this.pos.y = Math.max(0.3, c.y + o.y);
     this.pos.z = c.z + Math.cos(this.orbitAng) * r;
+    // never under the floor it passes over (a slope rising beside the hero on the field; y = 0 on the arena)
+    const y = c.y + o.y;
+    this.pos.y = Math.max((w.floorAt ? w.floorAt(this.pos.x, this.pos.z, y) : 0) + 0.3, y);
     this.vel.x = (this.pos.x - this.prevPos.x) / dt;
     this.vel.y = 0;
     this.vel.z = (this.pos.z - this.prevPos.z) / dt;
