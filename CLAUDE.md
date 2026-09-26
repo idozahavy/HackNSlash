@@ -89,6 +89,16 @@ Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.sty
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 
+## How to profile
+
+```
+npm run perf                                   # real-GPU frame timing (CPU/GPU p50/p95, draws, phases) for empty/crowd/fx -> prof/perf/last.json
+npm run perf -- --scenario crowd30,crowd60     # scaling; also spawn, startup, --ab <switches>, --profile, --dpr 2, --cpu-throttle 3
+npm run bench:sim                              # headless sim step cost at 0/16/30 enemies
+```
+
+Budgets, tradeoffs and current numbers: `perf/baseline.md` (numbers in `perf/baseline.json`); audit: `perf/report.md`, `perf/state.md`. Regression check: `/perf-fix check`.
+
 ## How to deploy
 
 Not decided yet (`npm run build` produces a static `dist/`).

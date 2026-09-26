@@ -5,3 +5,4 @@ qa/audio/
 *.log
 .env
 .env.*
+prof/

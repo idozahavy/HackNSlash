@@ -1,0 +1,68 @@
+# Performance audit report (2026-09-26)
+
+Full audit, first baseline. Measured on the real GPU: `ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 Ti (0x00002D04) Direct3D11 vs_5_0 ps_5_0, D3D11)`, Ryzen 5 5600X, Edge 153 headless, 1920x1080 @1x, production build. Details, evidence and hypothesis verdicts: `perf/state.md`. Numbers and commands: `perf/baseline.json`; budgets: `perf/baseline.md`.
+
+## 1. Budget violations
+
+Budget violations: none (9 budgets checked: frame CPU p95 and GPU p95 for `empty` / `crowd` / `fx`, sim step p95 at 30 enemies, startup warm and cold). Closest to a limit: `crowd60` (the 60-enemy cap, not budgeted) at CPU p95 14.9 ms, p99 17.9 ms.
+
+| Scenario | CPU p95 | GPU p95 | Budget |
+|---|---|---|---|
+| empty plaza | 3.2 ms | 4.9 ms | 16.7 ms |
+| crowd (14 enemies, fighting) | 6.3 ms | 6.3 ms | 16.7 ms |
+| fx (crowd + Surge + spells + strings) | 6.9 ms | 6.8 ms | 16.7 ms |
+| sim step at 30 enemies (headless) | 0.22 ms | - | 2 ms |
+| startup cold / warm | 1.05 s / 0.58 s | - | 30 s / 10 s |
+
+## 2. Tooling
+
+| Tool | Status |
+|---|---|
+| `tools/perf.mjs` (`npm run perf`): real-GPU frame timing, phases, draws, A/B switches, CPU profiles, DPR and CPU throttle | built in this audit |
+| `bench/sim-step.mjs` (`npm run bench:sim`), `bench/bundle.mjs`, `bench/baseline-table.mjs` | built in this audit |
+| bench.ps1 (`C:/Users/Ido/.claude/scripts/bench.ps1`) | present |
+| Chrome DevTools CPU profiles via CDP (`--profile`, output in `prof/perf/`, gitignored) | present |
+| hyperfine | missing (`winget install sharkdp.hyperfine`) |
+| lighthouse, source-map-explorer | missing (replaced by `bench/bundle.mjs`; startup is 1 s, so not needed) |
+| ESLint perf rules | no ESLint config in the repo |
+
+Runtime floor: `node -e 0` 40 ms (Node-side benches); the browser floor is the `empty` scenario.
+
+## 3. Summary
+
+| ID | Location | Impact | Effort | Confidence | Risk | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| PERF-001 | src/view/rig/targetRigs.ts:45 | High: 164-239 ms main-thread freeze per fresh 14-enemy wave | S | High | Safe | M | reported |
+| PERF-002 | src/view/stage.ts:138 | Medium: outlines are 33% of draws, -0.4 ms CPU / -0.55 ms GPU at 30 enemies | S | High | Careful (look) | M | reported |
+| PERF-003 | src/view/stage.ts:49 | Medium: glow pass 8% of CPU, -126 draws, -0.7 ms GPU | S | Medium | Careful (look) | M | reported |
+| PERF-004 | src/view/stage.ts:66 | Medium: post ~1/3 of GPU; DPR 2 needs 1.7x GPU; no render-scale option | S | Medium | Careful (setting) | M | reported |
+| PERF-005 | src/view/rig/enemy/kit.ts:40 | Medium: shadow pass 11% of CPU, -98 draws, -0.57 ms CPU | M | Medium | Careful (look) | M | reported |
+| PERF-007 | src/view/rig/enemy/kit.ts:34 | High on weak CPUs / 60 enemies: +0.15 ms CPU, +26 draws per enemy | L | Medium | Risky | M | reported |
+| PERF-006 | src/view/stage.ts:66 | Low: preserveDrawingBuffer + context antialias | S | Low | Safe | S | reported |
+| PERF-008 | src/view/rig/heroRig.ts:532 | Low: blade trail re-samples the move per point (3.5% CPU in fx) | M | Medium | Careful | M | reported |
+| PERF-009 | src/audio/sfx.ts:131 | Low: per-sound node graphs, audio p95 0.3-0.7 ms | M | Low | Careful | M | reported |
+
+## 4. Findings
+
+Each finding's location, problem, evidence, Repro command, impact, effort, confidence, fix and risk are written in full in `perf/state.md` (same IDs). Short form:
+- **PERF-001**: `TargetRigs.prewarm` exists but is never called, so the first wave of each enemy kind builds every rig (merge meshes, materials) inside the frame that shows it. Fix: prewarm the pools behind the loading screen and render one warm-up frame. Repro: `npm run perf -- --scenario spawn --runs 3`.
+- **PERF-002**: Babylon's outline renderer adds two draws per outlined mesh (82 in the empty plaza, 6-11 per enemy). Fix: (a) no outlines on the distant background buildings; (b) later, one screen-space edge post-process. Repro: `npm run perf -- --scenario crowd30 --ab outline --ab-rounds 3`.
+- **PERF-003**: the glow layer re-renders every non-excluded mesh at 2x MSAA with a 40-tap blur. Fix: an include-only list of emissive meshes (or lower glow resolution). Repro: `--ab glow`.
+- **PERF-004**: the engine adapts to devicePixelRatio and runs the full post chain at native resolution. Fix: a render-scale / quality setting with a capped DPR by default. Repro: `npm run perf -- --scenario crowd,fx --dpr 2`.
+- **PERF-005**: every rig part casts a shadow (227 casters at 30 enemies). Fix: 1-3 caster parts per rig. Repro: `--ab shadows`.
+- **PERF-007**: each enemy is ~8.5 meshes with its own ~3 materials, so nothing instances. Fix (structural): shared geometry + one material per kind, instanced parts. Do 001-005 first and re-measure `crowd60`.
+- **PERF-006, 008, 009**: low impact; see `perf/state.md`.
+
+## 5. Top 5 quick wins
+
+Only PERF-001 meets all three criteria (High impact, Safe fix, High confidence). The next four are the best Impact / Effort items but change the look or add a setting, so each needs a user decision.
+1. PERF-001 prewarm rig pools: removes the ~150-230 ms freeze when a fresh wave arrives.
+2. PERF-002 (a) no outlines on background buildings: part of -33% draws, ~0.4 ms CPU, ~0.55 ms GPU at 30 enemies.
+3. PERF-003 glow include-only list: up to -126 draws, ~0.5-1 ms CPU, ~0.7 ms GPU at 30 enemies.
+4. PERF-005 fewer shadow casters per rig: part of -98 draws, -0.57 ms CPU at 30 enemies.
+5. PERF-004 render-scale / DPR cap: about -40% GPU time on HiDPI screens.
+Estimated total for 2-5: ~25-35% of CPU and GPU frame time at 30 enemies; at the 60-enemy cap, p95 from ~15-17 ms to ~11-12 ms. PERF-001 removes spawn freezes outright.
+
+## 6. Checked, found fine
+
+Sim / combat (p95 0.22 ms at 30 enemies), HUD (p95 <= 0.16 ms), fixed loop, startup (Havok 8-14 ms, ~1 ms shader link waits), memory (no leak over 12 look changes, falling heap in a 60 s soak), GC (0.1-0.2% of CPU), particles and ribbons (~1.3% of CPU), frustum culling (keep), static world matrices and shadow auto-extend (no gain), logging, network, bundle (intentional tradeoff), build 3.6 s and tests 5.2 s. Commit hashes per area are in `perf/state.md`. Not applicable: database, CI.

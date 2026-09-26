@@ -11,6 +11,8 @@
     "test": "vitest run",
     "lint": "tsc --noEmit",
     "capture": "node tools/capture.mjs",
+    "perf": "node tools/perf.mjs",
+    "bench:sim": "node bench/sim-step.mjs",
     "input-check": "node tools/input-check.mjs",
     "sfx-check": "node tools/sfx-check.mjs"
   },
