@@ -13,7 +13,9 @@
  *     "setup": [{ "call": "name", "args": [] }],   // __game.<name>(...args) before the script
  *     "after": [{ "call": "name", "args": [] }] }  // after the script, before each shot
  * "scene" is a launch URL param (arena | field, default arena, see src/core/params.ts); it is set once
- * at page load, unlike "setup" calls which run against the already-loaded scene.
+ * at page load, unlike "setup" calls which run against the already-loaded scene. "models" likewise
+ * (on | off | fixtures: the external 3D models, design/models/README.md); the report then lists which
+ * model files loaded.
  * Starts a Vite dev server, drives the installed Microsoft Edge (headless) through playwright-core,
  * sets each screen up deterministically (seed 1, paused, scripted input) and writes PNGs to
  * qa/captures/. Prints every path written, console errors, and a JSON state report.
@@ -47,7 +49,7 @@ await withBrowser(5199, async ({ browser, base }) => {
       const s = screens[name];
       const page = await context.newPage();
       const errors = watchErrors(page, base);
-      await openGame(page, base, { paused: "1", seed: "1", look: s.look ?? "plaza", ...(s.scene ? { scene: s.scene } : {}) });
+      await openGame(page, base, { paused: "1", seed: "1", look: s.look ?? "plaza", ...(s.scene ? { scene: s.scene } : {}), ...(s.models ? { models: s.models } : {}) });
       if (s.camera) await page.evaluate(([y, p]) => window.__game.setCamera(y, p), s.camera);
       await calls(page, s.setup);
       let snap = await page.evaluate(({ script, frames }) => window.__game.runScript(script, frames), { script: s.script ?? [], frames: s.frames ?? 30 });
@@ -59,7 +61,10 @@ await withBrowser(5199, async ({ browser, base }) => {
         await page.screenshot({ path: file, timeout: 180_000 });
         written.push(path.relative(root, file));
       }
-      report[`${name}@${size.width}`] = { snapshot: snap, perf: await page.evaluate(() => window.__game.perf()), errors };
+      const models = s.models ? await page.evaluate(() => window.__game.models()) : undefined;
+      // a fixture screen that fell back to a primitive model shows the wrong thing: fail it
+      if (s.models === "fixtures") for (const m of models.models) if (m.status !== "loaded") errors.push(`error: fixture model ${m.id} ${m.status}${m.reason ? `: ${m.reason}` : ""}`);
+      report[`${name}@${size.width}`] = { snapshot: snap, perf: await page.evaluate(() => window.__game.perf()), ...(models ? { models } : {}), errors };
       if (errors.some((e) => e.startsWith("pageerror") || e.startsWith("error"))) failed = true;
       await page.close();
     }

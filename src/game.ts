@@ -20,6 +20,7 @@ import { hitstopFramesFromMs, World } from "./sim/world";
 import { setArea } from "./ui/area";
 import { isMenuTab, MENU_TABS, PauseMenu, type MenuHost, type MenuTab } from "./ui/menus/pauseMenu";
 import { applySettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
+import { preloadModels } from "./view/models/modelSet";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
 
@@ -125,7 +126,9 @@ export class Game {
 
   static async create(canvas: HTMLCanvasElement, opts: LaunchOptions): Promise<Game> {
     const stage = Stage.create(canvas);
-    const havok = await HavokPhysics();
+    // external models first: the View builds every rig synchronously from them (absent / refused = primitives)
+    const [havok, models] = await Promise.all([HavokPhysics(), preloadModels(opts.models)]);
+    stage.models = models;
     const settings = loadSettings();
     const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene });
     const view = new View(stage, world, opts.look, settings);
@@ -141,6 +144,11 @@ export class Game {
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
     const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body));
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
+    // which external models are in use (?models=on|off|fixtures): loaded / failed (with the reason) / absent
+    registerDebug("models", (...args: unknown[]) => {
+      if (args.length) throw new Error("models() takes no arguments");
+      return { source: stage.models.source, models: stage.models.status.map((s) => ({ ...s })) };
+    });
     registerDebug("menu", (tab: unknown) => game.debugMenu(tab));
     // Captures / tests: opens the Abilities tab at the magic deck and opens slot 0-3's spell picker popup.
     registerDebug("spellPicker", (slot: unknown) => {

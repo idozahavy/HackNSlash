@@ -5,6 +5,7 @@ import {
 } from "@babylonjs/core";
 import { FLAT_GROUND, type Ground } from "../sim/ground";
 import { LOOKS, type Look, type LookName } from "./looks";
+import { NO_MODELS, type ModelSet } from "./models/modelSet";
 import { dotTexture } from "./textures";
 
 export const hex = (h: string): Color3 => Color3.FromHexString(h);
@@ -34,6 +35,12 @@ export class Stage {
    * the floor is instead of assuming y = 0. The View sets it from the world; flat until then.
    */
   ground: Ground = FLAT_GROUND;
+  /**
+   * External 3D models (design/models/README.md), loaded before the View is built (game.ts; tests set it
+   * directly). Scene-independent data: every look builds its rigs from it; a model that is absent keeps its
+   * rig on the built-in primitives.
+   */
+  models: ModelSet = NO_MODELS;
 
   constructor(readonly engine: Engine) {
     const scene = (this.scene = new Scene(engine));

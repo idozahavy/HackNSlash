@@ -2,8 +2,11 @@ import { Color4, MeshBuilder, Vector3, type AbstractMesh, type StandardMaterial,
 import { hex, type Stage } from "../../stage";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, node, paint, part } from "./kit";
+import { buildEnemyModel } from "./modelParts";
 
 const TAIL = [0.34, 0.25, 0.17];
+/** Skin that casts no shadow (as the primitive wisp: only the shell and the first tail blob cast). */
+const WISP_NO_SHADOW: ReadonlySet<string> = new Set(["wispTail1", "wispTail2", "wispHandR", "wispHandL"]);
 
 /**
  * Wisp: a floating orb creature with a porcelain mask, a glowing halo, a trailing tail and two
@@ -14,7 +17,8 @@ const TAIL = [0.34, 0.25, 0.17];
 export class WispRig extends EnemyRig {
   private readonly float: TransformNode;
   private readonly core: TransformNode;
-  private readonly halo: AbstractMesh;
+  /** The ring (the primitive mesh, or wisp.glb's wispHalo node): tilted and spun every frame. */
+  private readonly halo: TransformNode;
   private readonly tail: TransformNode[] = [];
   private readonly handR: TransformNode;
   private readonly handL: TransformNode;
@@ -35,35 +39,48 @@ export class WispRig extends EnemyRig {
     const S = MeshBuilder;
     this.float = node(stage, "wispFloat", this.facing, [0, 0.5, 0]);
     this.core = node(stage, "wispCore", this.float);
-    part(stage, "wispShell", this.core, [
-      paint(at(S.CreateSphere("shell", { diameter: 0.72, segments: 14 }, scene), [0, 0, 0]), e.body),
-      paint(at(S.CreateSphere("mask", { diameter: 0.52, segments: 12 }, scene), [0, 0.04, 0.2], [0, 0, 0], [1, 0.85, 0.5]), "#d8d0e8"),
-      paint(at(S.CreateCylinder("hood", { diameterTop: 0, diameterBottom: 0.5, height: 0.42, tessellation: 8 }, scene), [0, 0.36, -0.1], [-0.55, 0, 0]), e.dark),
-    ], this.skin);
     this.eyeNode = node(stage, "wispEyes", this.core, [0, 0.06, 0.44]);
-    part(stage, "wispEyes", this.eyeNode, [
-      at(S.CreateBox("eR", { width: 0.1, height: 0.035, depth: 0.03 }, scene), [0.1, 0, 0], [0, 0, -0.3]),
-      at(S.CreateBox("eL", { width: 0.1, height: 0.035, depth: 0.03 }, scene), [-0.1, 0, 0], [0, 0, 0.3]),
-    ], this.glow, { outline: false, shadow: false });
-    // the halo glows in the magic accent (the enemy "horn" colour), not the eye colour
-    const haloMat = stage.emissive("wispHaloM", e.horn, 1.3);
-    this.halo = part(stage, "wispHalo", this.core, [at(S.CreateTorus("halo", { diameter: 0.98, thickness: 0.035, tessellation: 32 }, scene), [0, 0.02, 0], [0.35, 0, 0.15])], haloMat, { outline: false, shadow: false });
     let parent: TransformNode = this.float;
-    TAIL.forEach((d, i) => {
+    for (let i = 0; i < TAIL.length; i++) {
       const n = node(stage, "wispTail" + i, parent, i === 0 ? [0, -0.22, -0.3] : [0, -0.08, -0.2]);
-      part(stage, "wispTail", n, [paint(at(S.CreateSphere("t", { diameter: d, segments: 8 }, scene), [0, 0, 0]), i === TAIL.length - 1 ? e.horn : e.body)], this.skin, { shadow: i === 0 });
       this.tail.push(n);
       parent = n;
-    });
-    const hand = (side: 1 | -1) => {
-      const n = node(stage, "wispHand", this.float, [side * 0.55, -0.05, 0.15]);
-      const pieces = [paint(at(S.CreateSphere("palm", { diameter: 0.17, segments: 8 }, scene), [0, 0, 0]), "#d8d0e8")];
-      for (const dx of [-0.05, 0, 0.05]) pieces.push(paint(at(S.CreateCylinder("f", { diameterTop: 0, diameterBottom: 0.04, height: 0.16, tessellation: 5 }, scene), [dx, 0.02, 0.1], [Math.PI / 2 - 0.3, 0, 0]), e.dark));
-      part(stage, "wispHand", n, pieces, this.skin, { shadow: false });
-      return n;
-    };
-    this.handR = hand(1);
-    this.handL = hand(-1);
+    }
+    // floating hands at its sides (R = +x: the wisp faces +z)
+    this.handR = node(stage, "wispHandR", this.float, [0.55, -0.05, 0.15]);
+    this.handL = node(stage, "wispHandL", this.float, [-0.55, -0.05, 0.15]);
+    // the halo glows in the magic accent (the enemy "horn" colour), not the eye colour
+    const haloMat = stage.emissive("wispHaloM", e.horn, 1.3);
+    const wm = stage.models.get("wisp");
+    if (wm) {
+      // the halo is a node here (wisp.glb's ring lies flat under it); pose() tilts and spins it like the primitive ring
+      this.halo = node(stage, "wispHalo", this.core, [0, 0.02, 0]);
+      const [t0, t1, t2] = this.tail as [TransformNode, TransformNode, TransformNode];
+      buildEnemyModel(stage, wm, {
+        nodes: { wisp: this.facing, wispFloat: this.float, wispCore: this.core, wispEyes: this.eyeNode, wispHalo: this.halo, wispTail0: t0, wispTail1: t1, wispTail2: t2, wispHandR: this.handR, wispHandL: this.handL },
+        glow: (_n, mat) => (mat === "halo" ? haloMat : this.glow),
+        noShadow: WISP_NO_SHADOW,
+      });
+    } else {
+      part(stage, "wispShell", this.core, [
+        paint(at(S.CreateSphere("shell", { diameter: 0.72, segments: 14 }, scene), [0, 0, 0]), e.body),
+        paint(at(S.CreateSphere("mask", { diameter: 0.52, segments: 12 }, scene), [0, 0.04, 0.2], [0, 0, 0], [1, 0.85, 0.5]), "#d8d0e8"),
+        paint(at(S.CreateCylinder("hood", { diameterTop: 0, diameterBottom: 0.5, height: 0.42, tessellation: 8 }, scene), [0, 0.36, -0.1], [-0.55, 0, 0]), e.dark),
+      ], this.skin);
+      part(stage, "wispEyes", this.eyeNode, [
+        at(S.CreateBox("eR", { width: 0.1, height: 0.035, depth: 0.03 }, scene), [0.1, 0, 0], [0, 0, -0.3]),
+        at(S.CreateBox("eL", { width: 0.1, height: 0.035, depth: 0.03 }, scene), [-0.1, 0, 0], [0, 0, 0.3]),
+      ], this.glow, { outline: false, shadow: false });
+      this.halo = part(stage, "wispHalo", this.core, [at(S.CreateTorus("halo", { diameter: 0.98, thickness: 0.035, tessellation: 32 }, scene), [0, 0.02, 0], [0.35, 0, 0.15])], haloMat, { outline: false, shadow: false });
+      this.tail.forEach((n, i) => {
+        part(stage, "wispTail", n, [paint(at(S.CreateSphere("t", { diameter: TAIL[i]!, segments: 8 }, scene), [0, 0, 0]), i === TAIL.length - 1 ? e.horn : e.body)], this.skin, { shadow: i === 0 });
+      });
+      for (const n of [this.handR, this.handL]) {
+        const pieces = [paint(at(S.CreateSphere("palm", { diameter: 0.17, segments: 8 }, scene), [0, 0, 0]), "#d8d0e8")];
+        for (const dx of [-0.05, 0, 0.05]) pieces.push(paint(at(S.CreateCylinder("f", { diameterTop: 0, diameterBottom: 0.04, height: 0.16, tessellation: 5 }, scene), [dx, 0.02, 0.1], [Math.PI / 2 - 0.3, 0, 0]), e.dark));
+        part(stage, "wispHand", n, pieces, this.skin, { shadow: false });
+      }
+    }
     this.orbMat = stage.emissive("wispOrbM", e.horn, 1.8);
     this.orb = part(stage, "wispOrb", this.float, [at(S.CreateSphere("orb", { diameter: 0.34, segments: 12 }, scene), [0, 0, 0])], this.orbMat, { outline: false, shadow: false });
     this.aura = Color4.FromColor3(hex(e.horn), 1);

@@ -5,6 +5,7 @@ import { tiltToGround } from "../../groundFx";
 import { hex, type Stage } from "../../stage";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, bone, node, paint, part, reach, spike } from "./kit";
+import { buildEnemyModel } from "./modelParts";
 
 const L1 = 0.62, L2 = 0.66;
 
@@ -18,6 +19,8 @@ interface BrutePose {
 // wraps the body's left edge (no gap between shield and body; the right shoulder and fist stay visible).
 const GUARD: BrutePose = { crouch: 0.12, lean: 0.12, twist: 0, shield: [-0.3, 0.8, 0.64, 0, -0.35, 0], fist: [0.66, 0.35, 0.5] };
 const OPEN: BrutePose = { crouch: 0.05, lean: 0.05, twist: 0, shield: [-0.82, 0.2, 0.3, 0.15, -0.55, 0.1], fist: [0.72, 0.1, 0.25] };
+/** The shield node's rest position in torso space (OPEN): design/models/contract.json's bruteShield translation, x mirrored. */
+export const BRUTE_SHIELD_REST = [OPEN.shield[0], OPEN.shield[1], OPEN.shield[2]] as const;
 
 /**
  * Shield brute: a hulking humanoid (broad shoulders over a narrower waist, a hump the low head sits
@@ -61,82 +64,93 @@ export class BruteRig extends EnemyRig {
     const S = MeshBuilder;
     this.hips = node(stage, "bruteHips", this.facing, [0, 1.05, 0]);
     this.torso = node(stage, "bruteTorso", this.hips, [0, 0.08, 0]);
-    part(stage, "bruteChest", this.torso, [
-      // V-shaped trunk: a wide chest block over a tapering waist
-      paint(at(S.CreateSphere("chest", { diameter: 1.25, segments: 12 }, scene), [0, 0.8, 0.02], [0, 0, 0], [1.5, 0.82, 0.84]), e.body),
-      paint(at(S.CreateCylinder("waist", { diameterTop: 1.0, diameterBottom: 0.74, height: 0.62, tessellation: 12 }, scene), [0, 0.3, 0], [0, 0, 0], [1, 1, 0.82]), e.body),
-      paint(at(S.CreateSphere("hump", { diameter: 0.78, segments: 10 }, scene), [0, 1.08, -0.2], [0, 0, 0], [1.2, 0.8, 1]), e.body),
-      paint(at(S.CreateSphere("pecs", { diameter: 0.7, segments: 10 }, scene), [0, 0.86, 0.26], [0, 0, 0], [1.5, 0.6, 0.6]), e.dark),
-      paint(at(S.CreateCylinder("belt", { diameter: 0.86, height: 0.2, tessellation: 12 }, scene), [0, 0.02, 0], [0, 0, 0], [1, 1, 0.85]), e.dark),
-      paint(at(S.CreateSphere("padR", { diameter: 0.66, segments: 10 }, scene), [0.82, 1.02, -0.04], [0, 0, 0], [1, 0.8, 1]), e.dark),
-      paint(at(S.CreateSphere("padL", { diameter: 0.66, segments: 10 }, scene), [-0.82, 1.02, -0.04], [0, 0, 0], [1, 0.8, 1]), e.dark),
-      spike(stage, [0.86, 1.18, -0.04], [1.06, 1.46, -0.1], 0.08, e.horn),
-      spike(stage, [-0.86, 1.18, -0.04], [-1.06, 1.46, -0.1], 0.08, e.horn),
-    ], this.skin);
     this.head = node(stage, "bruteHead", this.torso, [0, 1.1, 0.36]);
-    part(stage, "bruteSkull", this.head, [
-      paint(at(S.CreateSphere("skull", { diameter: 0.46, segments: 10 }, scene), [0, 0.05, 0], [0, 0, 0], [1, 0.95, 1.05]), e.body),
-      paint(at(S.CreateBox("jaw", { width: 0.38, height: 0.14, depth: 0.3 }, scene), [0, -0.12, 0.1]), e.dark),
-      paint(at(S.CreateCylinder("hornR", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [0.22, 0.25, -0.02], [-0.3, 0, -0.9]), e.horn),
-      paint(at(S.CreateCylinder("hornL", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [-0.22, 0.25, -0.02], [-0.3, 0, 0.9]), e.horn),
-    ], this.skin);
-    part(stage, "bruteEyes", this.head, [
-      at(S.CreateBox("eR", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [0.1, 0.07, 0.22], [0, 0, -0.25]),
-      at(S.CreateBox("eL", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [-0.1, 0.07, 0.22], [0, 0, 0.25]),
-    ], this.glow, { outline: false, shadow: false });
-    const arm = (side: 1 | -1): [TransformNode, TransformNode] => {
-      const sh = node(stage, "bruteSh", this.torso, [side * 0.8, 0.92, 0]);
-      part(stage, "bruteUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.76, radius: 0.22, tessellation: 10 }, scene), [0, -0.3, 0]), e.body)], this.skin);
-      const el = node(stage, "bruteEl", sh, [0, -L1, 0]);
-      const fore = [paint(at(S.CreateCapsule("f", { height: 0.7, radius: 0.24, tessellation: 10 }, scene), [0, -0.28, 0]), e.body)];
-      if (side > 0) fore.push(paint(at(S.CreateSphere("fist", { diameter: 0.52, segments: 10 }, scene), [0, -L2, 0.02], [0, 0, 0], [1, 1.1, 1]), e.horn));
-      else {
-        // shield arm: a heavy bracer the shield straps are buckled over
-        fore.push(paint(at(S.CreateCylinder("bracer", { diameterTop: 0.52, diameterBottom: 0.56, height: 0.42, tessellation: 10 }, scene), [0, -0.36, 0]), e.dark));
-        fore.push(paint(at(S.CreateSphere("hand", { diameter: 0.34, segments: 8 }, scene), [0, -L2, 0.02]), e.body));
-      }
-      part(stage, "bruteFore", el, fore, this.skin);
-      return [sh, el];
-    };
-    [this.shR, this.elR] = arm(1);
-    [this.shL, this.elL] = arm(-1);
-    // heater shield: rounded top, pointed foot, a thick rim; front faces +z of its node, the straps
-    // and grip sit behind it (on the forearm). No round boss or ring emblem: seen head-on those read
-    // as a one-eyed box.
+    // arms hang from the shoulders (R = +x: the brute faces +z); the left forearm holds the shield grip
+    this.shR = node(stage, "bruteShR", this.torso, [0.8, 0.92, 0]);
+    this.elR = node(stage, "bruteElR", this.shR, [0, -L1, 0]);
+    this.shL = node(stage, "bruteShL", this.torso, [-0.8, 0.92, 0]);
+    this.elL = node(stage, "bruteElL", this.shL, [0, -L1, 0]);
+    // the shield rides its own node: pose() moves and turns it (its rest is OPEN.shield), a Shield Crash hides it
     this.shieldN = node(stage, "bruteShield", this.torso);
-    const rim = e.horn;
-    part(stage, "bruteShieldBody", this.shieldN, [
-      paint(at(S.CreateBox("slab", { width: 1.04, height: 1.0, depth: 0.2 }, scene), [0, 0.12, 0]), e.body),
-      paint(at(S.CreateCylinder("top", { diameter: 1.04, height: 0.2, tessellation: 20 }, scene), [0, 0.62, 0], [Math.PI / 2, 0, 0], [1, 1, 0.55]), e.body),
-      paint(at(S.CreateBox("foot", { width: 0.74, height: 0.74, depth: 0.2 }, scene), [0, -0.38, 0], [0, 0, Math.PI / 4]), e.body),
-      paint(at(S.CreateBox("rimR", { width: 0.09, height: 1.08, depth: 0.26 }, scene), [0.52, 0.2, 0]), rim),
-      paint(at(S.CreateBox("rimL", { width: 0.09, height: 1.08, depth: 0.26 }, scene), [-0.52, 0.2, 0]), rim),
-      paint(at(S.CreateBox("rimFR", { width: 0.09, height: 0.72, depth: 0.26 }, scene), [0.26, -0.64, 0], [0, 0, -Math.PI / 4]), rim),
-      paint(at(S.CreateBox("rimFL", { width: 0.09, height: 0.72, depth: 0.26 }, scene), [-0.26, -0.64, 0], [0, 0, Math.PI / 4]), rim),
-      paint(at(S.CreateTorus("rimTop", { diameter: 1.02, thickness: 0.09, tessellation: 24 }, scene), [0, 0.62, 0], [Math.PI / 2, 0, 0], [1, 1, 0.55]), rim),
-      paint(at(S.CreateBox("strapA", { width: 0.9, height: 0.12, depth: 0.08 }, scene), [0, 0.3, -0.14]), e.dark),
-      paint(at(S.CreateBox("strapB", { width: 0.9, height: 0.12, depth: 0.08 }, scene), [0, -0.12, -0.14]), e.dark),
-    ], this.skin);
+    this.legR = node(stage, "bruteLegR", this.hips, [0.36, 0, 0]);
+    this.legL = node(stage, "bruteLegL", this.hips, [-0.36, 0, 0]);
     this.emblem = stage.emissive("bruteEmblemM", e.eye, 0.9);
     this.emblemBase = Color4.FromColor3(hex(e.eye).scale(0.9), 1);
-    // emblem: a downward chevron (a fang), not a ring
-    part(stage, "bruteEmblem", this.shieldN, [
-      at(S.CreateBox("chevR", { width: 0.07, height: 0.5, depth: 0.04 }, scene), [0.13, 0.1, 0.11], [0, 0, -0.5]),
-      at(S.CreateBox("chevL", { width: 0.07, height: 0.5, depth: 0.04 }, scene), [-0.13, 0.1, 0.11], [0, 0, 0.5]),
-    ], this.emblem, { outline: false, shadow: false });
-    // legs: thick thigh, knee plate, shin into a broad foot (baked with a slight bend)
-    const leg = (side: 1 | -1) => {
-      const n = node(stage, "bruteLeg", this.hips, [side * 0.36, 0, 0]);
-      part(stage, "bruteLeg", n, [
-        bone(stage, [0, 0, 0], [side * 0.04, -0.46, 0.08], 0.27, e.body),
-        bone(stage, [side * 0.04, -0.46, 0.08], [side * 0.02, -0.86, 0], 0.22, e.body),
-        paint(at(S.CreateSphere("knee", { diameter: 0.32, segments: 8 }, scene), [side * 0.04, -0.46, 0.2], [0, 0, 0], [1, 1, 0.6]), e.dark),
-        paint(at(S.CreateBox("foot", { width: 0.38, height: 0.2, depth: 0.58 }, scene), [side * 0.02, -0.95, 0.1]), e.dark),
+    const bm = stage.models.get("brute");
+    if (bm) {
+      buildEnemyModel(stage, bm, {
+        nodes: {
+          brute: this.facing, bruteHips: this.hips, bruteTorso: this.torso, bruteHead: this.head, bruteShR: this.shR, bruteElR: this.elR,
+          bruteShL: this.shL, bruteElL: this.elL, bruteShield: this.shieldN, bruteLegR: this.legR, bruteLegL: this.legL,
+        },
+        // the shield's glow is its emblem (flares on tells and blocks); the rest is the eyes
+        glow: (n) => (n === "bruteShield" ? this.emblem : this.glow),
+      });
+    } else {
+      part(stage, "bruteChest", this.torso, [
+        // V-shaped trunk: a wide chest block over a tapering waist
+        paint(at(S.CreateSphere("chest", { diameter: 1.25, segments: 12 }, scene), [0, 0.8, 0.02], [0, 0, 0], [1.5, 0.82, 0.84]), e.body),
+        paint(at(S.CreateCylinder("waist", { diameterTop: 1.0, diameterBottom: 0.74, height: 0.62, tessellation: 12 }, scene), [0, 0.3, 0], [0, 0, 0], [1, 1, 0.82]), e.body),
+        paint(at(S.CreateSphere("hump", { diameter: 0.78, segments: 10 }, scene), [0, 1.08, -0.2], [0, 0, 0], [1.2, 0.8, 1]), e.body),
+        paint(at(S.CreateSphere("pecs", { diameter: 0.7, segments: 10 }, scene), [0, 0.86, 0.26], [0, 0, 0], [1.5, 0.6, 0.6]), e.dark),
+        paint(at(S.CreateCylinder("belt", { diameter: 0.86, height: 0.2, tessellation: 12 }, scene), [0, 0.02, 0], [0, 0, 0], [1, 1, 0.85]), e.dark),
+        paint(at(S.CreateSphere("padR", { diameter: 0.66, segments: 10 }, scene), [0.82, 1.02, -0.04], [0, 0, 0], [1, 0.8, 1]), e.dark),
+        paint(at(S.CreateSphere("padL", { diameter: 0.66, segments: 10 }, scene), [-0.82, 1.02, -0.04], [0, 0, 0], [1, 0.8, 1]), e.dark),
+        spike(stage, [0.86, 1.18, -0.04], [1.06, 1.46, -0.1], 0.08, e.horn),
+        spike(stage, [-0.86, 1.18, -0.04], [-1.06, 1.46, -0.1], 0.08, e.horn),
       ], this.skin);
-      return n;
-    };
-    this.legR = leg(1);
-    this.legL = leg(-1);
+      part(stage, "bruteSkull", this.head, [
+        paint(at(S.CreateSphere("skull", { diameter: 0.46, segments: 10 }, scene), [0, 0.05, 0], [0, 0, 0], [1, 0.95, 1.05]), e.body),
+        paint(at(S.CreateBox("jaw", { width: 0.38, height: 0.14, depth: 0.3 }, scene), [0, -0.12, 0.1]), e.dark),
+        paint(at(S.CreateCylinder("hornR", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [0.22, 0.25, -0.02], [-0.3, 0, -0.9]), e.horn),
+        paint(at(S.CreateCylinder("hornL", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [-0.22, 0.25, -0.02], [-0.3, 0, 0.9]), e.horn),
+      ], this.skin);
+      part(stage, "bruteEyes", this.head, [
+        at(S.CreateBox("eR", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [0.1, 0.07, 0.22], [0, 0, -0.25]),
+        at(S.CreateBox("eL", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [-0.1, 0.07, 0.22], [0, 0, 0.25]),
+      ], this.glow, { outline: false, shadow: false });
+      for (const [sh, el, side] of [[this.shR, this.elR, 1], [this.shL, this.elL, -1]] as const) {
+        part(stage, "bruteUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.76, radius: 0.22, tessellation: 10 }, scene), [0, -0.3, 0]), e.body)], this.skin);
+        const fore = [paint(at(S.CreateCapsule("f", { height: 0.7, radius: 0.24, tessellation: 10 }, scene), [0, -0.28, 0]), e.body)];
+        if (side > 0) fore.push(paint(at(S.CreateSphere("fist", { diameter: 0.52, segments: 10 }, scene), [0, -L2, 0.02], [0, 0, 0], [1, 1.1, 1]), e.horn));
+        else {
+          // shield arm: a heavy bracer the shield straps are buckled over
+          fore.push(paint(at(S.CreateCylinder("bracer", { diameterTop: 0.52, diameterBottom: 0.56, height: 0.42, tessellation: 10 }, scene), [0, -0.36, 0]), e.dark));
+          fore.push(paint(at(S.CreateSphere("hand", { diameter: 0.34, segments: 8 }, scene), [0, -L2, 0.02]), e.body));
+        }
+        part(stage, "bruteFore", el, fore, this.skin);
+      }
+      // heater shield: rounded top, pointed foot, a thick rim; front faces +z of its node, the straps
+      // and grip sit behind it (on the forearm). No round boss or ring emblem: seen head-on those read
+      // as a one-eyed box.
+      const rim = e.horn;
+      part(stage, "bruteShieldBody", this.shieldN, [
+        paint(at(S.CreateBox("slab", { width: 1.04, height: 1.0, depth: 0.2 }, scene), [0, 0.12, 0]), e.body),
+        paint(at(S.CreateCylinder("top", { diameter: 1.04, height: 0.2, tessellation: 20 }, scene), [0, 0.62, 0], [Math.PI / 2, 0, 0], [1, 1, 0.55]), e.body),
+        paint(at(S.CreateBox("foot", { width: 0.74, height: 0.74, depth: 0.2 }, scene), [0, -0.38, 0], [0, 0, Math.PI / 4]), e.body),
+        paint(at(S.CreateBox("rimR", { width: 0.09, height: 1.08, depth: 0.26 }, scene), [0.52, 0.2, 0]), rim),
+        paint(at(S.CreateBox("rimL", { width: 0.09, height: 1.08, depth: 0.26 }, scene), [-0.52, 0.2, 0]), rim),
+        paint(at(S.CreateBox("rimFR", { width: 0.09, height: 0.72, depth: 0.26 }, scene), [0.26, -0.64, 0], [0, 0, -Math.PI / 4]), rim),
+        paint(at(S.CreateBox("rimFL", { width: 0.09, height: 0.72, depth: 0.26 }, scene), [-0.26, -0.64, 0], [0, 0, Math.PI / 4]), rim),
+        paint(at(S.CreateTorus("rimTop", { diameter: 1.02, thickness: 0.09, tessellation: 24 }, scene), [0, 0.62, 0], [Math.PI / 2, 0, 0], [1, 1, 0.55]), rim),
+        paint(at(S.CreateBox("strapA", { width: 0.9, height: 0.12, depth: 0.08 }, scene), [0, 0.3, -0.14]), e.dark),
+        paint(at(S.CreateBox("strapB", { width: 0.9, height: 0.12, depth: 0.08 }, scene), [0, -0.12, -0.14]), e.dark),
+      ], this.skin);
+      // emblem: a downward chevron (a fang), not a ring
+      part(stage, "bruteEmblem", this.shieldN, [
+        at(S.CreateBox("chevR", { width: 0.07, height: 0.5, depth: 0.04 }, scene), [0.13, 0.1, 0.11], [0, 0, -0.5]),
+        at(S.CreateBox("chevL", { width: 0.07, height: 0.5, depth: 0.04 }, scene), [-0.13, 0.1, 0.11], [0, 0, 0.5]),
+      ], this.emblem, { outline: false, shadow: false });
+      // legs: thick thigh, knee plate, shin into a broad foot (baked with a slight bend)
+      for (const [n, side] of [[this.legR, 1], [this.legL, -1]] as const) {
+        part(stage, "bruteLeg", n, [
+          bone(stage, [0, 0, 0], [side * 0.04, -0.46, 0.08], 0.27, e.body),
+          bone(stage, [side * 0.04, -0.46, 0.08], [side * 0.02, -0.86, 0], 0.22, e.body),
+          paint(at(S.CreateSphere("knee", { diameter: 0.32, segments: 8 }, scene), [side * 0.04, -0.46, 0.2], [0, 0, 0], [1, 1, 0.6]), e.dark),
+          paint(at(S.CreateBox("foot", { width: 0.38, height: 0.2, depth: 0.58 }, scene), [side * 0.02, -0.95, 0.1]), e.dark),
+        ], this.skin);
+      }
+    }
     // floor telegraph: the attack's hit arc, filled in as the strike approaches
     this.decalMat = arcMaterial(scene, "bruteDecalM", hex("#ffffff"), hex(this.look.accent));
   }

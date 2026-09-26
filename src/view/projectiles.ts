@@ -4,6 +4,7 @@ import { Beam } from "./fx/beam";
 import { Ribbon } from "./fx/ribbon";
 import { arcMaterial, arcMesh } from "./fx/shaders";
 import { c4, type Vfx } from "./fx/vfx";
+import { modelMaterials, nodeMeshes } from "./models/modelMeshes";
 import { gunColor } from "./rig/heroGear";
 import { hex, type Stage } from "./stage";
 import { buildScythe, SCYTHE } from "./rig/scytheMesh";
@@ -123,24 +124,30 @@ export class ProjectileViews {
     sword.parent = spin;
     sword.rotation.x = -Math.PI / 2;
     sword.position.z = -0.55;
-    const mk = (m: Mesh, mat: Material, pos: [number, number, number], outline = true) => {
-      m.parent = sword;
-      m.material = mat;
-      m.position.set(...pos);
-      m.isPickable = false;
-      if (outline) this.stage.outline(m);
-      return m;
-    };
-    const steel = this.stage.mat("tBladeM" + i, "#dfe4ef", { spec: 0.9, power: 120 });
-    mk(MeshBuilder.CreateCylinder("tGrip", { diameter: 0.05, height: 0.26 }, scene), this.stage.mat("tGripM" + i, look.hero.body), [0, -0.02, 0]);
-    mk(MeshBuilder.CreateBox("tGuard", { width: 0.38, height: 0.06, depth: 0.09 }, scene), this.stage.mat("tGuardM" + i, look.hero.trim, { spec: 0.6 }), [0, -0.14, 0]);
-    mk(MeshBuilder.CreateBox("tBlade", { width: 0.15, height: 1.05, depth: 0.045 }, scene), steel, [0, -0.68, 0]);
-    const point = mk(MeshBuilder.CreateCylinder("tPoint", { diameterTop: 0, diameterBottom: 0.15, height: 0.2, tessellation: 4 }, scene), steel, [0, -1.3, 0]);
-    point.rotation.x = Math.PI;
-    point.scaling.z = 0.3;
     const edge = this.stage.emissive("tEdgeM" + i, look.slash[1], 1.6);
-    mk(MeshBuilder.CreateBox("tEdge", { width: 0.03, height: 1.02, depth: 0.05 }, scene), edge, [0.078, -0.68, 0], false);
-    mk(MeshBuilder.CreateBox("tEdgeB", { width: 0.022, height: 1.0, depth: 0.05 }, scene), edge, [-0.078, -0.68, 0], false);
+    const bm = this.stage.models.get("blade");
+    if (bm) {
+      // blade.glb's sword, the hot slash colour on its glow edges; no shadows (like the primitive copy)
+      nodeMeshes(this.stage, bm, "sword", sword, "tSword" + i, modelMaterials(this.stage, "tSword" + i, bm, () => edge, ["sword"]), { shadow: () => false });
+    } else {
+      const mk = (m: Mesh, mat: Material, pos: [number, number, number], outline = true) => {
+        m.parent = sword;
+        m.material = mat;
+        m.position.set(...pos);
+        m.isPickable = false;
+        if (outline) this.stage.outline(m);
+        return m;
+      };
+      const steel = this.stage.mat("tBladeM" + i, "#dfe4ef", { spec: 0.9, power: 120 });
+      mk(MeshBuilder.CreateCylinder("tGrip", { diameter: 0.05, height: 0.26 }, scene), this.stage.mat("tGripM" + i, look.hero.body), [0, -0.02, 0]);
+      mk(MeshBuilder.CreateBox("tGuard", { width: 0.38, height: 0.06, depth: 0.09 }, scene), this.stage.mat("tGuardM" + i, look.hero.trim, { spec: 0.6 }), [0, -0.14, 0]);
+      mk(MeshBuilder.CreateBox("tBlade", { width: 0.15, height: 1.05, depth: 0.045 }, scene), steel, [0, -0.68, 0]);
+      const point = mk(MeshBuilder.CreateCylinder("tPoint", { diameterTop: 0, diameterBottom: 0.15, height: 0.2, tessellation: 4 }, scene), steel, [0, -1.3, 0]);
+      point.rotation.x = Math.PI;
+      point.scaling.z = 0.3;
+      mk(MeshBuilder.CreateBox("tEdge", { width: 0.03, height: 1.02, depth: 0.05 }, scene), edge, [0.078, -0.68, 0], false);
+      mk(MeshBuilder.CreateBox("tEdgeB", { width: 0.022, height: 1.0, depth: 0.05 }, scene), edge, [-0.078, -0.68, 0], false);
+    }
     const ribbon = new Ribbon(this.stage, "thrownTrail" + i, Math.ceil(SWIRL_FRAMES / SWIRL_STEP) + 1, hex(look.slash[0]), hex(look.slash[1]), 1.6);
     node.setEnabled(false);
     return { kind: "bladeThrow", id: -1, node, ribbon, beam: null, mats: [], used: false };

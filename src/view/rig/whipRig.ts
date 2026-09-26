@@ -1,11 +1,14 @@
 import { Color3, Mesh, MeshBuilder, TransformNode, Vector3, VertexBuffer, VertexData, type StandardMaterial } from "@babylonjs/core";
 import type { FighterView, MoveDef } from "../../combat/types";
+import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import { hex, type Stage } from "../stage";
 import { anchorsOf } from "./moveAnims";
 import { LASH_LAG, REST_LASH, WHIP_LASH, type LashKey } from "./whipAnims";
 
 /** Rest length of the whip (m): at full reach the lash is taut, shorter throws sag and drape on the floor. */
 export const WHIP_LENGTH = 6.2;
+/** Where the lash leaves the handle, in the handle's frame (grip at the origin, collar down -y). contract.json (whip) mirrors it. */
+export const WHIP_LASH_START = [0, -0.3, 0] as const;
 /** Points along the whip (handle end to tip) and sides of the tube around them. */
 const N = 30;
 const SIDES = 6;
@@ -50,6 +53,8 @@ export class WhipRig {
   private readonly mesh: Mesh;
   private readonly popper: Mesh;
   private readonly mat: StandardMaterial;
+  /** whip.glb's glow ring on the collar (null with the primitive handle): follows the lash's glow. */
+  private handleGlow: StandardMaterial | null = null;
   private readonly pos: Float32Array;
   private readonly nrm: Float32Array;
   private readonly pts: Vector3[] = [];
@@ -92,24 +97,32 @@ export class WhipRig {
     const { scene, look } = stage;
     this.handle = new TransformNode("whipHandle", scene);
     this.handle.parent = hand;
-    const leather = stage.mat("whipGrip", "#2a2230", { spec: 0.3 });
-    const trim = stage.mat("whipTrim", look.hero.trim, { spec: 0.7, power: 90 });
-    const part = (m: Mesh, mat: StandardMaterial, y: number) => {
-      m.parent = this.handle;
-      m.material = mat;
-      m.position.y = y;
-      m.isPickable = false;
-      stage.outline(m);
-      stage.caster(m);
-      return m;
-    };
-    // grip in the fist, a pommel above it, a metal collar where the lash leaves the handle
-    part(MeshBuilder.CreateCylinder("whipGripM", { diameterTop: 0.075, diameterBottom: 0.06, height: 0.34, tessellation: 8 }, scene), leather, -0.1);
-    part(MeshBuilder.CreateSphere("whipPommel", { diameter: 0.1, segments: 6 }, scene), trim, 0.08);
-    part(MeshBuilder.CreateCylinder("whipCollar", { diameter: 0.09, height: 0.06, tessellation: 8 }, scene), trim, -0.28);
     this.lashStart = new TransformNode("whipLashStart", scene);
     this.lashStart.parent = this.handle;
-    this.lashStart.position.y = -0.3;
+    const wm = stage.models.get("whip");
+    if (wm) {
+      // whip.glb: the handle only (the lash stays the game's tube); its glow ring burns with the lash (update)
+      const glow = (this.handleGlow = stage.emissive("whipHandleGlowM", look.hero.glow, 0.3));
+      nodeMeshes(stage, wm, "whipHandle", this.handle, "whipHandle", modelMaterials(stage, "whip", wm, () => glow));
+      this.lashStart.position.set(...anchorAt(wm, "lashStart", WHIP_LASH_START));
+    } else {
+      const leather = stage.mat("whipGrip", "#2a2230", { spec: 0.3 });
+      const trim = stage.mat("whipTrim", look.hero.trim, { spec: 0.7, power: 90 });
+      const part = (m: Mesh, mat: StandardMaterial, y: number) => {
+        m.parent = this.handle;
+        m.material = mat;
+        m.position.y = y;
+        m.isPickable = false;
+        stage.outline(m);
+        stage.caster(m);
+        return m;
+      };
+      // grip in the fist, a pommel above it, a metal collar where the lash leaves the handle
+      part(MeshBuilder.CreateCylinder("whipGripM", { diameterTop: 0.075, diameterBottom: 0.06, height: 0.34, tessellation: 8 }, scene), leather, -0.1);
+      part(MeshBuilder.CreateSphere("whipPommel", { diameter: 0.1, segments: 6 }, scene), trim, 0.08);
+      part(MeshBuilder.CreateCylinder("whipCollar", { diameter: 0.09, height: 0.06, tessellation: 8 }, scene), trim, -0.28);
+      this.lashStart.position.set(...WHIP_LASH_START);
+    }
 
     for (let i = 0; i < N; i++) {
       this.pts.push(new Vector3());
@@ -248,6 +261,7 @@ export class WhipRig {
     if (state === "charge") want = 0.5 + chargeLevel * 0.45;
     this.glow += (want - this.glow) * (1 - Math.exp(-20 * dt));
     Color3.LerpToRef(this.glowBase, this.glowHot, Math.max(0, Math.min(1, (this.glow - 0.3) / 0.7)), this.mat.emissiveColor);
+    this.handleGlow?.emissiveColor.copyFrom(this.mat.emissiveColor).scaleInPlace(2.5);
     this.popper.position.copyFrom(this.tip);
     this.popper.scaling.setAll(0.55 + this.glow * 0.7);
     this.writeTube();
