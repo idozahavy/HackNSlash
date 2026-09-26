@@ -137,8 +137,12 @@ export class VictimBody {
     this.sync();
   }
 
-  /** Advances one step. Returns landing info when it touched the floor this step. */
-  step(dt: number, arenaRadius: number): LandInfo | null {
+  /**
+   * Advances one step. `floorY`: local ground height at this body's (x, z) (0 on the flat arena; the
+   * field scene passes `heightAt(pos.x, pos.z)` so bodies rest on the terrain, not on the world origin
+   * plane). Returns landing info when it touched the floor this step.
+   */
+  step(dt: number, arenaRadius: number, floorY = 0): LandInfo | null {
     const h = this.hurt;
     if (this.freeze > 0) {
       this.freeze--;
@@ -154,14 +158,14 @@ export class VictimBody {
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
-      if (this.hover > 0 && !this.juggled && !this.slamPending && this.vel.y <= 0 && this.pos.y <= this.hover) {
+      if (this.hover > 0 && !this.juggled && !this.slamPending && this.vel.y <= 0 && this.pos.y <= floorY + this.hover) {
         // a flier that was only bobbed catches itself (at its hover height, or where it is if still rising)
-        this.pos.y = Math.max(0, Math.min(prevY, this.hover));
+        this.pos.y = Math.max(floorY, Math.min(prevY, floorY + this.hover));
         this.vel.y = 0;
         this.hang = 0;
         h.airborne = false;
-      } else if (this.pos.y <= 0) {
-        this.pos.y = 0;
+      } else if (this.pos.y <= floorY) {
+        this.pos.y = floorY;
         const fall = -this.vel.y;
         if (this.slamPending) {
           this.slamPending = false;
@@ -191,7 +195,7 @@ export class VictimBody {
       } else if (this.getUpLeft > 0) {
         this.getUpLeft--;
       }
-      if (this.hover > 0 && !h.down && this.pos.y < this.hover) this.pos.y = Math.min(this.hover, this.pos.y + VICTIM.riseSpeed * dt);
+      if (this.hover > 0 && !h.down && this.pos.y < floorY + this.hover) this.pos.y = Math.min(floorY + this.hover, this.pos.y + VICTIM.riseSpeed * dt);
     }
     if (h.stun > 0) h.stun--;
     if (!h.airborne && !h.down && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;

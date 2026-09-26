@@ -1,6 +1,7 @@
-import { Vector3, type UniversalCamera } from "@babylonjs/core";
+import { Vector3, type Scene, type UniversalCamera } from "@babylonjs/core";
 import type { Settings } from "../core/settings";
 import { angleDiff } from "../sim/player";
+import { castRay } from "../sim/wallSense";
 
 const PITCH_MIN = -0.25;
 const PITCH_MAX = 1.1;
@@ -24,8 +25,11 @@ export class CameraRig {
   private readonly pos = new Vector3();
   private readonly off = new Vector3();
   private snap = true;
+  /** Obstruction pull-in (field scene: terrain, ruin walls): eased distance, never past the raycast hit. */
+  private obstructDist = 6.4;
+  private readonly dir = new Vector3();
 
-  constructor(private readonly camera: UniversalCamera, private readonly settings: Pick<Settings, "shake">) {}
+  constructor(private readonly camera: UniversalCamera, private readonly settings: Pick<Settings, "shake">, private readonly scene: Scene | null = null) {}
 
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -47,6 +51,7 @@ export class CameraRig {
   }
 
   update(dt: number, t: number, look: { dx: number; dy: number }, hero: Vector3, lockTarget: Vector3 | null): void {
+    const wasSnap = this.snap;
     this.yaw += look.dx;
     this.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.pitch + look.dy));
     if (lockTarget) {
@@ -63,10 +68,21 @@ export class CameraRig {
     Vector3.LerpToRef(this.lookAt, this.wantLook, this.snap ? 1 : 1 - Math.exp(-10 * dt), this.lookAt);
     this.snap = false;
 
-    // orbit the hero; the lock target only shifts where we aim, never how close we sit to the hero
+    // orbit the hero; the lock target only shifts where we aim, never how close we sit to the hero.
+    // Obstruction pull-in (field scene: terrain, ruin walls): a raycast from the pivot toward the
+    // wanted spot pulls the distance in smoothly instead of pushing the camera through what it hits.
     const cp = Math.cos(this.pitch);
-    const d = this.distance;
-    this.pos.set(this.pivot.x - Math.sin(this.yaw) * cp * d, this.pivot.y + Math.sin(this.pitch) * d, this.pivot.z - Math.cos(this.yaw) * cp * d);
+    this.dir.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    if (wasSnap) this.obstructDist = this.distance;
+    if (this.scene) {
+      const hit = castRay(this.scene, this.pivot, this.dir, this.distance);
+      const want = hit ? Math.max(1.2, hit.distance - 0.35) : this.distance;
+      this.obstructDist += (want - this.obstructDist) * (wasSnap ? 1 : 1 - Math.exp(-12 * dt));
+    } else {
+      this.obstructDist = this.distance;
+    }
+    const d = Math.min(this.distance, this.obstructDist);
+    this.pos.set(this.pivot.x + this.dir.x * d, this.pivot.y + this.dir.y * d, this.pivot.z + this.dir.z * d);
     this.pos.y = Math.max(this.pos.y, 0.4);
 
     const tr = this.shake;

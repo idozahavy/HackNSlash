@@ -29,8 +29,14 @@ import { Dummy, type Target } from "./actors";
 import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
+import { buildFieldColliders } from "./fieldColliders";
 import { LockOn } from "./lockon";
 import { DODGE, Player } from "./player";
+import { FIELD_BOUNDS, FIELD_SPAWN_X, FIELD_SPAWN_Z, heightAt } from "./terrain";
+import { ZoneSystem } from "./zones";
+
+/** Which scene the world runs: the round training arena, or the field's free-roam terrain (round 9). */
+export type SceneKind = "arena" | "field";
 
 type HavokInstance = ConstructorParameters<typeof HavokPlugin>[1];
 
@@ -56,6 +62,8 @@ const HERO_SHOTS = new Map<ProjectileKind, ProjectileDef>([...SPELL_PROJECTILES,
 export interface WorldOptions {
   /** Frames attacker and victim freeze on a melee hit (decision: 0 ms). */
   hitstopFrames?: number;
+  /** arena (default): the round training plaza. field: the free-roam terrain + ruins (round 9). */
+  scene?: SceneKind;
 }
 
 /** Settings store hitstop in ms; the sim counts whole frames. */
@@ -152,6 +160,12 @@ export class World {
   /** Reaction command prompt on E (HUD). */
   readonly reaction: ReactionView = freshReactionView();
   hitstopFrames: number;
+  /** arena or field (round 9); set once at construction (a scene switch is a page reload, see core/params.ts). */
+  readonly sceneKind: SceneKind;
+  /** Soft movement / spawn / projectile bound (m from the origin): ARENA_RADIUS on the arena, FIELD_BOUNDS on the field. */
+  readonly bounds: number;
+  /** Encounter zones (field only; empty zones list is harmless on the arena, but nothing reaches them there). */
+  readonly zones: ZoneSystem;
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -193,10 +207,25 @@ export class World {
     this.rng = new Rng(seed);
     const hs = opts.hitstopFrames ?? 0;
     this.hitstopFrames = Number.isInteger(hs) ? Math.max(0, Math.min(MAX_HITSTOP, hs)) : 0;
+    this.sceneKind = opts.scene === "field" ? "field" : "arena";
+    this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
+    this.zones = new ZoneSystem();
     scene.enablePhysics(new Vector3(0, -30, 0), new HavokPlugin(false, havok));
-    buildArenaColliders(scene);
-    this.player = new Player(scene, PLAYER_SPAWN, 0);
-    for (const [x, z] of [[0, 2], [-4, 5], [4, 5]] as const) this.targets.push(new Dummy(this.nextId++, new Vector3(x, 0, z), scene));
+    if (this.sceneKind === "field") {
+      buildFieldColliders(scene);
+      const spawn = new Vector3(FIELD_SPAWN_X, this.groundY(FIELD_SPAWN_X, FIELD_SPAWN_Z), FIELD_SPAWN_Z);
+      this.player = new Player(scene, spawn, Math.PI, (x, z) => this.groundY(x, z));
+      // no fixed training dummies in the field: it is free-roam, not the sandbox arena
+    } else {
+      buildArenaColliders(scene);
+      this.player = new Player(scene, PLAYER_SPAWN, 0);
+      for (const [x, z] of [[0, 2], [-4, 5], [4, 5]] as const) this.targets.push(new Dummy(this.nextId++, new Vector3(x, 0, z), scene));
+    }
+  }
+
+  /** Local ground height at (x, z): 0 on the flat arena, the field's rolling terrain otherwise. */
+  groundY(x: number, z: number): number {
+    return this.sceneKind === "field" ? heightAt(x, z) : 0;
   }
 
   step(input: InputFrame, dt: number): void {
@@ -225,6 +254,7 @@ export class World {
       release: (move) => this.release(move),
       burst: () => this.surge.spend(BURST.cost),
     });
+    if (this.sceneKind === "field") this.stepZones();
     this.playerHits();
     this.stepHeld();
     this.stepGravityWell();
@@ -345,6 +375,7 @@ export class World {
     this.aeroLeft = 0;
     this.aeroHitAt.clear();
     this.resetDummies();
+    this.zones.reset();
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
     this.surge.reset();
@@ -376,15 +407,15 @@ export class World {
     const n = Math.min(count, MAX_SPAWN, MAX_ENEMIES - alive);
     const p = this.player;
     const c = near ? { x: near.x, z: near.z } : { x: p.pos.x + Math.sin(p.yaw) * 7, z: p.pos.z + Math.cos(p.yaw) * 7 };
-    clampInto(c, ARENA_RADIUS - 2);
+    clampInto(c, this.bounds - 2);
     const ring = n === 1 ? 0 : Math.max(st.radius * 2.6, (n * st.radius * 2.8) / (2 * Math.PI)) + 0.4;
     const a0 = this.rng.next() * Math.PI * 2;
     const ids: number[] = [];
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * Math.PI * 2;
       const at = { x: c.x + Math.sin(a) * ring, z: c.z + Math.cos(a) * ring };
-      clampInto(at, ARENA_RADIUS - st.radius - 0.5);
-      const pos = new Vector3(at.x, st.hover, at.z);
+      clampInto(at, this.bounds - st.radius - 0.5);
+      const pos = new Vector3(at.x, this.groundY(at.x, at.z) + st.hover, at.z);
       const cooldown = MIND.spawnCooldown + Math.floor(this.rng.next() * MIND.spawnJitter);
       const e = new Enemy(this.nextId++, st, pos, yawTo(pos, p.pos), this.scene, cooldown);
       this.enemies.push(e);
@@ -416,6 +447,25 @@ export class World {
   /** Sandbox AI toggle. Off: enemies drop their attacks and stand idle (they still react to hits). */
   setAi(on: boolean): void {
     this.ai = on;
+  }
+
+  /**
+   * Encounter zones (field scene, decision round 9): entering an idle zone spawns a mixed wave around
+   * its center (the spawn menu still works anywhere); the light barrier keeps the hero inside an active
+   * zone until every spawned enemy is dead, then it is marked cleared and the barrier drops.
+   */
+  private stepZones(): void {
+    const p = this.player;
+    const before = this.zones.zones.map((z) => z.state);
+    this.zones.step({ rng: this.rng, spawn: (kind, count, near) => this.spawn(kind, count, near), isAlive: (id) => this.targetById(id)?.alive ?? false }, p.pos.x, p.pos.z);
+    for (let i = 0; i < this.zones.zones.length; i++) {
+      const z = this.zones.zones[i]!;
+      if (z.state === before[i]) continue;
+      if (z.state === "active") this.emit({ type: "zone", id: z.def.id, state: "active", pos: { x: z.def.x, y: 0, z: z.def.z } });
+      else if (z.state === "cleared") this.emit({ type: "zone", id: z.def.id, state: "cleared", pos: { x: z.def.x, y: 0, z: z.def.z } });
+    }
+    const at = { x: p.pos.x, z: p.pos.z };
+    if (this.zones.clampInto(at)) p.nudgeXZ(at.x, at.z);
   }
 
   enemyById(id: number): Enemy | null {
@@ -686,7 +736,7 @@ export class World {
       const l = Math.hypot(dx, dz);
       const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
       const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
-      clampInto(at, ARENA_RADIUS - 1);
+      clampInto(at, this.bounds - 1);
       p.warp(at.x, at.z, Math.atan2(t.pos.x - at.x, t.pos.z - at.z));
     } else {
       p.yaw = yawTo(p.pos, t.pos);
@@ -800,7 +850,7 @@ export class World {
       slot: slot ?? { x: -toPlayer.x, z: -toPlayer.z },
       side: e.id % 2 === 0 ? 1 : -1,
       pos: { x: e.pos.x, z: e.pos.z },
-      arena: ARENA_RADIUS,
+      arena: this.bounds,
       roll: this.ai ? this.rng.next() : 0,
     };
   }
@@ -1037,7 +1087,7 @@ export class World {
     if (this.shots.length === 0) return;
     const player = this.player;
     const world = {
-      arenaRadius: ARENA_RADIUS,
+      arenaRadius: this.bounds,
       ownerCenter: (owner: number) => (owner === PLAYER_ID ? { x: player.pos.x, y: player.pos.y + 1.1, z: player.pos.z } : null),
       targetCenter: (id: number) => {
         const t = this.targetById(id);
@@ -1313,7 +1363,7 @@ export class World {
       if (t.id === this.held?.id || this.inWell(t.id)) continue; // pinned in the hero's grip, or a well
       if (!t.alive) {
         if (t.enemy) {
-          t.body.step(dt, ARENA_RADIUS); // a corpse still falls
+          t.body.step(dt, this.bounds, this.groundY(t.pos.x, t.pos.z)); // a corpse still falls
           continue;
         }
         if (t.respawnIn > 0 && --t.respawnIn === 0) {
@@ -1322,7 +1372,7 @@ export class World {
         }
         continue;
       }
-      const land = t.body.step(dt, ARENA_RADIUS);
+      const land = t.body.step(dt, this.bounds, this.groundY(t.pos.x, t.pos.z));
       if (land) this.emit({ type: "land", actor: t.id, pos: xyz(t.pos), hard: land.hard });
     }
     this.stepThrown();
@@ -1363,7 +1413,7 @@ export class World {
       const p = this.player;
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
-    for (const t of ts) if (t.alive && !skip(t.id)) t.body.keepInside(ARENA_RADIUS);
+    for (const t of ts) if (t.alive && !skip(t.id)) t.body.keepInside(this.bounds);
   }
 
   /** Fills the hitbox view's buffers from the current state (end of a step). */

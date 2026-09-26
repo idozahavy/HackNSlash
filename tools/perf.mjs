@@ -136,6 +136,7 @@ function combo(frames, { surge = false, spells = false } = {}) {
 
 const SCENARIOS = {
   empty: { desc: "plaza idle: hero standing, 3 training dummies, no enemies", setup: [], script: () => [] },
+  field: { desc: "field scene (round 9): hero standing on rolling terrain near the ruins and wall-kick corridor, no enemies", scene: "field", setup: [["placePlayer", [0, 12, 0]]], script: () => [] },
   crowd: { desc: "8 imps + 2 wisps + 2 brutes + 2 gunners, AI on, hero looping a 4-hit blade string", setup: [PLACE, ...spawns(CROWD)], keep: CROWD, script: (n) => combo(n) },
   fx: { desc: "crowd + Trigger Surge + Fire/Blizzard/Thunder between blade strings", setup: [PLACE, ...spawns(CROWD), ["giveMeter", [10]]], keep: CROWD, meter: true, script: (n) => combo(n, { surge: true, spells: true }) },
   crowd30: { desc: "18 imps + 4 wisps + 4 brutes + 4 gunners, AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
@@ -256,8 +257,8 @@ async function rendererOf(page) {
   return { renderer: r, software };
 }
 
-async function openGame(page, base) {
-  await page.goto(`${base}?paused=1&seed=1&look=${look}`);
+async function openGame(page, base, scene = "arena") {
+  await page.goto(`${base}?paused=1&seed=1&look=${look}&scene=${scene}`);
   await page.waitForFunction(() => window.__game?.ready === true, null, { timeout: 120_000 });
 }
 
@@ -304,7 +305,7 @@ async function scenarioOnce(browser, base, name, ablate) {
   }
   const page = await context.newPage();
   const errors = watchErrors(page, base);
-  await openGame(page, base);
+  await openGame(page, base, sc.scene ?? "arena");
   const boosted = await boost(browser);
   if (cpuThrottle > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: cpuThrottle });
   const gpu = await rendererOf(page);

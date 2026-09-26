@@ -6,7 +6,7 @@ import HavokPhysics from "@babylonjs/havok";
 import { emptyFrame } from "../../src/input/actions";
 import { InputHub } from "../../src/input/inputHub";
 import { parseScript, ScriptInput, type ScriptStep } from "../../src/input/scriptInput";
-import { World } from "../../src/sim/world";
+import { World, type SceneKind } from "../../src/sim/world";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 let havokPromise: ReturnType<typeof HavokPhysics> | null = null;
@@ -21,12 +21,13 @@ function havok() {
   return havokPromise;
 }
 
-/** A World running on a NullEngine: the same sim code as the browser, no rendering. */
-export async function headlessWorld(seed = 1) {
+/** A World running on a NullEngine: the same sim code as the browser, no rendering. `scene` picks the
+ *  arena (default) or the field's free-roam terrain (round 9). */
+export async function headlessWorld(seed = 1, scene: SceneKind = "arena") {
   const engine = new NullEngine();
-  const scene = new Scene(engine);
-  scene.physicsEnabled = false;
-  const world = new World(scene, await havok(), seed);
+  const bScene = new Scene(engine);
+  bScene.physicsEnabled = false;
+  const world = new World(bScene, await havok(), seed, { scene });
   return {
     world,
     /** Run a script for n frames with a fixed camera yaw. */
@@ -41,7 +42,7 @@ export async function headlessWorld(seed = 1) {
       return world.snapshot();
     },
     dispose() {
-      scene.dispose();
+      bScene.dispose();
       engine.dispose();
     },
   };

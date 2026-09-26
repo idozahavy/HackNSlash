@@ -4,9 +4,10 @@ import { findFrameData, frameTables } from "../combat/framedata";
 import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
-import { ARENA_RADIUS } from "../sim/arenaColliders";
-import { MAX_HITSTOP, MAX_SPAWN } from "../sim/world";
+import { MAX_HITSTOP, MAX_SPAWN, type SceneKind } from "../sim/world";
 import { LOOK_NAMES, type LookName } from "../view/looks";
+
+const SCENE_KINDS: readonly SceneKind[] = ["arena", "field"];
 
 const MAX_ADVANCE = 60 * 60 * 5; // 5 minutes of sim per call
 
@@ -85,7 +86,14 @@ export function installDebugApi(game: Game): void {
       game.view.camera.cut();
       game.loop.advance(0);
     },
-    camera: () => ({ yaw: game.view.camera.yaw, pitch: game.view.camera.pitch }),
+    camera: () => ({ yaw: game.view.camera.yaw, pitch: game.view.camera.pitch, distance: game.view.camera.distance }),
+    /** Orbit distance from the hero (m); captures use this for wider establishing shots (e.g. the field). */
+    setCameraDistance(m: unknown) {
+      if (typeof m !== "number" || !Number.isFinite(m) || m < 1 || m > 120) throw new Error("setCameraDistance(m) takes a number 1..120");
+      game.view.camera.distance = m;
+      game.view.camera.cut();
+      game.loop.advance(0);
+    },
     /** Draw one frame without advancing the sim (after view-only debug changes). */
     /** Slow-mo / fast-forward for inspecting moves live (0.05..2, 1 = normal). */
     setTimeScale(scale: unknown) {
@@ -150,7 +158,8 @@ export function installDebugApi(game: Game): void {
       let near: { x: number; z: number } | undefined;
       if (x !== undefined || z !== undefined) {
         if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x) || !Number.isFinite(z)) throw new Error("spawn(kind, count, x?, z?): x and z must be finite numbers");
-        if (Math.hypot(x, z) > ARENA_RADIUS - 1) throw new Error(`position must be within ${ARENA_RADIUS - 1} m of the arena center`);
+        const b = game.world.bounds;
+        if (Math.hypot(x, z) > b - 1) throw new Error(`position must be within ${b - 1} m of the scene center`);
         near = { x, z };
       }
       game.world.spawn(kind, count, near);
@@ -228,11 +237,25 @@ export function installDebugApi(game: Game): void {
     /** Teleport the hero (feet on the floor) for deterministic setups: x, z inside the arena, yaw in radians. */
     placePlayer(x: unknown, z: unknown, yaw: unknown = 0) {
       if (typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number" || ![x, z, yaw].every(Number.isFinite)) throw new Error("placePlayer(x, z, yaw?) takes finite numbers");
-      if (Math.hypot(x, z) > ARENA_RADIUS - 1) throw new Error(`position must be within ${ARENA_RADIUS - 1} m of the arena center`);
-      game.world.player.place(new Vector3(x, 0, z), yaw);
+      const b = game.world.bounds;
+      if (Math.hypot(x, z) > b - 1) throw new Error(`position must be within ${b - 1} m of the scene center`);
+      game.world.player.place(new Vector3(x, game.world.groundY(x, z), z), yaw);
       game.view.camera.cut();
       game.loop.advance(0);
       return game.world.snapshot();
+    },
+    /**
+     * Reloads the page onto another scene (arena | field, round 9): a scene switch rebuilds the whole
+     * physics world, so it is not done in place. With no argument, returns the current scene kind
+     * without reloading (see also `__game.scene` for the live Babylon Scene object).
+     */
+    gotoScene(name?: unknown) {
+      if (name === undefined) return game.world.sceneKind;
+      if (!(SCENE_KINDS as readonly unknown[]).includes(name)) throw new Error(`gotoScene(name?) takes one of ${SCENE_KINDS.join(", ")}`);
+      const url = new URL(location.href);
+      url.searchParams.set("scene", name as string);
+      location.href = url.toString();
+      return { reloading: true, scene: name };
     },
   };
   (window as unknown as { __game: typeof api }).__game = Object.assign(api, extras);

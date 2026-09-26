@@ -136,6 +136,24 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "aero":
         sfx.play("aero", { pos: e.pos });
         break;
+      // Field scene (round 9): reuse existing sounds rather than adding new recipes (audio/recipes.ts
+      // is shared with other lanes) — a wall kick is a snappy jump, a grab/climb a soft/firm landing,
+      // a drop a quick slip, a zone barrier a Surge-style shimmer opening or closing.
+      case "wallKick":
+        sfx.play("jump", { pos: e.pos, pitch: 5, gain: 1.1 });
+        break;
+      case "ledgeGrab":
+        sfx.play("land", { pos: e.pos, gain: 0.4 });
+        break;
+      case "ledgeClimb":
+        sfx.play("land", { pos: e.pos, gain: 0.9 });
+        break;
+      case "ledgeDrop":
+        sfx.play("dodge", { pos: e.pos, pitch: -3, gain: 0.7 });
+        break;
+      case "zone":
+        sfx.play(e.state === "active" ? "surgeOn" : "surgeOff", { pos: e.pos });
+        break;
       case "projectileEnd":
         // rocket splash: contact or max range, same sound either way
         if (e.kind === "rocket" || e.kind === "rocketCharged") sfx.play("rocketExplosion", { pos: e.pos, pitch: e.kind === "rocketCharged" ? -3 : 0, gain: e.kind === "rocketCharged" ? 1.15 : 1 });

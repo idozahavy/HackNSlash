@@ -77,6 +77,16 @@ export type GameEvent =
   /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"). */
   | { type: "magnetWell"; phase: "pull" | "tick"; pos: Vec3 }
   /** Aero (round 9): the wind barrier starts around the hero at `pos`. */
-  | { type: "aero"; pos: Vec3 };
+  | { type: "aero"; pos: Vec3 }
+  /** Wall kick-jump (field scene, round 9): `dir` = the wall's normal (unit, away from the wall). */
+  | { type: "wallKick"; actor: number; pos: Vec3; dir: Vec3 }
+  /** Ledge grab: the hero catches a reachable ledge top and hangs. */
+  | { type: "ledgeGrab"; actor: number; pos: Vec3 }
+  /** Jump pressed while hanging: climbs up onto the ledge. */
+  | { type: "ledgeClimb"; actor: number; pos: Vec3 }
+  /** Moved away or guarded while hanging: drops off the ledge. */
+  | { type: "ledgeDrop"; actor: number; pos: Vec3 }
+  /** Encounter zone lifecycle (field scene): entered (wave spawned, barrier closes) or cleared (barrier drops). */
+  | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 };
 
 export type GameEventType = GameEvent["type"];

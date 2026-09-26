@@ -1,5 +1,6 @@
-import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
+import { CharacterSupportedState, PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
+import { castRay } from "./wallSense";
 import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
 import { BURST, BURST_MOVE } from "../combat/burst";
 import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type LoadoutSlot } from "../combat/decks";
@@ -94,6 +95,39 @@ export const MOBILITY = {
 };
 
 /**
+ * Wall kick-jump and ledge grab (field scene, decision round 9, "Wall jumps / hangs"): pressing Jump in
+ * the air near a wall kicks off it (up + away); the kick restores nothing else (no extra air jump), so a
+ * couple of kicks between two close walls (or repeated kicks up one wall) are the whole trick. Falling or
+ * rising next to a reachable ledge top grabs it automatically; Jump climbs up, moving away or guarding
+ * drops. Raycasts (src/sim/wallSense.ts) query the same static Havok world the character controller
+ * walks on, so this works on any wall collider (the field's ruins, or the training arena's ring).
+ */
+export const WALL_KICK = {
+  /** How close (m, from chest height) a wall must be to kick off. */
+  range: 0.9,
+  /** Kick velocity: away from the wall (m/s) and upward (m/s). */
+  away: 6,
+  up: 9.5,
+  /** Frames before the same wall can be kicked again (a chained kick needs to reach the other side first). */
+  cooldown: 10,
+  /** Frames the view shows the kick pose. */
+  poseFrames: 10,
+};
+export const LEDGE = {
+  /** Height (m, above the feet) the forward probe checks for a wall face. */
+  probeHeight: 1.25,
+  forwardRange: 0.9,
+  /** A ledge top must be this far above the feet to grab (below reachLo it is just a step; the character
+   *  controller walks up those). Above reachHi it is out of reach from a jump. */
+  reachLo: 0.7,
+  reachHi: 2.5,
+  /** How far below the ledge top the hero hangs (feet position), so the hands read at the edge. */
+  hangDrop: 1.55,
+  /** Frames the climb-up root motion takes. */
+  climbFrames: 18,
+};
+
+/**
  * Dodge roll (decision round 8): tap Rush (X / L3) on the ground. A fast dash in the stick direction
  * (camera-relative; backward without stick), invulnerable for the first `invuln` frames. It can cancel
  * neutral, the charge stance, the guard, a run, or an attack's recovery once its hits connected; not while
@@ -124,8 +158,12 @@ const CC_REST = 0.16;
 /** Guard stance: rooted in place, gravity as usual. */
 const GUARD_MOTION: FighterMotion = { forward: null, up: null, gravity: 1, rooted: true, snap: false, track: false, moveScale: 1 };
 
-/** Body state for poses. airJump = rising after the double jump; glide = gliding; rush = Quick Run on the ground; dodge = rolling. */
-export type PlayerMotion = "idle" | "run" | "jump" | "fall" | "airJump" | "glide" | "rush" | "dodge";
+/**
+ * Body state for poses. airJump = rising after the double jump; glide = gliding; rush = Quick Run on the
+ * ground; dodge = rolling; wallKick = just kicked off a wall; hang = holding a grabbed ledge; climb =
+ * the brief root motion up onto a grabbed ledge.
+ */
+export type PlayerMotion = "idle" | "run" | "jump" | "fall" | "airJump" | "glide" | "rush" | "dodge" | "wallKick" | "hang" | "climb";
 
 type Support = ReturnType<PhysicsCharacterController["checkSupport"]>;
 
@@ -234,12 +272,26 @@ export class Player {
   /** Frames since the guard last dropped (perfect-guard re-arm). */
   private guardDownFor: number = GUARD.rearm;
   private guardPerfectOk = false;
+  private readonly scene: Scene;
+  /** Local ground height at (x, z): 0 on the flat arena, `heightAt` on the rolling field terrain. */
+  private readonly floorAt: (x: number, z: number) => number;
+  /** Wall kick-jump / ledge grab (field scene). */
+  private hanging = false;
+  private climbing = 0;
+  private wallKickCd = 0;
+  private wallKickPose = 0;
+  private hangLedgeY = 0;
+  private readonly hangNormal = { x: 0, z: 1 };
+  private readonly climbFrom = new Vector3();
+  private readonly climbTo = new Vector3();
 
-  constructor(scene: Scene, spawn: Vector3, yaw = 0) {
+  constructor(scene: Scene, spawn: Vector3, yaw = 0, floorAt: (x: number, z: number) => number = () => 0) {
+    this.scene = scene;
+    this.floorAt = floorAt;
     this.pos.copyFrom(spawn);
     this.prevPos.copyFrom(spawn);
     this.yaw = yaw;
-    this.grounded = spawn.y <= FLOOR_SNAP;
+    this.grounded = spawn.y <= floorAt(spawn.x, spawn.z) + FLOOR_SNAP;
     this.cc = new PhysicsCharacterController(spawn.add(new Vector3(0, HEIGHT / 2, 0)), { capsuleHeight: HEIGHT, capsuleRadius: RADIUS }, scene);
     // Explosion ability: the ground-string finisher becomes the magic burst
     this.fighter.substitute = (m) => (this.abilitySet.has("explosion") && this.fighter.set.stepOf(m.id)?.last && !m.air ? EXPLOSION_MOVE : m);
@@ -275,6 +327,13 @@ export class Player {
     if (this.guard.up) this.dropGuard();
     this.fighter.forceMove(m);
     emit({ type: "moveStart", actor: PLAYER_ID, move: m.id });
+  }
+
+  /** External x/z clamp (an encounter zone's barrier): keeps y, yaw and velocity, just moves the feet. */
+  nudgeXZ(x: number, z: number): void {
+    this.pos.x = x;
+    this.pos.z = z;
+    this.cc.setPosition(new Vector3(x, this.pos.y + HEIGHT / 2, z));
   }
 
   /** Teleport next to a reaction target, keeping every other state. */
@@ -319,6 +378,18 @@ export class Player {
   step(input: InputFrame, dt: number, ctx: PlayerStepCtx): void {
     this.prevPos.copyFrom(this.pos);
     if (this.invuln > 0) this.invuln--;
+    if (this.wallKickCd > 0) this.wallKickCd--;
+    if (this.wallKickPose > 0) this.wallKickPose--;
+    if (this.climbing > 0) {
+      this.stepClimb(ctx);
+      this.stepGuns(input, ctx, false);
+      return;
+    }
+    if (this.hanging) {
+      this.stepHang(input, ctx);
+      this.stepGuns(input, ctx, false);
+      return;
+    }
     const f = this.fighter;
     this.mp.step(dt);
     f.speed = this.surgeActive ? this.surgeSpeed : 1;
@@ -360,6 +431,13 @@ export class Player {
     this.justLanded = false;
     this.coyote = this.grounded ? MOVE.coyoteTime : Math.max(0, this.coyote - dt);
     this.jumpBuffer = input.pressed.jump ? MOVE.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
+
+    // Ledge grab (field scene): automatic when falling or rising next to a reachable ledge top, never
+    // mid-move (a launcher follow, a holding grab, magnetism) so it cannot steal a combo's air time.
+    if (!this.grounded && !f.move && !f.charging && !this.guard.up && !this.dodge.active && !this.magnet && this.tryLedgeGrab(ctx)) {
+      this.stepGuns(input, ctx, false);
+      return;
+    }
 
     // weapon swap at any moment (round 8): the running move plays on, the next attack continues with the new weapon
     if ((input.pressed.swapNext || input.pressed.swapPrev) && !holding) {
@@ -424,6 +502,29 @@ export class Player {
       }
     }
     this.stepGuns(input, ctx, !rolling && !this.guard.up && !f.move?.holds && (!f.move || (f.landFrame < 0 && f.frame >= f.move.cancelFrom)));
+
+    // Wall kick-jump (field scene): tried before the double jump, only in the air, only on a fresh Jump
+    // press. Restores nothing else (no air jump spent), so it stacks with the double jump / glide.
+    if (!jumped && this.jumpBuffer > 0 && this.coyote <= 0 && this.wallKickCd <= 0 && (this.guard.up || f.canInterrupt()) && !(rolling && this.dodge.frame < DODGE.dashFrames)) {
+      const hit = this.tryWallKick(ctx);
+      if (hit) {
+        if (rolling) this.endDodge();
+        if (this.guard.up) this.dropGuard();
+        else if (f.move || f.charging) f.interrupt();
+        this.endMagnet();
+        this.jumpBuffer = 0;
+        jumped = true;
+        this.vel.x = hit.normal.x * WALL_KICK.away;
+        this.vel.z = hit.normal.z * WALL_KICK.away;
+        this.vel.y = WALL_KICK.up;
+        this.yaw = Math.atan2(hit.normal.x, hit.normal.z);
+        this.wallKickCd = WALL_KICK.cooldown;
+        this.wallKickPose = WALL_KICK.poseFrames;
+        this.grounded = false;
+        this.coyote = 0;
+        ctx.emit({ type: "wallKick", actor: PLAYER_ID, pos: this.xyz(), dir: { x: hit.normal.x, y: 0, z: hit.normal.z } });
+      }
+    }
 
     // jump: from neutral, the charge stance, the guard, or cancelling a move past its interrupt frame.
     // On the ground (or coyote time) the high jump; in the air the one air jump (DMC air hike after air attacks).
@@ -565,6 +666,7 @@ export class Player {
     }
     this.guard.air = this.guard.up && !this.grounded;
     if (this.dodge.active) this.motion = "dodge";
+    else if (this.wallKickPose > 0) this.motion = "wallKick";
     else if (!this.grounded) {
       if (this.gliding) this.motion = "glide";
       else if (this.airJumpRising) this.motion = "airJump";
@@ -769,6 +871,112 @@ export class Player {
     }
   }
 
+  // ---------------------------------------------------------------- wall kick-jump / ledge grab
+
+  /** Facing to probe walls in: the current horizontal travel direction, else where the hero is looking. */
+  private approachDir(): { x: number; z: number } {
+    const s = Math.hypot(this.vel.x, this.vel.z);
+    if (s > 0.3) return { x: this.vel.x / s, z: this.vel.z / s };
+    return forwardOf(this.yaw);
+  }
+
+  /** A raycast hit that actually landed on a live target's capsule (dummy / enemy), not a static wall. */
+  private hitsTarget(point: Vector3, targets: readonly Target[]): boolean {
+    for (const t of targets) {
+      if (!t.alive) continue;
+      const d = Math.hypot(point.x - t.pos.x, point.z - t.pos.z);
+      if (d <= t.radius + 0.35 && point.y >= t.pos.y - 0.2 && point.y <= t.pos.y + t.height + 0.2) return true;
+    }
+    return false;
+  }
+
+  /** A wall within kick range in front of / in the direction of travel; null off any wall (or a live target). */
+  private tryWallKick(ctx: PlayerStepCtx): { normal: { x: number; z: number } } | null {
+    const dir = this.approachDir();
+    const origin = new Vector3(this.pos.x, this.pos.y + HEIGHT * 0.55, this.pos.z);
+    const hit = castRay(this.scene, origin, new Vector3(dir.x, 0, dir.z), WALL_KICK.range);
+    if (!hit || Math.abs(hit.normal.y) > 0.5 || this.hitsTarget(hit.point, ctx.targets)) return null;
+    const l = Math.hypot(hit.normal.x, hit.normal.z);
+    if (l < 1e-3) return null;
+    return { normal: { x: hit.normal.x / l, z: hit.normal.z / l } };
+  }
+
+  /**
+   * A wall face is probed at chest height, then a downward probe just past it looks for a top surface
+   * within reach of the feet. Grabs and enters the hang state on a hit; false otherwise (open air, a
+   * wall too tall / too short to reach, or a live target in the way).
+   */
+  private tryLedgeGrab(ctx: PlayerStepCtx): boolean {
+    const dir = this.approachDir();
+    const origin = new Vector3(this.pos.x, this.pos.y + LEDGE.probeHeight, this.pos.z);
+    const hit = castRay(this.scene, origin, new Vector3(dir.x, 0, dir.z), LEDGE.forwardRange);
+    if (!hit || Math.abs(hit.normal.y) > 0.4 || this.hitsTarget(hit.point, ctx.targets)) return false;
+    const probeX = hit.point.x + dir.x * 0.3, probeZ = hit.point.z + dir.z * 0.3;
+    const downFrom = new Vector3(probeX, this.pos.y + LEDGE.reachHi + 1, probeZ);
+    const down = castRay(this.scene, downFrom, new Vector3(0, -1, 0), LEDGE.reachHi + 1 + 2.5);
+    if (!down || down.normal.y < 0.5 || this.hitsTarget(down.point, ctx.targets)) return false;
+    const rel = down.point.y - this.pos.y;
+    if (rel < LEDGE.reachLo || rel > LEDGE.reachHi) return false;
+    const l = Math.hypot(hit.normal.x, hit.normal.z);
+    if (l < 1e-3) return false;
+    this.hangNormal.x = hit.normal.x / l;
+    this.hangNormal.z = hit.normal.z / l;
+    this.hangLedgeY = down.point.y;
+    this.pos.set(hit.point.x + this.hangNormal.x * (this.radius + 0.05), down.point.y - LEDGE.hangDrop, hit.point.z + this.hangNormal.z * (this.radius + 0.05));
+    this.prevPos.copyFrom(this.pos);
+    this.yaw = Math.atan2(-this.hangNormal.x, -this.hangNormal.z);
+    this.vel.setAll(0);
+    this.grounded = false;
+    this.hanging = true;
+    this.motion = "hang";
+    this.cc.setPosition(this.pos.add(new Vector3(0, HEIGHT / 2, 0)));
+    ctx.emit({ type: "ledgeGrab", actor: PLAYER_ID, pos: this.xyz() });
+    return true;
+  }
+
+  /** Holding the ledge: Jump climbs up, moving away from the wall or guarding drops, otherwise it just hangs. */
+  private stepHang(input: InputFrame, ctx: PlayerStepCtx): void {
+    this.motion = "hang";
+    this.vel.setAll(0);
+    if (input.pressed.jump) {
+      this.hanging = false;
+      this.climbing = LEDGE.climbFrames;
+      this.climbFrom.copyFrom(this.pos);
+      this.climbTo.set(this.pos.x - this.hangNormal.x * (this.radius + 0.5), this.hangLedgeY + 0.05, this.pos.z - this.hangNormal.z * (this.radius + 0.5));
+      ctx.emit({ type: "ledgeClimb", actor: PLAYER_ID, pos: this.xyz() });
+      return;
+    }
+    const cy = input.cameraYaw;
+    const wx = Math.cos(cy) * input.moveX + Math.sin(cy) * input.moveY;
+    const wz = -Math.sin(cy) * input.moveX + Math.cos(cy) * input.moveY;
+    const away = wx * this.hangNormal.x + wz * this.hangNormal.z;
+    if (input.held.guard || away > 0.5) {
+      this.hanging = false;
+      this.grounded = false;
+      this.vel.x = this.hangNormal.x * 1.2;
+      this.vel.z = this.hangNormal.z * 1.2;
+      ctx.emit({ type: "ledgeDrop", actor: PLAYER_ID, pos: this.xyz() });
+    }
+  }
+
+  /** Root-motion climb from the hang position up onto the ledge (no input read: Jump already committed it). */
+  private stepClimb(ctx: PlayerStepCtx): void {
+    this.climbing--;
+    const t = 1 - this.climbing / LEDGE.climbFrames;
+    const k = 1 - (1 - t) * (1 - t);
+    Vector3.LerpToRef(this.climbFrom, this.climbTo, k, this.pos);
+    this.vel.setAll(0);
+    this.motion = "climb";
+    if (this.climbing <= 0) {
+      this.pos.copyFrom(this.climbTo);
+      this.grounded = true;
+      this.motion = "idle";
+      this.airJumps = 0;
+      ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: false });
+    }
+    this.cc.setPosition(this.pos.add(new Vector3(0, HEIGHT / 2, 0)));
+  }
+
   /**
    * An enemy hit landed (not guarded). Interrupts whatever the hero was doing; knockback / launch / slam
    * knock him down, anything else flinches him for the hit's stun (clamped).
@@ -835,7 +1043,7 @@ export class Player {
     this.prevPos.copyFrom(pos);
     this.yaw = yaw;
     this.vel.setAll(0);
-    this.grounded = pos.y <= FLOOR_SNAP;
+    this.grounded = pos.y <= this.floorAt(pos.x, pos.z) + FLOOR_SNAP;
     this.justLanded = false;
     this.cc.setPosition(pos.add(new Vector3(0, HEIGHT / 2, 0)));
     this.clearHurt();
@@ -845,6 +1053,9 @@ export class Player {
     this.endDodge();
     this.airHangUsed = this.airJumpRising = this.gliding = this.rushing = this.rushAir = false;
     this.guard.air = false;
+    this.hanging = false;
+    this.climbing = 0;
+    this.wallKickCd = this.wallKickPose = 0;
   }
 
   /** Raises / holds / drops the guard; returns whether it is up this step. Ground only, never mid-move before its interrupt frame. */
@@ -989,21 +1200,30 @@ export class Player {
 
     // Floor contact is ours, not the controller's: its casts stop a fall up to one step (and its
     // support check up to 0.15 m) above the floor, which left the hero hovering after landings.
-    // The arena floor is flat at y = 0, so a fall that would reach it this step lands exactly on it.
-    // A slow descent (air-guard drift, glide) can be held that ~0.15 m up forever, so anything descending
-    // within CC_REST of the floor lands too.
-    const onFloor = this.vel.y <= 0 && y <= Math.max(FLOOR_SNAP, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
-    if (onFloor && y !== 0) {
-      y = 0;
-      FEET.set(p.x, HEIGHT / 2, p.z);
+    // The arena floor is flat at y = 0; the field's rolling terrain uses `floorAt` (the same heightAt
+    // the terrain collider mesh was built from) as the local ground height instead. A fall that would
+    // reach it this step lands exactly on it. A slow descent (air-guard drift, glide) can be held that
+    // ~0.15 m up forever, so anything descending within CC_REST of the floor lands too.
+    // `floorAt` only knows the base terrain, not the field's raised surfaces (a ruin wall's top, a
+    // stair step, a tower ledge): well above it, Havok's own support check (already asked for above,
+    // in `support`) is trusted instead, so standing on any of those still counts as grounded.
+    const floorY = this.floorAt(p.x, p.z);
+    const rel = y - floorY;
+    const nearTerrain = rel < 1.2;
+    const onFloor = nearTerrain && this.vel.y <= 0 && rel <= Math.max(FLOOR_SNAP, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
+    if (onFloor && rel !== 0) {
+      y = floorY;
+      FEET.set(p.x, floorY + HEIGHT / 2, p.z);
       this.cc.setPosition(FEET);
     }
     this.pos.set(p.x, y, p.z);
-    const landed = onFloor && !this.grounded && !jumped;
+    const supported = !nearTerrain && this.vel.y <= 0 && support.supportedState === CharacterSupportedState.SUPPORTED;
+    const grounded = onFloor || supported;
+    const landed = grounded && !this.grounded && !jumped;
     const fall = -this.vel.y;
     if (onFloor) this.vel.y = 0;
     else if (this.vel.y < -1 && prevY - y < -this.vel.y * dt * 0.5) this.slideOff(targets);
-    this.grounded = onFloor;
+    this.grounded = grounded;
 
     const speed = Math.hypot(this.vel.x, this.vel.z);
     this.motion = !this.grounded ? (this.vel.y > 0 ? "jump" : "fall") : speed > 0.5 ? "run" : "idle";

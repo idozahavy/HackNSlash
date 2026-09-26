@@ -45,6 +45,30 @@
       "note": "EXT_disjoint_timer_query, sampled"
     },
     {
+      "id": "frame_cpu_p95_field",
+      "command": "node tools/perf.mjs --scenario field --runs 3 --print cpu.p95",
+      "unit": "ms",
+      "runs": [
+        3.685,
+        3.24
+      ],
+      "median": 3.463,
+      "budget": "<= 16.7",
+      "note": "field scene (round 9): hero on the terrain near the ruins, no enemies. Only 2 of 3 runs came back clean (this machine ran other parallel work the whole session; 4 of 6 attempts were CONTENDED at 19-93% system CPU and dropped) -- re-run on a quiet machine for a tighter number, but both clean runs sit well under budget"
+    },
+    {
+      "id": "frame_gpu_p95_field",
+      "command": "node tools/perf.mjs --scenario field --runs 3 --print gpu.p95",
+      "unit": "ms",
+      "runs": [
+        4.667,
+        4.631
+      ],
+      "median": 4.649,
+      "budget": "<= 16.7",
+      "note": "same run as frame_cpu_p95_field; EXT_disjoint_timer_query, sampled"
+    },
+    {
       "id": "frame_cpu_p95_crowd",
       "command": "node tools/perf.mjs --scenario crowd --runs 3 --print cpu.p95",
       "unit": "ms",

@@ -1,0 +1,276 @@
+{
+  "fd-overview": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      2.4,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          0,
+          12,
+          0.6
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          16
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-overview-neon": {
+    "look": "neon",
+    "scene": "field",
+    "camera": [
+      2.4,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          0,
+          12,
+          0.6
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          16
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-overview-golden": {
+    "look": "golden",
+    "scene": "field",
+    "camera": [
+      2.4,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          0,
+          12,
+          0.6
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          16
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-overview-eclipse": {
+    "look": "eclipse",
+    "scene": "field",
+    "camera": [
+      2.4,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          0,
+          12,
+          0.6
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          16
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-ruins": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      3.14159,
+      0.28
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          5,
+          -20,
+          3.14159
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          10
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-tower": {
+    "look": "eclipse",
+    "scene": "field",
+    "camera": [
+      -1.5708,
+      0.35
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          48,
+          -30,
+          -1.5708
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          17
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 20
+  },
+  "fd-zone-idle": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          -35,
+          6,
+          0
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          10
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 30
+  },
+  "fd-zone-fight": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          26,
+          21,
+          0
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-walljump": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      1.5708,
+      0.25
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          -4,
+          -9.2,
+          3.14159
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          8
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 6,
+        "tap": [
+          "jump"
+        ]
+      }
+    ],
+    "frames": 10
+  },
+  "fd-ledge": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      1.87,
+      0.2
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          -14.3103,
+          6.9969,
+          0.3
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          7
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "tap": [
+          "jump"
+        ]
+      }
+    ],
+    "frames": 20
+  }
+}

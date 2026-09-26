@@ -13,10 +13,13 @@ export function pen({ ink, w, prefix }) {
   const P = (d, fill, shades = [], o = {}) => {
     const sw = o.w ?? w;
     let out = `<path d="${d}" fill="${fill}"/>`;
-    if (shades.length) {
+    const rims = o.rims ?? [];
+    if (shades.length || rims.length) {
       const id = `${prefix}c${++clipId}`;
+      // rims: [d, width, colour] strokes along an edge; clipped, only the inner half shows (a crisp rim light)
       out = `<clipPath id="${id}"><path d="${d}"/></clipPath>` + out +
-        `<g clip-path="url(#${id})">${shades.map(([sd, sf, op]) => `<path d="${sd}" fill="${sf}"${op != null ? ` opacity="${op}"` : ""}/>`).join("")}</g>`;
+        `<g clip-path="url(#${id})">${shades.map(([sd, sf, op]) => `<path d="${sd}" fill="${sf}"${op != null ? ` opacity="${op}"` : ""}/>`).join("")}` +
+        rims.map(([rd, rw, rc]) => `<path d="${rd}" fill="none" stroke="${rc ?? o.rimColor}" stroke-width="${rw}" stroke-linecap="round" stroke-linejoin="round"/>`).join("") + `</g>`;
     }
     if (sw > 0) out += `<path d="${d}" fill="none" stroke="${o.ink ?? ink}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
     return out;
