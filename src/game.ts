@@ -240,6 +240,17 @@ export class Game {
         saveSettings(g.view.settings);
       },
       resume: (gesture) => this.closeMenu(gesture),
+      loadout: {
+        get abilities() {
+          return g.world.player.abilities;
+        },
+        equip: (id) => g.world.equipAbility(id),
+        unequip: (id) => g.world.unequipAbility(id),
+        get spells() {
+          return g.world.player.spellLoadout;
+        },
+        setSpells: (ids) => g.world.setSpellLoadout(ids),
+      },
       sandbox: {
         counts: () => g.world.enemyCounts(),
         spawn: (kind, count) => void g.world.spawn(kind, count),

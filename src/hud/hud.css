@@ -175,6 +175,11 @@
 
 .hud-slot { display: flex; align-items: center; gap: var(--space-hud-2); min-width: var(--size-slot-w); height: var(--size-slot-h); box-sizing: border-box; padding: 0 var(--space-hud-3) 0 var(--space-hud-1); transform: skewX(var(--shape-skew-read)); background: var(--color-plate); border-left: var(--border-hud-bar) solid var(--color-mp); color: var(--color-text); font: var(--type-label); font-size: max(var(--font-size-floor), var(--font-size-number)); letter-spacing: var(--font-tracking-tag); text-transform: uppercase; white-space: nowrap; }
 .hud-deck.items .hud-slot { border-left-color: var(--color-accent); }
+/* spell glyph before the name (src/ui/spellIcons.ts); Gravity in its own dark violet */
+.hud-slot .glyph { display: grid; place-items: center; flex: none; }
+.hud-slot .spell-ico { width: calc(var(--space-hud-3) * 1.1); height: calc(var(--space-hud-3) * 1.1); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.hud-slot .spell-ico.gravity { stroke: var(--color-gravity); }
+.hud-slot .spell-ico.gravity .core { fill: var(--color-ink); }
 .hud-slot .cost { margin-left: auto; display: flex; align-items: center; gap: var(--space-hud-1); font: var(--type-number); font-size: max(var(--font-size-floor), var(--font-size-hud-key)); font-variant-numeric: tabular-nums; color: var(--color-mp); }
 .hud-slot .cost::before { content: ""; width: var(--space-hud-2); height: var(--space-hud-2); background: currentColor; transform: rotate(45deg) scale(.8); }
 .hud-deck.items .hud-slot .cost { color: var(--color-text); }

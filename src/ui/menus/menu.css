@@ -165,3 +165,38 @@
   .focusable.is-focus::after { animation: none; }
   .btn, .toggle .knob, .toggle .trk, .slider .thumb { transition: none; }
 }
+
+/* six tabs fit one row at size.panel-w */
+.menu .tab { padding: 0 var(--space-3); }
+.menu .tabs > .key { margin: 0 var(--space-1) var(--space-2); }
+
+/* ---- Abilities tab (decision round 8): AP budget, ability rows, magic deck slots ---- */
+.menu .budget { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0; padding: var(--space-2) var(--space-4); background: var(--color-surface-raised); border-left: var(--border-strong) solid var(--color-accent); }
+.menu .budget .lbl { font: var(--type-kicker); letter-spacing: var(--type-kicker-tracking); text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; }
+.menu .budget .cells { display: flex; flex: 1 1 auto; gap: var(--space-1); }
+.menu .budget .cells i { flex: 1 1 0; max-width: var(--space-6); height: var(--space-3); transform: skewX(var(--shape-skew-fill)); background: var(--color-track); box-shadow: inset 0 0 0 var(--border-hairline) var(--color-border); }
+.menu .budget .cells i.on { background: var(--color-accent); box-shadow: none; }
+.menu .budget .val { font: var(--type-row); font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.menu .notice { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-4); font: var(--type-body); font-size: var(--font-size-key); color: var(--color-text); background: color-mix(in srgb, var(--color-danger) 14%, transparent); border-left: var(--border-bar) solid var(--color-danger); }
+.menu .notice.info { background: color-mix(in srgb, var(--color-mp) 10%, transparent); border-left-color: var(--color-mp); }
+.row .ap { display: inline-flex; align-items: center; gap: var(--space-1); }
+.row .ap i { width: var(--space-2); height: var(--space-2); transform: rotate(45deg); background: var(--color-accent); }
+.row .ap b { margin-left: var(--space-1); font: var(--type-kicker); letter-spacing: var(--font-tracking-number); color: var(--color-text-muted); white-space: nowrap; }
+.row.refused { border-left-color: var(--color-danger); }
+.row .row-name .key { margin-right: var(--space-2); }
+.row.slot { min-height: calc(var(--size-row) - var(--space-3)); }
+.row .pick { display: inline-flex; align-items: center; gap: var(--space-1); }
+.row .pick .chev { appearance: none; border: 0; background: transparent; width: var(--space-5); height: var(--size-stepper); padding: 0; cursor: pointer; color: var(--color-focus); font: var(--type-row); font-weight: var(--font-weight-bold); }
+.row .pick .chev:hover { color: var(--color-text); }
+.row .pick .spell { display: inline-flex; align-items: center; gap: var(--space-2); min-width: calc(var(--size-control) * 4); height: var(--size-stepper); box-sizing: border-box; padding: 0 var(--space-3); transform: skewX(var(--shape-skew-read)); background: var(--color-track); box-shadow: inset 0 0 0 var(--border-hairline) var(--color-border); }
+.row .pick .spell > * { transform: skewX(calc(var(--shape-skew-read) * -1)); }
+.row .pick .spell b { font: var(--type-button); letter-spacing: var(--font-tracking-heading); text-transform: uppercase; }
+.row .pick .spell .mp { margin-left: auto; font: var(--type-kicker); letter-spacing: var(--font-tracking-number); color: var(--color-mp); font-variant-numeric: tabular-nums; }
+.row .pick .spell.gravity { box-shadow: inset 0 0 0 var(--border-control) var(--color-gravity); }
+.menu .spare { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; padding: 0 var(--space-4); font: var(--type-kicker); letter-spacing: var(--font-tracking-number); text-transform: uppercase; color: var(--color-text-muted); }
+.menu .spare .chip { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text); }
+
+/* spell glyphs (src/ui/spellIcons.ts): currentColor; Gravity draws in its own dark violet */
+.menu .spell-ico { width: var(--space-4); height: var(--space-4); flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.menu .spell-ico.gravity { stroke: var(--color-gravity); }
+.menu .spell-ico.gravity .core { fill: var(--color-ink); }

@@ -76,3 +76,10 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 6. **Spawn rows:** a count of 1-10 per kind (Imp 3, others 1), spawned 7 m in front of the hero, with the live count beside it. No "Quit sandbox" button: there is nothing to quit to yet.
 7. **Frame-data panel** sits in the HUD's top-left column under the readout (1.5x its width, never over the centre): the hero's current or last move, its after-windows (chain and pause) from the weapon's combo timing, and the newest enemy attack's telegraph.
 8. **Readout style block** (coordinator request): the combo's top 3 moves by style points (ties: the later move), with the last move shown beside the last-hit damage.
+
+## 6. Decisions improvised while building the Abilities tab (round 8; please confirm or change)
+
+1. **One tab for both:** abilities (AP budget, equip toggles) and the magic deck share the new **Abilities** tab, so the tab row stays one line (six tabs); `__game.menu("spells")` opens it at the deck.
+2. **The deck always holds four:** each slot's picker cycles through the five spells; picking one already in the deck swaps the two slots (an info line names the swap), so an invalid deck can't be made. Spare spells are listed under the slots.
+3. **Refusals are inline:** an equip over the AP budget shows a danger notice in the tab ("Not enough AP: ... needs 3, 1 left"), nothing modal.
+4. **Spell glyphs** (fire, ice, thunder, cure, gravity) now sit before each spell name in the HUD magic deck and the tab; all draw in the text colour except Gravity, which is dark violet (`color.gravity` rim, ink core), like its dome.

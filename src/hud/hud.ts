@@ -6,6 +6,7 @@
  * is timed with the dt the caller passes (sim time in the game), so paused tool captures stay deterministic.
  */
 import "./hud.css";
+import { spellIcon } from "../ui/spellIcons";
 import { CELL_COUNT, READOUT_MOVE_ROWS, SURGE_CELLS, WEAPON_NAMES, type DeckName, type HudDeck, type HudState } from "./hudState";
 
 type Tag = keyof HTMLElementTagNameMap;
@@ -249,6 +250,9 @@ interface Letter {
 interface SlotEls {
   root: HTMLElement;
   key: HTMLElement;
+  /** Magic slots: the spell glyph (Gravity in its own violet), redrawn when the loadout changes. */
+  icon: HTMLElement | null;
+  iconId: string;
   name: Txt;
   cost: Txt;
   casting: Flag;
@@ -580,10 +584,11 @@ export class Hud {
     for (let i = 0; i < 4; i++) {
       const s = el("div", "hud-slot empty", slotsEl);
       const k = key(String(i + 1), "", s);
+      const icon = name === "magic" ? el("span", "glyph", s) : null;
       const nm = el("span", "name", s);
       const cost = el("span", "cost", s);
       slots.push({
-        root: s, key: k, name: new Txt(text(nm)), cost: new Txt(text(cost)),
+        root: s, key: k, icon, iconId: "", name: new Txt(text(nm)), cost: new Txt(text(cost)),
         casting: new Flag(s, "casting"), unaffordable: new Flag(s, "unaffordable"), empty: new Flag(s, "empty"), denied: new Flag(s, "denied"),
       });
     }
@@ -927,6 +932,10 @@ export class Hud {
       const e = d.slots[i]!;
       d.pips[i]!.set(v.empty || !v.usable);
       e.empty.set(v.empty);
+      if (e.icon && e.iconId !== v.id) {
+        e.iconId = v.id;
+        e.icon.innerHTML = v.empty ? "" : spellIcon(v.id);
+      }
       e.name.str(v.empty ? "Empty" : v.name);
       e.cost.num(v.value);
       const isDenied = denied && this.deniedSlot === i;

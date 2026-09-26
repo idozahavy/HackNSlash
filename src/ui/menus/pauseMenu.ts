@@ -9,12 +9,20 @@ import "./menu.css";
 import type { Settings } from "../../core/settings";
 import type { EnemyKind } from "../../combat/types";
 import type { LookName } from "../../view/looks";
+import { ABILITIES, ABILITY_IDS, type AbilityDef } from "../../combat/abilities";
+import { SPELLS, type MagicId } from "../../combat/decks";
+import { spellIcon } from "../spellIcons";
 import { bindingRows, type ChipView } from "./bindingsView";
+import { cycleSpell, equipMessage, spareSpells, type EquipOutcome } from "./loadout";
 import { SLIDERS, sliderFraction, snapSlider, stepSlider, type SliderSpec } from "./settingsApply";
 
-export const MENU_TABS = ["controls", "video", "audio", "hud", "sandbox"] as const;
+/** The tab row. */
+export const MENU_PAGES = ["controls", "video", "audio", "hud", "abilities", "sandbox"] as const;
+export type MenuPage = (typeof MENU_PAGES)[number];
+/** What open() / __game.menu() accept: every page, plus "spells" (the Abilities page at its magic deck). */
+export const MENU_TABS = [...MENU_PAGES, "spells"] as const;
 export type MenuTab = (typeof MENU_TABS)[number];
-const TAB_LABELS: Record<MenuTab, string> = { controls: "Controls", video: "Video", audio: "Audio", hud: "HUD", sandbox: "Sandbox" };
+const TAB_LABELS: Record<MenuPage, string> = { controls: "Controls", video: "Video", audio: "Audio", hud: "HUD", abilities: "Abilities", sandbox: "Sandbox" };
 
 export function isMenuTab(v: unknown): v is MenuTab {
   return (MENU_TABS as readonly unknown[]).includes(v);
@@ -28,6 +36,14 @@ export interface MenuHost {
   restoreDefaults(): void;
   /** Close the menu. `gesture`: a click or key press, so the mouse can be captured again. */
   resume(gesture: boolean): void;
+  /** Abilities (AP budget) and the magic deck's 4 spells (decision round 8). */
+  loadout: {
+    readonly abilities: { readonly ap: number; readonly apMax: number; readonly equipped: readonly string[] };
+    equip(id: string): EquipOutcome;
+    unequip(id: string): EquipOutcome;
+    readonly spells: readonly MagicId[];
+    setSpells(ids: MagicId[]): void;
+  };
   sandbox: {
     counts(): Record<EnemyKind, number>;
     spawn(kind: EnemyKind, count: number): void;
@@ -95,10 +111,17 @@ function keyChip(label: string, parent: Element, kind: "key" | "pad" | "pad-plai
 
 export class PauseMenu {
   readonly root: HTMLElement;
-  private tab: MenuTab = "controls";
-  private readonly tabs = {} as Record<MenuTab, HTMLButtonElement>;
-  private readonly pages = {} as Record<MenuTab, HTMLElement>;
-  private readonly items = {} as Record<MenuTab, NavItem[]>;
+  private tab: MenuPage = "controls";
+  private readonly tabs = {} as Record<MenuPage, HTMLButtonElement>;
+  private readonly pages = {} as Record<MenuPage, HTMLElement>;
+  private readonly items = {} as Record<MenuPage, NavItem[]>;
+  /** Abilities tab: the AP meter and the inline refusal / swap messages. */
+  private apCells: HTMLElement[] = [];
+  private apText!: HTMLElement;
+  private abilityNote!: HTMLElement;
+  private spellNote!: HTMLElement;
+  private spareLine!: HTMLElement;
+  private firstSlot = 0;
   private readonly foot: NavItem[] = [];
   private readonly title: HTMLElement;
   private readonly body: HTMLElement;
@@ -132,7 +155,7 @@ export class PauseMenu {
     tabs.setAttribute("role", "tablist");
     tabs.setAttribute("aria-label", "Menu sections");
     keyChip("LB", tabs, "bump l");
-    for (const t of MENU_TABS) {
+    for (const t of MENU_PAGES) {
       const b = el("button", "tab focusable", tabs);
       b.type = "button";
       b.setAttribute("role", "tab");
@@ -144,7 +167,7 @@ export class PauseMenu {
     keyChip("RB", tabs, "bump r");
 
     this.body = el("div", "body", panel);
-    for (const t of MENU_TABS) {
+    for (const t of MENU_PAGES) {
       const page = el("div", "page", this.body);
       page.setAttribute("role", "tabpanel");
       page.hidden = true;
@@ -155,6 +178,7 @@ export class PauseMenu {
     this.buildVideo();
     this.buildAudio();
     this.buildHud();
+    this.buildAbilities();
     this.buildSandbox();
 
     const foot = el("footer", "foot", panel);
@@ -193,20 +217,27 @@ export class PauseMenu {
     return !this.root.hidden;
   }
 
-  get currentTab(): MenuTab {
+  get currentTab(): MenuPage {
     return this.tab;
   }
 
-  /** Open on a tab (keeps the last one by default), focus its first row. */
+  /** Open on a tab (keeps the last one by default), focus its first row. "spells" opens Abilities at the magic deck. */
   open(tab: MenuTab = this.tab): void {
     this.root.hidden = false;
     this.openedAt = performance.now();
     this.padPrev = this.padButtons();
     this.keysMode = true;
+    this.abilityNote.hidden = true;
+    this.spellNote.hidden = true;
     this.syncAll();
     // The first focus of an opening menu lands without the lock-in motion (it only marks moves).
     this.root.classList.add("opening");
-    this.showTab(tab, true);
+    if (tab === "spells") {
+      this.showTab("abilities", true);
+      this.focusAt(1 + this.firstSlot);
+    } else {
+      this.showTab(tab, true);
+    }
   }
 
   close(): void {
@@ -253,7 +284,8 @@ export class PauseMenu {
 
   /** Re-read everything shown (after defaults, sandbox actions, or state changed elsewhere). */
   syncAll(): void {
-    for (const t of MENU_TABS) for (const it of this.items[t]) it.sync?.();
+    for (const t of MENU_PAGES) for (const it of this.items[t]) it.sync?.();
+    this.syncAbilities();
     const counts = this.host.sandbox.counts();
     for (const l of this.liveLabels) {
       const n = counts[l.kind];
@@ -268,9 +300,9 @@ export class PauseMenu {
     return [bar, ...this.items[this.tab], ...this.foot];
   }
 
-  showTab(tab: MenuTab, focusFirstRow: boolean): void {
+  showTab(tab: MenuPage, focusFirstRow: boolean): void {
     this.tab = tab;
-    for (const t of MENU_TABS) {
+    for (const t of MENU_PAGES) {
       const on = t === tab;
       this.pages[t].hidden = !on;
       this.tabs[t].setAttribute("aria-selected", String(on));
@@ -283,8 +315,8 @@ export class PauseMenu {
   /** Left / right on the tab row keeps the focus there; Q / E and LB / RB jump into the new tab's first row. */
   private cycleTab(dir: number, intoRows = true): void {
     this.root.classList.remove("opening");
-    const i = MENU_TABS.indexOf(this.tab);
-    const next = MENU_TABS[(i + dir + MENU_TABS.length) % MENU_TABS.length]!;
+    const i = MENU_PAGES.indexOf(this.tab);
+    const next = MENU_PAGES[(i + dir + MENU_PAGES.length) % MENU_PAGES.length]!;
     this.showTab(next, intoRows);
   }
 
@@ -370,7 +402,7 @@ export class PauseMenu {
   }
 
   /* ---------------- row builders ---------------- */
-  private row(tab: MenuTab, name: string, desc: string, cls = ""): { row: HTMLElement; ctl: HTMLElement } {
+  private row(tab: MenuPage, name: string, desc: string, cls = ""): { row: HTMLElement; ctl: HTMLElement } {
     const row = el("div", `row focusable${cls ? ` ${cls}` : ""}`, this.pages[tab]);
     row.tabIndex = 0;
     el("span", "row-name", row, name);
@@ -379,7 +411,7 @@ export class PauseMenu {
     return { row, ctl };
   }
 
-  private add(tab: MenuTab, it: NavItem): NavItem {
+  private add(tab: MenuPage, it: NavItem): NavItem {
     this.items[tab].push(it);
     it.el.addEventListener("pointerdown", () => {
       const i = this.nav().indexOf(it);
@@ -388,7 +420,7 @@ export class PauseMenu {
     return it;
   }
 
-  private sliderRow(tab: MenuTab, spec: SliderSpec): void {
+  private sliderRow(tab: MenuPage, spec: SliderSpec): void {
     const { row, ctl } = this.row(tab, spec.label, spec.help);
     const s = el("div", "slider", ctl);
     s.setAttribute("role", "slider");
@@ -436,7 +468,7 @@ export class PauseMenu {
     });
   }
 
-  private toggleRow(tab: MenuTab, name: string, desc: string, get: () => boolean, set: (on: boolean) => void): void {
+  private toggleRow(tab: MenuPage, name: string, desc: string, get: () => boolean, set: (on: boolean) => void): void {
     const { row, ctl } = this.row(tab, name, desc);
     const b = el("button", "toggle", ctl);
     b.type = "button";
@@ -458,7 +490,7 @@ export class PauseMenu {
     this.add(tab, { el: row, sync, activate: flip, adjust: (d) => { if (get() !== d > 0) flip(); } });
   }
 
-  private segRow<T extends string | number>(tab: MenuTab, name: string, desc: string, opts: { value: T; label: string; icon?: string }[], get: () => T, set: (v: T) => void, cls = ""): void {
+  private segRow<T extends string | number>(tab: MenuPage, name: string, desc: string, opts: { value: T; label: string; icon?: string }[], get: () => T, set: (v: T) => void, cls = ""): void {
     const { row, ctl } = this.row(tab, name, desc, cls);
     const g = el("div", "seg", ctl);
     g.setAttribute("role", "radiogroup");
@@ -499,7 +531,7 @@ export class PauseMenu {
     });
   }
 
-  private actionRow(tab: MenuTab, name: string, desc: string, label: string, variant: "secondary" | "danger", run: () => void): void {
+  private actionRow(tab: MenuPage, name: string, desc: string, label: string, variant: "secondary" | "danger", run: () => void): void {
     const { row, ctl } = this.row(tab, name, desc);
     const b = el("button", `btn sm ${variant}`, ctl);
     b.type = "button";
@@ -571,6 +603,117 @@ export class PauseMenu {
     this.segRow("hud", "Health layout", "Stack: bars in the bottom-right corner. Cells: twelve cells in the top-left.", [
       { value: "stack", label: "Stack", icon: STACK_ICON }, { value: "cells", label: "Cells", icon: CELLS_ICON },
     ], () => this.host.settings.healthLayout, (v) => this.host.applySettings({ healthLayout: v }));
+  }
+
+  /* ---------------- abilities + magic deck (decision round 8) ---------------- */
+  private buildAbilities(): void {
+    const page = this.pages.abilities;
+    const head = el("div", "budget", page);
+    el("span", "lbl", head, "Ability points");
+    const cells = el("span", "cells", head);
+    this.apText = el("span", "val", head);
+    const max = Math.max(1, Math.round(this.host.loadout.abilities.apMax));
+    this.apCells = Array.from({ length: max }, () => el("i", "", cells));
+    this.abilityNote = el("p", "notice", page);
+    this.abilityNote.setAttribute("role", "status");
+    for (const id of ABILITY_IDS) this.abilityRow(ABILITIES[id]);
+
+    el("div", "sub", page, "Magic deck · hold Shift, then 1 to 4");
+    this.firstSlot = this.items.abilities.length;
+    for (let slot = 0; slot < 4; slot++) this.spellSlotRow(slot);
+    this.spareLine = el("p", "spare", page);
+    this.spellNote = el("p", "notice info", page);
+    this.spellNote.setAttribute("role", "status");
+  }
+
+  private syncAbilities(): void {
+    const a = this.host.loadout.abilities;
+    this.apCells.forEach((c, i) => c.classList.toggle("on", i < a.ap));
+    this.apText.textContent = `AP ${a.ap} / ${a.apMax}`;
+    const spare = spareSpells(this.host.loadout.spells);
+    this.spareLine.replaceChildren();
+    if (spare.length) {
+      el("span", "", this.spareLine, "Not in the deck:");
+      for (const id of spare) {
+        const s = el("span", "chip", this.spareLine);
+        s.insertAdjacentHTML("beforeend", spellIcon(id));
+        s.append(SPELLS[id].name);
+      }
+    }
+  }
+
+  private note(el2: HTMLElement, text: string): void {
+    el2.textContent = text;
+    el2.hidden = text === "";
+  }
+
+  private abilityRow(def: AbilityDef): void {
+    const { row, ctl } = this.row("abilities", def.name, def.description, "ability");
+    const cost = el("span", "ap", ctl);
+    for (let i = 0; i < def.ap; i++) el("i", "", cost);
+    el("b", "", cost, `${def.ap} AP`);
+    const b = el("button", "toggle", ctl);
+    b.type = "button";
+    b.tabIndex = -1;
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-label", `Equip ${def.name}`);
+    el("span", "knob", el("span", "trk", b));
+    const st = el("span", "st", b);
+    const lo = this.host.loadout;
+    const on = (): boolean => lo.abilities.equipped.includes(def.id);
+    const sync = (): void => {
+      b.setAttribute("aria-checked", String(on()));
+      st.textContent = on() ? "On" : "Off";
+    };
+    const set = (want: boolean): void => {
+      if (want === on()) return;
+      const r = want ? lo.equip(def.id) : lo.unequip(def.id);
+      this.note(this.abilityNote, equipMessage(def.id, r, lo.abilities));
+      row.classList.toggle("refused", !r.ok);
+      sync();
+      this.syncAbilities();
+    };
+    b.addEventListener("click", () => set(!on()));
+    this.add("abilities", { el: row, sync, activate: () => set(!on()), adjust: (d) => set(d > 0) });
+  }
+
+  private spellSlotRow(slot: number): void {
+    const row = el("div", "row focusable slot", this.pages.abilities);
+    row.tabIndex = 0;
+    const name = el("span", "row-name", row);
+    keyChip(String(slot + 1), name);
+    name.append(`Slot ${slot + 1}`);
+    const ctl = el("div", "ctl", row);
+    const pick = el("div", "pick", ctl);
+    const prev = el("button", "chev", pick, "‹");
+    const val = el("span", "spell", pick);
+    const next = el("button", "chev", pick, "›");
+    for (const b of [prev, next]) {
+      b.type = "button";
+      b.tabIndex = -1;
+    }
+    prev.setAttribute("aria-label", `Previous spell for slot ${slot + 1}`);
+    next.setAttribute("aria-label", `Next spell for slot ${slot + 1}`);
+    const lo = this.host.loadout;
+    const sync = (): void => {
+      const id = lo.spells[slot];
+      val.replaceChildren();
+      if (!id) return;
+      val.insertAdjacentHTML("beforeend", spellIcon(id));
+      el("b", "", val, SPELLS[id].name);
+      el("span", "mp", val, `${SPELLS[id].cost} MP`);
+      val.classList.toggle("gravity", id === "gravity");
+    };
+    const step = (d: number): void => {
+      const c = cycleSpell(lo.spells, slot, d);
+      lo.setSpells(c.loadout);
+      this.note(this.spellNote, c.message);
+      for (const it of this.items.abilities) it.sync?.();
+      this.syncAbilities();
+    };
+    prev.addEventListener("click", () => step(-1));
+    next.addEventListener("click", () => step(1));
+    this.add("abilities", { el: row, sync, adjust: (d) => step(d), activate: () => step(1) });
   }
 
   private buildSandbox(): void {

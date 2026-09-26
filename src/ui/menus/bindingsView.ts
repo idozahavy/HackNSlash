@@ -3,7 +3,7 @@
  * drift from what the game reads. Pure data: labels for keyboard / mouse chips and gamepad chips.
  */
 import type { Action } from "../../input/actions";
-import { DEFAULT_BINDINGS, MOVE_KEYS, PAD, PAD_BINDINGS, PAD_DECK_SLOTS, type Binding } from "../../input/bindings";
+import { DEFAULT_BINDINGS, MOVE_KEYS, PAD, PAD_BINDINGS, PAD_DECK_SLOTS, WHEEL_BINDINGS, type Binding } from "../../input/bindings";
 
 /** One chip: its label and shape (key = cut chip, pad = face-button octagon, bump = shoulder / trigger). */
 export interface ChipView {
@@ -26,14 +26,15 @@ export interface BindingRow {
 }
 
 const ACTION_LABELS: Record<Action, string> = {
-  attack: "Attack", lock: "Lock on / off", shoot: "Shoot (pistols)", jump: "Jump", guard: "Guard",
+  attack: "Attack", lock: "Lock on / off", lockNext: "Next target (while locked)", lockPrev: "Previous target (while locked)",
+  rush: "Tap: dodge / Hold: Quick Run", shoot: "Shoot (pistols)", jump: "Jump", guard: "Guard",
   swapPrev: "Previous weapon", swapNext: "Next weapon", surge: "Trigger Surge", reaction: "Reaction command",
   magicDeck: "Magic deck (hold)", itemDeck: "Items deck (hold)",
   slot1: "Deck slot 1", slot2: "Deck slot 2", slot3: "Deck slot 3", slot4: "Deck slot 4", pause: "Pause",
 };
 
 /** Display order: movement first, then the order a new player needs them. */
-const ORDER: readonly Action[] = ["attack", "jump", "lock", "guard", "shoot", "swapPrev", "swapNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
+const ORDER: readonly Action[] = ["attack", "jump", "lock", "lockNext", "lockPrev", "rush", "guard", "shoot", "swapPrev", "swapNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
 
 const MOUSE: Record<number, string> = { 0: "LMB", 1: "MMB", 2: "RMB", 3: "Mouse 4", 4: "Mouse 5" };
 
@@ -46,6 +47,10 @@ export function keyLabel(code: string): string {
   };
   return named[code] ?? code;
 }
+
+/** Wheel notches and stick flicks are not bindings of their own kind; they read as chips like keys. */
+const WHEEL_LABEL: Record<1 | -1, string> = { 1: "Wheel ↓", [-1]: "Wheel ↑" };
+const FLICK_LABEL: Partial<Record<Action, string>> = { lockNext: "R-stick flick →", lockPrev: "R-stick flick ←" };
 
 function bindingChip(b: Binding): ChipView {
   return { label: b.kind === "key" ? keyLabel(b.code) : (MOUSE[b.button] ?? `Mouse ${b.button + 1}`), shape: "key" };
@@ -64,6 +69,7 @@ export function padChip(button: number): ChipView {
   if (name === "RB" || name === "RT") return { label: name, shape: "bump", side: "r" };
   if (name === "START") return { label: "Start", shape: "key" };
   if (name === "BACK") return { label: "Select", shape: "key" };
+  if (name === "L3" || name === "R3") return { label: name === "L3" ? "L-stick click" : "R-stick click", shape: "key" };
   return { label: DPAD[name] ?? name, shape: "key" };
 }
 
@@ -80,8 +86,8 @@ export function bindingRows(): BindingRow[] {
     rows.push({
       id: a,
       label: ACTION_LABELS[a],
-      keys: DEFAULT_BINDINGS[a].map(bindingChip),
-      pad: slot !== undefined ? [padChip(slot)] : (PAD_BINDINGS[a] ?? []).map(padChip),
+      keys: [...DEFAULT_BINDINGS[a].map(bindingChip), ...(WHEEL_BINDINGS[a] ? [{ label: WHEEL_LABEL[WHEEL_BINDINGS[a]], shape: "key" as const }] : [])],
+      pad: slot !== undefined ? [padChip(slot)] : [...(PAD_BINDINGS[a] ?? []).map(padChip), ...(FLICK_LABEL[a] ? [{ label: FLICK_LABEL[a], shape: "key" as const }] : [])],
       ...(slot !== undefined ? { keyHold, padHold: deckHold } : {}),
     });
   }

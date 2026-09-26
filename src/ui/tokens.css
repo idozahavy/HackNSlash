@@ -19,6 +19,7 @@
   --color-orange-500: #ff8a3d;
   --color-orange-700: #ff5a1f;
   --color-gold-300: #ffd36b;
+  --color-grape-400: #9b6bff;
   --color-sun-400: #ffc454;
   --color-magenta-200: #ffb8dc;
   --color-magenta-500: #ff3d9a;
@@ -84,6 +85,7 @@
   --color-surge: var(--color-area-plaza-surge);
   --color-mp: var(--color-cyan-500);
   --color-mp-lo: var(--color-blue-500);
+  --color-gravity: var(--color-grape-400);
   --color-hp: var(--color-sun-400);
   --color-hp-hi: var(--color-amber-100);
   --color-hp-lo: var(--color-orange-500);

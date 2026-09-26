@@ -189,11 +189,11 @@
     "deck-slot": {
       "id": "M8", "name": "Deck slot (HUD)", "layer": "hud", "selectors": [".hud-slot", ".hud-deck"],
       "reference": "design/references/refine.html M8, A2",
-      "anatomy": "size.slot-w × size.slot-h at shape.skew.read on color.plate, border.hud-bar edge in MP cyan (accent for Items), key chip, name (type.label), cost with a cyan diamond (type.number).",
+      "anatomy": "size.slot-w × size.slot-h at shape.skew.read on color.plate, border.hud-bar edge in MP cyan (accent for Items), key chip, name (type.label), cost with a cyan diamond (type.number). Magic slots carry the spell glyph before the name (src/ui/spellIcons.ts); Gravity's is dark violet (color.gravity rim, ink core).",
       "tokens": { "width": "{size.slot-w}", "height": "{size.slot-h}", "type": "{type.label}", "cost": "{type.number}" },
       "variants": {
         "spell": { "states": {
-          "default": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "cost", "color": "{color.mp}", "against": "{color.plate}" }, { "part": "edge", "color": "{color.mp}", "against": "{color.plate}" }] },
+          "default": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "cost", "color": "{color.mp}", "against": "{color.plate}" }, { "part": "edge", "color": "{color.mp}", "against": "{color.plate}" }, { "part": "gravity glyph", "color": "{color.gravity}", "against": "{color.plate}" }] },
           "pressed": { "text": "{color.on-accent}", "background": "{color.mp}", "note": "casting" },
           "disabled": { "text": "{color.text-unavailable}", "background": "{color.track}", "ui": [{ "part": "cost", "color": "{color.danger}", "against": "{color.plate}" }], "note": "not enough MP: still readable, it tells you why" },
           "error": { "text": "{color.text}", "background": "{color.plate}", "ui": [{ "part": "cost pill", "color": "{color.danger}", "against": "{color.plate}" }, { "part": "outline", "color": "{color.danger}", "against": "{color.plate}" }], "note": "pressed without MP" },
@@ -360,7 +360,7 @@
       ],
       "reference": "design/references/chosen.html M5 (pause / settings + spawn menu)",
       "implementation": "src/ui/menus/pauseMenu.ts, src/ui/menus/menu.css",
-      "anatomy": "An 80% ink scrim (color.scrim, no blur) at z.menu with one size.panel-w panel: kicker + title (the tab), Esc / B hint, LB / RB tab row, a scrolling body of rows, and a footer with Resume (primary), Restore defaults (secondary) and the A / Y / LB RB legend. Rows take the focus (brackets + accent tick); up / down move, left / right change the value, Enter / A activates. Controls holds a read-only binding list (action, keyboard chips, gamepad chips with dot maps); Sandbox holds spawn rows with a count stepper, live counts and a Spawn button.",
+      "anatomy": "An 80% ink scrim (color.scrim, no blur) at z.menu with one size.panel-w panel: kicker + title (the tab), Esc / B hint, LB / RB tab row, a scrolling body of rows, and a footer with Resume (primary), Restore defaults (secondary) and the A / Y / LB RB legend. Rows take the focus (brackets + accent tick); up / down move, left / right change the value, Enter / A activates. Controls holds a read-only binding list (action, keyboard chips, gamepad chips with dot maps); Sandbox holds spawn rows with a count stepper, live counts and a Spawn button. Abilities (round 8): an AP budget meter (skewed accent cells, 'AP 3 / 10'), ability rows with AP cost diamonds and an equip toggle, an inline danger notice when an equip would go over budget; then the magic deck: four slot rows (key chip 1-4) whose picker cycles through the five spells (a spell already in the deck swaps places, so the deck always holds four), the spare spells below, and an info notice naming each swap. Spell glyphs draw in currentColor, Gravity in color.gravity.",
       "tokens": {
         "width": "{size.panel-w}",
         "scrim": "{color.scrim}",
@@ -391,6 +391,52 @@
                   "part": "focus tick + brackets",
                   "color": "{color.focus}",
                   "against": "{color.surface-raised}"
+                }
+              ]
+            }
+          }
+        },
+        "notice": {
+          "states": {
+            "error": {
+              "text": "{color.text}",
+              "background": "{color.surface}",
+              "ui": [
+                {
+                  "part": "danger edge",
+                  "color": "{color.danger}",
+                  "against": "{color.surface}"
+                }
+              ]
+            },
+            "default": {
+              "text": "{color.text}",
+              "background": "{color.surface}",
+              "ui": [
+                {
+                  "part": "info edge",
+                  "color": "{color.mp}",
+                  "against": "{color.surface}"
+                }
+              ]
+            }
+          }
+        },
+        "ap-meter": {
+          "states": {
+            "default": {
+              "text": "{color.text}",
+              "background": "{color.surface-raised}",
+              "ui": [
+                {
+                  "part": "spent cell",
+                  "color": "{color.accent}",
+                  "against": "{color.surface-raised}"
+                },
+                {
+                  "part": "gravity glyph",
+                  "color": "{color.gravity}",
+                  "against": "{color.track}"
                 }
               ]
             }
