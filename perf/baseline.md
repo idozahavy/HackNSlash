@@ -37,6 +37,9 @@ for `empty` / `crowd` / `fx`, sim step p95 at 30 enemies, startup warm and cold)
 `crowd60` (not budgeted) at CPU p95 14.9 ms, p99 17.9 ms.
 Re-checked after PERF-001 (933103c): none violated; empty / crowd / fx CPU p95 3.61 / 6.79 / 7.80 ms, GPU p95
 5.14 / 6.47 / 7.28 ms, startup warm 0.80 s, cold 1.18 s.
+Re-checked after PERF-008 + PERF-007 (43258c6): none violated; empty / crowd / fx CPU p95 3.63 / 7.04 / 7.52 ms,
+GPU p95 4.93 / 6.68 / 7.15 ms, startup warm 0.71 s, cold 1.10 s. crowd60 (not budgeted): CPU p95 13.1 ms,
+p99 15.7 ms (was 16.2 / 20.8).
 
 ## Intentional tradeoffs (never reported as findings)
 
@@ -50,6 +53,14 @@ Re-checked after PERF-001 (933103c): none violated; empty / crowd / fx CPU p95 3
   (46 -> 61 MB), and ~+0.1-0.2 ms CPU per frame because Babylon's per-frame mesh loops (active-mesh
   evaluation, shadow caster list) still walk the ~250 disabled pooled meshes (empty CPU p50 2.67 -> 2.86 ms,
   crowd 5.19 -> 5.31 ms). To undo: remove `this.rigs.prewarmAll()` in `View.setLook` or lower `RIG_PREWARM`.
+- **PERF-007 instanced enemy parts (43258c6): large crowds faster, small crowds slightly slower.** Enemy skin
+  parts are instances of one mesh set per kind with one shared material (src/view/rig/enemy/kit.ts; hit flash
+  and tint per instance through InstanceFlashPlugin). Same session, quiet machine: crowd30 CPU p95 10.15 ->
+  9.46 ms, GPU p95 8.53 -> 6.88; crowd60 CPU p95 16.17 -> 13.10, p99 20.8 -> 15.7, GPU p95 10.95 -> 8.38. Paid for
+  at 14 enemies and in fx: crowd CPU p95 6.75 -> ~6.9-7.0 (+2..4 %), GPU p95 6.02 -> 6.57-6.68 (+9..11 %); fx
+  CPU p95 6.95 -> 7.52 (+8 %), GPU p95 6.81 -> 7.15 (+5 %) (Babylon refills the instance buffers for every render
+  pass: shadow, main, 2 outline passes), and the first fresh wave links one shader variant (spawn wave 39 -> 48
+  ms). Startup got faster (warm 0.80 -> 0.71 s, heap at ready 61 -> 54 MB). To undo: revert 43258c6.
 
 ## How to measure
 
@@ -70,36 +81,38 @@ node bench/baseline-table.mjs                       # regenerate the table below
 ## Current numbers
 
 <!-- numbers:start -->
-Generated from perf/baseline.json (2026-09-26T10:30:00) by `node bench/baseline-table.mjs`.
+Generated from perf/baseline.json (2026-09-26T12:30:00) by `node bench/baseline-table.mjs`.
 
 | Metric | Median | Unit | Runs | Budget | Notes |
 |---|---|---|---|---|---|
 | `runtime_floor_node` | 40.4 | ms | 42.8, 39.7, 40.4, 40.3, 41.6 | - | floor for the Node-side benches; the browser floor is the empty scenario |
-| `frame_cpu_p95_empty` | 3.61 | ms | 3.53, 3.655, 3.61 | <= 16.7 | CPU time of the whole rAF tick (sim + view + HUD + scene.render). PERF-001 trade: +0.2 ms p95 (pooled rigs are walked by Babylon's per-frame mesh loops) |
-| `frame_gpu_p95_empty` | 5.135 | ms | 5.14, 4.8, 5.135 | <= 16.7 | EXT_disjoint_timer_query, sampled |
-| `frame_cpu_p95_crowd` | 6.785 | ms | 6.785, 6.87, 6.69 | <= 16.7 | 14 enemies, AI on, blade-string loop. PERF-001 trade: +0.3 ms p95 vs 6.44 without the prewarm |
-| `frame_gpu_p95_crowd` | 6.471 | ms | 6.788, 6.471, 6.028 | <= 16.7 |  |
-| `frame_cpu_p95_fx` | 7.795 | ms | 7.795, 8.025, 7.19 | <= 16.7 | crowd + Trigger Surge + Fire/Blizzard/Thunder + blade strings (Round 8 tree) |
-| `frame_gpu_p95_fx` | 7.278 | ms | 7.278, 7.286, 6.96 | <= 16.7 |  |
-| `frame_cpu_p95_crowd30` | 9.54 | ms | 9.47, 9.54, 9.785 | - | scaling probe (30 enemies), not budgeted |
-| `frame_gpu_p95_crowd30` | 7.666 | ms | 7.543, 7.666, 8.071 | - | scaling probe |
-| `frame_cpu_p95_crowd60` | 14.945 | ms | 14.945 | - | the MAX_ENEMIES cap (60), not budgeted; one near-quiet run (system CPU 15.4 %); p50 11.7, p99 17.9 |
-| `frame_gpu_p95_crowd60` | 10.748 | ms | 10.748 | - | scaling probe |
-| `spawn_wave_cold` | 39.3 | ms | 39.3, 39, 52.4 | - | main-thread block of spawning 8 imps + 2 brutes + 2 gunners + 2 wisps on a fresh page; PERF-001 (933103c): 159.9 -> 39.3 ms, 0 shader links mid-fight |
-| `spawn_wave_pooled` | 24.9 | ms | 21.2, 24.9, 29.4 | - | same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw) |
+| `frame_cpu_p95_empty` | 3.63 | ms | 3.84, 3.63, 3.595 | <= 16.7 | CPU time of the whole rAF tick (sim + view + HUD + scene.render). PERF-001 trade: +0.2 ms p95 (pooled rigs are walked by Babylon's per-frame mesh loops) |
+| `frame_gpu_p95_empty` | 4.928 | ms | 4.928, 5.019, 4.907 | <= 16.7 | EXT_disjoint_timer_query, sampled |
+| `frame_cpu_p95_crowd` | 7.04 | ms | 7.06, 6.87, 7.04 | <= 16.7 | 14 enemies, AI on, blade-string loop. PERF-007 trade: +2..4 % vs the same tree without instancing (6.75) |
+| `frame_gpu_p95_crowd` | 6.675 | ms | 6.611, 6.901, 6.675 | <= 16.7 | PERF-007 trade: +9..11 % vs 6.02 without instancing (instance buffers are refilled per pass) |
+| `frame_cpu_p95_fx` | 7.515 | ms | 7.515, 7.61, 7.42 | <= 16.7 | crowd + Trigger Surge + spells. PERF-007 trade: +8 % vs 6.95 without instancing |
+| `frame_gpu_p95_fx` | 7.148 | ms | 7.238, 7.129, 7.148 | <= 16.7 | PERF-007 trade: +5 % vs 6.81 without instancing |
+| `frame_cpu_p95_crowd30` | 8.875 | ms | 8.57, 8.875, 8.885 | - | scaling probe (30 enemies); PERF-007: 10.15 -> 9.46 (same session) |
+| `frame_gpu_p95_crowd30` | 6.982 | ms | 7.118, 6.813, 6.982 | - | scaling probe; PERF-007: 8.53 -> 6.88 (same session) |
+| `frame_cpu_p95_crowd60` | 13.095 | ms | 12.845, 13.185, 13.095 | - | the MAX_ENEMIES cap; PERF-007: 16.17 -> 13.10, p99 20.8 -> 15.7 |
+| `frame_gpu_p95_crowd60` | 8.382 | ms | 8.637, 7.992, 8.382 | - | PERF-007: 10.95 -> 8.38 |
+| `draws_p50_crowd60` | 675 | draw calls | 675, 675, 675 | - | PERF-007: 2006 -> 675 |
+| `spawn_wave_cold` | 47.8 | ms | 46.4, 57, 47.8 | - | fresh page (prewarmed pools); PERF-001: 159.9 -> 39.3, PERF-007 trade: 39.3 -> 47.8 (one instanced shader variant links on the first wave) |
+| `spawn_wave_pooled` | 27.8 | ms | 22.8, 27.8, 28.9 | - | same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw) |
 | `draws_p50_empty` | 339 | draw calls | 339, 339, 339 | - |  |
-| `draws_p50_crowd` | 692 | draw calls | 692, 692, 692 | - |  |
-| `draws_p50_crowd30` | 1147 | draw calls | 1162, 1147, 1147 | - |  |
-| `heap_max_crowd30` | 103.814 | MB | 104.027, 103.764, 103.814 | - | JS heap (performance.memory, precise) |
+| `draws_p50_crowd` | 504 | draw calls | 504, 504, 504 | - | PERF-007: 692 -> 504 |
+| `draws_p50_crowd30` | 566 | draw calls | 569, 566, 566 | - | PERF-007: 1147 -> 566 |
+| `heap_max_crowd30` | 91.167 | MB | 91.283, 91.167, 91.099 | - | JS heap (performance.memory, precise) |
 | `sim_step_p95_0` | 0.157 | ms | 0.157 | - |  |
 | `sim_step_p95_16` | 0.2064 | ms | 0.2064 | - |  |
 | `sim_step_p95_30` | 0.2226 | ms | 0.2226 | <= 2 | 1800 timed steps, each timed alone; Node 24, NullEngine + Havok |
-| `startup_cold` | 1177 | ms | 1224, 1147, 1177 | <= 30000 | fresh browser, local preview server, navigation to __game.ready. PERF-001 trade: +216 ms (prewarmed rigs built and compiled at load) |
-| `startup_warm` | 803 | ms | 803, 754, 803 | <= 10000 | PERF-001 trade: +202 ms |
-| `startup_heap` | 61 | MB | 61, 61, 61 | - | JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs) |
+| `startup_cold` | 1096 | ms | 1117, 1093, 1096 | <= 30000 | fresh browser, local preview server, navigation to __game.ready (PERF-001 +216 ms, PERF-007 -80 ms) |
+| `startup_warm` | 714 | ms | 706, 714, 731 | <= 10000 | PERF-001 trade: +202 ms |
+| `startup_heap` | 54 | MB | 54, 54, 54 | - | JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs) |
 | `build` | 3643 | ms | 3845.3, 3643, 3613.4 | - | tsc --noEmit + vite build (writes dist/) |
 | `test_suite` | 5202.8 | ms | 5202.8 | - | one run (machine under load from parallel captures) |
 | `bundle_js` | 7374 | KB | - | - | reads prof/perf-dist (npm run perf builds it); intentional tradeoff, see baseline.md |
 | `bundle_js_gzip` | 1710086 | bytes | - | - |  |
 | `havok_wasm` | 2094563 | bytes | - | - |  |
+| `trail_update_us` | 73.87 | us | 73.95, 73.87, 73.54 | - | headless HeroRig.updateTrail per call over 1833 trail cases; PERF-008: 169 -> 74; shape hash 68881bf2... must not change |
 <!-- numbers:end -->

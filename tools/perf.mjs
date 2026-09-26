@@ -158,6 +158,9 @@ const ABLATIONS = {
   matcheck: "every material frozen (skips per-submesh isReady / effect checks; timing only, visuals may go stale)",
   autoextend: "sun.autoUpdateExtends = false (shadow frustum no longer refit to every caster each frame)",
   static: "static arena meshes (houses, roofs, windows, lamps, floor, tower...) get freezeWorldMatrix() + doNotSyncBoundingInfo",
+  enemydraw: "every enemy rig mesh isVisible = false (upper bound of what batching / instancing enemy draws can save; world matrices still update)",
+  instance: "PROTOTYPE (timing only, flash / tint colours wrong): every enemy part mesh replaced by an InstancedMesh of the first rig's same part (same parent, outline, shadow)",
+  fullres: "render resolution: off = 0.7 of the CSS pixel resolution (engine.setHardwareScalingLevel(1 / 0.7)), a weak-GPU setting",
 };
 /** Mesh names built by src/view/arena.ts (static for the whole look; the clock hand turns, so it is left out). */
 const STATIC_NAMES = ["house", "roof", "window", "neon", "pole", "bulb", "clock", "clockCap", "clockFace", "floor", "rim", "stars", "sunDisc", "corona", "blackSun"];
@@ -408,8 +411,43 @@ async function applyAblations(page, ablate, on = false) {
       } else if (a === "hud") g.hudDemo(on ? "live" : "hidden");
       else if (a === "culling") scene.skipFrustumClipping = !on;
       else if (a === "matcheck") for (const m of scene.materials) { if (on) m.unfreeze(); else m.freeze(); }
-      else if (a === "autoextend") for (const l of scene.lights) if (l.getClassName() === "DirectionalLight") l.autoUpdateExtends = on;
-      else if (a === "static") {
+      else if (a === "autoextend") {
+        // braces matter: an unbraced for / if here swallowed every later else-if (dangling else)
+        for (const l of scene.lights) if (l.getClassName() === "DirectionalLight") l.autoUpdateExtends = on;
+      } else if (a === "enemydraw") {
+        if (!on) { keep.hidden = scene.meshes.filter((m) => m.isVisible && /^(imp|wisp|brute|gun)[A-Z]/.test(m.name)); for (const m of keep.hidden) m.isVisible = false; }
+        else { for (const m of keep.hidden ?? []) if (!m.isDisposed()) m.isVisible = true; keep.hidden = null; }
+      } else if (a === "instance") {
+        if (!on) {
+          const sg = scene.lights.map((l) => l.getShadowGenerator?.()).find(Boolean);
+          const casters = new Set(sg?.getShadowMap()?.renderList ?? []);
+          const src = new Map();
+          keep.inst = [];
+          for (const m of scene.meshes.slice()) {
+            if (m.getClassName() !== "Mesh" || !/^(imp|wisp|brute|gun)[A-Z]/.test(m.name) || m.name.endsWith("Blob")) continue;
+            const s0 = src.get(m.name);
+            if (!s0) { src.set(m.name, m); continue; }
+            const inst = s0.createInstance(m.name + "I");
+            inst.parent = m.parent;
+            inst.position.copyFrom(m.position);
+            if (m.rotationQuaternion) inst.rotationQuaternion = m.rotationQuaternion.clone(); else inst.rotation.copyFrom(m.rotation);
+            inst.scaling.copyFrom(m.scaling);
+            inst.isPickable = false;
+            if (casters.has(m)) sg.addShadowCaster(inst, false);
+            const was = m.isEnabled(false);
+            inst.setEnabled(was);
+            m.setEnabled(false);
+            keep.inst.push([m, inst, was]);
+          }
+          console.log("INSTANCE converted " + keep.inst.length + " meshes into instances of " + src.size + " sources");
+        } else {
+          for (const [m, inst, was] of keep.inst ?? []) { inst.dispose(); m.setEnabled(was); }
+          keep.inst = null;
+        }
+      } else if (a === "fullres") {
+        const e = scene.getEngine();
+        if (!on) { keep.level = e.getHardwareScalingLevel(); e.setHardwareScalingLevel(1 / 0.7); } else e.setHardwareScalingLevel(keep.level ?? 1);
+      } else if (a === "static") {
         for (const m of scene.meshes) {
           if (!names.includes(m.name)) continue;
           if (on) { m.unfreezeWorldMatrix(); m.doNotSyncBoundingInfo = false; }

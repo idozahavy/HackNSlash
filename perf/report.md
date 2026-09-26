@@ -33,14 +33,14 @@ Runtime floor: `node -e 0` 40 ms (Node-side benches); the browser floor is the `
 | ID | Location | Impact | Effort | Confidence | Risk | Evidence | Status |
 |---|---|---|---|---|---|---|---|
 | PERF-001 | src/view/rig/targetRigs.ts:45 | High: 164-239 ms main-thread freeze per fresh 14-enemy wave | S | High | Safe | M | fixed (933103c): 159.9 -> 39.3 ms |
-| PERF-002 | src/view/stage.ts:138 | Medium: outlines are 33% of draws, -0.4 ms CPU / -0.55 ms GPU at 30 enemies | S | High | Careful (look) | M | reported |
-| PERF-003 | src/view/stage.ts:49 | Medium: glow pass 8% of CPU, -126 draws, -0.7 ms GPU | S | Medium | Careful (look) | M | reported |
-| PERF-004 | src/view/stage.ts:66 | Medium: post ~1/3 of GPU; no render-scale option (DPR 2 re-measured quiet: +12 % GPU, not 1.7x) | S | Medium | Careful (setting) | M | reported |
-| PERF-005 | src/view/rig/enemy/kit.ts:40 | Medium: shadow pass 11% of CPU, -98 draws, -0.57 ms CPU | M | Medium | Careful (look) | M | reported |
-| PERF-007 | src/view/rig/enemy/kit.ts:34 | High on weak CPUs / 60 enemies: +0.15 ms CPU, +26 draws per enemy | L | Medium | Risky | M | reported |
+| PERF-002 | src/view/stage.ts:138 | Medium: outlines are 33% of draws, -0.4 ms CPU / -0.55 ms GPU at 30 enemies | S | High | Careful (look) | M | (a) rejected - draws -4 %, CPU -2 % |
+| PERF-003 | src/view/stage.ts:49 | Medium: glow pass 8% of CPU, -126 draws, -0.7 ms GPU | S | Medium | Careful (look) | M | rejected - upper bound 6 % CPU / 8 % GPU |
+| PERF-004 | src/view/stage.ts:66 | Medium: post ~1/3 of GPU; no render-scale option (DPR 2 re-measured quiet: +12 % GPU, not 1.7x) | S | Medium | Careful (setting) | M | rejected - GPU -5 % at DPR 2 (patch kept) |
+| PERF-005 | src/view/rig/enemy/kit.ts:40 | Medium: shadow pass 11% of CPU, -98 draws, -0.57 ms CPU | M | Medium | Careful (look) | M | rejected - CPU/GPU -7.5 % (patch kept) |
+| PERF-007 | src/view/rig/enemy/kit.ts:34 | High on weak CPUs / 60 enemies: +0.15 ms CPU, +26 draws per enemy | L | Medium | Risky | M | fixed (43258c6): crowd60 CPU p95 16.2 -> 13.1, crowd30 GPU p95 8.5 -> 6.9; +5-9 % at 14 enemies |
 | PERF-006 | src/view/stage.ts:66 | Low: preserveDrawingBuffer + context antialias | S | Low | Safe | M | rejected - no measurable gain (< 3 %) |
-| PERF-008 | src/view/rig/heroRig.ts:532 | Low: blade trail re-samples the move per point (3.5% CPU in fx) | M | Medium | Careful | M | reported |
-| PERF-009 | src/audio/sfx.ts:131 | Low: per-sound node graphs, audio p95 0.3-0.7 ms | M | Low | Careful | M | reported |
+| PERF-008 | src/view/rig/heroRig.ts:532 | Low: blade trail re-samples the move per point (3.5% CPU in fx) | M | Medium | Careful | M | fixed (f13e76e): 169 -> 74 us per call, bit-identical |
+| PERF-009 | src/audio/sfx.ts:131 | Low: per-sound node graphs, audio p95 0.3-0.7 ms | M | Low | Careful | M | rejected - bus build is 17 % of audio phase, 0.1 % of frame |
 
 ## 4. Findings
 
@@ -52,7 +52,7 @@ Each finding's location, problem, evidence, Repro command, impact, effort, confi
 - **PERF-005**: every rig part casts a shadow (227 casters at 30 enemies). Fix: 1-3 caster parts per rig. Repro: `--ab shadows`.
 - **PERF-007**: each enemy is ~8.5 meshes with its own ~3 materials, so nothing instances. Fix (structural): shared geometry + one material per kind, instanced parts. Do 001-005 first and re-measure `crowd60`.
 - **PERF-006**: rejected after measurement. Forcing `preserveDrawingBuffer: false` and `antialias: false` on the WebGL context (the exact change the fix would make for players, injected by init script so the page and tool path stay identical) gave no gain above noise on a quiet machine: crowd CPU p50 5.9 -> 5.4 ms but p95 7.5 -> 7.2 ms and GPU p95 6.83 -> 6.81 ms; fx unchanged (CPU p95 7.9 -> 7.8, GPU p95 7.0 -> 7.2); at DPR 2 GPU p50 5.93 -> 6.04 ms. Under the 10 % bar, so no product change. Repro: `npm run perf -- --scenario crowd,fx --ablate pdb+ctxaa --runs 3` (add `--dpr 2`).
-- **PERF-008, 009**: low impact; see `perf/state.md`.
+- **Fix round 2** (user: "implement more perf fixes that keep the current physics and logic"): PERF-008 fixed (f13e76e; the trail re-posed its arm chain quadratically: 169 -> 74 us per call, bit-identical trail), PERF-007 fixed (43258c6; enemy skin parts instanced per kind with a per-instance flash plugin: crowd60 CPU p95 16.2 -> 13.1 ms, p99 20.8 -> 15.7, crowd30 GPU p95 8.5 -> 6.9, draws -50..-66 %, at the price of +5-9 % at 14 enemies). Rejected with numbers: PERF-002 (a), 003, 004, 005, 009 (details and patches: `perf/state.md`, `perf/rejected/`). Tool fix: the `--ab` dangling else made the static / fullres / enemydraw switches no-ops in the audit; the static-freeze note under section 6 is corrected in `perf/state.md` (-5 % CPU, not approved).
 
 ## 5. Top 5 quick wins
 
@@ -66,4 +66,4 @@ Estimated total for 2-5: ~25-35% of CPU and GPU frame time at 30 enemies; at the
 
 ## 6. Checked, found fine
 
-Sim / combat (p95 0.22 ms at 30 enemies), HUD (p95 <= 0.16 ms), fixed loop, startup (Havok 8-14 ms, ~1 ms shader link waits), memory (no leak over 12 look changes, falling heap in a 60 s soak), GC (0.1-0.2% of CPU), particles and ribbons (~1.3% of CPU), frustum culling (keep), static world matrices and shadow auto-extend (no gain), logging, network, bundle (intentional tradeoff), build 3.6 s and tests 5.2 s. Commit hashes per area are in `perf/state.md`. Not applicable: database, CI.
+Sim / combat (p95 0.22 ms at 30 enemies), HUD (p95 <= 0.16 ms), fixed loop, startup (Havok 8-14 ms, ~1 ms shader link waits), memory (no leak over 12 look changes, falling heap in a 60 s soak), GC (0.1-0.2% of CPU), particles and ribbons (~1.3% of CPU), frustum culling (keep), shadow auto-extend (no gain); static world-matrix freeze measured -5 % CPU in fix round 2 (the audit's no-gain reading came from a broken A/B switch; below the bar), logging, network, bundle (intentional tradeoff), build 3.6 s and tests 5.2 s. Commit hashes per area are in `perf/state.md`. Not applicable: database, CI.

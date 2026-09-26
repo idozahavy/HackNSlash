@@ -1,8 +1,8 @@
 {
-  "date": "2026-09-26T10:30:00",
+  "date": "2026-09-26T12:30:00",
   "regression_threshold_pct": 10,
   "machine": "AMD Ryzen 5 5600X, NVIDIA GeForce RTX 5060 Ti (ANGLE D3D11, Edge 153 headless), Windows 10; 1920x1080 @1x, look plaza, seed 1, production build",
-  "conditions": "frame metrics: median of 3 runs on a quiet machine (system CPU 5-10 %), HEAD 933103c (Round 8 + PERF-001); tools/perf.mjs records the system CPU per run and drops runs above 15 %",
+  "conditions": "frame metrics: median of 3 runs on a quiet machine (system CPU 5-15 %), HEAD 43258c6 (Round 8 + PERF-001/008/007); tools/perf.mjs records the system CPU per run and drops runs above 15 %",
   "metrics": [
     {
       "id": "runtime_floor_node",
@@ -23,11 +23,11 @@
       "command": "node tools/perf.mjs --scenario empty --runs 3 --print cpu.p95",
       "unit": "ms",
       "runs": [
-        3.53,
-        3.655,
-        3.61
+        3.84,
+        3.63,
+        3.595
       ],
-      "median": 3.61,
+      "median": 3.63,
       "budget": "<= 16.7",
       "note": "CPU time of the whole rAF tick (sim + view + HUD + scene.render). PERF-001 trade: +0.2 ms p95 (pooled rigs are walked by Babylon's per-frame mesh loops)"
     },
@@ -36,11 +36,11 @@
       "command": "node tools/perf.mjs --scenario empty --runs 3 --print gpu.p95",
       "unit": "ms",
       "runs": [
-        5.14,
-        4.8,
-        5.135
+        4.928,
+        5.019,
+        4.907
       ],
-      "median": 5.135,
+      "median": 4.928,
       "budget": "<= 16.7",
       "note": "EXT_disjoint_timer_query, sampled"
     },
@@ -49,117 +49,135 @@
       "command": "node tools/perf.mjs --scenario crowd --runs 3 --print cpu.p95",
       "unit": "ms",
       "runs": [
-        6.785,
+        7.06,
         6.87,
-        6.69
+        7.04
       ],
-      "median": 6.785,
+      "median": 7.04,
       "budget": "<= 16.7",
-      "note": "14 enemies, AI on, blade-string loop. PERF-001 trade: +0.3 ms p95 vs 6.44 without the prewarm"
+      "note": "14 enemies, AI on, blade-string loop. PERF-007 trade: +2..4 % vs the same tree without instancing (6.75)"
     },
     {
       "id": "frame_gpu_p95_crowd",
       "command": "node tools/perf.mjs --scenario crowd --runs 3 --print gpu.p95",
       "unit": "ms",
       "runs": [
-        6.788,
-        6.471,
-        6.028
+        6.611,
+        6.901,
+        6.675
       ],
-      "median": 6.471,
-      "budget": "<= 16.7"
+      "median": 6.675,
+      "budget": "<= 16.7",
+      "note": "PERF-007 trade: +9..11 % vs 6.02 without instancing (instance buffers are refilled per pass)"
     },
     {
       "id": "frame_cpu_p95_fx",
       "command": "node tools/perf.mjs --scenario fx --runs 3 --print cpu.p95",
       "unit": "ms",
       "runs": [
-        7.795,
-        8.025,
-        7.19
+        7.515,
+        7.61,
+        7.42
       ],
-      "median": 7.795,
+      "median": 7.515,
       "budget": "<= 16.7",
-      "note": "crowd + Trigger Surge + Fire/Blizzard/Thunder + blade strings (Round 8 tree)"
+      "note": "crowd + Trigger Surge + spells. PERF-007 trade: +8 % vs 6.95 without instancing"
     },
     {
       "id": "frame_gpu_p95_fx",
       "command": "node tools/perf.mjs --scenario fx --runs 3 --print gpu.p95",
       "unit": "ms",
       "runs": [
-        7.278,
-        7.286,
-        6.96
+        7.238,
+        7.129,
+        7.148
       ],
-      "median": 7.278,
-      "budget": "<= 16.7"
+      "median": 7.148,
+      "budget": "<= 16.7",
+      "note": "PERF-007 trade: +5 % vs 6.81 without instancing"
     },
     {
       "id": "frame_cpu_p95_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --runs 3 --print cpu.p95",
       "unit": "ms",
       "runs": [
-        9.47,
-        9.54,
-        9.785
+        8.57,
+        8.875,
+        8.885
       ],
-      "median": 9.54,
-      "note": "scaling probe (30 enemies), not budgeted"
+      "median": 8.875,
+      "note": "scaling probe (30 enemies); PERF-007: 10.15 -> 9.46 (same session)"
     },
     {
       "id": "frame_gpu_p95_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --runs 3 --print gpu.p95",
       "unit": "ms",
       "runs": [
-        7.543,
-        7.666,
-        8.071
+        7.118,
+        6.813,
+        6.982
       ],
-      "median": 7.666,
-      "note": "scaling probe"
+      "median": 6.982,
+      "note": "scaling probe; PERF-007: 8.53 -> 6.88 (same session)"
     },
     {
       "id": "frame_cpu_p95_crowd60",
       "command": "node tools/perf.mjs --scenario crowd60 --runs 3 --print cpu.p95",
       "unit": "ms",
       "runs": [
-        14.945
+        12.845,
+        13.185,
+        13.095
       ],
-      "median": 14.945,
-      "note": "the MAX_ENEMIES cap (60), not budgeted; one near-quiet run (system CPU 15.4 %); p50 11.7, p99 17.9"
+      "median": 13.095,
+      "note": "the MAX_ENEMIES cap; PERF-007: 16.17 -> 13.10, p99 20.8 -> 15.7"
     },
     {
       "id": "frame_gpu_p95_crowd60",
       "command": "node tools/perf.mjs --scenario crowd60 --runs 3 --print gpu.p95",
       "unit": "ms",
       "runs": [
-        10.748
+        8.637,
+        7.992,
+        8.382
       ],
-      "median": 10.748,
-      "note": "scaling probe"
+      "median": 8.382,
+      "note": "PERF-007: 10.95 -> 8.38"
+    },
+    {
+      "id": "draws_p50_crowd60",
+      "command": "node tools/perf.mjs --scenario crowd60 --print draws.p50",
+      "unit": "draw calls",
+      "runs": [
+        675,
+        675,
+        675
+      ],
+      "median": 675,
+      "note": "PERF-007: 2006 -> 675"
     },
     {
       "id": "spawn_wave_cold",
       "command": "node tools/perf.mjs --scenario spawn --runs 3 --print spawn.coldWaveMs",
       "unit": "ms",
       "runs": [
-        39.3,
-        39,
-        52.4
+        46.4,
+        57,
+        47.8
       ],
-      "median": 39.3,
-      "note": "main-thread block of spawning 8 imps + 2 brutes + 2 gunners + 2 wisps on a fresh page; PERF-001 (933103c): 159.9 -> 39.3 ms, 0 shader links mid-fight"
+      "median": 47.8,
+      "note": "fresh page (prewarmed pools); PERF-001: 159.9 -> 39.3, PERF-007 trade: 39.3 -> 47.8 (one instanced shader variant links on the first wave)"
     },
     {
       "id": "spawn_wave_pooled",
       "command": "node tools/perf.mjs --scenario spawn --runs 3 --print spawn.pooledWaveMs",
       "unit": "ms",
       "runs": [
-        21.2,
-        24.9,
-        29.4
+        22.8,
+        27.8,
+        28.9
       ],
-      "median": 24.9,
+      "median": 27.8,
       "note": "same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw)"
     },
     {
@@ -178,33 +196,35 @@
       "command": "node tools/perf.mjs --scenario crowd --print draws.p50",
       "unit": "draw calls",
       "runs": [
-        692,
-        692,
-        692
+        504,
+        504,
+        504
       ],
-      "median": 692
+      "median": 504,
+      "note": "PERF-007: 692 -> 504"
     },
     {
       "id": "draws_p50_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --print draws.p50",
       "unit": "draw calls",
       "runs": [
-        1162,
-        1147,
-        1147
+        569,
+        566,
+        566
       ],
-      "median": 1147
+      "median": 566,
+      "note": "PERF-007: 1147 -> 566"
     },
     {
       "id": "heap_max_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --print heap.maxMB",
       "unit": "MB",
       "runs": [
-        104.027,
-        103.764,
-        103.814
+        91.283,
+        91.167,
+        91.099
       ],
-      "median": 103.814,
+      "median": 91.167,
       "note": "JS heap (performance.memory, precise)"
     },
     {
@@ -241,24 +261,24 @@
       "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.cold.readyMs",
       "unit": "ms",
       "runs": [
-        1224,
-        1147,
-        1177
+        1117,
+        1093,
+        1096
       ],
-      "median": 1177,
+      "median": 1096,
       "budget": "<= 30000",
-      "note": "fresh browser, local preview server, navigation to __game.ready. PERF-001 trade: +216 ms (prewarmed rigs built and compiled at load)"
+      "note": "fresh browser, local preview server, navigation to __game.ready (PERF-001 +216 ms, PERF-007 -80 ms)"
     },
     {
       "id": "startup_warm",
       "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.warm.readyMs",
       "unit": "ms",
       "runs": [
-        803,
-        754,
-        803
+        706,
+        714,
+        731
       ],
-      "median": 803,
+      "median": 714,
       "budget": "<= 10000",
       "note": "PERF-001 trade: +202 ms"
     },
@@ -267,11 +287,11 @@
       "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.cold.heapMB",
       "unit": "MB",
       "runs": [
-        61,
-        61,
-        61
+        54,
+        54,
+        54
       ],
-      "median": 61,
+      "median": 54,
       "note": "JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs)"
     },
     {
@@ -316,6 +336,18 @@
       "command": "node tools/perf.mjs --scenario build --print build.sizes.wasm.raw",
       "unit": "bytes",
       "median": 2094563
+    },
+    {
+      "id": "trail_update_us",
+      "command": "node bench/trail.mjs --print mean",
+      "unit": "us",
+      "runs": [
+        73.95,
+        73.87,
+        73.54
+      ],
+      "median": 73.87,
+      "note": "headless HeroRig.updateTrail per call over 1833 trail cases; PERF-008: 169 -> 74; shape hash 68881bf2... must not change"
     }
   ],
   "history": [
@@ -517,6 +549,253 @@
             46,
             46
           ]
+        }
+      }
+    },
+    {
+      "date": "2026-09-26T10:30:00",
+      "tag": "baseline after PERF-001 (933103c), replaced by PERF-008 / PERF-007",
+      "values": {
+        "frame_cpu_p95_empty": {
+          "median": 3.61,
+          "runs": [
+            3.53,
+            3.655,
+            3.61
+          ]
+        },
+        "frame_gpu_p95_empty": {
+          "median": 5.135,
+          "runs": [
+            5.14,
+            4.8,
+            5.135
+          ]
+        },
+        "frame_cpu_p95_crowd": {
+          "median": 6.785,
+          "runs": [
+            6.785,
+            6.87,
+            6.69
+          ]
+        },
+        "frame_gpu_p95_crowd": {
+          "median": 6.471,
+          "runs": [
+            6.788,
+            6.471,
+            6.028
+          ]
+        },
+        "frame_cpu_p95_fx": {
+          "median": 7.795,
+          "runs": [
+            7.795,
+            8.025,
+            7.19
+          ]
+        },
+        "frame_gpu_p95_fx": {
+          "median": 7.278,
+          "runs": [
+            7.278,
+            7.286,
+            6.96
+          ]
+        },
+        "frame_cpu_p95_crowd30": {
+          "median": 9.54,
+          "runs": [
+            9.47,
+            9.54,
+            9.785
+          ]
+        },
+        "frame_gpu_p95_crowd30": {
+          "median": 7.666,
+          "runs": [
+            7.543,
+            7.666,
+            8.071
+          ]
+        },
+        "frame_cpu_p95_crowd60": {
+          "median": 14.945,
+          "runs": [
+            14.945
+          ]
+        },
+        "frame_gpu_p95_crowd60": {
+          "median": 10.748,
+          "runs": [
+            10.748
+          ]
+        },
+        "draws_p50_empty": {
+          "median": 339,
+          "runs": [
+            339,
+            339,
+            339
+          ]
+        },
+        "draws_p50_crowd": {
+          "median": 692,
+          "runs": [
+            692,
+            692,
+            692
+          ]
+        },
+        "draws_p50_crowd30": {
+          "median": 1147,
+          "runs": [
+            1162,
+            1147,
+            1147
+          ]
+        },
+        "heap_max_crowd30": {
+          "median": 103.814,
+          "runs": [
+            104.027,
+            103.764,
+            103.814
+          ]
+        },
+        "spawn_wave_cold": {
+          "median": 39.3,
+          "runs": [
+            39.3,
+            39,
+            52.4
+          ]
+        },
+        "spawn_wave_pooled": {
+          "median": 24.9,
+          "runs": [
+            21.2,
+            24.9,
+            29.4
+          ]
+        },
+        "startup_cold": {
+          "median": 1177,
+          "runs": [
+            1224,
+            1147,
+            1177
+          ]
+        },
+        "startup_warm": {
+          "median": 803,
+          "runs": [
+            803,
+            754,
+            803
+          ]
+        },
+        "startup_heap": {
+          "median": 61,
+          "runs": [
+            61,
+            61,
+            61
+          ]
+        }
+      }
+    },
+    {
+      "date": "2026-09-26T11:45:00",
+      "tag": "PERF-007 before (f13e76e, no instancing), quiet machine, same session as the after",
+      "values": {
+        "frame_cpu_p95_crowd30": {
+          "median": 10.145,
+          "runs": [
+            9.645,
+            10.145,
+            11.655
+          ]
+        },
+        "frame_gpu_p95_crowd30": {
+          "median": 8.534,
+          "runs": [
+            7.919,
+            8.534,
+            9.04
+          ]
+        },
+        "frame_cpu_p95_crowd60": {
+          "median": 16.165,
+          "runs": [
+            16.065,
+            15.69,
+            16.945,
+            16.265,
+            16.4,
+            15.94
+          ],
+          "note": "runs at 15-18 % system CPU (the 60-enemy page itself)"
+        },
+        "frame_gpu_p95_crowd60": {
+          "median": 10.954,
+          "runs": [
+            10.95,
+            11.061,
+            11.002,
+            10.958,
+            10.888,
+            10.821
+          ]
+        },
+        "draws_p50_crowd30": {
+          "median": 1147
+        },
+        "draws_p50_crowd60": {
+          "median": 2006
+        },
+        "frame_cpu_p95_crowd": {
+          "median": 6.75,
+          "runs": [
+            6.75,
+            6.8,
+            6.57
+          ],
+          "note": "control run without instancing (for the 14-enemy trade)"
+        },
+        "frame_gpu_p95_crowd": {
+          "median": 6.02,
+          "runs": [
+            5.894,
+            6.519,
+            6.02
+          ]
+        },
+        "frame_cpu_p95_fx": {
+          "median": 6.945,
+          "runs": [
+            6.92,
+            6.945,
+            7.195
+          ]
+        },
+        "frame_gpu_p95_fx": {
+          "median": 6.808,
+          "runs": [
+            6.778,
+            6.864,
+            6.808
+          ]
+        },
+        "trail_update_us": {
+          "median": 169.08,
+          "runs": [
+            169.08,
+            168.2,
+            170.23
+          ],
+          "note": "PERF-008 before (cbbd1e5)"
         }
       }
     }

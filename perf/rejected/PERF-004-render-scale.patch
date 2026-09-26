@@ -1,0 +1,153 @@
+diff --git a/src/core/settings.ts b/src/core/settings.ts
+index 0006b58..7a44717 100644
+--- a/src/core/settings.ts
++++ b/src/core/settings.ts
+@@ -16,6 +16,28 @@ export interface Settings {
+   /** Mouse look multiplier, 0.2..3. */
+   mouseSensitivity: number;
+   invertY: boolean;
++  /**
++   * 3D render resolution (perf PERF-004). "auto": the screen's device pixels, capped at 1.5x the CSS pixels
++   * (HiDPI screens stop paying for 4x the pixels); "1" / "0.85" / "0.7": that fraction of the CSS pixel
++   * resolution; "native": every device pixel. Applied by Stage.applyRenderScale.
++   */
++  renderScale: RenderScale;
++}
++
++export const RENDER_SCALES = ["auto", "1", "0.85", "0.7", "native"] as const;
++export type RenderScale = (typeof RENDER_SCALES)[number];
++/** devicePixelRatio cap for renderScale "auto". */
++export const AUTO_DPR_CAP = 1.5;
++
++/**
++ * Babylon hardware scaling level (canvas CSS pixels per rendered pixel) for a render scale on a screen with
++ * `dpr` device pixels per CSS pixel: below 1 renders more pixels than CSS pixels, above 1 fewer.
++ */
++export function hardwareScalingFor(scale: RenderScale, dpr: number): number {
++  const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
++  if (scale === "native") return 1 / d;
++  if (scale === "auto") return 1 / Math.min(d, AUTO_DPR_CAP);
++  return 1 / Number(scale);
+ }
+ 
+ export const DEFAULT_SETTINGS: Readonly<Settings> = {
+@@ -27,6 +49,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
+   sfxVolume: 1,
+   mouseSensitivity: 1,
+   invertY: false,
++  renderScale: "auto",
+ };
+ 
+ const KEY = "hacknslash.settings.v1";
+@@ -41,6 +64,7 @@ const RULES: Record<keyof Settings, Rule> = {
+   sfxVolume: { min: 0, max: 1 },
+   mouseSensitivity: { min: 0.2, max: 3 },
+   invertY: "bool",
++  renderScale: { oneOf: RENDER_SCALES },
+ };
+ 
+ /** Keeps only known keys with valid values; everything else falls back to the default. */
+diff --git a/src/game.ts b/src/game.ts
+index 0c91de2..41014ca 100644
+--- a/src/game.ts
++++ b/src/game.ts
+@@ -127,6 +127,7 @@ export class Game {
+     const stage = Stage.create(canvas);
+     const havok = await HavokPhysics();
+     const settings = loadSettings();
++    stage.applyRenderScale(settings.renderScale);
+     const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs) });
+     const view = new View(stage, world, opts.look, settings);
+     const km = new KeyboardMouse(canvas);
+diff --git a/src/view/stage.ts b/src/view/stage.ts
+index 5a349a6..3391c3c 100644
+--- a/src/view/stage.ts
++++ b/src/view/stage.ts
+@@ -3,6 +3,7 @@ import {
+   ImageProcessingConfiguration, Scene, ShadowGenerator, StandardMaterial, TransformNode, UniversalCamera, Vector3,
+   type AbstractMesh, type Material,
+ } from "@babylonjs/core";
++import { hardwareScalingFor, type RenderScale } from "../core/settings";
+ import { LOOKS, type Look, type LookName } from "./looks";
+ import { dotTexture } from "./textures";
+ 
+@@ -26,6 +27,8 @@ export class Stage {
+   lookName: LookName = "plaza";
+   /** Root for everything that depends on the current look; rebuilt on look change. */
+   root: TransformNode;
++  /** Render resolution setting in force (applyRenderScale). */
++  renderScale: RenderScale = "native";
+ 
+   constructor(readonly engine: Engine) {
+     const scene = (this.scene = new Scene(engine));
+@@ -62,6 +65,30 @@ export class Stage {
+     this.root = new TransformNode("lookRoot", scene);
+   }
+ 
++  /**
++   * Sets the 3D render resolution (settings.renderScale, perf PERF-004) and keeps it when the window moves
++   * to a screen with another devicePixelRatio (Babylon rescales on resize; this puts the setting back).
++   * The settings menu calls it when the player changes the option. Returns the hardware scaling level.
++   */
++  applyRenderScale(scale: RenderScale): number {
++    this.renderScale = scale;
++    if (!this.dprWatch) {
++      this.dprWatch = true;
++      this.engine.onResizeObservable.add(() => this.syncRenderScale());
++    }
++    this.syncRenderScale();
++    return this.engine.getHardwareScalingLevel();
++  }
++
++  private dprWatch = false;
++
++  private syncRenderScale(): void {
++    const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
++    const level = hardwareScalingFor(this.renderScale, dpr);
++    // setHardwareScalingLevel resizes (and fires onResize again): only when it changes
++    if (Math.abs(this.engine.getHardwareScalingLevel() - level) > 1e-6) this.engine.setHardwareScalingLevel(level);
++  }
++
+   static create(canvas: HTMLCanvasElement): Stage {
+     const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true, antialias: true }, true);
+     return new Stage(engine);
+diff --git a/tests/settings.test.ts b/tests/settings.test.ts
+index ef372f9..27c6a70 100644
+--- a/tests/settings.test.ts
++++ b/tests/settings.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from "vitest";
+-import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings, saveSettings } from "../src/core/settings";
++import { DEFAULT_SETTINGS, hardwareScalingFor, loadSettings, RENDER_SCALES, sanitizeSettings, saveSettings } from "../src/core/settings";
+ 
+ describe("settings", () => {
+   it("defaults match the decisions (150% shake, 0 ms hitstop, stack HUD)", () => {
+@@ -26,4 +26,28 @@ describe("settings", () => {
+     saveSettings({ ...DEFAULT_SETTINGS, healthLayout: "cells", shake: 0.5 }, { setItem: (_k, v) => { stored = v; } });
+     expect(loadSettings({ getItem: () => stored })).toEqual({ ...DEFAULT_SETTINGS, healthLayout: "cells", shake: 0.5 });
+   });
++
++  it("renderScale: 'auto' by default, only the listed values survive a load", () => {
++    expect(DEFAULT_SETTINGS.renderScale).toBe("auto");
++    for (const v of RENDER_SCALES) expect(sanitizeSettings({ renderScale: v }).renderScale).toBe(v);
++    for (const bad of ["2", "0.5", 0.7, 1, "", null, "AUTO", "native "]) expect(sanitizeSettings({ renderScale: bad }).renderScale).toBe("auto");
++  });
++
++  it("renderScale maps to Babylon's hardware scaling level (CSS pixels per rendered pixel)", () => {
++    // auto: device pixels, capped at 1.5x
++    expect(hardwareScalingFor("auto", 1)).toBe(1);
++    expect(hardwareScalingFor("auto", 1.25)).toBeCloseTo(0.8);
++    expect(hardwareScalingFor("auto", 2)).toBeCloseTo(1 / 1.5);
++    expect(hardwareScalingFor("auto", 3)).toBeCloseTo(1 / 1.5);
++    // native: every device pixel
++    expect(hardwareScalingFor("native", 2)).toBe(0.5);
++    // fixed fractions of the CSS resolution, whatever the screen
++    for (const dpr of [1, 2]) {
++      expect(hardwareScalingFor("1", dpr)).toBe(1);
++      expect(hardwareScalingFor("0.85", dpr)).toBeCloseTo(1 / 0.85);
++      expect(hardwareScalingFor("0.7", dpr)).toBeCloseTo(1 / 0.7);
++    }
++    // a broken devicePixelRatio counts as 1
++    for (const bad of [0, -1, Number.NaN, Infinity]) expect(hardwareScalingFor("auto", bad)).toBe(1);
++  });
+ });

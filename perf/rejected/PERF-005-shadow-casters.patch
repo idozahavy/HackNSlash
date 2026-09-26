@@ -1,0 +1,84 @@
+diff --git a/src/view/rig/dummyRig.ts b/src/view/rig/dummyRig.ts
+index 1ff67cb..3987f55 100644
+--- a/src/view/rig/dummyRig.ts
++++ b/src/view/rig/dummyRig.ts
+@@ -55,7 +55,7 @@ export class DummyRig implements TargetRig {
+       m.material = mat;
+       m.position.set(...pos);
+       m.isPickable = false;
+-      stage.caster(m);
++      if (m.name === "body" || m.name === "post") stage.caster(m); // the straw body and its post only (perf PERF-005)
+       stage.outline(m);
+       return m;
+     };
+diff --git a/src/view/rig/enemy/kit.ts b/src/view/rig/enemy/kit.ts
+index 77bef75..3a3021d 100644
+--- a/src/view/rig/enemy/kit.ts
++++ b/src/view/rig/enemy/kit.ts
+@@ -22,6 +22,13 @@ export function paint<T extends Mesh>(m: T, color: string): T {
+   return m;
+ }
+ 
++/**
++ * The only enemy parts that cast into the shadow map: one or two trunk pieces per kind (perf PERF-005:
++ * every limb, claw and trim casting made the shadow pass ~10 % of the frame's CPU at 30 enemies).
++ * Limbs still get the soft blob under the feet.
++ */
++export const SHADOW_PARTS: ReadonlySet<string> = new Set(["impTorso", "wispShell", "bruteChest", "bruteShieldBody", "gunCoat", "gunChest"]);
++
+ export interface PartOpts {
+   outline?: boolean;
+   shadow?: boolean;
+@@ -37,7 +44,7 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces:
+   m.parent = parent;
+   m.material = mat;
+   m.isPickable = false;
+-  if (o.shadow !== false) stage.caster(m);
++  if (o.shadow !== false && SHADOW_PARTS.has(name)) stage.caster(m);
+   if (o.outline !== false) stage.outline(m);
+   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
+   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
+diff --git a/src/view/rig/heroGear.ts b/src/view/rig/heroGear.ts
+index cf8c6b1..3b13d4e 100644
+--- a/src/view/rig/heroGear.ts
++++ b/src/view/rig/heroGear.ts
+@@ -62,7 +62,7 @@ export class HeroGear {
+       m.position.set(...pos);
+       m.isPickable = false;
+       if (o.outline !== false) stage.outline(m);
+-      if (o.shadow !== false) stage.caster(m);
++      if (o.shadow === true) stage.caster(m); // gear never casts unless asked (perf PERF-005)
+       return m;
+     };
+     // scabbard on the back, shown while the sword is sheathed: the bright steel blade hanging bare
+diff --git a/src/view/rig/heroRig.ts b/src/view/rig/heroRig.ts
+index b67b730..87a9bd6 100644
+--- a/src/view/rig/heroRig.ts
++++ b/src/view/rig/heroRig.ts
+@@ -160,7 +160,7 @@ export class HeroRig {
+       mesh.material = mat;
+       mesh.isPickable = false;
+       if (pos) mesh.position.set(...pos);
+-      stage.caster(mesh);
++      if (HERO_SHADOW_PARTS.has(mesh.name)) stage.caster(mesh);
+       stage.outline(mesh);
+       heroMeshes.push(mesh);
+       return mesh;
+@@ -278,7 +278,6 @@ export class HeroRig {
+       m.material = mat;
+       m.position.set(...pos);
+       m.isPickable = false;
+-      this.stage.caster(m);
+       return m;
+     };
+     // Sized to read at gameplay distance (~6 m): a broad, thick blade with a dark outline, a bright
+@@ -650,6 +649,9 @@ export class HeroRig {
+   }
+ }
+ 
++/** Hero parts that cast into the shadow map (perf PERF-005): the trunk only; limbs, hair, spikes, tails and the sword do not. */
++const HERO_SHADOW_PARTS: ReadonlySet<string> = new Set(["chest", "coatTop"]);
++
+ const ARM_CHAIN = ["torso", "shR", "elR", "wrR"] as const;
+ const ARM_CHAIN_L = ["torso", "shL", "elL"] as const;
+ const LEGS = ["hipR", "knR", "hipL", "knL"] as const;

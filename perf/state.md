@@ -85,7 +85,11 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
   Confidence: High. Risk: Careful (it changes the look: a user decision).
 - Fix: options, recommended first: (a) no outline on distant background buildings; (b) replace per-mesh outlines
   with one screen-space edge post-process (depth + normal edges: constant cost, no per-enemy draws).
-- Status: reported.
+- Status: **rejected - under 10 %** (fix round 2). Option (a), no outline on the 30 houses + clock tower:
+  `npm run perf -- --scenario empty,crowd --runs 3`, quiet: draws 339 -> 325 (empty), 692 -> 679 (crowd), CPU p50
+  2.80 -> 2.73 / 5.29 -> 5.19 ms (-2..-3 %), GPU unchanged; only ~7 houses are in view. Reverted, no commit.
+  Option (b) (screen-space outline) stays a separate look decision; the quiet A/B upper bound of removing every
+  outline is -0.6 ms CPU / -0.9 ms GPU p50 at 30 enemies (-9 % / -14 %).
 
 ### PERF-003 - The glow layer renders every non-excluded mesh into its own target every frame
 - Location: src/view/stage.ts:49 (`new GlowLayer(... mainTextureSamples: 2, blurKernelSize: 40)`); only
@@ -100,7 +104,10 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
   meshes from occluding glow behind them; check with /visual-check).
 - Fix: `glow.addIncludedOnlyMesh` for the emissive meshes (or `mainTextureRatio` 0.5 -> 0.25 and
   `mainTextureSamples` 2 -> 1), then compare captures.
-- Status: reported.
+- Status: **rejected - upper bound under 10 %** (fix round 2, not implemented). Quiet in-page A/B at 30 enemies
+  (3 clean rounds): turning the glow layer OFF entirely saves CPU p50 0.42 ms (6 %) and GPU p50 0.45 ms (8 %); an
+  include-only list can only save part of that, and it would also drop the glow occlusion by non-glowing meshes
+  (a look change). Repro: `npm run perf -- --scenario crowd30 --ab glow --ab-rounds 3`.
 
 ### PERF-004 - GPU cost scales with devicePixelRatio; post-processing is about a third of the GPU frame
 - Location: src/view/stage.ts:66 (`new Engine(canvas, true, {...}, true)`: adaptToDeviceRatio) and
@@ -116,8 +123,14 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
   quality setting is a user decision).
 - Fix: a "render scale" / quality option (engine.setHardwareScalingLevel, capped DPR by default, e.g. 1.5),
   optionally dropping FXAA while the pipeline runs 4x MSAA.
-- Status: reported. Correction (quiet re-measure in the fix round): at DPR 2 crowd GPU p50 is 5.9 ms vs 5.3 ms
-  at DPR 1 (+12 %), not 1.7x as measured under load; the impact rests on weaker GPUs (not measurable here).
+- Status: **rejected - under 10 %** (fix round 2). Implemented `renderScale` (settings "auto" = DPR capped at 1.5,
+  "1" / "0.85" / "0.7" / "native", validated + tested, Stage.applyRenderScale re-applied on DPR change) and measured
+  `npm run perf -- --scenario crowd,fx --dpr 2 --runs 3` quiet, native -> auto: crowd GPU p50 5.91 -> 5.63 (-4.6 %),
+  p95 7.33 -> 6.94 (-5.3 %); fx GPU p50 6.25 -> 5.93 (-5.2 %), p95 flat. Even 0.7 of the CSS resolution at DPR 2
+  (12 % of the native pixels) saves only 0.09 ms GPU p50 in an in-page A/B: on this GPU the frame is not
+  fill-bound. Reverted; the patch is kept in perf/rejected/PERF-004-render-scale.patch (UI: do not wire a Video
+  control unless the user wants the option for weak GPUs as a feature). Correction (quiet re-measure): DPR 2
+  costs +12 % GPU over DPR 1, not the 1.7x measured under load.
 
 ### PERF-005 - Every rig part casts a shadow: the shadow map redraws ~76 + 4-11 per enemy meshes each frame
 - Location: src/view/rig/enemy/kit.ts:40 (`part` -> `stage.caster` unless shadow: false), heroRig.ts:148/265,
@@ -131,7 +144,11 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
 - Impact: Medium. Effort: M. Confidence: Medium. Risk: Careful (shadow shapes change slightly).
 - Fix: cast from 1-3 body parts per rig (torso / legs), not claws, blade edges, fullers and trims; keep the
   lamp posts; consider a cheaper blob shadow for crowds beyond ~20.
-- Status: reported.
+- Status: **rejected - under 10 %** (fix round 2). Casters cut to 1-2 trunk parts per rig + the lamp posts
+  (227 -> 57 at 30 enemies). `npm run perf -- --scenario crowd30,fx --runs 3`, quiet: crowd30 draws 1147 -> 996
+  (-13 %), CPU p50 7.85 -> 7.26 ms (-7.5 %), p95 9.52 -> 9.29, GPU p50 6.53 -> 6.05 (-7.4 %), p95 7.89 -> 7.30
+  (-7.5 %); fx CPU p50 -8 %, GPU flat. Consistent but under the 10 % bar: reverted, patch kept in
+  perf/rejected/PERF-005-shadow-casters.patch (it may pay together with other sub-10 % changes).
 
 ### PERF-006 - preserveDrawingBuffer: true and a multisampled default framebuffer on the WebGL context
 - Location: src/view/stage.ts:66 (`{ stencil: true, preserveDrawingBuffer: true, antialias: true }`).
@@ -171,7 +188,19 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
 - Fix: share geometry and one material per kind and draw rig parts as instances (per-enemy tint / flash via
   instanced colour buffers), or one skinned mesh per enemy with a skeleton, so draws per kind stop growing with
   the count. Do PERF-001/002/003/005 first; re-measure crowd60 before deciding.
-- Status: reported.
+- Status: **fixed in 43258c6** (fix round 2; rollback = revert that commit). Skin parts are instances of one
+  mesh set per kind (kit.part keyed by build order) with one shared skin; HitReact's flash / Ice tint go into a
+  per-instance vec4 that InstanceFlashPlugin adds to the rim fresnel (same formula). Eyes, brute emblem, wisp
+  halo / orb keep per-rig materials. `npm run perf -- --scenario crowd30,crowd60 --runs 3`, quiet, same session:
+  crowd30 draws 1147 -> 569, CPU p50 7.92 -> 7.34, p95 10.15 -> 9.46, GPU p50 6.84 -> 5.60 (-18 %), p95 8.53 -> 6.88
+  (-19 %); crowd60 draws 2006 -> 675, CPU p50 12.94 -> 10.09 (-22 %), p95 16.17 -> 13.10, p99 20.8 -> 15.7, GPU p50
+  9.82 -> 6.65 (-32 %). Trade (control run, same session): at 14 enemies crowd CPU p50 5.27 -> 5.5-5.6 (+5-7 %),
+  GPU p95 6.02 -> 6.57-6.68 (+9-11 %), fx CPU p95 6.95 -> 7.52 (+8 %) - Babylon refills instance buffers per pass;
+  an imp-only variant was nearly neutral at 14 but kept only half the gain at 30-60, so full instancing was kept.
+  Startup warm 803 -> 714 ms, heap at ready 61 -> 54 MB; spawn wave 39 -> 48 ms (one instanced variant links on
+  the first wave). Checks: sim snapshots identical on 20 screens, pixels at the capture-noise floor (looker:
+  same look), hit-flash and frost bursts pixel-identical; lint, 287 tests (new: instancing guard, red before),
+  input-check pass. Captures: qa/captures/before-007 vs after-007.
 
 ### PERF-008 - The hero's blade trail re-poses the arm up to TRAIL_MAX times every frame
 - Location: src/view/rig/heroRig.ts:532 (`updateTrail`: sampleMove + computeWorldMatrix(true) per sample).
@@ -181,7 +210,12 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
   (trail shape must stay identical).
 - Fix: record blade base / tip once per sim frame into a ring buffer (like View's root history) and
   interpolate, instead of re-sampling the move for every trail point each render.
-- Status: reported.
+- Status: **fixed in f13e76e** (fix round 2). Not a ring buffer (that changes the trail shape): each sample
+  forced computeWorldMatrix(true) on all 9 chain nodes, and a forced call recomputes every ancestor, so a sample
+  built ~55 matrices; now only base and tip are forced (~20, same values), and the sampler blends only the chain's
+  joints. `node bench/trail.mjs`: 169 -> 74 us per updateTrail call (-56 %), p95 303 -> 128 us, ribbon vertices
+  bitwise identical (hash 68881bf2..., max difference 0 m). In game (fx): View.render mean 0.546 -> 0.481 ms, p95
+  1.41 -> 0.85 ms. Snapshots identical, captures at noise (qa/captures/before-008 vs after-008).
 
 ### PERF-009 - Each sound builds its own WebAudio node graph on the main thread; occasional audio-phase spikes
 - Location: src/audio/sfx.ts:131 (`play`), recipes / synth voices. (Area owned by another agent: report only.)
@@ -190,7 +224,11 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
 - Repro: `npm run perf -- --scenario fx` (phases.audio in prof/perf/last.json).
 - Impact: Low. Effort: M. Confidence: Low. Risk: Careful.
 - Fix: pool gain / panner nodes per voice, cap voices per frame, pre-render the noise buffers at unlock.
-- Status: reported.
+- Status: **rejected - not worth it at its measured size** (fix round 2, not implemented). Timing the bus
+  build inside Sfx.play in the running game: 2.4 of 13.9 ms of audio-phase time in a 5 s fx window (17 %), 3.8 of
+  23.1 ms at 30 enemies - about 0.01 ms per frame (0.1 % of the frame). A pool still resets 2-3 AudioParams per
+  sound (cancelScheduledValues + value), so the net gain would be under ~10 % of the audio phase, with risk to the
+  voice-steal / duck automation that runs on those same gain params.
 
 ## Top 5 quick wins
 Only PERF-001 meets all three criteria (High impact, Safe, High confidence). The next four are the best
@@ -218,7 +256,11 @@ the spawn freezes outright.
 - GC: allocation 10-34 MB/s (56 at 60 enemies) but GC is 0.1-0.2 % of busy CPU.
 - Particles and ribbons (src/view/fx @ a824c26): pooled SoA buffers, one draw per field; ~1.3 % of busy CPU.
 - Frustum culling: keep it (A/B off costs +1.5-2 ms CPU, +1.7-2.3 ms GPU, +409-505 draws).
-- Freezing static arena world matrices / bounds (arena.ts @ eafd0ef): no measurable gain (A/B -0.04..+0.13 ms).
+- Freezing static arena world matrices / bounds (arena.ts @ eafd0ef): CORRECTED in fix round 2 - the audit's A/B
+  switch never ran (a dangling else in tools/perf.mjs, fixed). Measured properly: -0.34 ms CPU p50 (~5 %), -0.54 ms
+  p95 at 30 enemies, GPU flat. Under the 10 % bar; not an approved fix. New observation (not approved, reported):
+  PERF-010 src/view/rig/enemy/gunner.ts:139/166/190 force computeWorldMatrix(true) on each node of a chain (the
+  PERF-008 pattern) every frame per gunner.
 - Shadow auto-extend refit: 1.8 % of busy (~0.1 ms), no measurable A/B gain.
 - Freezing materials: <= 0.3 ms CPU and it breaks draws (fewer meshes drawn): not recommended.
 - Logging on hot paths: none (only console.warn on invalid URL params and a failed audio resume).
@@ -246,6 +288,24 @@ User answer: **all Safe fixes** -> PERF-001 (prewarm rig pools) and PERF-006 (co
 ## Fix round results (2026-09-26)
 - PERF-001: fixed, 933103c. PERF-006: rejected (no measurable gain). Baseline rebaselined (perf/baseline.json
   history entries tagged PERF-001; frame metrics now at the Round 8 + PERF-001 tree).
+
+## Fix decision 2 (2026-09-26)
+User: "implement more perf fixes that keep the current physics and logic". Approved: every remaining finding
+whose change stays in the view / audio layers (no change to src/sim, src/combat, the fixed-step loop or input):
+PERF-002 option (a) (no outlines on the distant background buildings), PERF-003 (glow include-only list),
+PERF-005 (fewer shadow casters per rig), PERF-004 (render-scale setting, capped DPR by default), PERF-008
+(trail ring buffer), PERF-007 (shared geometry / materials, instancing), PERF-009 (audio node pooling).
+Constraint for every fix: sim state and determinism identical (headless tests + a same-seed snapshot diff),
+and the least visible look change: before/after captures compared through looker.
+
+## Fix round 2 results (2026-09-26)
+- Fixed: PERF-008 (f13e76e), PERF-007 (43258c6). Rejected with measurements: PERF-002 (a), PERF-003, PERF-004,
+  PERF-005, PERF-009. Rejected patches kept in perf/rejected/. Every fix: sim snapshots identical on the
+  determinism screens (cb-string, en-imps, mo-magnet-chain) - see qa/captures/before-<ID> / after-<ID>.
+- Measurement tool fix found on the way: tools/perf.mjs --ab had a dangling else (static / fullres / enemydraw
+  switches never ran); corrected, and the audit's static-freeze note above is corrected.
+- Final vs audit (quiet): crowd30 CPU p95 8.24 -> 8.88 ms (Round 8 content added cost; same-session PERF-007:
+  10.15 -> 9.46), GPU p95 7.22 -> 6.98; crowd60 CPU p95 14.9 -> 13.1, p99 17.9 -> 15.7, GPU p95 10.7 -> 8.4.
 
 ## Resume point
 Approved fixes done (PERF-001 fixed, PERF-006 rejected). Remaining findings stay reported until the user
