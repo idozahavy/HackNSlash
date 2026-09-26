@@ -141,6 +141,8 @@ Source: `playtest-1.md` (the user's first hands-on session).
 | Wall jumps / hangs | **Built with the free-roam scene**: kick-jump off walls, grab a ledge, hang, climb up. |
 | Model art | Mockups of better model art first (several directions); the user picks before any art work. **Update:** the 3D art-lab pass looked awful to the user; art directions start as **simple 2D SVG drawings**, and 3D follows only after a 2D direction is approved. |
 
+| Art direction (after the 2D concept sheets) | **DMC meets vinyl toy, anime feel** (like Fullmetal Alchemist's 3D look), targeted at 16-17-year-olds. The four-direction sheets were "not polished enough": line quality, anatomy/poses, shading and faces all need to be much better. Next: one hero only, polished to a high bar, before the cast. |
+
 Bugs from the playtest (fixed without a decision): lock-on halo drawn over the hero; the arm relaxing during a pause-branch wait so the next move snaps out of a rest pose.
 
 ## Pending

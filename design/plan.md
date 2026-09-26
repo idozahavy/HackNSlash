@@ -20,7 +20,7 @@ Scope comes from `decisions.md` rounds 1-4b. Parked ideas in `ideas.md` are out 
 4. **Arsenal + HUD**: gauntlets (fast fists + grapple), twin pistols (charged piercing shot), weapon swap, dual shortcut decks (Shift magic, Tab items), Trigger Surge (DT classic), reaction commands on E (incl. Counter after a perfect guard), HUD from `design/scheme.md` (Stack health, Cells option, style rank, decks, reaction prompt, lock plate, readout panel), SFX wired to events.
 5. **Sandbox tools + polish**: spawn menu, hitbox/frame-data view, settings menu, per-area lighting presets, perf baseline (`perf/`), playtest.
 
-Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`playtest-1.md`). Decision round 8 (KH mobility: lock switching, magnetism, high + double jump, glide, Quick Run, dodge + perfect dodge, air guard, swap any time, projectile parry, Gravity + spell loadout, Explosion ability with AP) is built on top. Perf fix rounds 1-2 are closed (`perf/state.md`). Round 9 phases 6-10 are done and merged; phase 11 waits on the user.
+Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`playtest-1.md`). Decision round 8 (KH mobility: lock switching, magnetism, high + double jump, glide, Quick Run, dodge + perfect dodge, air guard, swap any time, projectile parry, Gravity + spell loadout, Explosion ability with AP) is built on top. Perf fix rounds 1-2 are closed (`perf/state.md`). Round 9 phases 6-10 are done and merged; phase 11: the hero concept sheet in the chosen direction is being drawn.
 
 ## Round 9 build phases (from playtest 1, decisions round 9)
 
@@ -35,7 +35,7 @@ Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`pl
 10. **Free roam**: open field + ruins scene, encounter zones, wall kick-jump, ledge grab / hang / climb.
    Done, with an Opus pass (one floor API, climbable tower, field art, `fieldcrowd` perf); ledge shimmy not built (optional): `round9/field.md`.
 11. **Art direction**: 2D SVG concept sheets first (`concepts/art-directions.html`, 4 directions); 3D only after the user approves one (the 3D `mockups/art-lab.html` pass was rejected).
-   2D concepts delivered (Kingdom Hearts, DMC, low-poly, vinyl toy); awaiting the user's pick.
+   2D sheets for 4 directions were "not polished enough"; the user chose **DMC meets vinyl toy, anime feel (Fullmetal Alchemist 3D look), for 16-17-year-olds**. In progress: one polished hero sheet (`concepts/hero.html`), then the cast; 3D after approval.
 
 Open round 9 choices for the user: `round9/confirm.md`.
 

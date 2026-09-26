@@ -103,7 +103,7 @@ Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.sty
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
 
-Art-direction sheets (2D SVG, four directions: Kingdom Hearts, DMC, low-poly, vinyl toy; 3D model art waits until the user approves one of them): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
+Art direction: chosen = DMC meets vinyl toy, anime feel (FMA 3D look), 16-17-year-olds; hero sheet `design/concepts/hero.html` in progress; 3D model art waits for approval. The earlier four-direction sheets (2D SVG, rejected as not polished): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
 
 ## How to profile
 
