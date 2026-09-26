@@ -1,6 +1,7 @@
 import { Color4, MeshBuilder, Quaternion, Vector3, type Mesh, type ShaderMaterial, type StandardMaterial, type TransformNode } from "@babylonjs/core";
 import type { MoveDef, Vec3 } from "../../../combat/types";
 import { arcMaterial, arcMesh } from "../../fx/shaders";
+import { tiltToGround } from "../../groundFx";
 import { hex, type Stage } from "../../stage";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, bone, node, paint, part, reach, spike } from "./kit";
@@ -265,7 +266,8 @@ export class BruteRig extends EnemyRig {
     if (this.decalOn && this.decalOn !== d) this.decalOn.setEnabled(false);
     this.decalOn = d;
     if (!d || !hit) return;
-    d.rotation.y = this.target?.yaw ?? 0;
+    const r = this.root.position;
+    tiltToGround(d, this.stage.ground, r.x, r.y, r.z, this.target?.yaw ?? 0); // follows a slope (Opus pass)
     const heavy = m!.id === "brute.slam";
     // warm and readable, never blinding: the floor wedge must not hide the fighters standing in it
     let head = 1, fade = 1, gain = heavy ? 0.95 : 0.7;

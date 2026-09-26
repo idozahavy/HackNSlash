@@ -132,13 +132,15 @@ export class GravityFx {
     for (const rm of this.ringMats) rm.alpha = 0.7 * fade;
     if (!this.crushed) {
       this.crushed = true;
-      this.v.set(this.at.x, 0.05, this.at.z);
-      this.vfx.ring(this.v, { size: GRAVITY.clumpRadius * 3.4, life: 0.45, ground: true, gain: 2, core: hex(GRAVITY_COLOR), edge: hex(GRAVITY_DEEP) });
-      this.vfx.ring(this.v, { size: GRAVITY.clumpRadius * 1.7, life: 0.3, ground: true, gain: 1.6, edge: hex(GRAVITY_COLOR) });
+      // on the floor below the ball (the field's slope under it, not world y = 0)
+      this.v.set(this.at.x, this.at.y, this.at.z);
+      this.vfx.ring(this.v, { size: GRAVITY.clumpRadius * 3.4, life: 0.45, ground: true, floor: true, gain: 2, core: hex(GRAVITY_COLOR), edge: hex(GRAVITY_DEEP) });
+      this.vfx.ring(this.v, { size: GRAVITY.clumpRadius * 1.7, life: 0.3, ground: true, floor: true, gain: 1.6, edge: hex(GRAVITY_COLOR) });
+      this.v.y = this.vfx.floorY(this.at.x, this.at.z, this.at.y);
       this.vfx.dustBurst(this.v, 20, GRAVITY.clumpRadius * 2.6, 4);
       this.v.y = this.at.y - 0.6;
       this.vfx.embers(this.v, this.ink, 26, 1.6, -4);
-      this.v.y = 0.3;
+      this.v.y = this.vfx.floorY(this.at.x, this.at.z, this.at.y) + 0.3;
       this.vfx.embers(this.v, this.violet, 18, 2, 1.5);
       this.shake(0.4);
     }

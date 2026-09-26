@@ -1,6 +1,7 @@
 import { PhysicsBody, PhysicsMotionType, PhysicsShapeCapsule, TransformNode, Vector3, type Scene } from "@babylonjs/core";
 import { VictimBody } from "../combat/reaction";
 import { freshHurtView, type EnemyView, type HurtView } from "../combat/types";
+import { BODY_LAYER } from "./wallSense";
 
 /** Anything that can be targeted and hit. Positions are at the feet. */
 export interface Target {
@@ -78,6 +79,7 @@ export class Dummy implements Target {
     const collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
     const half = this.height / 2 - this.radius;
     collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
+    collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
     collider.disablePreStep = false; // the physics step teleports the body to `node` every step
   }
 

@@ -28,6 +28,10 @@ export interface ProjectileWorld {
   /** A target's chest, or null once it is gone. */
   targetCenter(id: number): Vec3 | null;
   arenaRadius: number;
+  /** Floor height under (x, z) for something at `y` (ground waves ride it). Default: flat y = 0. */
+  floorAt?(x: number, z: number, y: number): number;
+  /** The point is inside the ground or a wall (a flying shot ends there). Default: below y = 0. */
+  blocked?(x: number, y: number, z: number): boolean;
 }
 
 /**
@@ -123,11 +127,11 @@ export class Projectile {
       }
     }
     this.pos.x += this.vel.x * dt;
-    this.pos.y = d.ground ? 0 : this.pos.y + this.vel.y * dt;
     this.pos.z += this.vel.z * dt;
+    this.pos.y = d.ground ? (w.floorAt ? w.floorAt(this.pos.x, this.pos.z, this.pos.y) : 0) : this.pos.y + this.vel.y * dt;
     this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * dt;
     if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
-    if (this.phase === "fly" && !d.seek && (Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius || this.pos.y < 0)) this.done = true;
+    if (this.phase === "fly" && !d.seek && (Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius || (w.blocked ? w.blocked(this.pos.x, this.pos.y, this.pos.z) : this.pos.y < 0))) this.done = true;
   }
 
   /** Hit sphere center (world). */

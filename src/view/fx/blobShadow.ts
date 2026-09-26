@@ -1,4 +1,5 @@
 import { Color3, Mesh, StandardMaterial, VertexData } from "@babylonjs/core";
+import { layOnGround } from "../groundFx";
 import type { Stage } from "../stage";
 
 const mats = new WeakMap<Stage, StandardMaterial>();
@@ -46,16 +47,25 @@ export function makeBlob(stage: Stage, name: string): Mesh {
   m.parent = stage.root;
   m.isPickable = false;
   stage.noGlow(m);
+  grounds.set(m, stage);
   return m;
 }
 
+/** The stage each blob belongs to (its floor API: the arena's flat floor or the field's terrain). */
+const grounds = new WeakMap<Mesh, Stage>();
+
 /**
- * Puts a blob under (x, z) for a body `height` m above the floor, `radius` m wide on the ground.
+ * Puts a blob on the floor under a body whose feet are at (x, y, z), `radius` m wide on the ground,
+ * smaller and fainter the higher the body is above that floor; tilted to a slope (Opus pass: it sat at
+ * world y = 0, buried in the field's hills).
  * @param fade extra 0..1 visibility (dying bodies fade their shadow with them)
  */
-export function placeBlob(m: Mesh, x: number, z: number, height: number, radius: number, fade = 1): void {
+export function placeBlob(m: Mesh, x: number, z: number, y: number, radius: number, fade = 1): void {
+  const stage = grounds.get(m);
+  const floor = stage ? layOnGround(m, stage.ground, x, y, z, 0.03) : 0;
+  if (!stage) m.position.set(x, 0.03, z);
+  const height = y - floor;
   const k = Math.max(0, 1 - Math.max(0, height) / 8);
-  m.position.set(x, 0.03, z);
   m.scaling.setAll(radius * (0.6 + 0.4 * k));
   m.visibility = (0.5 + 0.5 * k) * fade;
   m.setEnabled(fade > 0.01);

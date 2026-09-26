@@ -1,8 +1,9 @@
-import { Color3, Color4, Mesh, Vector3, type ShaderMaterial } from "@babylonjs/core";
+import { Color3, Color4, Mesh, Quaternion, Vector3, type ShaderMaterial } from "@babylonjs/core";
 import type { Vec3 } from "../../combat/types";
 import type { Settings } from "../../core/settings";
 import { Rng } from "../../core/rng";
 import type { Look } from "../looks";
+import { layOnGround } from "../groundFx";
 import { hex, type Stage } from "../stage";
 import { ParticleField, type CamAxes } from "./particles";
 import { arcMaterial, arcMesh } from "./shaders";
@@ -21,12 +22,20 @@ export interface RingOpts {
   life: number;
   core?: Color3;
   edge?: Color3;
-  /** Lies flat on the floor instead of facing the camera. */
+  /**
+   * Lies flat instead of facing the camera. Within 0.6 m of the floor under it (or below it) it is laid
+   * on that floor, tilted to a slope (the field's terrain, a ruin top); higher up it stays level where
+   * it is (an air-jump ring under the feet).
+   */
   ground?: boolean;
+  /** With `ground`: always on the floor under the point, however high the point is (a strike's floor mark). */
+  floor?: boolean;
   gain?: number;
 }
 
 const RINGS = 10;
+/** A ring mesh is built in the xy plane: this lays it flat (normal up). */
+const FLAT = Quaternion.RotationAxis(new Vector3(1, 0, 0), Math.PI / 2);
 
 /**
  * Hit feedback and small effects, all pooled and built once per look: additive sparks, soft dust,
@@ -123,9 +132,15 @@ export class Vfx {
     ring.mat.setColor3("core", o.core ?? Color3.White());
     ring.mat.setColor3("edge", o.edge ?? hex(this.look.slash[1]));
     const m = ring.mesh;
-    m.position.copyFrom(at);
     m.billboardMode = o.ground ? Mesh.BILLBOARDMODE_NONE : Mesh.BILLBOARDMODE_ALL;
-    m.rotation.set(o.ground ? Math.PI / 2 : 0, 0, 0);
+    const ground = this.stage.ground;
+    if (o.ground && (o.floor || at.y - ground.floorAt(at.x, at.z, at.y + 0.3) < 0.6)) {
+      layOnGround(m, ground, at.x, at.y, at.z, 0.05, FLAT);
+    } else {
+      m.rotationQuaternion = null;
+      m.position.copyFrom(at);
+      m.rotation.set(o.ground ? Math.PI / 2 : 0, 0, 0);
+    }
     m.scaling.setAll(0.2);
     m.setEnabled(true);
   }
@@ -135,7 +150,8 @@ export class Vfx {
     const r = this.rng;
     for (let i = 0; i < count; i++) {
       const a = r.range(0, Math.PI * 2), rr = r.range(0.2, 1) * radius;
-      this.p.set(at.x + Math.sin(a) * rr, Math.max(0.08, at.y + 0.08), at.z + Math.cos(a) * rr);
+      const px = at.x + Math.sin(a) * rr, pz = at.z + Math.cos(a) * rr;
+      this.p.set(px, Math.max(this.stage.ground.floorAt(px, pz, at.y + 0.3) + 0.08, at.y + 0.08), pz);
       const s = speed * r.range(0.5, 1);
       this.v.set(Math.sin(a) * s, r.range(0.4, 1.4), Math.cos(a) * s);
       this.dust.spawn(this.p, this.v, r.range(0.35, 0.8), r.range(0.35, 0.8), 0, -0.6, 4, 1.4, this.dustC0, this.dustC1);
@@ -152,6 +168,11 @@ export class Vfx {
       this.v.set(r.range(-0.6, 0.6), r.range(0.5, 1) * rise, r.range(-0.6, 0.6));
       this.sparks.spawn(this.p, this.v, r.range(0.25, 0.5) * (size > 1 ? 1.6 : 1), r.range(0.05, 0.1) * size, 0.05, -1, 1.5, -0.5, color, this.c1);
     }
+  }
+
+  /** The floor under (x, z) below height `y` (the arena's y = 0, the field's terrain or a ruin top). */
+  floorY(x: number, z: number, y: number): number {
+    return this.stage.ground.floorAt(x, z, y + 0.3);
   }
 
   /** Seeded random in [a, b) for effect placement (captures stay deterministic). */

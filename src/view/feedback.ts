@@ -371,8 +371,8 @@ export class Feedback {
     this.vfx.flare(this.v, this.slash, 1.3, 0.16);
     this.vfx.flare(this.v, this.white, 0.7, 0.1);
     this.vfx.embers(this.v, this.slash, 18, 0.3, 3.5);
-    this.v.set(at.x, 0.05, at.z);
-    this.vfx.ring(this.v, { size: 2.4, life: 0.35, ground: true, gain: 2, core: Color3.White(), edge: this.accent });
+    this.v.set(at.x, at.y, at.z);
+    this.vfx.ring(this.v, { size: 2.4, life: 0.35, ground: true, floor: true, gain: 2, core: Color3.White(), edge: this.accent });
     this.camera.punch(0.7);
     this.chroma = 1;
   }
