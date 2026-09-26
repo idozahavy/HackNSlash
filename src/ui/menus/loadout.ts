@@ -1,42 +1,30 @@
 /**
- * Abilities tab logic (decision round 8), no DOM: which spell sits in which magic-deck slot, and the
- * one-line messages the tab shows. The deck always holds 4 different spells: putting a spell that is
- * already in the deck into another slot swaps the two, so the loadout is never invalid.
+ * Abilities tab logic (decision round 8; picker rework round 9), no DOM: which spell sits in which
+ * magic-deck slot, and the one-line messages the tab shows. Round 9 (user specified, playtest 1): a
+ * slot's popup lists only the spells not already in the deck, plus "None" (an empty slot is allowed);
+ * picking one replaces just that slot, so the other three never move.
  */
 import { ABILITIES, isAbilityId } from "../../combat/abilities";
-import { MAGIC_IDS, SPELLS, type MagicId } from "../../combat/decks";
+import { MAGIC_IDS, SPELLS, type LoadoutSlot, type MagicId } from "../../combat/decks";
 
 export interface SpellChange {
-  loadout: MagicId[];
-  /** What the tab says about the change. */
+  loadout: LoadoutSlot[];
+  /** What the tab says about the change ("" when nothing changed). */
   message: string;
 }
 
-/** Puts `spell` into `slot` (0-3): a swap when it already sits in another slot, else it replaces the old one. */
-export function assignSpell(loadout: readonly MagicId[], slot: number, spell: MagicId): SpellChange {
+/** Puts `spell` (or null for "None") into `slot` (0-3). The other slots are never touched. */
+export function setSlot(loadout: readonly LoadoutSlot[], slot: number, spell: LoadoutSlot): SpellChange {
   const next = [...loadout];
-  const old = next[slot];
-  if (old === undefined || old === spell) return { loadout: next, message: "" };
-  const at = next.indexOf(spell);
+  const old = next[slot] ?? null;
+  if (old === spell) return { loadout: next, message: "" };
   next[slot] = spell;
-  if (at >= 0) {
-    next[at] = old;
-    return { loadout: next, message: `${SPELLS[spell].name} moved to slot ${slot + 1}, ${SPELLS[old].name} to slot ${at + 1}.` };
-  }
-  return { loadout: next, message: `${SPELLS[spell].name} is in slot ${slot + 1}; ${SPELLS[old].name} left the deck.` };
+  const message = spell ? `${SPELLS[spell].name} is in slot ${slot + 1}.` : `Slot ${slot + 1} is empty.`;
+  return { loadout: next, message };
 }
 
-/** Left / right on a slot: the previous / next spell in menu order. */
-export function cycleSpell(loadout: readonly MagicId[], slot: number, dir: number): SpellChange {
-  const cur = loadout[slot];
-  if (cur === undefined) return { loadout: [...loadout], message: "" };
-  const i = MAGIC_IDS.indexOf(cur);
-  const next = MAGIC_IDS[(i + Math.sign(dir) + MAGIC_IDS.length) % MAGIC_IDS.length]!;
-  return assignSpell(loadout, slot, next);
-}
-
-/** Spells left out of the deck. */
-export function spareSpells(loadout: readonly MagicId[]): MagicId[] {
+/** Spells not already in the deck: the picker's list (plus "None", offered separately). */
+export function spareSpells(loadout: readonly LoadoutSlot[]): MagicId[] {
   return MAGIC_IDS.filter((id) => !loadout.includes(id));
 }
 

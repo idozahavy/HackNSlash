@@ -188,7 +188,7 @@ export function installDebugApi(game: Game): void {
       if (!r.ok) throw new Error(`unequip(${JSON.stringify(id)}): ${r.reason}`);
       return { ...game.world.player.abilities, equipped: [...game.world.player.abilities.equipped] };
     },
-    /** Magic deck loadout: 4 unique spells from fire, ice, thunder, heal, gravity (slots 1-4 in order). */
+    /** Magic deck loadout: 4 slots (slots 1-4 in order), each a unique spell (fire, ice, thunder, heal, gravity, aero, magnet) or null for an empty slot. */
     setSpells(ids: unknown) {
       game.world.setSpellLoadout(ids);
       return [...game.world.player.spellLoadout];

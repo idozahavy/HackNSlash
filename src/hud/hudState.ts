@@ -198,7 +198,8 @@ function fillDeck(out: HudDeck, views: readonly DeckSlotView[], kind: DeckName, 
   for (let i = 0; i < out.slots.length; i++) {
     const s = out.slots[i]!;
     const v = views[i];
-    if (!v) {
+    // round 9: a magic slot can be empty (v.id === ""), same treatment as a missing view record
+    if (!v || v.id === "") {
       s.id = ""; s.name = ""; s.value = 0; s.usable = false; s.empty = true; s.casting = false;
       continue;
     }

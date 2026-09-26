@@ -1,5 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "vitest";
+import { AERO, MAGNET } from "../src/combat/decks";
 import type { GameEvent } from "../src/combat/events";
 import { PLAYER_ID } from "../src/combat/types";
 import { emptyFrame, type InputFrame } from "../src/input/actions";
@@ -302,32 +303,49 @@ describe("KH mobility (round 8, headless World)", () => {
     h.dispose();
   });
 
-  it("Gravity: 30% of current HP, pins a grounded brute (through its shield), drags a hovering wisp to the floor; loadout + MP", async () => {
+  it("Gravity (round 9, KH final-Gravity): pulls a brute and a hovering wisp into a clump above the hero, holds, then crushes (through the brute's shield) and drops them; loadout + MP", async () => {
     const h = await arena({ dummies: false });
     const [brute, wisp] = [...h.world.spawn("brute", 1, { x: 0, z: -4 }), ...h.world.spawn("wisp", 1, { x: 1.2, z: -4 })];
     h.world.setAi(false);
     expect(() => h.world.setSpellLoadout(["fire", "fire", "ice", "heal"])).toThrow();
     h.world.setSpellLoadout(["fire", "ice", "thunder", "gravity"]);
-    expect(h.world.player.deck.magic[3]).toMatchObject({ id: "gravity", name: "Gravity", cost: 20 });
+    expect(h.world.player.deck.magic[3]).toMatchObject({ id: "gravity", name: "Gravity", cost: 26 });
     const b0 = h.world.enemyById(brute!)!.pos.clone();
-    const r = play(h, 80, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot4"] }, { at: 6, release: ["magicDeck"] }]);
+    const r = play(h, 170, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot4"] }, { at: 6, release: ["magicDeck"] }]);
     expect(of(r, "spell")).toMatchObject([{ spell: "gravity" }]);
-    expect(of(r, "projectile").some((e) => e.kind === "gravity")).toBe(true);
+    // no more a one-shot dome projectile: a pull, then a crush, both reported as gravityWell events
+    expect(of(r, "projectile").some((e) => e.kind === "gravity")).toBe(false);
+    const well = of(r, "gravityWell");
+    expect(well.some((e) => e.phase === "pull")).toBe(true);
+    expect(well.some((e) => e.phase === "crush")).toBe(true);
+    // during the hold (fully pulled in, near the ball's height) both victims sit in a clump close to the hero
+    const heldSnaps = r.snaps.filter((s) => s.enemies.find((e) => e.id === brute)!.pos[1] > 2.5);
+    expect(heldSnaps.length).toBeGreaterThan(0);
+    const held = heldSnaps.at(-1)!;
+    const bruteHeld = held!.enemies.find((e) => e.id === brute)!;
+    expect(Math.hypot(bruteHeld.pos[0] - held!.player.pos[0], bruteHeld.pos[2] - held!.player.pos[2])).toBeLessThan(1.2);
+    const wispHeld = held!.enemies.find((e) => e.id === wisp)!;
+    expect(wispHeld.pos[1]).toBeGreaterThan(1.5);
+    // the crush lands through the brute's shield (gravity ignores guard) as a share of its current HP; every
+    // victim was lifted off the ground during the pull, so the crush drops all of them (reaction "slam")
     expect(of(r, "guard")).toEqual([]);
-    expect(r.byHero.find((e) => e.target === brute)).toMatchObject({ move: "magic.gravity", damage: 72, reaction: "stagger" });
-    const bruteNow = h.world.enemyById(brute!)!.pos;
-    expect(Math.hypot(bruteNow.x - b0.x, bruteNow.z - b0.z)).toBeLessThan(0.05);
-    expect(r.byHero.find((e) => e.target === wisp)).toMatchObject({ reaction: "slam", damage: 14 });
+    expect(r.byHero.find((e) => e.target === brute)).toMatchObject({ move: "magic.gravity", reaction: "slam" });
+    expect(r.byHero.find((e) => e.target === brute)!.damage).toBeGreaterThan(0);
+    // dragged into the clump, nowhere near its original spot, then slammed down and dropped
+    const bruteEnd = h.world.enemyById(brute!)!.pos;
+    expect(Math.hypot(bruteEnd.x - b0.x, bruteEnd.z - b0.z)).toBeGreaterThan(1);
+    expect(r.byHero.find((e) => e.target === wisp)).toMatchObject({ reaction: "slam" });
     expect(Math.min(...r.snaps.map((s) => s.enemies.find((e) => e.id === wisp)!.pos[1]))).toBe(0);
-    expect(r.last.player.mp).toBeLessThan(100 - 20 + 3);
-    // at least 5 damage on a weak target
+    // spent 26 MP on the cast (no melee hits along the way to refill it faster than passive regen)
+    expect(r.last.player.mp).toBeLessThan(100 - 26 + 10);
+    // at least GRAVITY_HIT.damage on a weak target
     const m = await arena({ dummies: false });
     const [imp] = m.world.spawn("imp", 1, { x: 0, z: -4 });
     m.world.setAi(false);
     m.world.enemyById(imp!)!.hp = 10;
     m.world.setSpellLoadout(["gravity", "ice", "thunder", "heal"]);
-    const rm = play(m, 40, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: 6, release: ["magicDeck"] }]);
-    expect(rm.byHero.find((e) => e.target === imp)).toMatchObject({ damage: 5 });
+    const rm = play(m, 110, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: 6, release: ["magicDeck"] }]);
+    expect(rm.byHero.find((e) => e.target === imp)).toMatchObject({ damage: 6 });
     h.dispose();
     m.dispose();
   });
@@ -441,6 +459,67 @@ describe("KH mobility (round 8, headless World)", () => {
     for (const t of ["airJump", "lockSwitch", "dodge", "rush", "weaponSwap"]) expect(a.events.some((e) => e.type === t), t).toBe(true);
     expect(a.snaps.some((s) => s.player.motion === "glide")).toBe(true);
     expect(a.snaps.some((s) => s.player.magnet)).toBe(true);
+  });
+});
+
+describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
+  it("Aero: knocks back (or launches) an imp touching the barrier, repeatedly, but only for the barrier's duration", async () => {
+    const h = await arena({ dummies: false });
+    const [imp] = h.world.spawn("imp", 1, { x: 0, z: -8.6 }); // right up against the hero at (0,0,-8)
+    h.world.setAi(false);
+    h.world.setSpellLoadout(["aero", "ice", "thunder", "heal"]);
+    const castAt = 6; // press/tap/release below
+    const frames = castAt + 10 /* spawn frame */ + AERO.frames + 30; // full duration + margin
+    const r = play(h, frames, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: castAt + 2, release: ["magicDeck"] }]);
+    expect(of(r, "spell")).toMatchObject([{ spell: "aero" }]);
+    expect(of(r, "aero")).toHaveLength(1);
+    const impHits = r.byHero.filter((e) => e.target === imp);
+    expect(impHits.length).toBeGreaterThan(0);
+    expect(impHits.every((e) => e.move === "magic.aero" && (e.reaction === "knockback" || e.reaction === "launch"))).toBe(true);
+    // well after the barrier's duration, nothing more lands on it (it never blocks the hero's own attacks either)
+    const endsBy = castAt + 10 + AERO.frames;
+    expect(impHits.every((e) => e.at < endsBy)).toBe(true);
+    expect(r.byHero.filter((e) => e.at >= endsBy + 10)).toEqual([]);
+    h.dispose();
+  });
+
+  it("Magnet: holds a spread-out group of imps in a clump for its duration, ticking small damage", async () => {
+    const h = await arena({ dummies: false });
+    // the orb forms MAGNET.ahead m ahead of the hero (yaw 0 = +z), i.e. near (0, -8 + 5): spawn the ring there
+    const imps = h.world.spawn("imp", 3, { x: 0, z: -3 });
+    h.world.setAi(false);
+    h.world.setSpellLoadout(["magnet", "ice", "thunder", "heal"]);
+    const castAt = 6;
+    const spawnAt = castAt + 14;
+    const frames = spawnAt + MAGNET.pullFrames + MAGNET.holdFrames + 40;
+    const r = play(h, frames, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: castAt + 2, release: ["magicDeck"] }]);
+    expect(of(r, "spell")).toMatchObject([{ spell: "magnet" }]);
+    const well = of(r, "magnetWell");
+    expect(well.some((e) => e.phase === "pull")).toBe(true);
+    const ticks = well.filter((e) => e.phase === "tick");
+    expect(ticks.length).toBeGreaterThan(0);
+    // held: every imp sits close to every other imp (a clump), well off its own spot
+    const heldFrame = spawnAt + MAGNET.pullFrames + Math.floor(MAGNET.holdFrames / 2);
+    const held = r.snaps[heldFrame]!;
+    const pos = imps.map((id) => held.enemies.find((e) => e.id === id)!.pos);
+    for (let i = 1; i < pos.length; i++) expect(Math.hypot(pos[i]![0] - pos[0]![0], pos[i]![2] - pos[0]![2])).toBeLessThan(2);
+    // small tick damage lands on the group (so a follow-up Thunder or sweep can hit them together)
+    const tickHits = r.byHero.filter((e) => imps.includes(e.target) && e.move === "magic.magnet");
+    expect(tickHits.length).toBeGreaterThan(0);
+    expect(tickHits.every((e) => e.damage <= 6)).toBe(true);
+    h.dispose();
+  });
+
+  it("an empty magic slot does nothing when pressed: no MP spent, no move, no cast-fail refusal", async () => {
+    const h = await arena({ dummies: false });
+    h.world.setSpellLoadout(["fire", null, "thunder", "heal"]);
+    const mp0 = h.world.player.mp.value;
+    const r = play(h, 20, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot2"] }, { at: 6, release: ["magicDeck"] }]);
+    expect(of(r, "spell")).toEqual([]);
+    expect(of(r, "castFail")).toEqual([]);
+    expect(moves(r)).toEqual([]);
+    expect(h.world.player.mp.value).toBe(mp0);
+    h.dispose();
   });
 });
 

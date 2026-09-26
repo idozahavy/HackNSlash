@@ -75,7 +75,7 @@ export interface MotionSeg {
   stopOnHit?: boolean;
 }
 
-export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "bulletCharged" | "orb" | "fire" | "ice" | "thunder" | "gravity";
+export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "bulletCharged" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet";
 
 export interface ProjectileDef {
   kind: ProjectileKind;
@@ -247,7 +247,7 @@ export interface GunView {
 
 /** One deck slot for the HUD. */
 export interface DeckSlotView {
-  /** Spell or item id (fire / ice / thunder / heal, potion / ether / elixir / megaPotion). */
+  /** Spell or item id (fire / ice / thunder / heal / gravity / aero / magnet, potion / ether / elixir / megaPotion); "" = an empty magic slot (round 9 picker's "None"). */
   id: string;
   name: string;
   /** MP cost (magic deck). */

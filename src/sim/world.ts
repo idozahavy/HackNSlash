@@ -1,7 +1,10 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
 import { AttackTokens, type Sense } from "../combat/ai";
 import type { EquipResult } from "../combat/abilities";
-import { ITEMS, SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId } from "../combat/decks";
+import {
+  AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_TICK_HIT,
+  SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId,
+} from "../combat/decks";
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
@@ -40,6 +43,9 @@ export const MAX_SPAWN = 30;
 export const MAX_ENEMIES = 60;
 /** A thrown enemy stays a missile at most this many frames (or until it lands and slows down). */
 export const THROW_FRAMES = 60;
+
+/** Scratch for well clump math (Gravity / Magnet): written and read within one step, never held across steps. */
+const WELL_SCRATCH: Vec3 = { x: 0, y: 0, z: 0 };
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
 /** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
@@ -94,6 +100,33 @@ interface HeroHit {
   weapon?: Weapon;
 }
 
+/** One victim pulled into a well (Gravity / Magnet): its clump slot relative to the well's centre. */
+interface WellSlot {
+  id: number;
+  ang: number;
+  r: number;
+  y: number;
+}
+
+/** Gravity (round 9): pulls its victims into a clump above the hero, holds, then crushes them. */
+interface Well {
+  center: Vec3;
+  ids: Set<number>;
+  slots: WellSlot[];
+  starts: Map<number, Vec3>;
+  phase: "pull" | "hold";
+  t: number;
+  move: MoveDef;
+  use: number;
+  /** Magnet only: the clump's slow spin, radians. */
+  spin?: number;
+}
+
+/** Magnet (round 9): pulls its victims into a slowly spinning clump over the target, ticking small damage. */
+interface MagnetWellState extends Well {
+  nextTick: number;
+}
+
 /**
  * The simulation. Advances in fixed steps from one InputFrame; owns the player, targets (training
  * dummies and enemies), lock-on, projectiles, the combat meters and the Havok world. Knows nothing
@@ -126,10 +159,20 @@ export class World {
   slowMo = 0;
   private dodgeUse = 0;
   private reflectUse = 0;
+  /** Aero (round 9): move-use counter for its knockback ticks (style variety). */
+  private aeroUse = 0;
   /** Gauntlets: the target held by a grab (pinned in front of the hero), or null. */
   held: { id: number } | null = null;
   /** Thrown enemies still flying as missiles. */
   private readonly thrown: { id: number; left: number; hits: Set<number>; move: MoveDef; use: number }[] = [];
+  /** Gravity (round 9): the ball above the hero pulling / holding its victims, or null. */
+  private gravityWell: Well | null = null;
+  /** Magnet (round 9): the orb over the target pulling / holding its victims, or null. */
+  private magnetWell: MagnetWellState | null = null;
+  /** Aero (round 9): frames left on the wind barrier (0 = off). */
+  private aeroLeft = 0;
+  /** Aero: sim frame a target was last hit by the barrier (cooldown so steady contact still ticks). */
+  private readonly aeroHitAt = new Map<number, number>();
   /** The reaction command being performed (its strike lands at the move's effect frame). */
   private reacting: { command: ReactionCommand; target: number } | null = null;
   private readonly shots: Shot[] = [];
@@ -182,6 +225,9 @@ export class World {
     });
     this.playerHits();
     this.stepHeld();
+    this.stepGravityWell();
+    this.stepMagnetWell();
+    this.stepAero();
     this.stepEnemies(dt);
     this.stepProjectiles(dt);
     this.stepTargets(dt);
@@ -292,6 +338,10 @@ export class World {
     this.reaction.active = null;
     this.counter = null;
     this.slowMo = 0;
+    this.gravityWell = null;
+    this.magnetWell = null;
+    this.aeroLeft = 0;
+    this.aeroHitAt.clear();
     this.resetDummies();
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
@@ -645,7 +695,7 @@ export class World {
     if (!p.hurtActive && !p.ko && !p.fighter.move?.invuln) {
       const cands: ReactionCandidate[] = [];
       for (const t of this.targets) {
-        if (!t.alive || t.id === this.held?.id) continue;
+        if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
         const e = t instanceof Enemy ? t : null;
         cands.push({
           id: t.id, kind: t.kind, enemy: e !== null, dist: Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z), hp: t.hp, hpMax: t.hpMax,
@@ -672,7 +722,7 @@ export class World {
     const playerDown = p.downed;
     const slots = this.impSlots();
     for (const e of this.enemies) {
-      if (!e.alive || e.id === this.held?.id) continue;
+      if (!e.alive || e.id === this.held?.id || this.inWell(e.id)) continue;
       const acts = e.tickSlow() || e.stunned; // Ice: the AI thinks every other step; a hit is felt at once
       if (!acts) continue;
       const m = e.mind;
@@ -844,6 +894,11 @@ export class World {
   /** A move's projectile: blade throw / waves from the weapon, and the spells (Fire, the Blizzard fan, Thunder bolts). */
   private spawnProjectile(kind: ProjectileKind, move: MoveDef, use: number): void {
     const p = this.player;
+    // Gravity, Aero and Magnet (round 9) are not classic projectiles: they run their own well / barrier
+    // state instead of spawning a Projectile.
+    if (kind === "gravity") return this.startGravityWell(move, use);
+    if (kind === "magnet") return this.startMagnetWell(move, use);
+    if (kind === "aero") return this.startAero();
     const def = p.fighter.set.projectiles.get(kind) ?? BLADE.projectiles.get(kind) ?? HERO_SHOTS.get(kind);
     if (!def) return;
     if (kind === "ice") {
@@ -852,13 +907,6 @@ export class World {
         const yaw = p.yaw + (((k / (n - 1)) * 2 - 1) * SPELL_TUNING.iceSpread * Math.PI) / 180;
         this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, yaw, null), move, "player");
       }
-      return;
-    }
-    if (kind === "gravity") {
-      // the dome drops on the target (lock / auto), else a little ahead of the hero
-      const t = this.lock.target ?? this.lock.auto;
-      const at = t && t.alive ? centerOf(t) : localToWorld(p.pos, p.yaw, { x: 0, y: 1, z: SPELL_TUNING.gravityAhead });
-      this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from: at, dir: { x: 0, y: -1, z: 0 } }), move, "player");
       return;
     }
     if (kind === "thunder") {
@@ -1031,11 +1079,177 @@ export class World {
     this.projectiles.splice(this.projectiles.indexOf(view), 1);
   }
 
+  // ---------------------------------------------------------------- wells (round 9: Gravity, Magnet, Aero)
+
+  /** `id` is pinned in a Gravity or Magnet well right now: its position is set there, not by normal physics. */
+  private inWell(id: number): boolean {
+    return (this.gravityWell?.ids.has(id) ?? false) || (this.magnetWell?.ids.has(id) ?? false);
+  }
+
+  /** Living, ungrabbed targets within `radius` m of `at` (flat distance), in id order. */
+  private nearby(at: Vec3, radius: number): Target[] {
+    return this.targets.filter((t) => t.alive && t.id !== this.held?.id && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
+  }
+
+  /** One clump slot per victim, spread evenly round the well's centre. */
+  private static clumpSlots(cand: readonly Target[], radius: number): WellSlot[] {
+    const n = cand.length;
+    return cand.map((t, i) => ({ id: t.id, ang: n <= 1 ? 0 : (i / n) * Math.PI * 2, r: n <= 1 ? 0 : radius, y: n <= 1 ? 0 : ((i % 2) - 0.5) * radius * 0.6 }));
+  }
+
+  private clumpPos(w: Well, s: WellSlot, out: Vec3): void {
+    const ang = s.ang + (w.spin ?? 0);
+    out.x = w.center.x + Math.sin(ang) * s.r;
+    out.y = Math.max(0.05, w.center.y + s.y);
+    out.z = w.center.z + Math.cos(ang) * s.r;
+  }
+
+  /** Removes dead / gone victims from a well's bookkeeping before it advances this step. */
+  private pruneWell(w: Well): void {
+    for (const s of w.slots) {
+      const t = this.targetById(s.id);
+      if (!t || !t.alive) w.ids.delete(s.id);
+    }
+  }
+
+  /** Eases every live victim's position from its captured start toward its clump slot (pull phase). */
+  private pullWell(w: Well, k: number): void {
+    const e = 1 - (1 - k) * (1 - k); // fast start, settles into the clump
+    for (const s of w.slots) {
+      if (!w.ids.has(s.id)) continue;
+      const t = this.targetById(s.id)!;
+      const start = w.starts.get(s.id)!;
+      this.clumpPos(w, s, WELL_SCRATCH);
+      t.pos.set(start.x + (WELL_SCRATCH.x - start.x) * e, start.y + (WELL_SCRATCH.y - start.y) * e, start.z + (WELL_SCRATCH.z - start.z) * e);
+    }
+  }
+
+  /** Holds every live victim at its clump slot (hold phase). */
+  private holdWell(w: Well): void {
+    for (const s of w.slots) {
+      if (!w.ids.has(s.id)) continue;
+      const t = this.targetById(s.id)!;
+      this.clumpPos(w, s, WELL_SCRATCH);
+      t.pos.set(WELL_SCRATCH.x, WELL_SCRATCH.y, WELL_SCRATCH.z);
+    }
+  }
+
+  /** Gravity spawn frame: captures every target within GRAVITY.radius of the hero and starts pulling them in. */
+  private startGravityWell(move: MoveDef, use: number): void {
+    const p = this.player;
+    const center: Vec3 = { x: p.pos.x, y: p.pos.y + GRAVITY.height, z: p.pos.z };
+    const cand = this.nearby(p.pos, GRAVITY.radius);
+    for (const t of cand) {
+      t.body.reset();
+      t.hurt.airborne = true; // lifted: collider parked, no ground friction (pin()'s convention)
+    }
+    this.gravityWell = {
+      center, ids: new Set(cand.map((t) => t.id)), slots: World.clumpSlots(cand, GRAVITY.clumpRadius),
+      starts: new Map(cand.map((t) => [t.id, xyz(t.pos)])), phase: "pull", t: 0, move, use,
+    };
+    this.emit({ type: "gravityWell", phase: "pull", pos: xyz(center) });
+  }
+
+  private stepGravityWell(): void {
+    const w = this.gravityWell;
+    if (!w) return;
+    this.pruneWell(w);
+    if (w.phase === "pull") {
+      w.t++;
+      this.pullWell(w, Math.min(1, w.t / GRAVITY.pullFrames));
+      if (w.t >= GRAVITY.pullFrames) { w.phase = "hold"; w.t = 0; }
+      return;
+    }
+    this.holdWell(w);
+    w.t++;
+    if (w.t < GRAVITY.holdFrames) return;
+    // crush: a share of each victim's current HP (GRAVITY_HIT.hpPercent); they are airborne, so it slams them down
+    this.emit({ type: "gravityWell", phase: "crush", pos: xyz(w.center) });
+    for (const s of w.slots) {
+      if (!w.ids.has(s.id)) continue;
+      const t = this.targetById(s.id);
+      if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: GRAVITY_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
+    }
+    this.gravityWell = null;
+  }
+
+  /** Magnet spawn frame: an orb over the lock / auto target (else ahead of the hero) starts pulling its own group in. */
+  private startMagnetWell(move: MoveDef, use: number): void {
+    const p = this.player;
+    const target = this.lock.target ?? this.lock.auto;
+    const aim = target && target.alive ? centerOf(target) : localToWorld(p.pos, p.yaw, { x: 0, y: MAGNET.height, z: MAGNET.ahead });
+    const center: Vec3 = { x: aim.x, y: MAGNET.height, z: aim.z };
+    const cand = this.nearby(center, MAGNET.radius);
+    for (const t of cand) {
+      t.body.reset();
+      t.hurt.airborne = true;
+    }
+    this.magnetWell = {
+      center, ids: new Set(cand.map((t) => t.id)), slots: World.clumpSlots(cand, MAGNET.clumpRadius),
+      starts: new Map(cand.map((t) => [t.id, xyz(t.pos)])), phase: "pull", t: 0, move, use, spin: 0, nextTick: MAGNET.tickEvery,
+    };
+    this.emit({ type: "magnetWell", phase: "pull", pos: xyz(center) });
+  }
+
+  private stepMagnetWell(): void {
+    const w = this.magnetWell;
+    if (!w) return;
+    this.pruneWell(w);
+    if (w.phase === "pull") {
+      w.t++;
+      this.pullWell(w, Math.min(1, w.t / MAGNET.pullFrames));
+      if (w.t >= MAGNET.pullFrames) { w.phase = "hold"; w.t = 0; }
+      return;
+    }
+    w.spin = (w.spin ?? 0) + (MAGNET.spinRate / 60);
+    this.holdWell(w);
+    w.t++;
+    if (w.t >= w.nextTick) {
+      w.nextTick += MAGNET.tickEvery;
+      this.emit({ type: "magnetWell", phase: "tick", pos: xyz(w.center) });
+      for (const s of w.slots) {
+        if (!w.ids.has(s.id)) continue;
+        const t = this.targetById(s.id);
+        if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: MAGNET_TICK_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
+      }
+    }
+    if (w.t >= MAGNET.holdFrames) this.magnetWell = null; // released: falls from wherever it is (small tick velocity)
+  }
+
+  /** Aero spawn frame: the wind barrier starts around the hero. */
+  private startAero(): void {
+    this.aeroLeft = AERO.frames;
+    this.aeroHitAt.clear();
+    this.emit({ type: "aero", pos: xyz(this.player.pos) });
+  }
+
+  /** Knocks back (or launches an airborne / light one) whoever is touching the barrier, at most once every AERO.tickEvery frames per target. */
+  private stepAero(): void {
+    if (this.aeroLeft <= 0) return;
+    this.aeroLeft--;
+    const p = this.player;
+    const reach = p.radius + AERO.radius;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
+      if (Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) > reach + t.radius) continue;
+      const last = this.aeroHitAt.get(t.id) ?? -1e9;
+      if (this.frame - last < AERO.tickEvery) continue;
+      this.aeroHitAt.set(t.id, this.frame);
+      const light = t.hurt.airborne || (t instanceof Enemy && t.kind === "imp");
+      const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
+      const l = Math.hypot(dx, dz) || 1;
+      this.applyHit({
+        move: SPELLS.aero.move, use: ++this.aeroUse, def: light ? AERO_LAUNCH_HIT : AERO_KNOCKBACK_HIT,
+        from: p.pos, fromYaw: Math.atan2(dx / l, dz / l), source: p.pos, melee: false, guardFrom: p.pos,
+      }, t);
+    }
+  }
+
   // ---------------------------------------------------------------- bodies
 
   private stepTargets(dt: number): void {
     for (const t of this.targets) {
-      if (t.id === this.held?.id) continue; // pinned in the hero's grip
+      if (t.id === this.held?.id || this.inWell(t.id)) continue; // pinned in the hero's grip, or a well
       if (!t.alive) {
         if (t.enemy) {
           t.body.step(dt, ARENA_RADIUS); // a corpse still falls
@@ -1076,18 +1290,19 @@ export class World {
   private separate(): void {
     const ts = this.targets;
     const heldId = this.held?.id;
+    const skip = (id: number) => id === heldId || this.inWell(id);
     const weight = (t: Target) => (t.kind === "dummy" || t.kind === "brute" ? 3 : 1);
     for (let i = 0; i < ts.length; i++) {
       const a = ts[i]!;
-      if (!a.alive || a.id === heldId) continue;
+      if (!a.alive || skip(a.id)) continue;
       for (let j = i + 1; j < ts.length; j++) {
         const b = ts[j]!;
-        if (b.alive && b.id !== heldId) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
+        if (b.alive && !skip(b.id)) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
       }
       const p = this.player;
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
-    for (const t of ts) if (t.alive && t.id !== heldId) t.body.keepInside(ARENA_RADIUS);
+    for (const t of ts) if (t.alive && !skip(t.id)) t.body.keepInside(ARENA_RADIUS);
   }
 
   /** Fills the hitbox view's buffers from the current state (end of a step). */

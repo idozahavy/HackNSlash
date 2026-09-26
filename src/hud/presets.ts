@@ -2,14 +2,14 @@
  * Fixed HUD states for captures and reviews (`__game.hudDemo(name)`), modelled on the states of
  * design/references/chosen.html. Deck names, costs and counts come from the sim's deck data.
  */
-import { ITEM_SLOTS, ITEMS, MAGIC_SLOTS, SPELLS } from "../combat/decks";
+import { ITEM_SLOTS, ITEMS, MAGIC_SLOTS, SPELLS, type LoadoutSlot } from "../combat/decks";
 import { REACTIONS } from "../combat/reactions";
 import { STYLE_RANKS } from "../combat/style";
 import { SURGE_RANK_MUL } from "../combat/surge";
 import type { Area } from "../ui/area";
 import { createHudState, LOW_HP, type HealthLayout, type HudDeck, type HudState } from "./hudState";
 
-export const HUD_PRESETS = ["full", "cells", "deck-magic", "deck-items", "reaction", "low-hp", "sss", "empty", "error"] as const;
+export const HUD_PRESETS = ["full", "cells", "deck-magic", "deck-magic-empty", "deck-items", "reaction", "low-hp", "sss", "empty", "error"] as const;
 export type HudPreset = (typeof HUD_PRESETS)[number];
 
 let deniedSerial = 1_000_000;
@@ -18,10 +18,15 @@ export function isHudPreset(v: unknown): v is HudPreset {
   return (HUD_PRESETS as readonly unknown[]).includes(v);
 }
 
-function fillMagic(d: HudDeck, mp: number, open: boolean, casting = ""): void {
+/** `loadout` defaults to the default deck (round 9: a slot can be null, shown empty like an out-of-items slot). */
+function fillMagic(d: HudDeck, mp: number, open: boolean, casting = "", loadout: readonly LoadoutSlot[] = MAGIC_SLOTS): void {
   d.open = open;
-  MAGIC_SLOTS.forEach((id, i) => {
+  loadout.forEach((id, i) => {
     const s = d.slots[i]!;
+    if (!id) {
+      Object.assign(s, { id: "", name: "", value: 0, usable: false, empty: true, casting: false });
+      return;
+    }
     const sp = SPELLS[id];
     Object.assign(s, { id, name: sp.name, value: sp.cost, usable: mp >= sp.cost, empty: false, casting: id === casting });
   });
@@ -93,6 +98,11 @@ function build(name: HudPreset, area: Area, layout: HealthLayout): HudState {
       s.reaction = "";
       s.enemyShow = false;
       fillMagic(s.magic, s.mp, true, "fire");
+      break;
+    case "deck-magic-empty":
+      s.reaction = "";
+      s.enemyShow = false;
+      fillMagic(s.magic, s.mp, true, "", ["fire", null, "thunder", "heal"]);
       break;
     case "deck-items":
       s.reaction = "";

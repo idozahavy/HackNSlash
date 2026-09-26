@@ -1,0 +1,10 @@
+{
+  "mg-gravity": {"look":"plaza","camera":[0.9,0.3],"setup":[{"call":"placePlayer","args":[0,-8,0]},{"call":"spawn","args":["imp",8,0,-5]},{"call":"spawn","args":["wisp",1,1.5,-6]},{"call":"setAi","args":[false]},{"call":"setSpells","args":[["fire","ice","thunder","gravity"]]}],"script":[{"at":0,"tap":["lock"]},{"at":2,"press":["magicDeck"]},{"at":4,"tap":["slot4"]},{"at":6,"release":["magicDeck"]}],"frames":44},
+  "mg-aero": {"look":"plaza","camera":[1.2,0.3],"setup":[{"call":"placePlayer","args":[0,-8,0]},{"call":"spawn","args":["imp",6,0,-8]},{"call":"setAi","args":[false]},{"call":"setSpells","args":[["aero","ice","thunder","heal"]]}],"script":[{"at":0,"press":["magicDeck"]},{"at":2,"tap":["slot1"]},{"at":4,"release":["magicDeck"]}],"frames":26},
+  "mg-magnet": {"look":"plaza","camera":[0.9,0.35],"setup":[{"call":"placePlayer","args":[0,-8,0]},{"call":"spawn","args":["imp",5,0,-3]},{"call":"setAi","args":[false]},{"call":"setSpells","args":[["magnet","ice","thunder","heal"]]}],"script":[{"at":0,"tap":["lock"]},{"at":2,"press":["magicDeck"]},{"at":4,"tap":["slot1"]},{"at":6,"release":["magicDeck"]}],"frames":112},
+  "mg-picker-plaza": {"look":"plaza","camera":[0,0.3],"setup":[{"call":"setSpells","args":[["fire","gravity","thunder","heal"]]}],"script":[],"frames":20,"after":[{"call":"spellPicker","args":[1]}]},
+  "mg-picker-neon": {"look":"neon","camera":[0,0.3],"setup":[{"call":"setSpells","args":[["fire","gravity","thunder","heal"]]}],"script":[],"frames":20,"after":[{"call":"spellPicker","args":[1]}]},
+  "mg-picker-golden": {"look":"golden","camera":[0,0.3],"setup":[{"call":"setSpells","args":[["fire","gravity","thunder","heal"]]}],"script":[],"frames":20,"after":[{"call":"spellPicker","args":[1]}]},
+  "mg-picker-eclipse": {"look":"eclipse","camera":[0,0.3],"setup":[{"call":"setSpells","args":[["fire","gravity","thunder","heal"]]}],"script":[],"frames":20,"after":[{"call":"spellPicker","args":[1]}]},
+  "mg-deck-empty": {"look":"plaza","camera":[0,0.3],"script":[],"frames":30,"after":[{"call":"hudDemo","args":["deck-magic-empty"]}]}
+}

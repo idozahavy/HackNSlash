@@ -18,7 +18,7 @@ import { CameraRig } from "./cameraRig";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
 import { makeBlob, placeBlob } from "./fx/blobShadow";
-import { ExplosionFx, GravityFx } from "./fx/spellFx";
+import { AeroFx, ExplosionFx, GravityFx, MagnetFx } from "./fx/spellFx";
 import { Vfx, c4 } from "./fx/vfx";
 import type { LookName } from "./looks";
 import { MobilityFx } from "./mobility";
@@ -38,7 +38,6 @@ const GUNS_OUT_FRAMES = 36;
 const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
 
 const HEAL_AURA = 0.9; // s of rising sparkles after a heal
-const GRAVITY_RADIUS = 3; // m: the dome drawn for a Gravity cast
 const LOCK_SLIDE = 0.12; // s the lock ring takes to jump to a new target
 /** View-only motion previews (the round-8 movement states), for captures before / beside the sim. */
 const MOTION_PREVIEWS = ["airJump", "glide", "rush", "airGuard", "magnet", "dodge"] as const;
@@ -132,6 +131,8 @@ export class View {
   // round 8: mobility, gravity, explosion, lock switching
   private mobility!: MobilityFx;
   private gravityFx!: GravityFx;
+  private magnetFx!: MagnetFx;
+  private aeroFx!: AeroFx;
   private explosionFx!: ExplosionFx;
   private lockStreak!: Beam;
   private lockSlideT = 1;
@@ -178,6 +179,8 @@ export class View {
     this.mobility = new MobilityFx(this.stage, this.vfx, this.hero);
     const shake = (a: number) => this.camera.addTrauma(a);
     this.gravityFx = new GravityFx(this.stage, this.vfx, shake);
+    this.magnetFx = new MagnetFx(this.stage, this.vfx, shake);
+    this.aeroFx = new AeroFx(this.stage, this.vfx);
     this.explosionFx = new ExplosionFx(this.stage, this.vfx, shake);
     this.heroBlob = makeBlob(this.stage, "heroBlob");
     this.magnetLine = new Beam(this.stage, "magnetLine", hex("#ffffff"), hex(this.stage.look.slash[1]));
@@ -266,6 +269,8 @@ export class View {
     this.mobilityFx(dt, motion);
     this.abilityBeatFx();
     this.gravityFx.update(dt);
+    this.magnetFx.update(dt);
+    this.aeroFx.update(dt, this.heroPos);
     this.explosionFx.update(dt, this.vfx.cam);
 
     const lock = this.world.lock;
@@ -359,15 +364,22 @@ export class View {
     if (prev < at && a.f >= at) this.explosionFx.start(this.heroPos);
   }
 
-  /** Gravity dome over a point; the default aim is the lock target, else 4 m ahead of the hero. */
+  /** Gravity ball preview (previewFx, no live cast): above the lock target, else 4 m ahead of the hero. */
   private gravityAt(at: { x: number; y: number; z: number } | null): void {
     if (at) {
-      this.gravityFx.start(at, GRAVITY_RADIUS);
+      this.gravityFx.start(at);
       return;
     }
     const t = this.world.lock.target, p = this.world.player;
-    if (t) this.gravityFx.start(t.pos, GRAVITY_RADIUS);
-    else this.gravityFx.start({ x: p.pos.x + Math.sin(p.yaw) * 4, y: 0, z: p.pos.z + Math.cos(p.yaw) * 4 }, GRAVITY_RADIUS);
+    const base = t ? t.pos : { x: p.pos.x + Math.sin(p.yaw) * 4, y: 0, z: p.pos.z + Math.cos(p.yaw) * 4 };
+    this.gravityFx.start({ x: base.x, y: base.y + 3, z: base.z });
+  }
+
+  /** Magnet orb preview (previewFx): over the lock target, else 4 m ahead of the hero. */
+  private magnetAt(): void {
+    const t = this.world.lock.target, p = this.world.player;
+    const base = t ? t.pos : { x: p.pos.x + Math.sin(p.yaw) * 4, y: 0, z: p.pos.z + Math.cos(p.yaw) * 4 };
+    this.magnetFx.start({ x: base.x, y: base.y + 1.6, z: base.z });
   }
 
   /**
@@ -546,7 +558,6 @@ export class View {
       case "projectile": {
         this.v.set(e.pos.x, e.pos.y, e.pos.z);
         if (e.owner !== PLAYER_ID) break; // enemy shots: the muzzle flash / cast hands carry the release
-        if (e.kind === "gravity") { this.gravityAt(e.pos); break; }
         // spells and bullets: the cast hand / muzzle flash carries the release (a ring per ice shard
         // or bolt would stack into a bubble); a fireball leaves the palm in a small burst of flame
         if (e.kind === "fire") { vfx.flare(this.v, this.fxC.copyFrom(c4(look.magic.fire, 1)), 0.9, 0.1); break; }
@@ -583,10 +594,6 @@ export class View {
           this.camera.addTrauma(SHAKE.heavy * 0.7);
         } else if (e.kind === "bullet" || e.kind === "bulletCharged") {
           vfx.embers(this.v, this.sparkC, e.kind === "bullet" ? 3 : 10, 0.15, 2);
-        } else if (e.kind === "gravity") {
-          // the singularity collapses: a violet blink and ink sucked into the point
-          vfx.flare(this.v, this.fxC.set(0.45, 0.28, 0.9, 1), 1.1, 0.12);
-          vfx.embers(this.v, this.fxC.set(0.3, 0.15, 0.6, 1), 14, 0.6, -1.5);
         } else {
           vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
           vfx.embers(this.v, this.sparkC, 10, 0.3, 3);
@@ -594,6 +601,16 @@ export class View {
         }
         break;
       }
+      case "gravityWell":
+        if (e.phase === "pull") this.gravityFx.start(e.pos);
+        break;
+      case "magnetWell":
+        if (e.phase === "pull") this.magnetFx.start(e.pos);
+        else if (e.phase === "tick") this.magnetFx.tick();
+        break;
+      case "aero":
+        this.aeroFx.start(this.heroPos);
+        break;
       case "item":
         this.lastItem = e.item;
         break;
@@ -1052,6 +1069,8 @@ export class View {
       fxName = name;
       fxFrame = this.world.frame;
       if (name === "gravity") this.gravityAt(null);
+      else if (name === "magnet") this.magnetAt();
+      else if (name === "aero") this.aeroFx.start();
       else if (name === "explosion") this.explosionFx.start(p.pos);
       else if (name === "perfectDodge") this.feedback.perfectDodgeFx();
       else if (name === "reflectGuard" || name === "reflectSlash") {
@@ -1061,7 +1080,7 @@ export class View {
       else if (name === "lockSwitch") {
         this.lockFrom.set(p.pos.x + Math.sin(p.yaw) * 2, 0.04, p.pos.z + Math.cos(p.yaw) * 2);
         this.lockSlideT = 0;
-      } else throw new Error("previewFx: gravity, explosion, perfectDodge, reflectGuard, reflectSlash or lockSwitch");
+      } else throw new Error("previewFx: gravity, magnet, aero, explosion, perfectDodge, reflectGuard, reflectSlash or lockSwitch");
       return { fx: name };
     });
     registerDebug("viewStats", () => {

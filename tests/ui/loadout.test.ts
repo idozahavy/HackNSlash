@@ -1,34 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { AbilitySet } from "../../src/combat/abilities";
-import { MAGIC_IDS, validateLoadout, type MagicId } from "../../src/combat/decks";
-import { assignSpell, cycleSpell, equipMessage, spareSpells } from "../../src/ui/menus/loadout";
+import { MAGIC_IDS, validateLoadout, type LoadoutSlot } from "../../src/combat/decks";
+import { equipMessage, setSlot, spareSpells } from "../../src/ui/menus/loadout";
 
-const DECK: MagicId[] = ["fire", "ice", "thunder", "heal"];
+const DECK: LoadoutSlot[] = ["fire", "ice", "thunder", "heal"];
 
-describe("magic deck loadout", () => {
-  it("replaces a slot with a spare spell and names what left", () => {
-    const c = assignSpell(DECK, 3, "gravity");
+describe("magic deck loadout (round 9 picker: only the spell in the activated slot ever moves)", () => {
+  it("replaces a slot with a spare spell and names what changed; the other slots never move", () => {
+    const c = setSlot(DECK, 3, "gravity");
     expect(c.loadout).toEqual(["fire", "ice", "thunder", "gravity"]);
-    expect(c.message).toMatch(/Gravity.*slot 4.*Cure|Gravity.*slot 4/);
-    expect(spareSpells(c.loadout)).toEqual(["heal"]);
+    expect(c.message).toBe("Gravity is in slot 4.");
+    expect(spareSpells(c.loadout)).toEqual(["heal", "aero", "magnet"]);
   });
 
-  it("swaps when the spell already sits in another slot, so the deck stays valid", () => {
-    const c = assignSpell(DECK, 0, "thunder");
-    expect(c.loadout).toEqual(["thunder", "ice", "fire", "heal"]);
-    expect(c.message).toMatch(/slot 1.*slot 3/);
+  it("picking None empties the slot and says so", () => {
+    const c = setSlot(DECK, 1, null);
+    expect(c.loadout).toEqual(["fire", null, "thunder", "heal"]);
+    expect(c.message).toBe("Slot 2 is empty.");
     expect(validateLoadout(c.loadout).ok).toBe(true);
   });
 
-  it("cycling every slot through every spell never breaks the deck", () => {
-    let deck = [...DECK];
-    for (let n = 0; n < 40; n++) {
-      deck = cycleSpell(deck, n % 4, n % 3 === 0 ? -1 : 1).loadout;
-      expect(validateLoadout(deck).ok).toBe(true);
-      expect(new Set(deck).size).toBe(4);
-      expect(deck.every((id) => MAGIC_IDS.includes(id))).toBe(true);
-    }
-    expect(assignSpell(DECK, 2, "thunder").message).toBe("");
+  it("picking a spell already in the deck is impossible from the picker (spareSpells excludes it); a direct setSlot call would just duplicate it, so validateLoadout catches that", () => {
+    const bad = setSlot(DECK, 0, "thunder").loadout; // thunder already sits in slot 2
+    expect(validateLoadout(bad)).toMatchObject({ ok: false });
+  });
+
+  it("re-picking the current spell (or None on an already-empty slot) changes nothing", () => {
+    expect(setSlot(DECK, 2, "thunder").message).toBe("");
+    const empty: LoadoutSlot[] = ["fire", null, "thunder", "heal"];
+    expect(setSlot(empty, 1, null).message).toBe("");
+  });
+
+  it("spareSpells lists every spell not currently in the deck, in menu order", () => {
+    expect(spareSpells(DECK)).toEqual(["gravity", "aero", "magnet"]);
+    expect(spareSpells(["fire", null, null, null])).toEqual(MAGIC_IDS.filter((id) => id !== "fire"));
   });
 });
 
