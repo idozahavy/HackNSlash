@@ -143,6 +143,7 @@ Source: `playtest-1.md` (the user's first hands-on session).
 
 | Art direction (after the 2D concept sheets) | **DMC meets vinyl toy, anime feel** (like Fullmetal Alchemist's 3D look), targeted at 16-17-year-olds. The four-direction sheets were "not polished enough": line quality, anatomy/poses, shading and faces all need to be much better. Next: one hero only, polished to a high bar, before the cast. |
 
+| 3D models | **Made with ChatGPT** (the hand-drawn SVG hero sheet was "not good enough"). One prompt per model that yields a file the game uses with no conversion: `design/models/` (contract, prompts, reference skeletons, `npm run model-check`). The game loads `public/models/<id>.glb` when present and keeps its primitive model otherwise. |
 | Heavy-hit freeze | **No freeze.** Heavy hits follow the hitstop setting like every other hit (default 0 ms); the builders' extra 3-6-frame impact stop (`HitDef.stop`) was removed. |
 
 ### Round 9: game-logic decisions made WITHOUT the user (pending review)
