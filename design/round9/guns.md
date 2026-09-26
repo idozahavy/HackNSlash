@@ -104,3 +104,47 @@ npm run capture -- --screen gn-pose-shotgun --size 1280x720
 
 No other new console commands were needed — `__game.spawn`, `runScript`, `resetSandbox` etc. already cover
 the guns via the existing `shoot` / `gunNext` actions.
+
+## Opus pass (review, feel and visuals)
+
+### Bugs fixed (regression tests in `tests/round9-review.test.ts`, red before the fix)
+- **The shotgun's point-blank blast hit enemies behind the hero** (a 2.5 m sphere round the muzzle,
+  which is only 0.5 m ahead of him). It now also has to be inside a 110 degree arc round the aim
+  (`SHOTGUN.blastArcDeg`), measured from just behind the muzzle.
+- **The rocket's full-charge flash went off on the sword** (the gun "charge" event ran the blade's
+  charge effect at the sword's tip, which sits on the back while a gun is out). It now flashes at the
+  launcher's mouth.
+- **Pellets and spread shots stacked into a white blob and a camera seizure**: 7 pellets on one imp
+  were 7 full spark bursts and 7 shakes in the same frame. Hits of one move in one frame now stack
+  diminishingly (first full, the rest 35% sparks, 20% shake, no extra rings).
+- `GUN_PROJECTILES.find` plus a closure per shot replaced by the existing `HERO_SHOTS` map and a method.
+
+### Feel and visuals
+- **Per-gun holds** (`HeroRig.gunLayer`, two-bone arm IK plus a wrist orient): shotgun stock to the
+  shoulder with the left hand on the pump in a side-on rifle stance; rocket tube on the right shoulder,
+  back end over it, left hand on the front grip; spread burst held at the chest in both hands; twin
+  pistols keep the straight arms but the guns now stay upright (the old edge hint could flip the roll).
+- **Recoil**: each shot kicks the grip back, the muzzle up and the torso back, per gun (the rocket
+  hardest and slowest to recover, the pistols alternate hands).
+- **Meshes rebuilt** in one clear frame (barrel -y, sight +z, stock +y): a pump shotgun (receiver,
+  barrel, magazine tube, pump, stock, bead), a shoulder tube with a venturi, warhead, grips and sight,
+  a three-barrel fan gun; each with a support point for the left hand and its own muzzle.
+- **Per-gun accent colours** (`heroGear.gunColor`): pistols the look's gun cyan, shotgun amber
+  `#ffb13d`, rocket the look's fire, spread lime `#a8ff4a`; on the strips, muzzle flashes and tracers.
+- **Muzzle effects per gun**: shotgun wide flash, a cone of burning pellet streaks and gunsmoke; spread
+  burst a small flash per barrel fanned across its arc; rocket a flash at the mouth and a **backblast**
+  (flame streaks and smoke) out of the tube's back end behind the shoulder.
+- **Rocket smoke**: a continuous column (alpha-blended puffs every 0.2 m of flight, filled in between
+  frames, rising and swelling as they fade) plus an exhaust flame at the tail, replacing the sparse
+  ember puffs every 2 frames.
+- **Explosion**: white-hot core, orange fireball, radial sparks, a floor ring as wide as the splash
+  (3 m / 5 m), floor dust when it goes off low, and a column of dark smoke rolling up after it; the
+  big shake is on the blast (0.42, charged 0.62) instead of the launch (now 0.14 / 0.26).
+
+### New improvised choices (please confirm)
+- Accent colours above; stance numbers in `GUN_HOLD` (`src/view/rig/heroRig.ts`): torso turned 38 / 28
+  / 16 degrees for shotgun / rocket / spread.
+- Blast arc 110 degrees.
+- The capture screens `gn-shotgun`, `gn-rocket`, `gn-rocket-charged`, `gn-spread` now land on the shot
+  (frames 8 / 13 / 73 / 16) so a burst shows the muzzle, the flight and the hit; they used to land
+  after everything was over.

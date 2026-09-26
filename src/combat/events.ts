@@ -74,8 +74,8 @@ export type GameEvent =
   | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number }
   /** Gravity (round 9): the ball forms at `pos` ("pull", above the hero) and pulls the arena in, then crushes ("crush"). */
   | { type: "gravityWell"; phase: "pull" | "crush"; pos: Vec3 }
-  /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"). */
-  | { type: "magnetWell"; phase: "pull" | "tick"; pos: Vec3 }
+  /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"), lets go ("release"). */
+  | { type: "magnetWell"; phase: "pull" | "tick" | "release"; pos: Vec3 }
   /** Aero (round 9): the wind barrier starts around the hero at `pos`. */
   | { type: "aero"; pos: Vec3 }
   /** Wall kick-jump (field scene, round 9): `dir` = the wall's normal (unit, away from the wall). */

@@ -274,14 +274,41 @@ const magic: Record<string, TrackDef> = {
       { p: 3, loco: "idle" },
     ],
   },
-  // gravity: the left hand gathers the spell overhead, then presses it down onto the target palm-first
+  // gravity (round 9, the ball forms over the hero): both hands scoop low, then heave the ball up
+  // overhead at the spawn frame and hold it there, fists clenching, head back to watch it pull
   "magic.gravity": {
     trail: false,
     keys: [
-      { p: 0, torso: [-4, 20, 0], shL: { d: [-0.3, 0.6, 0.3] }, elL: [-50], ...LOW_R, crouch: 0.12, feet: STANCE.wide },
-      { p: 1, torso: [-14, 25, 0], head: [-15, 0, 0], shL: { d: [-0.15, 1, 0.25] }, elL: [-35], ...LOW_R, crouch: 0.05, feet: STANCE.wide },
-      { p: 1.3, torso: [26, -10, 0], shL: { d: A(-5, -0.55) }, elL: [-5], ...LOW_R, crouch: 0.4, fwd: 0.1, feet: STANCE.lunge },
-      { p: 2.4, torso: [22, -8, 0], shL: { d: A(-5, -0.6) }, elL: [-10], ...LOW_R, crouch: 0.38, feet: STANCE.lunge },
+      { p: 0, torso: [14, 10, 0], shL: { d: [-0.35, -0.8, 0.45] }, elL: [-40], shR: { d: [0.35, -0.8, 0.45] }, elR: [-40], crouch: 0.32, feet: STANCE.low },
+      { p: 0.7, torso: [18, 5, 0], shL: { d: [-0.2, -0.6, 0.7] }, elL: [-70], shR: { d: [0.2, -0.6, 0.7] }, elR: [-70], crouch: 0.4, feet: STANCE.low },
+      { p: 1, torso: [-14, 0, 0], head: [-30, 0, 0], shL: { d: [-0.3, 1, 0.25] }, elL: [-15], shR: { d: [0.3, 1, 0.25] }, elR: [-15], crouch: 0.05, feet: STANCE.low },
+      { p: 1.6, torso: [-12, 0, 0], head: [-32, 0, 0], shL: { d: [-0.4, 1, 0.3] }, elL: [-55], shR: { d: [0.4, 1, 0.3] }, elR: [-55], crouch: 0.12, feet: STANCE.low },
+      { p: 2.4, torso: [-8, 0, 0], head: [-26, 0, 0], shL: { d: [-0.45, 0.9, 0.3] }, elL: [-70], shR: { d: [0.45, 0.9, 0.3] }, elR: [-70], crouch: 0.15, feet: STANCE.low },
+      { p: 3, loco: "idle" },
+    ],
+  },
+  // aero (round 9): arms crossed tight at the chest, then flung wide with a spin of the torso as the
+  // wind barrier bursts out, palms out, and the arms settle wide while it takes
+  "magic.aero": {
+    trail: false,
+    keys: [
+      { p: 0, torso: [16, 35, 0], shL: { d: [0.35, -0.25, 0.6] }, elL: [-125], shR: { d: [-0.35, -0.25, 0.6] }, elR: [-125], crouch: 0.3, feet: STANCE.square },
+      { p: 0.8, torso: [20, 50, 0], head: [8, 0, 0], shL: { d: [0.4, -0.2, 0.5] }, elL: [-135], shR: { d: [-0.4, -0.2, 0.5] }, elR: [-135], crouch: 0.38, feet: STANCE.square },
+      { p: 1, torso: [-6, -30, 0], head: [-12, 0, 0], shL: { d: [-1, 0.25, 0.15] }, elL: [-5], shR: { d: [1, 0.25, 0.15] }, elR: [-5], crouch: 0.08, feet: STANCE.low },
+      { p: 1.6, torso: [-4, -20, 0], head: [-8, 0, 0], shL: { d: [-1, 0.05, 0.2] }, elL: [-10], shR: { d: [1, 0.05, 0.2] }, elR: [-10], crouch: 0.12, feet: STANCE.low },
+      { p: 2.4, torso: [2, -8, 0], shL: { d: [-0.9, -0.3, 0.2] }, elL: [-15], shR: { d: [0.9, -0.3, 0.2] }, elR: [-15], crouch: 0.14, feet: STANCE.low },
+      { p: 3, loco: "idle" },
+    ],
+  },
+  // magnet (round 9, KH2): the left hand reaches out high toward the orb, fingers splayed, then yanks
+  // back to the chest as the orb snatches the group: a reel-in, weight on the back foot
+  "magic.magnet": {
+    trail: false,
+    keys: [
+      { p: 0, torso: [6, 25, 0], shL: { d: [-0.35, -0.3, 0.5] }, elL: [-90], ...LOW_R, crouch: 0.18, feet: STANCE.wide },
+      { p: 1, torso: [10, -15, 0], head: [-8, 0, 0], shL: { d: A(-4, 0.45) }, elL: [0], ...LOW_R, crouch: 0.22, fwd: 0.08, feet: STANCE.wide },
+      { p: 1.35, torso: [-10, 20, 0], head: [-6, 0, 0], shL: { d: [-0.3, -0.1, 0.55] }, elL: [-130], ...LOW_R, crouch: 0.3, fwd: -0.08, feet: STANCE.wide },
+      { p: 2.4, torso: [-8, 18, 0], shL: { d: [-0.3, -0.15, 0.5] }, elL: [-125], ...LOW_R, crouch: 0.28, feet: STANCE.wide },
       { p: 3, loco: "idle" },
     ],
   },

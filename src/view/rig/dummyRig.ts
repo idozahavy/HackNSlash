@@ -1,4 +1,4 @@
-import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Mesh } from "@babylonjs/core";
+import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Color3, type Mesh } from "@babylonjs/core";
 import type { HitReaction, Vec3 } from "../../combat/types";
 import type { Target } from "../../sim/actors";
 import { makeBlob, placeBlob } from "../fx/blobShadow";
@@ -23,6 +23,8 @@ export interface TargetRig {
   press(): void;
   /** Mid-body point in world space (sparks, telegraph glints). */
   center(out: Vector3): Vector3;
+  /** Held in a Gravity / Magnet well this frame (round 9): tinted `color` by `k` (0..1), tumbling. */
+  caught?(k: number, color: Color3): void;
 }
 
 const CENTER = 0.95; // pivot height for tumbling (mid-body)

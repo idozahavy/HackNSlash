@@ -53,7 +53,7 @@ export class Vfx {
   constructor(private readonly stage: Stage, private readonly settings: Settings) {
     this.look = stage.look;
     this.sparks = new ParticleField(stage, "fxSparks", 900, true);
-    this.dust = new ParticleField(stage, "fxDust", 260, false);
+    this.dust = new ParticleField(stage, "fxDust", 360, false); // round 9: room for rocket smoke too
     const [s0, s1, s2] = this.look.spark;
     this.spark = [c4(s0, 1), c4(s1, 1), c4(s2, 1)];
     this.sparkDead = c4(s2, 0);
@@ -81,9 +81,9 @@ export class Vfx {
    * into the victim where its body would hide them), a white flare and an impact ring. Everything
    * spawns pulled toward the camera so the victim's own mesh cannot cover the flash.
    */
-  hit(at: Vec3, dir: Vec3, heavy: boolean, rings = true): void {
+  hit(at: Vec3, dir: Vec3, heavy: boolean, rings = true, amount = 1): void {
     const r = this.rng, k = this.settings.sparks;
-    const n = Math.round((heavy ? 46 : 22) * k);
+    const n = Math.round((heavy ? 46 : 22) * k * amount);
     const [white, warm, tint] = this.spark;
     const F = this.cam.fwd;
     const cx = at.x - F.x * 0.45, cy = at.y - F.y * 0.45, cz = at.z - F.z * 0.45;
@@ -98,8 +98,11 @@ export class Vfx {
       this.sparks.spawn(this.p, this.v, r.range(0.12, heavy ? 0.42 : 0.3), r.range(0.05, heavy ? 0.12 : 0.09), 0.045, 16, 3, -0.4, this.c0, this.sparkDead);
     }
     this.p.set(cx, cy, cz);
-    this.flare(this.p, warm, heavy ? 1.6 : 0.75, heavy ? 0.1 : 0.06);
-    this.flare(this.p, white, heavy ? 0.75 : 0.38, heavy ? 0.12 : 0.07);
+    // `amount` < 1 (a pellet or a spell tick among several landing at once): fewer sparks, smaller flashes,
+    // so a burst of simultaneous hits does not stack into one white blob over the victims
+    const fl = Math.sqrt(amount);
+    this.flare(this.p, warm, (heavy ? 1.6 : 0.75) * fl, heavy ? 0.1 : 0.06);
+    this.flare(this.p, white, (heavy ? 0.75 : 0.38) * fl, heavy ? 0.12 : 0.07);
     if (!rings) return;
     // small, quick rings: camera-facing rings grow into bubbles that hide the victim on multi-hits
     this.ring(this.p, { size: heavy ? 0.65 : 0.42, life: heavy ? 0.16 : 0.1, gain: heavy ? 2.2 : 1.3 });
@@ -140,6 +143,14 @@ export class Vfx {
       this.v.set(Math.sin(a) * s, r.range(0.4, 1.4), Math.cos(a) * s);
       this.dust.spawn(this.p, this.v, r.range(0.35, 0.8), r.range(0.35, 0.8), 0, -0.6, 4, 1.4, this.dustC0, this.dustC1);
     }
+  }
+
+  /**
+   * One soft alpha-blended puff in the dust field (rocket smoke): drifts with `vel`, slows, swells by
+   * `grow` per second and fades from `c0` to `c1` over `life`.
+   */
+  puff(at: Vector3, vel: Vector3, life: number, size: number, grow: number, c0: Color4, c1: Color4): void {
+    this.dust.spawn(at, vel, life, size, 0, -0.5, 2.2, grow, c0, c1);
   }
 
   /** Rising embers (charge glow, shockwave wake); a negative `rise` rains them down, `size` scales the motes. */

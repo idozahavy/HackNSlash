@@ -143,3 +143,63 @@ Screens (`tools/screens/magic.json`):
 - `mg-picker-plaza` / `-neon` / `-golden` / `-eclipse` — the Abilities tab with slot 2's popup
   open, one per look (`__game.spellPicker(1)`).
 - `mg-deck-empty` — the live HUD's magic deck with slot 2 empty (`__game.hudDemo("deck-magic-empty")`).
+
+## Opus pass (review, feel and visuals)
+
+### Bugs fixed (each has a regression test in `tests/round9-review.test.ts`, red before the fix)
+- **Re-casting Gravity silently dropped the running clump without its crush.** A second cast inside
+  the first ball's ~0.9 s life (easy: the move is free again after 36 frames) overwrote the well, so
+  the first crush never landed. Now a re-cast crushes the running clump first, then the new ball forms.
+- **Gravity and Magnet could hold the same enemy at once** (both wells wrote its position; after the
+  crush the Magnet orb kept holding the "dropped" victims). Gravity now takes over a Magnet clump (the
+  orb lets go of whoever the ball pulls in) and Magnet skips enemies a Gravity ball holds.
+- **Pulled-in enemies froze mid-action**: the brain stopped stepping while held, so an enemy kept its
+  attack token (blocking the others' attacks) and its view stayed on a walk / telegraph glow. Capture
+  now interrupts the brain (`EnemyMind.interrupt`: attack and token dropped, view reads "hurt").
+- **A gauntlet grab could snatch a victim out of a well** (both pinned it) and a thrown missile kept
+  flying through the clump hitting the others: grabs skip well victims, capture ends a throw.
+- **Training dummies were lifted into the clump** and floated there upright (a post cannot tumble):
+  wells now act on enemies only.
+- **The Magnet orb never went away**: `MagnetFx.stop()` was never called, so the orb idled forever
+  after the first cast. The spell effects now follow the sim's own state (`World.fields`: phase,
+  frame, centre, shell radius, victims, Aero frames left), so a re-cast, a sandbox reset or an early
+  release can never strand an effect; events only fire the one-shot bursts.
+- **Clump bodies overlapped into one dark blob** (8 victims on a 0.8 m ring, feet on the ball, so the
+  bodies stacked above it). The clump is now a shell round the ball sized for the crowd
+  (`src/combat/wells.ts`: golden-angle spiral over a band of a sphere, 55% fill), body centres (not
+  feet) on it; it spins and, for Gravity, squeezes to 72% over the hold before the crush.
+- **Magnet ticks shook the camera and flashed white every 20 frames** (every victim's hit added its own
+  shake and full spark burst): hits of one move in the same frame now stack diminishingly (first full,
+  the rest 35% sparks / 20% shake), and Gravity / Magnet hits shake once from their own effect.
+- Dead code: the view's `magic.gravity` preview placeholder (the move is real now), `void this.stage`
+  / `void this.shake` stubs; `Color3.FromHexString` per frame in the cast glow (cached now).
+- Popup (M24): measured while hidden (0 x 0, so the flip / clamp used a fallback size); did not follow
+  its slot when the page scrolled or the window resized; clicking the open slot again re-opened it
+  instead of closing it; the focus stayed on the row (no `aria-activedescendant`, `aria-expanded`);
+  Home / End did nothing. All fixed. Its id collided with the gun chip (both M23): renumbered to M24.
+
+### Feel and visuals
+- **Gravity**: the ball is a dark singularity with a violet event-horizon rim, sized to the crowd, its
+  light bleeding out between the bodies (additive core), an accretion disc and two counter-spinning
+  rings, a dark pool on the floor under the clump that deepens through the hold, streaks from every
+  victim into the ball. The crush implodes the ball to a point, then flash, floor ring, dust, motes,
+  one 0.5 shake and a chroma kick. Victims are tinted violet and tumble, so each reads as its own body.
+- **Magnet**: a magenta orb (no longer bloomed to white), two counter-spinning rings and a faint field
+  shell the size of the clump; each tick flashes the rings and arcs a spark to every victim; the
+  release flings the rings out and pops the orb (with a lower "snap" sound).
+- **Aero**: the glass-bubble sphere is gone: four comet-tailed wind bands sweep round the hero at
+  different heights and tilts (the arc shader), a faint fresnel shell, streaks spiralling up, the
+  breathing ground ring; the cast bursts a gust ring and radial streaks; the end flings the bands out.
+- **Own cast gestures**: Aero crosses the arms at the chest and flings them wide with a torso spin;
+  Magnet reaches out high toward the orb and yanks back to the chest; Gravity scoops low and heaves
+  the ball overhead with both hands, holding it there (it no longer presses down on a target).
+
+### New improvised choices (please confirm)
+- Gravity's ball sits **1.2 m ahead** of the hero as well as 3 m up (`GRAVITY.ahead`): straight above
+  him it sat at the top edge of the chase camera's frame, half off screen.
+- **Wells pull enemies only**: the training dummies stay planted (they still take every other spell).
+- **Gravity takes over a Magnet clump** (Magnet then Gravity is a combo: pile them up, then crush).
+- Colours: Magnet moved to a hotter magenta `#e25bff` (apart from Gravity's violet `#9b6bff`); Aero is
+  `#c8fbff` with a `#6fe3ff` edge. View palette only (not HUD tokens).
+- The popup's rim uses `color.text-muted` instead of `color.border` (it floats over the menu panel and
+  must separate from it; the old rim failed the verifier's APCA check, Lc 28 < 30).

@@ -246,6 +246,28 @@ export interface EnemyView {
   shield?: boolean;
 }
 
+/** A Gravity / Magnet well as the view reads it (round 9; World.fields, same object every step). */
+export interface WellView {
+  /** Pulling or holding right now. */
+  active: boolean;
+  phase: "pull" | "hold";
+  /** Frames into the phase. */
+  t: number;
+  center: Vec3;
+  /** Shell radius the victims' centres sit on right now (m). */
+  shell: number;
+  /** Victims still held, in capture order. */
+  ids: number[];
+}
+
+/** The round-9 spell fields the view draws from sim state (so a reset or re-cast never strands an effect). */
+export interface SpellFieldsView {
+  gravity: WellView;
+  magnet: WellView;
+  /** Aero barrier frames left (0 = off). */
+  aeroLeft: number;
+}
+
 /** Current gun state the view / HUD read (aim pose, charge glow, muzzle flash). */
 export interface GunView {
   /** Frames Shoot has been held past the charge start (0 = not charging). */

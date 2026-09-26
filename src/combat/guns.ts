@@ -36,6 +36,8 @@ export const SHOTGUN = {
   range: 7,
   /** Any target this close when the shotgun fires also takes the point-blank blast (stagger). */
   blastRange: 2.5,
+  /** The blast's full arc round the aim (degrees, flat): it never reaches behind the hero. */
+  blastArcDeg: 110,
   blastHit: hit(12, { shape: shape(1), reaction: "stagger", push: { back: 1, up: 0.2 }, stun: 30, style: 6, heavy: true }),
 };
 

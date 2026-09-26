@@ -110,6 +110,17 @@ export class EnemyMind {
     this.aimLocked = false;
   }
 
+  /**
+   * Taken out of the fight by something that bypasses the brain for a while (Gravity / Magnet wells,
+   * round 9): the attack and its token go, and the view reads "hurt" at once instead of freezing on
+   * whatever it showed (a walk, a telegraph) until the brain runs again.
+   */
+  interrupt(tokens: AttackTokens, cooldown: number): void {
+    this.cancel(tokens, cooldown);
+    this.walk.x = this.walk.z = 0;
+    this.writeView("hurt");
+  }
+
   /** Hit windows active this frame. */
   activeHits(): ActiveHit[] {
     const m = this.attack?.move;
