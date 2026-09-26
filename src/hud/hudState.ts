@@ -92,7 +92,7 @@ export interface HudState {
   deniedSerial: number;
   deniedDeck: DeckName;
   deniedSlot: number;
-  deniedReason: "mp" | "empty";
+  deniedReason: "mp" | "empty" | "meter";
   /** Reaction prompt verb on E ("Counter"), "" = none. */
   reaction: string;
   readout: {

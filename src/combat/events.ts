@@ -52,8 +52,10 @@ export type GameEvent =
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean }
-  /** A deck slot could not be used: not enough MP, or no items of that kind left (HUD "deny"). */
-  | { type: "castFail"; reason: "mp" | "empty"; slot: string }
+  /** A deck slot could not be used: not enough MP, no items of that kind left, or (round 9) not enough Surge meter for a burst escape (HUD "deny"). */
+  | { type: "castFail"; reason: "mp" | "empty" | "meter"; slot: string }
+  /** Burst escape connected (round 9: guard + heavy): the view shows a shockwave ring + flash, audio plays a boom. */
+  | { type: "burst"; actor: number; pos: Vec3 }
   /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others). */
   | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3 }
   /** Lock-on moved to another target (wheel / flick, or a hop when the locked one died). `lock` follows too. */

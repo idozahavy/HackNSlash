@@ -1,5 +1,6 @@
 import type { ComboTiming } from "./combo";
 import { EXPLOSION_MOVE } from "./abilities";
+import { BURST_MOVE } from "./burst";
 import { ITEM_SLOTS, ITEMS, MAGIC_IDS, SPELLS } from "./decks";
 import { ENEMIES, ENEMY_KINDS } from "./moves/enemies";
 import { COMBO_TIMING } from "./moves/blade";
@@ -65,7 +66,7 @@ export interface FrameData {
 }
 
 export interface FrameTable {
-  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "abilities" | "enemies";
+  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "abilities" | "burst" | "enemies";
   name: string;
   /** Combo windows (chain grace, pause branch window, buffer, charge levels) for weapon tables. */
   timing?: ComboTiming;
@@ -115,6 +116,7 @@ export function frameTables(): FrameTable[] {
     { id: "items", name: "Items", moves: ITEM_SLOTS.map((id) => ({ ...frameData(ITEMS[id].move), note: describeItem(id) })) },
     { id: "reactions", name: "Reactions", moves: REACTION_PRIORITY.map((c) => ({ ...frameData(REACTIONS[c].move), note: `invulnerable; strikes the target at frame ${REACTIONS[c].move.effect!.at}` })) },
     { id: "abilities", name: "Abilities", moves: [{ ...frameData(EXPLOSION_MOVE), note: "Explosion ability: replaces the ground-string finisher while equipped" }] },
+    { id: "burst", name: "Burst Escape", moves: [{ ...frameData(BURST_MOVE), note: "Guard + Heavy: invulnerable frames 0-12, costs 1 Trigger Surge bar" }] },
     { id: "enemies", name: "Enemies", moves: enemyRows },
   ];
   return cache;

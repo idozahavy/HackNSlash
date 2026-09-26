@@ -5,7 +5,8 @@ import { ITEMS, SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeD
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
-import { chipDamage, GUARD, resolveGuard } from "../combat/guard";
+import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
+import { BURST } from "../combat/burst";
 import { GUN_MOVES, GUN_PROJECTILES, GUNS } from "../combat/guns";
 import { resolveHit, type HitResult } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
@@ -179,6 +180,7 @@ export class World {
       shoot: (charged) => this.shoot(charged),
       effect: (id, move) => this.effect(id, move),
       release: (move) => this.release(move),
+      burst: () => this.surge.spend(BURST.cost),
     });
     this.playerHits();
     this.stepHeld();
@@ -438,6 +440,7 @@ export class World {
       reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(h.source, t), dir: r.dir, heavy: r.heavy, killed,
     });
     this.rankChanged(rank);
+    if (def.splash) this.applySplash(def, t.pos, t.id);
     if (this.hitstopFrames > 0 && !killed) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
@@ -453,6 +456,30 @@ export class World {
         t.kill(RESPAWN_FRAMES);
       }
       this.emit({ type: "death", actor: t.id, kind: t.kind, pos: xyz(t.pos) });
+    }
+  }
+
+  /**
+   * Crowd control (round 9, decision round 9): a landed hit with `splash` staggers every OTHER live
+   * enemy within `radius` of `origin` (the primary victim) - stagger reaction, the given stun, pushed
+   * away from `origin`; no damage, no style. A shielded brute facing `origin` blocks it unless the
+   * HitDef also breaks guards (mirrors the frontal guard rule in combat/guard.ts).
+   */
+  private applySplash(def: HitDef, origin: Vec3, victimId: number): void {
+    const s = def.splash!;
+    for (const t of this.targets) {
+      if (!(t instanceof Enemy) || !t.alive || t.id === victimId || t.id === this.held?.id) continue;
+      const d = Math.hypot(t.pos.x - origin.x, t.pos.z - origin.z);
+      if (d > s.radius) continue;
+      if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
+      const dx = t.pos.x - origin.x;
+      const dz = t.pos.z - origin.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const dir: Vec3 = { x: dx / l, y: 0, z: dz / l };
+      const r: HitResult = { damage: 0, reaction: "stagger", push: { x: dir.x * s.push, y: 0, z: dir.z * s.push }, dir, stun: s.stun, style: 0, heavy: false, blocked: false };
+      t.body.applyHit(r, this.frame);
+      t.yaw = Math.atan2(-dir.x, -dir.z);
+      t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
   }
 

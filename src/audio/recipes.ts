@@ -443,4 +443,16 @@ export const RECIPES: Record<SfxName, Recipe> = {
       noise(v, { at: 0.1, color: "crackle", filter: "highpass", f: 5000, a: 0.1, d: 0.7, peak: 0.6 });
     },
   },
+  /** Burst escape (round 9): a fast pressure inhale, then a hard low boom with a metallic shockwave ring. */
+  burst: {
+    jitter: 0.3, wet: 0.2, level: 0.55,
+    play(v) {
+      noise(v, { color: "brown", filter: "lowpass", f: [[0, 100], [0.08, 500]], a: 0.06, d: 0.05, peak: 0.7 });
+      tone(v, { f: [[0, 90], [0.35, 28]], a: 0.002, d: 0.7, peak: 1, to: drive(v, 2.5) });
+      noise(v, { at: 0.02, filter: "highpass", f: 1500, a: 0.001, d: 0.06, peak: 0.8 });
+      noise(v, { at: 0.02, color: "pink", filter: "bandpass", f: [[0, 400], [0.3, 4000]], q: 1.3, a: 0.03, d: 0.35, peak: 0.9 });
+      ring(v, { at: 0.02, f: 900, ratios: BAR, d: 0.35, peak: 0.15 });
+      noise(v, { at: 0.03, color: "brown", filter: "lowpass", f: 350, a: 0.02, d: 0.6, peak: 0.5 });
+    },
+  },
 };

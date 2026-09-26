@@ -1,6 +1,7 @@
 import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
 import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
+import { BURST, BURST_MOVE } from "../combat/burst";
 import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type MagicId } from "../combat/decks";
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
@@ -145,6 +146,8 @@ export interface PlayerStepCtx {
   release(move: MoveDef): void;
   /** Sim frame (muzzle flash timing). */
   frame: number;
+  /** Burst escape (round 9): spend one Trigger Surge bar; false = not enough meter (refused). */
+  burst(): boolean;
 }
 
 /**
@@ -340,7 +343,7 @@ export class Player {
     this.stepDecks(input, ctx);
     if (this.freeze > 0) {
       this.freeze--;
-      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed: input.pressed.heavy });
+      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed: input.pressed.heavy, heavyHeld: input.held.heavy });
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
       this.stepGuns(input, ctx, false);
       return;
@@ -376,7 +379,10 @@ export class Player {
     this.advanceDodge(wishLen);
     if (input.pressed.rush && this.canDodge()) this.startDodge(wishX, wishZ, wishLen, lock, ctx);
     const rolling = this.dodge.active;
-    if (!rolling) this.useSlot(ctx);
+    if (!rolling) {
+      this.useSlot(ctx);
+      this.tryBurst(input, ctx);
+    }
 
     let jumped = false;
     if (rolling) {
@@ -384,7 +390,7 @@ export class Player {
     } else if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
-      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed: input.pressed.heavy });
+      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed: input.pressed.heavy, heavyHeld: input.held.heavy });
       for (const e of f.events) {
         switch (e.type) {
           case "moveStart":
@@ -732,6 +738,23 @@ export class Player {
       move = item.move;
     }
     this.forceMove(move, ctx.emit);
+  }
+
+  /**
+   * Burst escape (round 9, decision round 9 crowd control): guard held + a heavy press. Costs one
+   * Trigger Surge bar (ctx.burst()); refused with a "meter" castFail event (HUD / deny sound) if short.
+   * Works on the ground and in the air: forceMove does not care about grounded state, and the move's
+   * own invulnerability comes from Player.invuln (its first BURST.invuln frames), not the full move.
+   */
+  private tryBurst(input: InputFrame, ctx: PlayerStepCtx): void {
+    if (!this.guard.up || !input.pressed.heavy) return;
+    if (!ctx.burst()) {
+      ctx.emit({ type: "castFail", reason: "meter", slot: "burst" });
+      return;
+    }
+    this.forceMove(BURST_MOVE, ctx.emit);
+    this.invuln = BURST.invuln;
+    ctx.emit({ type: "burst", actor: PLAYER_ID, pos: this.xyz() });
   }
 
   /** Pistols: rapid shots, charge, charged release. `canFire` = neutral, air, or past the move's cancel frame. */

@@ -52,6 +52,9 @@ export interface Resolved {
   move: MoveDef;
 }
 
+/** Commands that get KH magnetism (round 8): plain attack/pause strings, and heavy presses (round 9). */
+const MAGNET_COMMANDS = new Set<Command>(["attack", "pause", "heavy", "heavyToward", "heavyAway", "heavySide"]);
+
 /** A weapon's attack strings in order (combo steps), for swap continuation (round 8). */
 export interface ComboStrings {
   ground: readonly string[];
@@ -80,7 +83,7 @@ export class Moveset {
     for (const e of edges) {
       if (!this.moves.has(e.to)) throw new Error(`combo edge to unknown move ${e.to}`);
       if (e.from !== null && e.from !== "*" && !this.moves.has(e.from)) throw new Error(`combo edge from unknown move ${e.from}`);
-      if ((e.on === "attack" || e.on === "pause") && !this.moves.get(e.to)!.holds) this.magnet.add(e.to);
+      if (MAGNET_COMMANDS.has(e.on) && !this.moves.get(e.to)!.holds) this.magnet.add(e.to);
     }
     for (const id of [...strings.ground, ...strings.air]) if (!this.moves.has(id)) throw new Error(`combo string has unknown move ${id}`);
   }

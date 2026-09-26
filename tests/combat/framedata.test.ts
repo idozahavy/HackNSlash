@@ -29,7 +29,7 @@ describe("frame data", () => {
 
   it("tables cover every moveset once, with combo windows on the weapon tables", () => {
     const t = frameTables();
-    expect(t.map((x) => x.id)).toEqual(["blade", "gauntlets", "spells", "items", "reactions", "abilities", "enemies"]);
+    expect(t.map((x) => x.id)).toEqual(["blade", "gauntlets", "spells", "items", "reactions", "abilities", "burst", "enemies"]);
     expect(t[0]!.moves).toHaveLength(BLADE.moves.size);
     expect(t[1]!.moves).toHaveLength(GAUNTLETS.moves.size);
     expect(t[0]!.timing).toMatchObject({ chainGrace: COMBO_TIMING.chainGrace, pauseMin: COMBO_TIMING.pauseMin, pauseMax: COMBO_TIMING.pauseMax, buffer: COMBO_TIMING.buffer });
@@ -37,7 +37,8 @@ describe("frame data", () => {
     expect(t[3]!.moves.map((m) => m.note)).toEqual(["+30% HP at frame 18", "+50% MP at frame 18", "+100% HP, +100% MP at frame 18", "+60% HP at frame 18"]);
     expect(t[4]!.moves.map((m) => m.id)).toEqual(["react.counter", "react.finisher", "react.shieldCrash", "react.snare"]);
     expect(t[5]!.moves.map((m) => [m.id, m.anim, m.startup])).toEqual([["ability.explosion", "ability.explosion", 12]]);
-    expect(t[6]!.moves).toHaveLength(ENEMY_KINDS.reduce((n, k) => n + ENEMIES[k].attacks.length, 0));
+    expect(t[6]!.moves.map((m) => [m.id, m.anim, m.startup])).toEqual([["burst.escape", "burst.escape", 3]]);
+    expect(t[7]!.moves).toHaveLength(ENEMY_KINDS.reduce((n, k) => n + ENEMIES[k].attacks.length, 0));
     expect(fd("imp.claw")).toMatchObject({ kind: "imp", tell: 12, cooldown: [40, 70], startup: 16 });
     const ids = t.flatMap((x) => x.moves.map((m) => m.id));
     expect(new Set(ids).size).toBe(ids.length);

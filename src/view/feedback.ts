@@ -219,6 +219,19 @@ export class Feedback {
       case "reflect":
         this.reflectFx(e);
         break;
+      case "burst": {
+        // guard + heavy escape: a hard white flash and a wide shockwave ring racing out along the floor
+        this.v.set(e.pos.x, e.pos.y + 1.1, e.pos.z);
+        this.vfx.flare(this.v, this.white, 2, 0.2);
+        this.vfx.embers(this.v, this.white, 20, 0.4, 4);
+        this.v.y = e.pos.y + 0.05;
+        this.vfx.ring(this.v, { size: 5, life: 0.5, ground: true, gain: 2.4, core: Color3.White(), edge: this.accent });
+        this.vfx.ring(this.v, { size: 2.4, life: 0.3, ground: true, gain: 1.6, core: Color3.White(), edge: this.accent });
+        this.camera.addTrauma(SHAKE.surge);
+        this.camera.punch(0.7);
+        this.chroma = 1;
+        break;
+      }
       case "perfectDodge":
         if (e.actor === PLAYER_ID) this.perfectDodgeFx();
         break;

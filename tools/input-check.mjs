@@ -43,6 +43,7 @@ await withBrowser(5198, async ({ browser, base }) => {
   await page.mouse.click(cx, cy, { button: "right" });
   let snap = await step();
   check("RMB click does not lock on (heavy attack)", snap.lock === null, `lock=${snap.lock}`);
+  check("RMB click starts a heavy move", snap.player.move === "blade.h1", `move=${snap.player.move}`);
   snap = await step(60);
   await tapKey("KeyG");
   snap = await step();
