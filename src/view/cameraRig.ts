@@ -5,6 +5,17 @@ import { castRay } from "../sim/wallSense";
 
 const PITCH_MIN = -0.25;
 const PITCH_MAX = 1.1;
+/**
+ * Air framing (round 9 Opus pass: launchers read as a subtle rise because the orbit rose 1:1 with the hero).
+ * The orbit centre rises only (1 - AIR_LAG) of the hero's height, the view aims at the hero himself, and the
+ * camera eases back a little with height: a launch now climbs up the frame with the floor still in view.
+ */
+const AIR_LAG = 0.45;
+const AIR_AIM = 1.3;
+/** How far the aim moves from the lagging orbit centre up to the hero (1 = centred on him; less keeps him high in frame). */
+const AIR_AIM_K = 0.65;
+const AIR_PULL = 0.32;
+const AIR_PULL_MAX = 1.6;
 
 /**
  * Third-person orbit camera. The mouse (or right stick) orbits freely; while locked on,
@@ -21,6 +32,10 @@ export class CameraRig {
   private baseFov = 0;
   private readonly pivot = new Vector3(0, 1.5, -6);
   private readonly lookAt = new Vector3(0, 1.5, 0);
+  /** Where the view aims before the lock-on shift: the orbit centre, raised toward the airborne hero. */
+  private readonly aim = new Vector3();
+  /** Smoothed hero height above the floor (m) for the air framing. */
+  private lift = 0;
   private readonly wantLook = new Vector3();
   private readonly pos = new Vector3();
   private readonly off = new Vector3();
@@ -62,9 +77,12 @@ export class CameraRig {
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
     this.pivot.x += (hero.x - this.pivot.x) * k;
     this.pivot.z += (hero.z - this.pivot.z) * k;
-    this.pivot.y += (hero.y + 1.5 - this.pivot.y) * ky;
-    if (lockTarget) Vector3.LerpToRef(this.pivot, lockTarget, 0.35, this.wantLook);
-    else this.wantLook.copyFrom(this.pivot);
+    const up = Math.max(0, hero.y);
+    this.lift = this.snap ? up : this.lift + (up - this.lift) * ky;
+    this.pivot.y += (hero.y + 1.5 - up * AIR_LAG - this.pivot.y) * ky;
+    this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
+    if (lockTarget) Vector3.LerpToRef(this.aim, lockTarget, 0.35, this.wantLook);
+    else this.wantLook.copyFrom(this.aim);
     Vector3.LerpToRef(this.lookAt, this.wantLook, this.snap ? 1 : 1 - Math.exp(-10 * dt), this.lookAt);
     this.snap = false;
 
@@ -72,16 +90,17 @@ export class CameraRig {
     // Obstruction pull-in (field scene: terrain, ruin walls): a raycast from the pivot toward the
     // wanted spot pulls the distance in smoothly instead of pushing the camera through what it hits.
     const cp = Math.cos(this.pitch);
+    const full = this.distance + Math.min(AIR_PULL_MAX, this.lift * AIR_PULL);
     this.dir.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
-    if (wasSnap) this.obstructDist = this.distance;
+    if (wasSnap) this.obstructDist = full;
     if (this.scene) {
-      const hit = castRay(this.scene, this.pivot, this.dir, this.distance);
-      const want = hit ? Math.max(1.2, hit.distance - 0.35) : this.distance;
+      const hit = castRay(this.scene, this.pivot, this.dir, full);
+      const want = hit ? Math.max(1.2, hit.distance - 0.35) : full;
       this.obstructDist += (want - this.obstructDist) * (wasSnap ? 1 : 1 - Math.exp(-12 * dt));
     } else {
-      this.obstructDist = this.distance;
+      this.obstructDist = full;
     }
-    const d = Math.min(this.distance, this.obstructDist);
+    const d = Math.min(full, this.obstructDist);
     this.pos.set(this.pivot.x + this.dir.x * d, this.pivot.y + this.dir.y * d, this.pivot.z + this.dir.z * d);
     this.pos.y = Math.max(this.pos.y, 0.4);
 

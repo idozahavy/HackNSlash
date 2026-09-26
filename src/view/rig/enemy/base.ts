@@ -1,4 +1,4 @@
-import { Color3, Color4, TransformNode, Vector3, type InstancedMesh, type Mesh, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, TransformNode, Vector3, type InstancedMesh, type Mesh, type Quaternion, type StandardMaterial } from "@babylonjs/core";
 import { ENEMY_ATTACKS, activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { EnemyKind, EnemyView, HitReaction, MoveDef, Vec3 } from "../../../combat/types";
 import type { Target } from "../../../sim/actors";
@@ -137,6 +137,11 @@ export abstract class EnemyRig implements TargetRig {
 
   press(): void {
     this.react.press();
+  }
+
+  /** Round 9 grapple: the held body is turned toward world rotation `q` by `k` (after update). */
+  holdPose(q: Quaternion, k: number): void {
+    this.react.holdPose(q, k);
   }
 
   center(out: Vector3): Vector3 {

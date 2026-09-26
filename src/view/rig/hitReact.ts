@@ -120,6 +120,19 @@ export class HitReact {
     if (Math.abs(this.tumbleV) < rate) this.tumbleV = this.tumbleV < 0 ? -rate : rate;
   }
 
+  /**
+   * Round 9 grapple: after update(), turns the body toward `q` (world rotation about mid-body) by `k` 0..1: the
+   * held victim swung out at arm's length, lifted overhead, driven head-first into the floor, held up as a shield.
+   */
+  holdPose(q: Quaternion, k: number): void {
+    if (k <= 0) return;
+    const r = this.tilt.rotationQuaternion!;
+    Quaternion.SlerpToRef(r, q, Math.min(1, k), r);
+    // held bodies are airborne: the tilt node sits at mid-body, so it turns about its centre
+    this.v2.set(0, this.center, 0);
+    this.tilt.position.copyFrom(this.v2);
+  }
+
   /** Reads new hits from `hurt` and poses the tilt / squash nodes. */
   update(dt: number, t: number, hurt: HurtView, flashScale = 0.9): void {
     if (hurt.lastHitFrame !== this.seenHit) {

@@ -8,6 +8,7 @@ import { ARSENAL_TRACKS } from "./arsenalAnims";
 import { HEAVY_TRACKS } from "./heavyAnims";
 import { WHIP_TRACKS } from "./whipAnims";
 import { WHIP_MOVES } from "../../combat/moves/whip";
+import { GRAPPLE_TRACKS } from "./grappleAnims";
 import { BURST_MOVE } from "../../combat/burst";
 import { JOINTS, POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type Joint, type PoseDef, type PoseQuats, type V3 } from "./poses";
 import { A, EASE, IDLE_ARMS, STANCE, TRAIL_LEGS, TUCK, TUCK_HIGH, type KeyDef, type TrackDef } from "./trackKit";
@@ -31,7 +32,7 @@ export interface Track {
   keys: BuiltKey[];
   activeEase: (t: number) => number;
   trail: boolean;
-  trailFrom: "blade" | "fistR" | "fistL" | "whip";
+  trailFrom: "blade" | "fistR" | "fistL" | "armR" | "armL" | "whip";
   stabs: { seg: number; chamber: PoseQuats; extend: PoseQuats[]; alt: PoseQuats[] | null } | null;
 }
 
@@ -415,7 +416,7 @@ function buildTrack(t: TrackDef): Track {
   return { keys, activeEase: EASE[t.activeEase ?? "snap"], trail: t.trail ?? true, trailFrom: t.trailFrom ?? "blade", stabs };
 }
 
-const TRACKS = new Map<string, Track>(Object.entries({ ...TRACK_DEFS, ...ARSENAL_TRACKS, ...HEAVY_TRACKS }).map(([k, v]) => [k, buildTrack(v)]));
+const TRACKS = new Map<string, Track>(Object.entries({ ...TRACK_DEFS, ...ARSENAL_TRACKS, ...HEAVY_TRACKS, ...GRAPPLE_TRACKS }).map(([k, v]) => [k, buildTrack(v)]));
 for (const [k, v] of Object.entries(WHIP_TRACKS)) TRACKS.set(k, buildTrack(v));
 const LAND_TRACK = buildTrack(plungeLand);
 const CHARGE_Q = CHARGE_DEFS.map((k) => buildKey(k, undefined));

@@ -1,4 +1,16 @@
 {
+  "hv-blade-h1": {
+    "look": "plaza", "camera": [1.1, 0.22],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["heavy"] }],
+    "frames": 1
+  },
+  "hv-gauntlets-h1": {
+    "look": "plaza", "camera": [1.1, 0.22],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["swapNext"] }, { "at": 2, "tap": ["heavy"] }],
+    "frames": 3
+  },
   "hv-blade-hhh": {
     "look": "plaza", "camera": [0.9, 0.25],
     "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],

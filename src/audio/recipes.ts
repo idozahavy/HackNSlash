@@ -530,6 +530,27 @@ export const RECIPES: Record<SfxName, Recipe> = {
       noise(v, { color: "crackle", filter: "highpass", f: 2500, a: 0.005, d: 0.2, peak: 0.3 });
     },
   },
+  /** Grapple sky toss (round 9): a grunt of effort, then a whoosh climbing as the body rockets up. */
+  toss: {
+    jitter: 1, wet: 0.12, level: 0.9,
+    play(v) {
+      tone(v, { f: [[0, 120], [0.06, 70]], a: 0.004, d: 0.1, peak: 0.5, to: drive(v, 2) });
+      noise(v, { color: "brown", filter: "lowpass", f: 300, a: 0.01, d: 0.12, peak: 0.5 });
+      noise(v, { at: 0.03, filter: "bandpass", f: [[0, 300], [0.4, 3600]], q: 1.4, a: 0.18, d: 0.22, peak: 1 });
+      noise(v, { at: 0.03, filter: "bandpass", f: [[0, 600], [0.4, 6000]], q: 6, a: 0.18, d: 0.18, peak: 0.5 });
+    },
+  },
+  /** Grapple slam (round 9): a body driven into the floor - a deep crunching thud, stone cracking under it. */
+  grappleSlam: {
+    jitter: 0.8, wet: 0.22, level: 0.36, duck: true,
+    play(v) {
+      tone(v, { f: [[0, 80], [0.4, 26]], a: 0.002, d: 0.9, peak: 1 });
+      tone(v, { f: [[0, 160], [0.12, 55]], a: 0.001, d: 0.22, peak: 0.7, to: drive(v, 5) });
+      noise(v, { filter: "highpass", f: 900, a: 0.0005, d: 0.06, peak: 0.8 });
+      noise(v, { at: 0.015, color: "crackle", filter: "bandpass", f: 1800, q: 0.7, a: 0.02, d: 1.1, peak: 1.6 });
+      noise(v, { at: 0.03, color: "brown", filter: "lowpass", f: 320, a: 0.02, d: 0.9, peak: 0.7 });
+    },
+  },
   /** Burst escape (round 9): a fast pressure inhale, then a hard low boom with a metallic shockwave ring. */
   burst: {
     jitter: 0.3, wet: 0.2, level: 0.55,

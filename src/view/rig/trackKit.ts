@@ -43,8 +43,12 @@ export interface TrackDef {
   activeEase?: EaseName;
   /** Trail during active windows (default true). */
   trail?: boolean;
-  /** What leaves the trail: the blade (default) or a fist (gauntlets), and which arm. */
-  trailFrom?: "blade" | "fistR" | "fistL" | "whip";
+  /**
+   * What leaves the trail: the blade (default), a fist (gauntlets: a short bright band across the knuckles), an
+   * arm (round 9 heavies: a wide band from mid-forearm to just past the fist, so a haymaker or a lariat
+   * sweeps a real smear instead of a thread), and which arm; or the whip's lash tip.
+   */
+  trailFrom?: "blade" | "fistR" | "fistL" | "armR" | "armL" | "whip";
   stabs?: StabDef;
 }
 

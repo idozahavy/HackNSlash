@@ -74,6 +74,11 @@ export interface HitDef {
   pull?: { to: number; frames: number; spread?: number };
   /** Whip (round 9): a landed hit reels the attacker to the victim (at most `frames` frames, stopping `gap` m from its body); the move holds its frame meanwhile. */
   reel?: { frames: number; gap: number };
+  /**
+   * Impact stop (round 9 heavies): melee hitstop frames for hero and victim on this hit, on top of the
+   * player's hitstop setting (the larger wins). Heavy hits only, so light strings keep flowing at 0 ms.
+   */
+  stop?: number;
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */
@@ -88,6 +93,8 @@ export interface MotionSeg {
   gravity?: number;
   /** Root motion stops once the move connects (lunges must not pass through the target). */
   stopOnHit?: boolean;
+  /** Turns the attacker's facing at this rate (deg/s, + = right) while the segment runs (round 9 giant swing). */
+  turn?: number;
 }
 
 export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "pellet" | "rocket" | "rocketCharged" | "spreadShot" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet";
@@ -143,8 +150,21 @@ export interface MoveDef {
   effect?: { at: number; id: string };
   /** Gauntlets: a grabbed victim stays held (pinned in front) while this move runs. */
   holds?: boolean;
-  /** Gauntlets: the held victim is let go at `at` with `hit` (throw / suplex / air slam), placed at local `to` first. `thrown` = it becomes a missile that hits others. */
-  release?: { at: number; hit: HitDef; thrown?: boolean; to?: Vec3 };
+  /**
+   * Gauntlets: the held victim is let go at `at` with `hit` (throw / suplex / air slam), placed at local `to` first.
+   * `thrown` = it becomes a missile that hits others, aimed at the nearest enemy in the throw direction (round 9).
+   * Round 9 grapple: `stick` = thrown toward the stick direction (else the facing); `onLand` = let go when the
+   * air move touches down (`at` unused); `roll` = slides along the ground at `speed` m/s for `frames` (bowling).
+   */
+  release?: { at: number; hit: HitDef; thrown?: boolean; to?: Vec3; stick?: boolean; onLand?: boolean; roll?: { speed: number; frames: number } };
+  /** Round 9 grapple: where the held victim is carried (attacker-local), linear between keys; default = pinned in front. */
+  carry?: readonly { at: number; to: Vec3 }[];
+  /** Round 9 grapple: hits landed on the held victim at a frame without letting go (ground slam impacts). */
+  heldHits?: readonly { at: number; hit: HitDef }[];
+  /** Round 9 grapple: the attacker may walk at this fraction of the run speed while the move runs (human shield). */
+  walk?: number;
+  /** Round 9 grapple: enemy shots and blows from the front hit the held victim instead (human shield). */
+  shield?: boolean;
   /** Starts this move (same moveset) when this one ends on its own (grab hold -> auto throw). */
   next?: string;
   /** The attacker cannot be hit while this move runs (reaction commands). */

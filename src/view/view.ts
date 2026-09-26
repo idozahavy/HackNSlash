@@ -17,6 +17,7 @@ import type { World } from "../sim/world";
 import { buildArena } from "./arena";
 import { CameraRig } from "./cameraRig";
 import { buildField } from "./field";
+import { HeavyFx } from "./heavyFx";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
 import { makeBlob, placeBlob } from "./fx/blobShadow";
@@ -148,6 +149,8 @@ export class View {
   private magnetFx!: MagnetFx;
   private aeroFx!: AeroFx;
   private explosionFx!: ExplosionFx;
+  /** Round 9 heavies + grapple: shockwaves, held-victim poses, swing smears. */
+  private heavyFx!: HeavyFx;
   private lockStreak!: Beam;
   private lockSlideT = 1;
   private readonly lockFrom = new Vector3();
@@ -199,6 +202,7 @@ export class View {
     this.magnetFx = new MagnetFx(this.stage, this.vfx, shake);
     this.aeroFx = new AeroFx(this.stage, this.vfx);
     this.explosionFx = new ExplosionFx(this.stage, this.vfx, shake);
+    this.heavyFx = new HeavyFx(this.stage, this.world, this.vfx, this.camera, this.rigs);
     this.heroBlob = makeBlob(this.stage, "heroBlob");
     this.magnetLine = new Beam(this.stage, "magnetLine", hex("#ffffff"), hex(this.stage.look.slash[1]));
     this.magnetLine.mat.setFloat("falloff", 0.9);
@@ -278,6 +282,7 @@ export class View {
     this.wellVictims();
     for (const e of events) this.onEvent(e);
     for (const e of events) this.whipFx.onEvent(e);
+    this.heavyFx.frame(events, dt, alpha);
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
