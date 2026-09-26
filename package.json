@@ -19,7 +19,8 @@
     "model-check": "node tools/model-check.mjs",
     "model-prompts": "node design/models/build-prompts.mjs",
     "model-fixtures": "node tools/model-fixtures.mjs",
-    "model-densify": "node tools/model-densify.mjs"
+    "model-densify": "node tools/model-densify.mjs",
+    "model-convert": "node tools/model-convert/cli.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.28.0",
