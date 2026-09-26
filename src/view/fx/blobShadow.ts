@@ -1,8 +1,13 @@
-import { Color3, Mesh, StandardMaterial, VertexData } from "@babylonjs/core";
+import { Color3, Mesh, StandardMaterial, VertexData, type TransformNode } from "@babylonjs/core";
 import { layOnGround } from "../groundFx";
 import type { Stage } from "../stage";
 
-const mats = new WeakMap<Stage, StandardMaterial>();
+/**
+ * The shared blob material, per look root: a look switch disposes the root with its materials
+ * (Stage.applyLook), so a material cached per stage outlived its look and every blob built afterwards
+ * got a disposed material (no contact shadows after switching the arena look).
+ */
+const mats = new WeakMap<TransformNode, StandardMaterial>();
 const SEG = 20;
 
 /**
@@ -12,7 +17,7 @@ const SEG = 20;
  * One mesh per body, one shared material per look.
  */
 export function makeBlob(stage: Stage, name: string): Mesh {
-  let mat = mats.get(stage);
+  let mat = mats.get(stage.root);
   if (!mat) {
     mat = new StandardMaterial("blobM", stage.scene);
     mat.diffuseColor = Color3.Black();
@@ -21,7 +26,7 @@ export function makeBlob(stage: Stage, name: string): Mesh {
     mat.disableLighting = true;
     mat.alpha = 0.85;
     mat.backFaceCulling = false;
-    mats.set(stage, mat);
+    mats.set(stage.root, mat);
   }
   const pos: number[] = [0, 0, 0], col: number[] = [0, 0, 0, 1], idx: number[] = [];
   for (const [r, a] of [[0.6, 0.85], [1, 0]] as const) {
