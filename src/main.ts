@@ -4,6 +4,7 @@ import "./style.css";
 import { readLaunchOptions } from "./core/params";
 import { installDebugApi } from "./debug/debugApi";
 import { Game } from "./game";
+import { HintPlacer } from "./ui/hint";
 
 async function boot(): Promise<void> {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
@@ -17,7 +18,13 @@ async function boot(): Promise<void> {
     const hint = document.getElementById("hint")!;
     // A refused pointer lock means free-mouse play (see KeyboardMouse), so the hint goes away too.
     // The pause menu has its own Resume, so the hint hides while it is open.
-    const syncHint = () => { hint.hidden = document.pointerLockElement === canvas || game.keyboardMouse.lockRefused || game.input.scripted || opts.paused || game.menu.isOpen; };
+    // The hint never covers the HUD: HintPlacer finds free space for it at every window shape.
+    const placer = new HintPlacer(hint, game.hud.root);
+    const syncHint = () => {
+      hint.hidden = document.pointerLockElement === canvas || game.keyboardMouse.lockRefused || game.input.scripted || opts.paused || game.menu.isOpen;
+      placer.update();
+    };
+    void document.fonts?.ready.then(() => placer.update());
     game.onMenuChange = syncHint;
     document.addEventListener("pointerlockchange", syncHint);
     document.addEventListener("pointerlockerror", () => queueMicrotask(syncHint));

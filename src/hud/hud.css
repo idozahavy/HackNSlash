@@ -11,6 +11,9 @@
 /* chips sit inside inked labels: their deep text must not inherit the ink outline (it fills the glyphs in) */
 .hud .key > span { height: var(--size-hud-chip); min-width: var(--size-hud-chip); padding: 0 calc(var(--space-hud-1) + var(--shape-cut-chip) / 2); font-size: max(var(--font-size-floor), var(--font-size-hud-key)); text-shadow: none; }
 
+/* while the click-to-play hint needs their space (src/ui/hint.ts): the top-left column, or all of it */
+.hud.hint-over .tl, .hud.hint-over-all { visibility: hidden; }
+
 /* regions: the centre (30-70% wide, 16-81% high) stays clear for the hero and the lock target */
 .hud .tl { position: absolute; left: var(--space-hud-edge); top: var(--space-hud-edge); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-hud-3); }
 .hud .tc { position: absolute; left: 0; right: 0; top: calc(var(--space-hud-edge) - var(--space-hud-2)); width: calc(var(--size-enemy-w) + var(--space-hud-edge) * 2); margin-inline: auto; }

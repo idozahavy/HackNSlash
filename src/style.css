@@ -50,5 +50,7 @@ body { font-family: var(--font-family-ui); -webkit-font-smoothing: antialiased; 
   clip-path: polygon(0 0, calc(100% - var(--shape-cut-toast)) 0, 100% var(--shape-cut-toast), 100% 100%, 0 100%);
   pointer-events: none;
 }
+/* placed by src/ui/hint.ts: the letterbox band below or beside the 16:9 HUD, or the HUD's left edge */
+.hint[data-place] { top: var(--hint-y); left: var(--hint-x); bottom: auto; margin-block: 0; }
 .hint .title { grid-column: 1 / -1; margin-bottom: var(--space-1); font: var(--type-heading); letter-spacing: var(--type-heading-tracking); text-transform: uppercase; color: var(--color-text); }
 .hint > span { font: var(--font-weight-semibold) var(--font-size-body)/var(--font-line-height-row) var(--font-family-ui); letter-spacing: var(--font-tracking-tag); text-transform: uppercase; }
