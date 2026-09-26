@@ -134,3 +134,30 @@ export function arcMesh(scene: Scene, name: string, r0: number, r1: number, a0: 
   m.isPickable = false;
   return m;
 }
+
+// Beam: a camera-facing strip. uv.x = along (0 = start, 1 = end), uv.y = across (0..1).
+Effect.ShadersStore.hnsBeamVertexShader = Effect.ShadersStore.hnsTrailVertexShader!;
+Effect.ShadersStore.hnsBeamFragmentShader = `
+precision highp float;
+varying vec2 vUV;
+uniform vec3 core; uniform vec3 edge; uniform float fade; uniform float gain; uniform float falloff;
+void main(void) {
+  float across = 1.0 - abs(vUV.y * 2.0 - 1.0);
+  float body = across * across;
+  float hot = smoothstep(0.55, 1.0, across);
+  float along = pow(1.0 - clamp(vUV.x, 0.0, 1.0), falloff);
+  vec3 col = mix(edge, core, hot);
+  gl_FragColor = vec4(col * (body * 0.7 + hot) * along * fade * gain, 1.0);
+}`;
+
+export function beamMaterial(scene: Scene, name: string, core: Color3, edge: Color3): ShaderMaterial {
+  const m = new ShaderMaterial(name, scene, { vertex: "hnsBeam", fragment: "hnsBeam" }, {
+    attributes: ["position", "uv"], uniforms: ["viewProjection", "core", "edge", "fade", "gain", "falloff"], needAlphaBlending: true,
+  });
+  m.setColor3("core", core);
+  m.setColor3("edge", edge);
+  m.setFloat("fade", 1);
+  m.setFloat("gain", 2);
+  m.setFloat("falloff", 0.6);
+  return base(m, true);
+}

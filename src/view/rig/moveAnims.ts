@@ -1,7 +1,12 @@
 import { Vector3 } from "@babylonjs/core";
 import type { MoveDef } from "../../combat/types";
+import { ITEMS, SPELLS } from "../../combat/decks";
 import { BLADE_MOVES } from "../../combat/moves/blade";
-import { POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type PoseDef, type PoseName, type PoseQuats, type V3 } from "./poses";
+import { GAUNTLET_MOVES } from "../../combat/moves/gauntlets";
+import { REACTIONS } from "../../combat/reactions";
+import { ARSENAL_TRACKS } from "./arsenalAnims";
+import { POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type PoseDef, type PoseQuats, type V3 } from "./poses";
+import { A, EASE, IDLE_ARMS, STANCE, TRAIL_LEGS, TUCK, TUCK_HIGH, type KeyDef, type TrackDef } from "./trackKit";
 
 /**
  * Attack pose tracks, one per MoveDef `anim` key.
@@ -17,72 +22,16 @@ import { POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim,
  * blade points regardless of torso twist. `feet` plants both feet with a two-bone leg IK.
  */
 
-type EaseName = "lin" | "in" | "out" | "inout" | "snap";
-const EASE: Record<EaseName, (t: number) => number> = {
-  lin: (t) => t,
-  in: (t) => t * t,
-  out: (t) => 1 - (1 - t) * (1 - t),
-  inout: (t) => t * t * (3 - 2 * t),
-  snap: (t) => 1 - Math.pow(1 - t, 1.7),
-};
-
-type Feet = { R: [number, number]; L: [number, number] };
-type KeyDef = PoseDef & {
-  p: number;
-  /** Easing of the segment that ends at this key. Default: lin inside active windows, inout elsewhere. */
-  ease?: EaseName;
-  /** Plant the feet at these [x, z] ground spots (root frame); legs solved by IK. */
-  feet?: Feet;
-  /** Start from a locomotion pose (end keys: the move settles into it, so the blend-out is seamless). */
-  loco?: PoseName;
-};
-
-interface StabDef {
-  /** Anchor segment the stabs fill (1 = first active window). */
-  seg: number;
-  chamber: KeyDef;
-  extend: KeyDef;
-  /** Aim offsets [x, y] per stab, cycled (a star pattern). */
-  star: Array<[number, number]>;
-}
-
-interface TrackDef {
-  keys: KeyDef[];
-  /** Time curve of active segments (default snap). Multi-hit spins use lin for an even rate. */
-  activeEase?: EaseName;
-  /** Blade trail during active windows (default true). */
-  trail?: boolean;
-  stabs?: StabDef;
-}
-
 interface BuiltKey { p: number; ease: (t: number) => number; q: PoseQuats }
 export interface Track {
   keys: BuiltKey[];
   activeEase: (t: number) => number;
   trail: boolean;
-  stabs: { seg: number; chamber: PoseQuats; extend: PoseQuats[] } | null;
+  trailFrom: "blade" | "fistR" | "fistL";
+  stabs: { seg: number; chamber: PoseQuats; extend: PoseQuats[]; alt: PoseQuats[] | null } | null;
 }
 
 const DEG = Math.PI / 180;
-/** Horizontal direction at `deg` (0 = forward, + = right) with height `y`. */
-const A = (deg: number, y = 0): V3 => [Math.sin(deg * DEG), y, Math.cos(deg * DEG)];
-
-// Stances: [x, z] of each foot on the ground, root frame (right foot R, left foot L).
-const STANCE = {
-  square: { R: [0.17, 0.02], L: [-0.17, 0.0] },
-  wide: { R: [0.3, -0.34], L: [-0.24, 0.38] }, // left foot forward
-  wideR: { R: [0.26, 0.38], L: [-0.3, -0.32] }, // right foot forward
-  lunge: { R: [0.22, -0.72], L: [-0.2, 0.62] },
-  lungeR: { R: [0.2, 0.66], L: [-0.22, -0.7] },
-  low: { R: [0.4, 0.05], L: [-0.4, 0.05] },
-} satisfies Record<string, Feet>;
-
-// Airborne legs (hips frame)
-const TUCK: PoseDef = { hipR: { d: [0.12, -0.5, 0.85] }, knR: [110], hipL: { d: [-0.12, -0.85, 0.45] }, knL: [95] };
-const TUCK_HIGH: PoseDef = { hipR: { d: [0.14, -0.2, 1] }, knR: [140], hipL: { d: [-0.14, -0.3, 1] }, knL: [140] };
-const TRAIL_LEGS: PoseDef = { hipR: { d: [0.12, -0.9, -0.35] }, knR: [70], hipL: { d: [-0.12, -0.75, 0.55] }, knL: [100] };
-
-const IDLE_ARMS = { shL: { d: [-0.3, -0.9, 0.35] as V3 }, elL: [-35] as [number] };
 
 // ---------------------------------------------------------------------------------------------
 // Tracks. Comments give the anchor layout; p = 1 is the first hit's `from`.
@@ -331,8 +280,28 @@ const CHARGE_DEFS: KeyDef[] = [
   // level 2: two hands, raised overhead, ready for the overhead breaker
   { p: 0, torso: [-10, 22, -3], shR: { d: [0.3, 0.92, -0.5] }, elR: [-12], grip: 0.9, crouch: 0.26, feet: STANCE.wide },
 ];
-const GUARD_DEF: KeyDef = { p: 0, torso: [12, -10, 0], shR: { d: [0.25, -0.1, 0.9] }, elR: [-95], shL: { d: [-0.2, -0.3, 0.9] }, elL: [-70], crouch: 0.24, feet: STANCE.wide };
+// Guard: blade held crosswise at chin height, flat toward the attacker, tip raised to the left (the
+// edge hint folds the elbow in the horizontal plane); left fist braced at the chest.
+const GUARD_DEF: KeyDef = { p: 0, torso: [6, -12, 0], shR: { d: [0.8, 0.05, 0.6], e: [0, 1, -0.4] }, elR: [-135], shL: { d: [-0.45, -0.55, 0.7] }, elL: [-105], crouch: 0.26, feet: STANCE.wide };
 const HURT_DEF: KeyDef = { p: 0, torso: [-18, 10, 6], shR: { d: [0.8, -0.4, -0.3] }, elR: [-12], shL: { d: [-0.8, -0.2, 0.1] }, elL: [-30], crouch: 0.2, feet: STANCE.wideR };
+// Guard broken: reeling back, sword arm flung out behind, off balance.
+const STAGGER_DEF: KeyDef = { p: 0, torso: [-24, -20, 8], shR: { d: [0.85, 0.3, -0.45] }, elR: [-10], shL: { d: [-0.75, 0.45, 0.35] }, elL: [-40], crouch: 0.22, feet: STANCE.wideR };
+// Knocked into the air: bent back, arms and legs thrown forward.
+const BLOWN_DEF: KeyDef = { p: 0, torso: [-30, 0, 0], head: [22, 0, 0], shR: { d: [0.7, 0.55, 0.45] }, elR: [-15], shL: { d: [-0.7, 0.6, 0.35] }, elL: [-30], hipR: { d: [0.12, -0.6, 0.8] }, knR: [60], hipL: { d: [-0.12, -0.85, 0.5] }, knL: [40], tip: -35 };
+// Lying on the back (tip -88: hips +z faces the sky, +y runs along the floor toward the head),
+// hips dropped to the floor, sword arm flung out beside the head, one knee up.
+const DOWN_DEF: KeyDef = { p: 0, tip: -88, crouch: 1.86, torso: [4, 0, 0], head: [8, 30, 0], shR: { d: [0.65, 0.6, -0.2] }, elR: [-20], shL: { d: [-0.8, -0.35, -0.15] }, elL: [-15], hipR: { d: [0.14, -1, 0.05] }, knR: [12], hipL: { d: [-0.1, -0.9, 0.35] }, knL: [55] };
+const KO_DEF: KeyDef = { ...DOWN_DEF, head: [0, 55, 0], shR: { d: [0.9, 0.2, -0.2] }, shL: { d: [-0.9, 0.3, -0.2] }, knL: [20], hipL: { d: [-0.14, -1, 0.1] } };
+/** Getting up, timed by the sim's get-up frames: roll up to sitting, push off the floor, kneel, stand. */
+const GETUP: TrackDef = {
+  trail: false,
+  keys: [
+    { ...DOWN_DEF, p: 0 },
+    { p: 0.35, tip: -45, crouch: 1.35, torso: [40, 0, 0], head: [-10, 0, 0], shR: { d: [0.4, -0.45, -0.8] }, elR: [-10], shL: { d: [-0.4, -0.45, -0.8] }, elL: [-10], hipR: { d: [0.15, -0.9, 0.4] }, knR: [70], hipL: { d: [-0.15, -0.95, 0.3] }, knL: [40] },
+    { p: 0.7, tip: 0, crouch: 0.75, torso: [34, 0, 0], shR: { d: [0.55, -0.7, 0.3] }, elR: [-20], ...IDLE_ARMS, feet: STANCE.wide },
+    { p: 1, tip: 0, crouch: 0.2, torso: [12, -15, 0], shR: { d: [0.7, -0.6, 0.25] }, elR: [-20], ...IDLE_ARMS, feet: STANCE.wide },
+  ],
+};
 
 // ---------------------------------------------------------------------------------------------
 // Building
@@ -427,24 +396,44 @@ function buildTrack(t: TrackDef): Track {
   let stabs: Track["stabs"] = null;
   if (t.stabs) {
     const s = t.stabs;
-    const ext = s.extend.shR as Aim;
+    // each star offset nudges the striking arm's aim, so consecutive stabs land at different points
+    const nudge = (k: KeyDef, arm: "shR" | "shL") => s.star.map(([x, y]) => {
+      const a = k[arm] as Aim;
+      return buildKey({ ...k, [arm]: { ...a, d: [a.d[0] + x, a.d[1] + y, a.d[2]] } }, undefined);
+    });
     stabs = {
       seg: s.seg,
       chamber: buildKey(s.chamber, undefined),
-      extend: s.star.map(([x, y]) => buildKey({ ...s.extend, shR: { ...ext, d: [ext.d[0] + x, ext.d[1] + y, ext.d[2]] } }, undefined)),
+      extend: nudge(s.extend, "shR"),
+      alt: s.extendAlt ? nudge(s.extendAlt, "shL") : null,
     };
   }
-  return { keys, activeEase: EASE[t.activeEase ?? "snap"], trail: t.trail ?? true, stabs };
+  return { keys, activeEase: EASE[t.activeEase ?? "snap"], trail: t.trail ?? true, trailFrom: t.trailFrom ?? "blade", stabs };
 }
 
-const TRACKS = new Map<string, Track>(Object.entries(TRACK_DEFS).map(([k, v]) => [k, buildTrack(v)]));
+const TRACKS = new Map<string, Track>(Object.entries({ ...TRACK_DEFS, ...ARSENAL_TRACKS }).map(([k, v]) => [k, buildTrack(v)]));
 const LAND_TRACK = buildTrack(plungeLand);
 const CHARGE_Q = CHARGE_DEFS.map((k) => buildKey(k, undefined));
 export const GUARD_Q = buildKey(GUARD_DEF, undefined);
-export const HURT_Q = buildKey(HURT_DEF, undefined);
+
+/** Hero hit reactions the view acts out (from the player's HurtView / ko). */
+export type HurtPose = "flinch" | "stagger" | "blown" | "down" | "getUp" | "ko";
+const HURT_Q: Record<Exclude<HurtPose, "getUp">, PoseQuats> = {
+  flinch: buildKey(HURT_DEF, undefined), stagger: buildKey(STAGGER_DEF, undefined), blown: buildKey(BLOWN_DEF, undefined),
+  down: buildKey(DOWN_DEF, undefined), ko: buildKey(KO_DEF, undefined),
+};
+const GETUP_TRACK = buildTrack(GETUP);
+
+/** Hurt pose; `k` is the get-up progress 0..1 (ignored by the other poses). */
+export function sampleHurt(kind: HurtPose, k: number, out: PoseQuats): void {
+  if (kind === "getUp") sampleKeys(GETUP_TRACK, k, out);
+  else copyPose(HURT_Q[kind], out);
+}
 
 /** Every anim key in the blade set has a track (checked at load so a new move cannot silently T-pose). */
-for (const m of BLADE_MOVES) if (!TRACKS.has(m.anim)) throw new Error(`no pose track for anim "${m.anim}" (${m.id})`);
+/** Every anim key the hero can play has a track (checked at load so a new move cannot silently T-pose). */
+const ALL_MOVES = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
+for (const m of ALL_MOVES) if (!TRACKS.has(m.anim)) throw new Error(`no pose track for anim "${m.anim}" (${m.id})`);
 
 // ---------------------------------------------------------------------------------------------
 // Sampling
@@ -458,6 +447,8 @@ export function anchorsOf(m: MoveDef): number[] {
   const push = (v: number) => out.push(Math.max(v, out[out.length - 1]!));
   if (m.hits.length) for (const h of m.hits) { push(h.from); push(h.to); }
   else if (m.spawn) { push(m.spawn.at); push(m.spawn.at + 3); }
+  else if (m.effect) { push(m.effect.at); push(m.effect.at + 3); }
+  else if (m.release) { push(m.release.at); push(m.release.at + 3); }
   else { push(m.frames * 0.3); push(m.frames * 0.45); }
   push(m.frames);
   a = out;
@@ -507,7 +498,9 @@ export function sampleMove(m: MoveDef, f: number, out: PoseQuats): void {
     const n = Math.floor(k);
     const s = k - n;
     const ext = s < 0.35 ? 1 - (1 - s / 0.35) ** 2 : 1 - EASE.inout((s - 0.35) / 0.65);
-    blendPose(st.chamber, st.extend[n % st.extend.length]!, ext, out);
+    // a left-right rush alternates arms on every other stab
+    const set = st.alt && n % 2 === 1 ? st.alt : st.extend;
+    blendPose(st.chamber, set[n % set.length]!, ext, out);
     return;
   }
   sampleKeys(tr, ph, out);

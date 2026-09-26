@@ -1,0 +1,329 @@
+import { Color3, Color4, Vector3 } from "@babylonjs/core";
+import type { GameEvent } from "../combat/events";
+import { ENEMY_ATTACKS } from "../combat/moves/enemies";
+import { PLAYER_ID, type Vec3 } from "../combat/types";
+import type { Settings } from "../core/settings";
+import type { World } from "../sim/world";
+import type { CameraRig } from "./cameraRig";
+import type { Vfx } from "./fx/vfx";
+import type { Look } from "./looks";
+import { EnemyRig } from "./rig/enemy/base";
+import { GunnerRig } from "./rig/enemy/gunner";
+import type { HeroRig } from "./rig/heroRig";
+import type { TargetRigs } from "./rig/targetRigs";
+import { castColor } from "./rig/heroGear";
+import { hex, type Stage } from "./stage";
+
+/** Trauma added per feedback event (squared and scaled by settings.shake in the camera). */
+export const SHAKE = {
+  light: 0.16, heavy: 0.5, launch: 0.22, slam: 0.32, kill: 0.3, land: 0.14, plunge: 0.5, charge1: 0.06, charge2: 0.16,
+  hurt: 0.3, block: 0.12, perfect: 0.22, guardBreak: 0.45, shieldBlock: 0.08, shieldBreak: 0.4, shot: 0.05, shotCharged: 0.28, surge: 0.5,
+};
+
+/**
+ * Turns the sim's events into view feedback: sparks, rings, dust, shake, hero flashes, enemy rig
+ * reactions (telegraph glints, shield sparks) and the perfect-guard "pop" (a short exposure flash,
+ * FOV punch and slowed effects: visual only, the sim never slows). Rebuilt with the view's look.
+ */
+export class Feedback {
+  /** Chromatic aberration kick (heavy impacts), decays in the view. */
+  chroma = 0;
+  /** Perfect-guard pop 0..1 (exposure flash, FOV punch, effect slow-down). */
+  pop = 0;
+  private readonly look: Look;
+  private readonly v = new Vector3();
+  private readonly v2 = new Vector3();
+  private shotSide: "R" | "L" = "L";
+  private readonly c = new Color4();
+  private readonly white = new Color4(1, 1, 1, 1);
+  private readonly slash: Color4;
+  private readonly steel = new Color4(0.85, 0.9, 1, 1);
+  private readonly frost = new Color4(0.75, 0.95, 1, 1);
+  private readonly ink: Color4;
+  private readonly inkGlow: Color4;
+  private readonly straw = new Color4(0.8, 0.66, 0.42, 1);
+  private readonly accent: Color3;
+
+  constructor(private readonly stage: Stage, private readonly world: World, private readonly vfx: Vfx, private readonly camera: CameraRig, private readonly hero: HeroRig, private readonly rigs: TargetRigs, private readonly settings: Settings) {
+    const look = (this.look = stage.look);
+    this.slash = c4(look.slash[1]);
+    this.ink = Color4.FromColor3(hex(look.enemy.body).scale(1.8), 1);
+    this.inkGlow = c4(look.enemy.eye);
+    this.accent = hex(look.accent);
+  }
+
+  onEvent(e: GameEvent): void {
+    const vfx = this.vfx;
+    switch (e.type) {
+      case "hit": {
+        if (e.target === PLAYER_ID) {
+          // the hero was struck: fewer sparks (the red rim and the shake from playerHurt carry it)
+          vfx.hit(e.pos, e.dir, false, false);
+          break;
+        }
+        const react = e.move.startsWith("react.");
+        // Blizzard shards pierce and land several hits at once: frost puffs instead of a ring each
+        // (stacked rings read as a bubble over the victim)
+        const ice = e.move === "magic.ice";
+        vfx.hit(e.pos, e.dir, e.heavy, !react && !ice);
+        if (react) this.reactionStrikeFx(e.pos);
+        if (ice) { this.pos(e.pos); vfx.embers(this.v, this.frost, 8, 0.3, 1.2); }
+        let tr = e.heavy ? SHAKE.heavy : SHAKE.light;
+        if (e.reaction === "launch") tr += SHAKE.launch;
+        if (e.reaction === "slam") tr += SHAKE.slam;
+        if (e.killed) tr += SHAKE.kill;
+        this.camera.addTrauma(tr);
+        if (e.heavy) this.chroma = 1;
+        break;
+      }
+      case "playerHurt":
+        this.hero.hurtFlash(0.55 + e.damage / 20);
+        this.camera.addTrauma(Math.min(0.5, SHAKE.hurt * (0.5 + e.damage / 16)));
+        this.chroma = Math.max(this.chroma, 0.4);
+        break;
+      case "guard":
+        if (e.defender === PLAYER_ID) {
+          if (e.perfect) this.perfectFx(e.pos, e.attacker);
+          else this.blockFx(e.pos, e.attacker);
+        } else {
+          // a hit bounced off an enemy's guard (brute shield): steel sparks back at the hero
+          this.dirFrom(e.pos, this.world.player.pos);
+          vfx.hit(e.pos, this.v.negateInPlace(), false, false);
+          this.v.set(e.pos.x, e.pos.y, e.pos.z);
+          vfx.ring(this.v, { size: 0.9, life: 0.16, gain: 1.8, core: Color3.White(), edge: hex(this.look.enemy.horn) });
+          this.enemy(e.defender)?.onBlocked(e.pos, false);
+          this.camera.addTrauma(SHAKE.shieldBlock);
+        }
+        break;
+      case "guardBreak":
+        if (e.defender === PLAYER_ID) this.guardBreakFx(e.pos);
+        else {
+          this.enemy(e.defender)?.onBlocked(e.pos, true);
+          vfx.hit(e.pos, { x: 0, y: 1, z: 0 }, true);
+          this.camera.addTrauma(SHAKE.shieldBreak);
+          this.chroma = 1;
+        }
+        break;
+      case "enemyTell": {
+        const att = e.move ? ENEMY_ATTACKS.get(e.move) : undefined;
+        if (att) this.enemy(e.actor)?.onTell(att.move);
+        break;
+      }
+      case "shot": {
+        if (e.actor === PLAYER_ID) {
+          // twin pistols alternate hands; the charged shot fires both with a ring
+          this.shotSide = this.shotSide === "R" ? "L" : "R";
+          this.hero.muzzle(e.charged ? "R" : this.shotSide, this.v);
+          this.muzzleFlash(this.v, e.dir, e.charged);
+          if (e.charged) {
+            this.hero.muzzle("L", this.v2);
+            this.muzzleFlash(this.v2, e.dir, true);
+            this.vfx.ring(this.v, { size: 1.4, life: 0.25, gain: 2.2, core: Color3.White(), edge: hex(this.look.magic.gun) });
+            this.camera.addTrauma(SHAKE.shotCharged);
+          }
+          break;
+        }
+        const r = this.enemy(e.actor);
+        if (r instanceof GunnerRig) r.fired();
+        this.muzzleFlash(e.pos, e.dir, false);
+        break;
+      }
+      case "weaponSwap": {
+        // the new weapon arrives in a flash at the hands
+        const col = e.weapon === "gauntlets" ? hex(this.look.hero.trim) : hex(this.look.slash[1]);
+        for (const side of ["R", "L"] as const) {
+          this.hero.muzzle(side, this.v);
+          this.vfx.flare(this.v, this.c.set(col.r, col.g, col.b, 1), 0.9, 0.14);
+        }
+        this.v.set(this.world.player.pos.x, this.world.player.pos.y + 1.1, this.world.player.pos.z);
+        this.vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), 10, 0.3, 2);
+        // flat at the feet: a camera-facing ring this size wrapped the hero in a bubble
+        this.v.y = this.world.player.pos.y + 0.05;
+        this.vfx.ring(this.v, { size: 1.2, life: 0.25, ground: true, gain: 1.8, core: Color3.White(), edge: col });
+        break;
+      }
+      case "spell": {
+        // a circle under the caster in the spell's colour
+        const col = hex(castColor(this.look, e.spell));
+        this.v.set(e.pos.x, e.pos.y + 0.05, e.pos.z);
+        this.vfx.ring(this.v, { size: 1.8, life: 0.45, ground: true, gain: 1.6, core: Color3.White(), edge: col });
+        break;
+      }
+      case "surge": {
+        const col = hex(this.look.magic.surge);
+        const p = this.world.player.pos;
+        this.v.set(p.x, p.y + 1.1, p.z);
+        if (e.on) {
+          // Trigger Surge: an eruption of the surge colour, a wide ground ring, a hard pop
+          this.vfx.flare(this.v, this.c.set(col.r, col.g, col.b, 1), 3.4, 0.3);
+          this.vfx.flare(this.v, this.white, 1.6, 0.2);
+          this.vfx.embers(this.v, this.c, 40, 0.6, 5);
+          this.v.y = p.y + 0.05;
+          this.vfx.ring(this.v, { size: 5, life: 0.55, ground: true, gain: 2.6, core: Color3.White(), edge: col });
+          this.vfx.ring(this.v, { size: 2.6, life: 0.35, ground: true, gain: 2, core: Color3.White(), edge: col });
+          this.camera.addTrauma(SHAKE.surge);
+          this.camera.punch(0.6);
+          this.chroma = 1;
+        } else {
+          this.vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), 16, 0.5, 2);
+          this.v.y = p.y + 0.05;
+          this.vfx.ring(this.v, { size: 2, life: 0.35, ground: true, gain: 1.2, edge: col });
+        }
+        break;
+      }
+      case "reactionUsed": {
+        // the prompt fires: a white flash at the hero before the warp / strike, a flat ring at his
+        // feet (a camera-facing one would balloon over him and the strike that follows)
+        const p = this.world.player.pos;
+        this.v.set(p.x, p.y + 1.1, p.z);
+        this.vfx.flare(this.v, this.white, 1.0, 0.1);
+        this.v.y = p.y + 0.05;
+        this.vfx.ring(this.v, { size: 1.8, life: 0.3, ground: true, gain: 1.8, core: Color3.White(), edge: this.accent });
+        break;
+      }
+      case "throw": {
+        const r = this.rigs.get(e.target);
+        if (e.thrown && r instanceof EnemyRig) r.throwAsMissile();
+        this.v.set(e.pos.x, e.pos.y + 0.8, e.pos.z);
+        this.vfx.flare(this.v, this.white, 0.9, 0.1);
+        this.camera.addTrauma(SHAKE.block);
+        break;
+      }
+      case "spawn": {
+        const t = this.world.targets.find((x) => x.id === e.actor);
+        this.v.set(e.pos.x, e.pos.y + 0.05, e.pos.z);
+        if (t?.enemy) {
+          // summoned out of the ink: a ground ring and a puff of motes
+          vfx.ring(this.v, { size: 1.6, life: 0.4, ground: true, gain: 1.8, edge: hex(this.look.enemy.eye) });
+          this.v.y += 0.5;
+          vfx.embers(this.v, this.ink, 14, 0.4, 2.5);
+          vfx.embers(this.v, this.inkGlow, 6, 0.3, 3);
+        } else vfx.dustBurst(e.pos, 8, 0.4, 2);
+        break;
+      }
+      case "death": {
+        this.v.set(e.pos.x, e.pos.y + 0.8, e.pos.z);
+        if (e.kind === "dummy") {
+          vfx.embers(this.v, this.straw, 26, 0.35, 4);
+          vfx.dustBurst(e.pos, 14, 0.7, 3.5);
+        } else {
+          vfx.embers(this.v, this.ink, 30, 0.45, 4.5);
+          vfx.embers(this.v, this.inkGlow, 10, 0.35, 3);
+          vfx.flare(this.v, this.inkGlow, 1.4, 0.14);
+          this.v.y = e.pos.y + 0.06;
+          vfx.ring(this.v, { size: 2, life: 0.35, ground: true, gain: 1.6, edge: hex(this.look.enemy.eye) });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Decays timers; returns the effect time scale (the perfect-guard pop slows effects briefly). */
+  update(dt: number): number {
+    this.chroma = Math.max(0, this.chroma - dt * 7);
+    this.pop = Math.max(0, this.pop - dt / 0.35);
+    const ip = this.stage.pipeline.imageProcessing;
+    ip.exposure = this.look.post.exposure * (1 + this.pop * this.pop * 0.35);
+    this.stage.pipeline.chromaticAberration.aberrationAmount = this.chroma * 14 * Math.min(1, this.settings.shake);
+    return this.pop > 0.3 ? 0.3 : 1;
+  }
+
+  /** Plain block: steel sparks off the blade back toward the attacker, a small ring, a shove. */
+  private blockFx(at: Vec3, attacker: number): void {
+    this.towardAttacker(at, attacker);
+    this.vfx.hit(at, this.v.negateInPlace(), false, false);
+    this.pos(at);
+    this.vfx.flare(this.v, this.steel, 0.7, 0.08);
+    this.vfx.ring(this.v, { size: 0.8, life: 0.15, gain: 1.8, core: Color3.White(), edge: new Color3(0.6, 0.8, 1) });
+    this.hero.blockKick(0.7);
+    this.camera.addTrauma(SHAKE.block);
+  }
+
+  /** Perfect guard: a white-hot flash, a wide double ring, the blade flares, the moment "pops". */
+  private perfectFx(at: Vec3, attacker: number): void {
+    this.towardAttacker(at, attacker);
+    this.vfx.hit(at, this.v.negateInPlace(), true, false);
+    this.pos(at);
+    this.vfx.flare(this.v, this.white, 1.5, 0.14);
+    this.vfx.flare(this.v, this.slash, 2.2, 0.18);
+    this.vfx.ring(this.v, { size: 1.6, life: 0.35, gain: 2.4, core: Color3.White(), edge: this.accent });
+    this.vfx.ring(this.v, { size: 2.6, life: 0.5, gain: 1.1, core: Color3.White(), edge: hex(this.look.slash[1]) });
+    this.v.set(this.world.player.pos.x, this.world.player.pos.y + 0.05, this.world.player.pos.z);
+    this.vfx.ring(this.v, { size: 2.6, life: 0.45, ground: true, gain: 1.8, core: Color3.White(), edge: this.accent });
+    this.hero.perfectFlash();
+    this.hero.blockKick(0.4);
+    this.camera.addTrauma(SHAKE.perfect);
+    this.camera.punch(1);
+    this.pop = 1;
+    this.chroma = 1;
+  }
+
+  /**
+   * A reaction command lands: a slash-coloured flash and a spray of motes on the victim (pulled
+   * toward the camera so its body cannot hide them), a flat ring on the floor under it (a snared
+   * wisp hovers: the ring still marks the floor it is dragged to) and a punch-in. Placed at
+   * the contact point, not the blade: the blade can be overhead or at the floor at the effect frame.
+   */
+  private reactionStrikeFx(at: Vec3): void {
+    const F = this.vfx.cam.fwd;
+    this.v.set(at.x - F.x * 0.5, at.y - F.y * 0.5, at.z - F.z * 0.5);
+    this.vfx.flare(this.v, this.slash, 1.3, 0.16);
+    this.vfx.flare(this.v, this.white, 0.7, 0.1);
+    this.vfx.embers(this.v, this.slash, 18, 0.3, 3.5);
+    this.v.set(at.x, 0.05, at.z);
+    this.vfx.ring(this.v, { size: 2.4, life: 0.35, ground: true, gain: 2, core: Color3.White(), edge: this.accent });
+    this.camera.punch(0.7);
+    this.chroma = 1;
+  }
+
+  /** The guard shattered: a burst of accent shards and a hard shake. */
+  private guardBreakFx(at: Vec3): void {
+    this.vfx.hit(at, { x: 0, y: 1, z: 0 }, true);
+    this.pos(at);
+    this.c.copyFrom(this.slash);
+    this.vfx.embers(this.v, this.c, 24, 0.3, 5);
+    this.vfx.ring(this.v, { size: 2, life: 0.3, gain: 2.2, edge: this.accent });
+    this.hero.hurtFlash(0.6);
+    this.camera.addTrauma(SHAKE.guardBreak);
+    this.chroma = 1;
+  }
+
+  private muzzleFlash(at: Vec3, dir: Vec3, big: boolean): void {
+    const k = big ? 1.8 : 1;
+    this.v2.set(at.x, at.y, at.z);
+    this.vfx.flare(this.v2, this.white, 0.6 * k, 0.06);
+    this.vfx.flare(this.v2, c4(this.look.magic.gun, this.c), 1.1 * k, 0.08);
+    // vfx.hit sprays back against its direction: pass the reverse so sparks leave the barrel forward
+    this.vfx.hit(at, { x: -dir.x, y: -dir.y, z: -dir.z }, big, false);
+    this.camera.addTrauma(SHAKE.shot);
+  }
+
+  private enemy(id: number): EnemyRig | null {
+    const r = this.rigs.get(id);
+    return r instanceof EnemyRig ? r : null;
+  }
+
+  private pos(at: Vec3): void {
+    this.v.set(at.x, at.y, at.z);
+  }
+
+  /** this.v = unit direction from `at` toward the attacker. */
+  private towardAttacker(at: Vec3, attacker: number): void {
+    const t = this.world.targets.find((x) => x.id === attacker);
+    if (t) this.dirFrom(at, t.pos);
+    else this.v.set(0, 1, 0);
+  }
+
+  private dirFrom(at: Vec3, to: Vec3): void {
+    this.v.set(to.x - at.x, 0, to.z - at.z);
+    if (this.v.lengthSquared() < 1e-6) this.v.set(0, 0, 1);
+    this.v.normalize();
+  }
+}
+
+function c4(h: string, out = new Color4()): Color4 {
+  const c = hex(h);
+  return out.set(c.r, c.g, c.b, 1);
+}

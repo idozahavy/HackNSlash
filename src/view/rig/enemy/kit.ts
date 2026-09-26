@@ -1,0 +1,125 @@
+import { Color4, Mesh, Quaternion, TransformNode, Vector3, VertexBuffer, type StandardMaterial } from "@babylonjs/core";
+import { activeEnd, dangerFrame } from "../../../combat/moves/enemies";
+import type { MoveDef } from "../../../combat/types";
+import { hex, type Stage } from "../../stage";
+import { aimQuatToRef, type V3 } from "../poses";
+
+/**
+ * Building blocks for the primitive enemy rigs.
+ *
+ * Draw calls: every part of one rig node shares one mesh. Pieces are baked with a vertex colour and
+ * merged, and each rig has ONE lit vertex-colour material (plus an emissive one for eyes / glow), so a
+ * limb with claws or a torso with pauldrons is a single draw instead of one per primitive.
+ */
+
+/** Paints every vertex of `m` (a fresh MeshBuilder mesh, not parented) with one colour. */
+export function paint<T extends Mesh>(m: T, color: string): T {
+  const c = hex(color);
+  const n = m.getTotalVertices();
+  const data = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) data.set([c.r, c.g, c.b, 1], i * 4);
+  m.setVerticesData(VertexBuffer.ColorKind, data);
+  return m;
+}
+
+export interface PartOpts {
+  outline?: boolean;
+  shadow?: boolean;
+}
+
+/**
+ * Merges pieces (positioned in `parent`'s local space, unparented) into one mesh under `parent`.
+ * Pieces must all have vertex colours (`paint`) or none.
+ */
+export function part(stage: Stage, name: string, parent: TransformNode, pieces: Mesh[], mat: StandardMaterial, o: PartOpts = {}): Mesh {
+  const m = pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
+  m.name = name;
+  m.parent = parent;
+  m.material = mat;
+  m.isPickable = false;
+  if (o.shadow !== false) stage.caster(m);
+  if (o.outline !== false) stage.outline(m);
+  // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
+  if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
+  return m;
+}
+
+/** Place a fresh primitive (local position / Euler rotation / scale) before merging. */
+export function at<T extends Mesh>(m: T, pos: V3, rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1]): T {
+  m.position.set(...pos);
+  m.rotation.set(...rot);
+  m.scaling.set(...scale);
+  return m;
+}
+
+export function node(stage: Stage, name: string, parent: TransformNode, pos: V3 = [0, 0, 0]): TransformNode {
+  const n = new TransformNode(name, stage.scene);
+  n.parent = parent;
+  n.position.set(...pos);
+  return n;
+}
+
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+/** Curve through [p, value] keys, smoothstep between them, held flat outside. */
+export function K(p: number, keys: ReadonlyArray<readonly [number, number]>): number {
+  const first = keys[0]!;
+  if (p <= first[0]) return first[1];
+  for (let i = 1; i < keys.length; i++) {
+    const b = keys[i]!;
+    if (p < b[0]) {
+      const a = keys[i - 1]!;
+      return a[1] + (b[1] - a[1]) * smoothstep((p - a[0]) / (b[0] - a[0]));
+    }
+  }
+  return keys[keys.length - 1]![1];
+}
+
+/**
+ * Position in a move from its frame data: 0..1 windup (to the first dangerous frame), 1..2 active
+ * (fast-out, so the strike snaps in), 2..3 recovery. Retuning an enemy's frames keeps poses in sync.
+ */
+export function movePhase(m: MoveDef, f: number): number {
+  const d = Math.max(1, dangerFrame(m));
+  const e = Math.max(activeEnd(m), d + 1);
+  if (f < d) return f / d;
+  if (f < e) return 1 + (1 - Math.pow(1 - (f - d) / (e - d), 1.8));
+  return 2 + Math.min(1, (f - e) / Math.max(1, m.frames - e));
+}
+
+/** Exponential approach, frame-rate independent. */
+export const approach = (cur: number, want: number, rate: number, dt: number) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
+
+const tv = new Vector3(), tt = new Vector3(), tp = new Vector3(), tu = new Vector3(), tf = new Vector3(), tw = new Vector3(), te = new Vector3();
+const tq = new Quaternion();
+
+/**
+ * Two-bone arm: aims `upper` (a node hanging straight down at rest, child of the space `target` and
+ * `pole` are given in) so the hand of the chain reaches `target`, elbow pointing toward `pole`.
+ * `elbow` bends about its local x (negative = the forearm folds toward the chest side, like the hero).
+ */
+export function reach(upper: TransformNode, elbow: TransformNode, l1: number, l2: number, target: Vector3, pole: V3): void {
+  tv.copyFrom(target).subtractInPlace(upper.position);
+  const d = Math.min(Math.max(tv.length(), Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
+  tt.copyFrom(tv).normalize();
+  const a = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))));
+  tp.set(...pole);
+  tp.subtractInPlace(tt.scale(Vector3.Dot(tp, tt)));
+  if (tp.lengthSquared() < 1e-6) tp.set(0, 0, -1);
+  tp.normalize();
+  tu.copyFrom(tt).scaleInPlace(Math.cos(a)).addInPlace(tp.scaleInPlace(Math.sin(a)));
+  // forearm direction, and the side it bends toward, perpendicular to the upper arm
+  tf.copyFrom(tt).scaleInPlace(d).subtractInPlace(tu.scale(l1)).normalize();
+  tw.copyFrom(tf).subtractInPlace(tu.scale(Vector3.Dot(tf, tu)));
+  if (tw.lengthSquared() < 1e-6) tw.set(0, 0, 1);
+  tw.normalize();
+  Vector3.CrossToRef(tw, tu, te); // local +x such that a negative x-bend folds toward tw
+  upper.rotationQuaternion ??= new Quaternion();
+  aimQuatToRef([tu.x, tu.y, tu.z], 0, [te.x, te.y, te.z], upper.rotationQuaternion);
+  const inner = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))));
+  elbow.rotationQuaternion ??= new Quaternion();
+  Quaternion.RotationAxisToRef(Vector3.RightReadOnly, -(Math.PI - inner), tq);
+  elbow.rotationQuaternion.copyFrom(tq);
+}
+
+export const WHITE4 = new Color4(1, 1, 1, 1);

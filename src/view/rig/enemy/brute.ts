@@ -1,0 +1,279 @@
+import { Color4, MeshBuilder, Quaternion, Vector3, type Mesh, type ShaderMaterial, type StandardMaterial, type TransformNode } from "@babylonjs/core";
+import type { MoveDef, Vec3 } from "../../../combat/types";
+import { arcMaterial, arcMesh } from "../../fx/shaders";
+import { hex, type Stage } from "../../stage";
+import { EnemyRig, type RigEnv } from "./base";
+import { K, at, node, paint, part, reach } from "./kit";
+
+const L1 = 0.62, L2 = 0.66;
+
+interface BrutePose {
+  crouch: number; lean: number; twist: number;
+  shield: [number, number, number, number, number, number]; // x y z rx ry rz (torso space)
+  fist: [number, number, number];
+}
+
+const GUARD: BrutePose = { crouch: 0.12, lean: 0.12, twist: 0, shield: [0.02, 0.85, 0.82, 0, 0, 0], fist: [0.62, 0.35, 0.5] };
+const OPEN: BrutePose = { crouch: 0.05, lean: 0.05, twist: 0, shield: [-0.82, 0.2, 0.3, 0.15, -0.55, 0.1], fist: [0.72, 0.1, 0.25] };
+
+/**
+ * Shield brute: big, slow, a tower shield on the left arm and a stone fist. The shield covers the body
+ * whenever `guarding`; hits on it spark and the emblem flares. Bash: coils the shield back, rams it
+ * forward. Overhead Slam: rears up with shield and fist high (long, readable windup), then drives both
+ * into the floor. Arms are solved with two-bone IK toward the shield grip and the fist target.
+ * Both attacks paint their hit arc on the floor during the telegraph.
+ */
+export class BruteRig extends EnemyRig {
+  private readonly hips: TransformNode;
+  private readonly torso: TransformNode;
+  private readonly head: TransformNode;
+  private readonly shR: TransformNode;
+  private readonly elR: TransformNode;
+  private readonly shL: TransformNode;
+  private readonly elL: TransformNode;
+  private readonly shieldN: TransformNode;
+  private readonly legR: TransformNode;
+  private readonly legL: TransformNode;
+  private readonly emblem: StandardMaterial;
+  private readonly emblemBase: Color4;
+  /** One floor decal per attack, shaped from its hit arc (built on first use, kept with the pooled rig). */
+  private readonly decals = new Map<string, Mesh>();
+  private readonly decalMat: ShaderMaterial;
+  private decalOn: Mesh | null = null;
+  private stride = 0;
+  private cur: BrutePose = structuredClone(GUARD);
+  private readonly want: BrutePose = structuredClone(GUARD);
+  private shieldFlash = 0;
+  private slammed = false;
+  private readonly v = new Vector3();
+  private readonly v2 = new Vector3();
+  private readonly q = new Quaternion();
+
+  constructor(stage: Stage, env: RigEnv) {
+    super(stage, env, "brute", 1.2, 0.55);
+    const { scene } = stage;
+    const e = this.look.enemy;
+    const S = MeshBuilder;
+    this.hips = node(stage, "bruteHips", this.facing, [0, 1.05, 0]);
+    this.torso = node(stage, "bruteTorso", this.hips, [0, 0.08, 0]);
+    part(stage, "bruteChest", this.torso, [
+      paint(at(S.CreateCapsule("chest", { height: 1.3, radius: 0.55, tessellation: 12 }, scene), [0, 0.55, 0], [0, 0, 0], [1.3, 1, 0.85]), e.body),
+      paint(at(S.CreateCylinder("belt", { diameter: 1.05, height: 0.28, tessellation: 12 }, scene), [0, 0.02, 0], [0, 0, 0], [1, 1, 0.85]), e.dark),
+      paint(at(S.CreateSphere("padR", { diameter: 0.6, segments: 10 }, scene), [0.72, 1.0, -0.05]), e.dark),
+      paint(at(S.CreateSphere("padL", { diameter: 0.6, segments: 10 }, scene), [-0.72, 1.0, -0.05]), e.dark),
+      paint(at(S.CreateCylinder("spikeR", { diameterTop: 0, diameterBottom: 0.14, height: 0.34, tessellation: 6 }, scene), [0.82, 1.28, -0.05], [0, 0, -0.5]), e.horn),
+      paint(at(S.CreateCylinder("spikeL", { diameterTop: 0, diameterBottom: 0.14, height: 0.34, tessellation: 6 }, scene), [-0.82, 1.28, -0.05], [0, 0, 0.5]), e.horn),
+    ], this.skin);
+    this.head = node(stage, "bruteHead", this.torso, [0, 1.22, 0.3]);
+    part(stage, "bruteSkull", this.head, [
+      paint(at(S.CreateSphere("skull", { diameter: 0.46, segments: 10 }, scene), [0, 0.05, 0], [0, 0, 0], [1, 0.95, 1.05]), e.body),
+      paint(at(S.CreateBox("jaw", { width: 0.38, height: 0.14, depth: 0.3 }, scene), [0, -0.12, 0.1]), e.dark),
+      paint(at(S.CreateCylinder("hornR", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [0.22, 0.25, -0.02], [-0.3, 0, -0.9]), e.horn),
+      paint(at(S.CreateCylinder("hornL", { diameterTop: 0, diameterBottom: 0.14, height: 0.5, tessellation: 6 }, scene), [-0.22, 0.25, -0.02], [-0.3, 0, 0.9]), e.horn),
+    ], this.skin);
+    part(stage, "bruteEyes", this.head, [
+      at(S.CreateBox("eR", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [0.1, 0.07, 0.22], [0, 0, -0.25]),
+      at(S.CreateBox("eL", { width: 0.11, height: 0.04, depth: 0.04 }, scene), [-0.1, 0.07, 0.22], [0, 0, 0.25]),
+    ], this.glow, { outline: false, shadow: false });
+    const arm = (side: 1 | -1): [TransformNode, TransformNode] => {
+      const sh = node(stage, "bruteSh", this.torso, [side * 0.72, 0.92, 0]);
+      part(stage, "bruteUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.72, radius: 0.19, tessellation: 10 }, scene), [0, -0.3, 0]), e.body)], this.skin);
+      const el = node(stage, "bruteEl", sh, [0, -L1, 0]);
+      const fore = [paint(at(S.CreateCapsule("f", { height: 0.66, radius: 0.21, tessellation: 10 }, scene), [0, -0.28, 0]), e.body)];
+      if (side > 0) fore.push(paint(at(S.CreateSphere("fist", { diameter: 0.52, segments: 10 }, scene), [0, -L2, 0.02], [0, 0, 0], [1, 1.1, 1]), e.horn));
+      else fore.push(paint(at(S.CreateCylinder("cuff", { diameter: 0.5, height: 0.22, tessellation: 10 }, scene), [0, -0.5, 0]), e.dark));
+      part(stage, "bruteFore", el, fore, this.skin);
+      return [sh, el];
+    };
+    [this.shR, this.elR] = arm(1);
+    [this.shL, this.elL] = arm(-1);
+    // tower shield: front faces +z of its node; the grip sits behind it
+    this.shieldN = node(stage, "bruteShield", this.torso);
+    const trim = this.look.hero.trim;
+    part(stage, "bruteShieldBody", this.shieldN, [
+      paint(at(S.CreateBox("slab", { width: 1.2, height: 1.7, depth: 0.14 }, scene), [0, 0, 0]), e.dark),
+      paint(at(S.CreateBox("rimT", { width: 1.3, height: 0.1, depth: 0.2 }, scene), [0, 0.85, 0]), trim),
+      paint(at(S.CreateBox("rimB", { width: 1.3, height: 0.1, depth: 0.2 }, scene), [0, -0.85, 0]), trim),
+      paint(at(S.CreateBox("rimR", { width: 0.1, height: 1.7, depth: 0.2 }, scene), [0.62, 0, 0]), trim),
+      paint(at(S.CreateBox("rimL", { width: 0.1, height: 1.7, depth: 0.2 }, scene), [-0.62, 0, 0]), trim),
+      paint(at(S.CreateSphere("boss", { diameter: 0.42, segments: 10 }, scene), [0, 0, 0.08], [0, 0, 0], [1, 1, 0.5]), e.horn),
+    ], this.skin);
+    this.emblem = stage.emissive("bruteEmblemM", e.eye, 0.9);
+    this.emblemBase = Color4.FromColor3(hex(e.eye).scale(0.9), 1);
+    part(stage, "bruteEmblem", this.shieldN, [at(S.CreateTorus("emblem", { diameter: 0.62, thickness: 0.05, tessellation: 24 }, scene), [0, 0, 0.1], [Math.PI / 2, 0, 0])], this.emblem, { outline: false, shadow: false });
+    const leg = (side: 1 | -1) => {
+      const n = node(stage, "bruteLeg", this.hips, [side * 0.38, 0, 0]);
+      part(stage, "bruteLeg", n, [
+        paint(at(S.CreateCapsule("leg", { height: 1.05, radius: 0.25, tessellation: 10 }, scene), [0, -0.46, 0]), e.body),
+        paint(at(S.CreateBox("foot", { width: 0.36, height: 0.2, depth: 0.55 }, scene), [0, -0.95, 0.1]), e.dark),
+      ], this.skin);
+      return n;
+    };
+    this.legR = leg(1);
+    this.legL = leg(-1);
+    // floor telegraph: the attack's hit arc, filled in as the strike approaches
+    this.decalMat = arcMaterial(scene, "bruteDecalM", hex("#ffffff"), hex(this.look.accent));
+  }
+
+  protected reset(): void {
+    this.cur = structuredClone(GUARD);
+    this.shieldFlash = 0;
+    this.slammed = false;
+    this.decalOn?.setEnabled(false);
+    this.decalOn = null;
+  }
+
+  protected eyes(out: Vector3): Vector3 {
+    return out.copyFrom(this.head.getAbsolutePosition()).addInPlaceFromFloats(0, 0.08, 0);
+  }
+
+  override onTell(move: MoveDef): void {
+    super.onTell(move);
+    // the emblem flares too: the shield is the weapon
+    this.shieldFlash = Math.max(this.shieldFlash, move.id === "brute.slam" ? 1 : 0.6);
+    if (move.id === "brute.slam") {
+      this.center(this.tmp);
+      this.tmp.y += 1.2;
+      this.env.vfx.ring(this.tmp, { size: 2.6, life: 0.4, gain: 2.2, edge: hex(this.look.accent) });
+    }
+  }
+
+  override onBlocked(at: Vec3, broken: boolean): void {
+    this.shieldFlash = broken ? 1.4 : 0.8;
+    this.v.set(at.x, at.y, at.z);
+    if (broken) {
+      // the shield cracks: dark shards and a hard ring
+      this.env.vfx.embers(this.v, this.tmpC.set(0.15, 0.08, 0.2, 1), 26, 0.35, 5);
+      this.env.vfx.ring(this.v, { size: 2.4, life: 0.35, gain: 2.4, edge: hex(this.look.enemy.eye) });
+    }
+  }
+
+  protected pose(dt: number, t: number): void {
+    const a = this.act, v = a.view, m = v.move, p = a.p;
+    const w = this.want;
+    copy(v.guarding || v.state === "guard" ? GUARD : OPEN, w);
+    let rate = 10;
+    if (m && p >= 0) {
+      rate = p >= 1 && p < 2 ? 40 : 14;
+      if (m.id === "brute.bash") {
+        w.crouch = K(p, [[0, 0.12], [1, 0.22], [1.5, 0.18], [3, 0.12]]);
+        w.lean = K(p, [[0, 0.12], [1, -0.08], [1.4, 0.4], [2.2, 0.35], [3, 0.12]]);
+        w.twist = K(p, [[0, 0], [1, -0.55], [1.4, 0.25], [2.3, 0.15], [3, 0]]);
+        w.shield = [K(p, [[0, 0.02], [1, -0.35], [1.4, 0.05], [3, 0.02]]), 0.85, K(p, [[0, 0.82], [1, 0.25], [1.35, 1.45], [2.2, 1.3], [3, 0.82]]), 0, K(p, [[0, 0], [1, 0.45], [1.4, 0], [3, 0]]), 0];
+        w.fist = [0.62, K(p, [[0, 0.35], [1, 0.6], [2, 0.4], [3, 0.35]]), K(p, [[0, 0.5], [1, -0.1], [1.5, 0.3], [3, 0.5]])];
+      } else if (m.id === "brute.slam") {
+        w.crouch = K(p, [[0, 0.1], [0.3, 0.2], [1, -0.05], [1.35, 0.55], [2, 0.55], [3, 0.1]]);
+        w.lean = K(p, [[0, 0.1], [0.25, 0.2], [0.6, -0.4], [1, -0.45], [1.3, 0.7], [2.2, 0.65], [3, 0.1]]);
+        w.twist = 0;
+        w.shield = [K(p, [[0, 0.02], [1, -0.15], [1.35, 0], [3, 0.02]]), K(p, [[0, 0.85], [0.3, 1.7], [0.55, 2.3], [1, 2.4], [1.35, -0.35], [2.2, -0.3], [3, 0.85]]),
+          K(p, [[0, 0.82], [1, 0.1], [1.35, 1.45], [2.2, 1.4], [3, 0.82]]), K(p, [[0, 0], [1, -1.3], [1.35, 1.25], [2.2, 1.2], [3, 0]]), 0, 0];
+        w.fist = [K(p, [[0, 0.62], [1, 0.3], [1.35, 0.4], [3, 0.62]]), K(p, [[0, 0.35], [0.3, 1.8], [0.55, 2.4], [1, 2.45], [1.35, -0.25], [2.2, -0.2], [3, 0.35]]), K(p, [[0, 0.5], [1, 0.05], [1.35, 1.25], [3, 0.5]])];
+        // straining at the top of the windup
+        if (a.tell > 0.4) w.lean += Math.sin(t * 55) * 0.015 * a.tell;
+        // impact: dust, shockwave ring and a hard shake, once per swing
+        if (p >= 1.35 && !this.slammed && a.dead < 0) this.slamImpact();
+      }
+    }
+    if (!m || m.id !== "brute.slam" || p < 1) this.slammed = false;
+    const c = this.cur;
+    c.crouch = this.ap(c.crouch, w.crouch, rate, dt);
+    c.lean = this.ap(c.lean, w.lean, rate, dt);
+    c.twist = this.ap(c.twist, w.twist, rate, dt);
+    for (let i = 0; i < 6; i++) c.shield[i] = this.ap(c.shield[i]!, w.shield[i]!, rate, dt);
+    for (let i = 0; i < 3; i++) c.fist[i] = this.ap(c.fist[i]!, w.fist[i]!, rate, dt);
+
+    // heavy stomp: legs swing with ground speed, the body rolls side to side
+    let legSwing = 0, roll = 0, bob = 0;
+    if (a.speed > 0.3 && p < 0) {
+      this.stride += dt * (2.5 + a.speed * 1.2);
+      const s = Math.sin(this.stride);
+      legSwing = s * 0.4;
+      roll = s * 0.06;
+      bob = Math.abs(Math.cos(this.stride)) * 0.06;
+    }
+    this.legR.rotation.x = -legSwing;
+    this.legL.rotation.x = legSwing;
+    const breathe = Math.sin(t * 1.6) * 0.015;
+    this.hips.position.y = 1.05 - c.crouch * 0.45 + bob + breathe;
+    this.hips.rotation.z = roll;
+    this.torso.rotation.set(c.lean, c.twist, 0);
+    this.head.rotation.x = -c.lean * 0.6;
+    // a Shield Crash rips the shield off until it regrows: the left arm then swings like the right
+    const hasShield = v.shield !== false;
+    this.shieldN.setEnabled(hasShield);
+    if (!hasShield) { c.shield[0] = -0.7; c.shield[1] = 0.2; c.shield[2] = 0.35; }
+    const [sx, sy, sz, rx, ry, rz] = c.shield;
+    this.shieldN.position.set(sx, sy, sz);
+    this.shieldN.rotation.set(rx, ry, rz);
+    // left hand grips the back of the shield; the right fist goes where the pose says
+    this.v2.set(0.05, 0, -0.18);
+    Quaternion.RotationYawPitchRollToRef(ry, rx, rz, this.q);
+    this.v.copyFrom(this.shieldN.position).addInPlace(this.v2.applyRotationQuaternion(this.q));
+    reach(this.shL, this.elL, L1, L2, this.v, [-1, -0.3, -0.6]);
+    this.v.set(...c.fist);
+    reach(this.shR, this.elR, L1, L2, this.v, [1, -0.3, -0.6]);
+
+    // shield emblem: telegraph flare and block flashes
+    this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2.5);
+    const tellK = a.tell >= 0 ? 1 + a.tell * 2.5 : 1;
+    const k = Math.max(tellK, 1 + this.shieldFlash * 3) * (a.dead >= 0 ? Math.max(0, 1 - a.dead / 0.4) : 1);
+    this.emblem.emissiveColor.set(this.emblemBase.r * k, this.emblemBase.g * k, this.emblemBase.b * k);
+    this.updateDecal(m, a.f, a.tell, v.state);
+  }
+
+  private slamImpact(): void {
+    this.slammed = true;
+    const vfx = this.env.vfx;
+    const r = this.root.position, yaw = this.target?.yaw ?? 0;
+    this.v.set(r.x + Math.sin(yaw) * 1.4, r.y + 0.06, r.z + Math.cos(yaw) * 1.4);
+    vfx.ring(this.v, { size: 3.2, life: 0.4, ground: true, gain: 2.2, edge: hex(this.look.accent) });
+    vfx.dustBurst(this.v, 22, 1.1, 5);
+    vfx.embers(this.v, this.tmpC.set(1, 0.8, 0.5, 1), 14, 0.5, 4);
+    this.env.shake(0.45);
+  }
+
+  /** Arc on the floor matching the attack's hit shape: fills during the tell, flashes on the strike. */
+  private updateDecal(m: MoveDef | null, f: number, tell: number, state: string): void {
+    const hit = m?.hits[0];
+    const show = !!m && !!hit && hit.shape.kind === "arc" && (tell >= 0 || state === "attack" || (state === "recover" && f < hit.to + 8));
+    const d = show && m ? this.decalFor(m) : null;
+    if (this.decalOn && this.decalOn !== d) this.decalOn.setEnabled(false);
+    this.decalOn = d;
+    if (!d || !hit) return;
+    d.rotation.y = this.target?.yaw ?? 0;
+    const heavy = m!.id === "brute.slam";
+    // warm and readable, never blinding: the floor wedge must not hide the fighters standing in it
+    let head = 1, fade = 1, gain = heavy ? 0.95 : 0.7;
+    if (tell >= 0) { head = 0.15 + 0.86 * tell; fade = 0.35 + 0.45 * tell; }
+    else if (state === "attack") gain *= 1.5;
+    else fade = Math.max(0, 1 - (f - hit.to) / 8);
+    this.decalMat.setFloat("head", head);
+    this.decalMat.setFloat("tail", 10);
+    this.decalMat.setFloat("fade", fade);
+    this.decalMat.setFloat("gain", gain);
+    d.setEnabled(true);
+  }
+
+  private decalFor(m: MoveDef): Mesh | null {
+    let d = this.decals.get(m.id);
+    const shape = m.hits[0]?.shape;
+    if (!d && shape?.kind === "arc") {
+      d = arcMesh(this.stage.scene, "bruteDecal", 0.45, shape.rMax, shape.a0, shape.a1, 32, "xz");
+      d.parent = this.root;
+      d.position.y = 0.04;
+      d.material = this.decalMat;
+      d.alwaysSelectAsActiveMesh = true;
+      this.stage.noGlow(d);
+      this.decals.set(m.id, d);
+    }
+    return d ?? null;
+  }
+}
+
+function copy(src: BrutePose, dst: BrutePose): void {
+  dst.crouch = src.crouch;
+  dst.lean = src.lean;
+  dst.twist = src.twist;
+  for (let i = 0; i < 6; i++) dst.shield[i] = src.shield[i]!;
+  for (let i = 0; i < 3; i++) dst.fist[i] = src.fist[i]!;
+}

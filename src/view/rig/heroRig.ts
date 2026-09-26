@@ -1,8 +1,9 @@
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
-import type { FighterView, MoveDef } from "../../combat/types";
+import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
 import { hex, type Stage } from "../stage";
-import { GUARD_Q, HURT_Q, anchorsOf, sampleCharge, sampleLanding, sampleMove, trackFor, trailWindows } from "./moveAnims";
+import { HeroGear } from "./heroGear";
+import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
 } from "./poses";
@@ -22,6 +23,21 @@ export interface HeroAct {
   chargeLevel: 0 | 1 | 2;
   bladeOut: boolean;
   surge: boolean;
+  /** Hit reaction to act out (hurt state), null otherwise. */
+  hurt: HurtPose | null;
+  /** Get-up progress 0..1 while `hurt` is "getUp". */
+  hurtK: number;
+  /** Melee weapon equipped. */
+  weapon: Weapon;
+  /** Pistols in hand (just fired or charging) and where they point (world, unit). */
+  gunsOut: boolean;
+  gunAim: Vec3;
+  /** 0..1 charge of the pistols' charged shot (1 = ready). */
+  gunCharge: number;
+  /** Item vial colour while drinking one, else null. */
+  vial: string | null;
+  /** Spell glow in the casting hand, else null. */
+  cast: { color: string; k: number } | null;
 }
 
 /** Where the rig root was `back` frames before now (render time), for world-space trails. */
@@ -54,9 +70,20 @@ export class HeroRig {
   private bladeTip!: TransformNode;
   private edgeMat!: StandardMaterial;
   private readonly trail: Ribbon;
+  private gear!: HeroGear;
+  private handL!: TransformNode;
+  private gunK = 0;
+  private surgeK = 0;
+  private trailSurge = false;
+  /** Layers (pistol aim) jump to their target on the next update too (previews). */
+  private snapLayers = false;
+  private readonly rimRed = new Color3(3.2, 0.3, 0.2);
+  private readonly rimSurge: Color3;
   /** Right-arm chain root to blade, in parent order, for forced world-matrix updates. */
   private chain: TransformNode[] = [];
   private gripChain: TransformNode[] = [];
+  private chainR: TransformNode[] = [];
+  private chainL: TransformNode[] = [];
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -73,6 +100,11 @@ export class HeroRig {
   private run = 0;
   private airLegs = 0;
   private glow = 0.25;
+  private kickBack = 0;
+  private redK = 0;
+  private perfectK = 0;
+  /** Lit hero materials: the hurt flash drives their emissive through a red rim fresnel. */
+  private readonly flashMats: StandardMaterial[] = [];
   // scratch
   private readonly q = new Quaternion();
   private readonly q2 = new Quaternion();
@@ -107,6 +139,7 @@ export class HeroRig {
 
     const body = stage.mat("heroBody", h.body), coat = stage.mat("heroCoat", h.coat), skin = stage.mat("heroSkin", h.skin);
     const hair = stage.mat("heroHair", h.hair), trim = stage.mat("heroTrim", h.trim, { spec: 0.6 });
+    this.flashMats.push(body, coat, skin, hair, trim);
     const part = <T extends AbstractMesh>(mesh: T, parent: TransformNode, mat: typeof body, pos?: [number, number, number]): T => {
       mesh.parent = parent;
       mesh.material = mat;
@@ -149,7 +182,7 @@ export class HeroRig {
       if (side === "R") {
         J.wrR = hand;
         this.buildSword(hand);
-      }
+      } else this.handL = hand;
       const hip = (J[`hip${side}`] = node(`hip${side}`, hips, [sx * 0.11, -0.02, 0]));
       part(MeshBuilder.CreateCapsule("thigh", { height: 0.5, radius: 0.085, tessellation: 10 }, scene), hip, body, [0, -0.23, 0]);
       const kn = (J[`kn${side}`] = node(`kn${side}`, hip, [0, -0.46, 0]));
@@ -159,6 +192,7 @@ export class HeroRig {
     // Coat: two back panels that overlap at the spine, each swinging with its own leg so the
     // run reads through the coat (one solid skirt hid the legs completely).
     const tailMat = stage.mat("heroCoatTail", h.coat, { rimScale: 0.25 }); // double-sided: a full rim would glow on the inside
+    this.flashMats.push(tailMat);
     const ARC = 0.3; // fraction of a full cylinder per panel
     for (const side of ["R", "L"] as const) {
       const panelNode = new TransformNode(`tail${side}`, scene);
@@ -174,13 +208,49 @@ export class HeroRig {
     // Assign after building: Babylon treats an empty include list as "light everything" and
     // only resyncs the list's meshes on later pushes, which left the floor lit.
     key.includedOnlyMeshes = heroMeshes;
+    // the body never glows on its own; kept out of the glow layer so the hurt flash shows as a red rim
+    // (the glow layer blooms raw emissive and would paint the whole body red)
+    for (const m of heroMeshes) stage.noGlow(m);
+    this.gear = new HeroGear(stage, J.torso, J.wrR, this.handL, this.sword);
     this.chain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.sword, this.bladeBase, this.bladeTip];
     this.gripChain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, J.shL];
+    this.chainR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.gear.fistBase.R, this.gear.fistTip.R];
+    this.chainL = [this.root, hips, J.torso, J.shL, J.elL, this.handL, this.gear.fistBase.L, this.gear.fistTip.L];
 
     this.edgeBase = hex(look.hero.glow).scale(0.25);
     this.edgeHot = hex(look.slash[1]);
     this.edgeSurge = hex(look.magic.surge);
+    this.rimSurge = hex(look.magic.surge).scale(2.2);
     this.trail = new Ribbon(stage, "bladeTrail", TRAIL_MAX, hex(look.slash[0]), hex(look.slash[1]), 2.2);
+    // Hurt flash: emission = emissive x (rim colour at the edge, centre colour) by the fresnel term, so a
+    // white emissive burst shows as a red rim with a faint red body. Emissive is black otherwise,
+    // which keeps the look unchanged outside a flash.
+    for (const m of this.flashMats) {
+      const f = m.emissiveFresnelParameters;
+      if (!f) continue;
+      // Babylon's fresnel term F = (bias + |n.v|)^power is ~1 facing the camera: leftColor is the edge,
+      // rightColor the centre. A small power keeps F near 1 except at the silhouette, so the flash is
+      // a thin red edge with a faint red body.
+      f.leftColor.set(3.2, 0.3, 0.2);
+      f.rightColor.set(0.1, 0.01, 0.02);
+      f.power = 0.35;
+      f.bias = 0;
+    }
+  }
+
+  /** Red rim flash when the hero takes damage (0..1, scaled by the hit). */
+  hurtFlash(k: number): void {
+    this.redK = Math.max(this.redK, Math.min(1, k));
+  }
+
+  /** A blocked hit shoves the guard back. */
+  blockKick(k: number): void {
+    this.kickBack = Math.max(this.kickBack, k);
+  }
+
+  /** Perfect guard: the blade flares white-hot. */
+  perfectFlash(): void {
+    this.perfectK = 1;
   }
 
   private buildSword(hand: TransformNode): void {
@@ -195,11 +265,21 @@ export class HeroRig {
       this.stage.caster(m);
       return m;
     };
-    mk(MeshBuilder.CreateCylinder("grip", { diameter: 0.045, height: 0.24 }, scene), this.stage.mat("grip", look.hero.body), [0, -0.02, 0]);
-    mk(MeshBuilder.CreateBox("guard", { width: 0.34, height: 0.05, depth: 0.07 }, scene), this.stage.mat("guardM", look.hero.trim, { spec: 0.6 }), [0, -0.13, 0]);
-    mk(MeshBuilder.CreateBox("blade", { width: 0.1, height: 1.15, depth: 0.025 }, scene), this.stage.mat("bladeM", "#b9bfcc", { spec: 0.7, power: 160, rimScale: 0.4 }), [0, -0.72, 0]);
+    // Sized to read at gameplay distance (~6 m): a broad, thick blade with a dark outline, a bright
+    // steel face, glowing edges on both sides and a point, so it never collapses to a hairline.
+    mk(MeshBuilder.CreateCylinder("grip", { diameter: 0.05, height: 0.26 }, scene), this.stage.mat("grip", look.hero.body), [0, -0.02, 0]);
+    this.stage.outline(mk(MeshBuilder.CreateBox("guard", { width: 0.38, height: 0.06, depth: 0.09 }, scene), this.stage.mat("guardM", look.hero.trim, { spec: 0.6 }), [0, -0.14, 0]));
+    const steel = this.stage.mat("bladeM", "#dfe4ef", { spec: 0.9, power: 120, rimScale: 0.4 });
+    this.stage.outline(mk(MeshBuilder.CreateBox("blade", { width: 0.15, height: 1.05, depth: 0.045 }, scene), steel, [0, -0.68, 0]));
+    const point = mk(MeshBuilder.CreateCylinder("point", { diameterTop: 0, diameterBottom: 0.15, height: 0.2, tessellation: 4 }, scene), steel, [0, -1.3, 0]);
+    // a 4-sided cone is a diamond on the x / z axes: flattening z leaves a blade-shaped point along x
+    point.rotation.set(Math.PI, 0, 0);
+    point.scaling.z = 0.3;
+    this.stage.outline(point);
     this.edgeMat = this.stage.emissive("edgeM", look.hero.glow, 0.25);
-    mk(MeshBuilder.CreateBox("edge", { width: 0.02, height: 1.1, depth: 0.03 }, scene), this.edgeMat, [0.055, -0.72, 0]);
+    mk(MeshBuilder.CreateBox("edge", { width: 0.028, height: 1.02, depth: 0.05 }, scene), this.edgeMat, [0.078, -0.68, 0]);
+    mk(MeshBuilder.CreateBox("edgeBack", { width: 0.02, height: 1.0, depth: 0.05 }, scene), this.edgeMat, [-0.078, -0.68, 0]).scaling.x = 0.8;
+    mk(MeshBuilder.CreateBox("fuller", { width: 0.035, height: 0.8, depth: 0.05 }, scene), this.stage.mat("fullerM", "#3a3550"), [0, -0.6, 0]);
     // trail anchors: a band over the outer two thirds of the blade reads as a crescent, not a fan
     this.bladeBase = new TransformNode("bladeBase", scene);
     this.bladeBase.parent = sword;
@@ -218,6 +298,7 @@ export class HeroRig {
   /** The next source change shows its pose at once (debug previews). */
   snap(): void {
     this.snapNext = true;
+    this.snapLayers = true;
   }
 
   /**
@@ -226,10 +307,10 @@ export class HeroRig {
    */
   update(dt: number, t: number, pos: Vector3, yaw: number, speed: number, airborne: boolean, act: HeroAct, rootAt: RootHistory): void {
     const m = act.move;
-    const acting = m !== null || act.state === "charge" || act.state === "guard" || act.state === "hurt";
+    const acting = m !== null || act.state === "charge" || act.state === "guard" || act.state === "hurt" || act.hurt !== null;
 
     // 1. pick the source and cross-fade when it changes
-    const key = m ? (act.landF >= 0 ? "land:" : "move:") + m.id : acting ? act.state + act.chargeLevel : "loco:" + this.pose;
+    const key = act.hurt ? "hurt:" + act.hurt : m ? (act.landF >= 0 ? "land:" : "move:") + m.id : acting ? act.state + act.chargeLevel : "loco:" + this.pose;
     const restarted = m !== null && key === this.srcKey && act.f + 0.5 < this.lastF;
     if (key !== this.srcKey || restarted) this.beginBlend(this.srcKey, key, m);
     this.srcKey = key;
@@ -237,7 +318,12 @@ export class HeroRig {
 
     // 2. the target pose for this frame
     const T = this.target;
-    if (m) {
+    if (act.hurt) {
+      sampleHurt(act.hurt, act.hurtK, T);
+      // a broken guard leaves him swaying off balance
+      if (act.hurt === "stagger") T.torso.multiplyInPlace(eulerQuatToRef(Math.sin(t * 11) * 4, 0, Math.sin(t * 13) * 6, this.q));
+      if (act.hurt === "down" || act.hurt === "ko") T.torso.multiplyInPlace(eulerQuatToRef(Math.sin(t * 2.4) * 1.5, 0, 0, this.q));
+    } else if (m) {
       if (act.landF >= 0) sampleLanding(m, act.landF, T);
       else sampleMove(m, act.f, T);
     } else if (act.state === "charge") {
@@ -246,7 +332,7 @@ export class HeroRig {
       const k = 0.4 + act.chargeLevel * 0.8;
       T.torso.multiplyInPlace(eulerQuatToRef(Math.sin(t * 47) * 0.8 * k, Math.sin(t * 39 + 1) * 0.9 * k, 0, this.q));
     } else if (act.state === "guard") copyPose(GUARD_Q, T);
-    else if (act.state === "hurt") copyPose(HURT_Q, T);
+    else if (act.state === "hurt") sampleHurt("flinch", 0, T);
     else copyPose(POSE_QUATS[this.pose], T);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     this.airLegs = lerp(this.airLegs, m && !m.air && airborne ? 1 : 0, 1 - Math.exp(-14 * dt));
@@ -269,17 +355,54 @@ export class HeroRig {
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
-    this.sword.setEnabled(act.bladeOut);
-    this.gripLayer(this.shown.grip, act.bladeOut);
+    // pistols: arms thrown straight along the aim while shooting from neutral / the air
+    const gunWant = act.gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
+    this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(act.gunsOut ? 30 : 10) * dt));
+    this.snapLayers = false;
+    if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK);
+    const castK = act.cast ? act.cast.k : 0;
+    this.gear.update(t, act.weapon, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null);
+    if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
+    // a blocked hit shoves the guard back toward the body, then it springs out again
+    this.kickBack = Math.max(0, this.kickBack - dt * 6);
+    if (this.kickBack > 0) {
+      const k = this.kickBack * this.kickBack;
+      this.j.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(-14 * k, 0, 0, this.q));
+      this.j.shR.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(18 * k, 0, 0, this.q));
+    }
+    // hurt: red rim flash
+    this.redK = Math.max(0, this.redK - dt * 4);
+    const rk = this.redK * this.redK * 0.9;
+    // Trigger Surge: a pulsing rim in the surge colour (the hurt flash takes over the rim while it runs)
+    this.surgeK = lerp(this.surgeK, act.surge ? 1 : 0, 1 - Math.exp(-6 * dt));
+    const sk = this.surgeK * (0.55 + Math.sin(t * 7) * 0.15);
+    const k = Math.max(rk, sk);
+    const redW = k > 0 ? rk / k : 1;
+    for (const mat of this.flashMats) {
+      mat.emissiveColor.set(k, k, k);
+      const f = mat.emissiveFresnelParameters;
+      if (f) Color3.LerpToRef(this.rimSurge, this.rimRed, redW, f.leftColor);
+    }
 
-    // 6. blade glow: charge levels, active swings, surge
-    let want = 0.25;
-    if (act.state === "charge") want = act.chargeLevel === 2 ? 2.4 + Math.sin(t * 26) * 0.5 : act.chargeLevel === 1 ? 1.3 : 0.5;
+    // 6. blade glow: charge levels, active swings, guard, perfect guard, surge
+    let want = 0.4;
+    if (act.state === "charge") want = act.chargeLevel === 2 ? 2.4 + Math.sin(t * 26) * 0.5 : act.chargeLevel === 1 ? 1.3 : 0.6;
     else if (m && this.inWindow(m, act.f)) want = 1.1;
+    else if (act.state === "guard") want = 0.8;
     if (act.surge) want = Math.max(want, 1.2);
+    this.perfectK = Math.max(0, this.perfectK - dt * 3);
+    want = Math.max(want, this.perfectK * 3.5);
     this.glow = lerp(this.glow, want, 1 - Math.exp(-18 * dt));
     const hot = Math.min(1, (this.glow - 0.25) / 1.2);
     Color3.LerpToRef(this.edgeBase, act.surge ? this.edgeSurge : this.edgeHot, Math.max(0, hot), this.edgeMat.emissiveColor);
+    // surge trails burn hotter: whiter edge, brighter band (the surge colour matches the slash colour
+    // in every look, so a tint alone would not show)
+    if (act.surge !== this.trailSurge) {
+      this.trailSurge = act.surge;
+      const edge = act.surge ? Color3.Lerp(this.edgeSurge, Color3.White(), 0.35) : this.edgeHot;
+      this.trail.mat.setColor3("edge", edge);
+      this.trail.mat.setFloat("gain", act.surge ? 3.2 : 2.2);
+    }
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
 
     for (const n of this.chain) n.computeWorldMatrix(true);
@@ -366,6 +489,35 @@ export class HeroRig {
     Quaternion.SlerpToRef(J.elL.rotationQuaternion!, this.q2.set(0, 0, 0, 1), grip, J.elL.rotationQuaternion!);
   }
 
+  /** Twin pistols: both arms thrown straight along the aim (torso space), weight `k` over the pose. */
+  private gunLayer(aim: Vec3, k: number): void {
+    const J = this.j;
+    for (const n of this.gripChain) n.computeWorldMatrix(true);
+    J.torso.getWorldMatrix().invertToRef(this.mInv);
+    Vector3.TransformNormalFromFloatsToRef(aim.x, aim.y, aim.z, this.mInv, this.v2);
+    this.v2.normalize();
+    // the two guns spread a little so both read from behind
+    for (const [sh, el, spread] of [[J.shR, J.elR, 0.06], [J.shL, J.elL, -0.06]] as const) {
+      aimQuatToRef([this.v2.x + spread, this.v2.y + 0.04, this.v2.z], 0, [0, 0, 1], this.q);
+      Quaternion.SlerpToRef(sh.rotationQuaternion!, this.q, k, sh.rotationQuaternion!);
+      Quaternion.SlerpToRef(el.rotationQuaternion!, this.q2.set(0, 0, 0, 1), k, el.rotationQuaternion!);
+    }
+    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(-6 * k, 0, 0, this.q));
+  }
+
+  /** Muzzle of one pistol in world space (the view's muzzle flashes alternate hands). */
+  muzzle(side: "R" | "L", out: Vector3): Vector3 {
+    return this.gear.muzzleWorld(side, out);
+  }
+
+  /** Centre of one fist in world space (the snare tether leaves the left hand). */
+  hand(side: "R" | "L", out: Vector3): Vector3 {
+    const a = this.gear.fistBase[side], b = this.gear.fistTip[side];
+    a.computeWorldMatrix(true);
+    b.computeWorldMatrix(true);
+    return Vector3.LerpToRef(a.absolutePosition, b.absolutePosition, 0.5, out);
+  }
+
   private inWindow(m: MoveDef, f: number): boolean {
     for (const h of m.hits) if (f >= h.from - 1 && f < h.to + 1) return true;
     return false;
@@ -379,7 +531,10 @@ export class HeroRig {
    */
   private updateTrail(act: HeroAct, yaw: number, rootAt: RootHistory): void {
     const m = act.move;
-    const tr = m && act.landF < 0 && act.bladeOut ? trackFor(m) : undefined;
+    const tr0 = m && act.landF < 0 ? trackFor(m) : undefined;
+    // a blade trail needs the sword in hand; fists always leave theirs
+    const fist = tr0?.trailFrom === "fistR" ? "R" : tr0?.trailFrom === "fistL" ? "L" : null;
+    const tr = fist || (act.bladeOut && act.weapon === "blade" && !act.gunsOut) ? tr0 : undefined;
     const wins = m && tr?.trail ? trailWindows(m) : [];
     let win: [number, number] | undefined;
     for (const w of wins) if (act.f >= w[0]) win = w;
@@ -399,20 +554,25 @@ export class HeroRig {
     const tail = Math.max(a, head - hist);
     const n = Math.min(TRAIL_MAX, Math.floor((head - tail) / TRAIL_STEP) + 1);
     const P = this.tmpPose, J = this.j;
+    const joints = fist === "L" ? ARM_CHAIN_L : ARM_CHAIN;
+    const chain = fist === "L" ? this.chainL : fist === "R" ? this.chainR : this.chain;
+    const base = fist ? this.gear.fistBase[fist] : this.bladeBase, tip = fist ? this.gear.fistTip[fist] : this.bladeTip;
     this.trail.begin();
     for (let i = 0; i < n; i++) {
       const sf = head - i * TRAIL_STEP;
       sampleMove(m, sf, P);
-      for (const jn of ARM_CHAIN) J[jn].rotationQuaternion!.copyFrom(P[jn]);
+      for (const jn of joints) J[jn].rotationQuaternion!.copyFrom(P[jn]);
       this.applyScalars(P, 0);
       rootAt(act.f - sf, this.root.position);
       this.root.rotation.y = yaw;
-      for (const node of this.chain) node.computeWorldMatrix(true);
-      this.trail.push(this.bladeBase.absolutePosition, this.bladeTip.absolutePosition);
+      for (const node of chain) node.computeWorldMatrix(true);
+      this.trail.push(base.absolutePosition, tip.absolutePosition);
     }
-    this.trail.end(fade);
+    // fists leave a thinner, dimmer streak than the blade
+    this.trail.end(fist ? fade * 0.75 : fade);
   }
 }
 
 const ARM_CHAIN = ["torso", "shR", "elR", "wrR"] as const;
+const ARM_CHAIN_L = ["torso", "shL", "elL"] as const;
 const LEGS = ["hipR", "knR", "hipL", "knL"] as const;

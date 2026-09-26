@@ -1,24 +1,38 @@
 import { Color4, MeshBuilder, Vector3, type Mesh } from "@babylonjs/core";
 import type { GameEvent } from "../combat/events";
+import { ITEMS, SPELLS } from "../combat/decks";
+import { GUNS } from "../combat/guns";
 import { BLADE_MOVES } from "../combat/moves/blade";
-import { PLAYER_ID, type MoveDef, type ProjectileView } from "../combat/types";
+import { GAUNTLET_MOVES } from "../combat/moves/gauntlets";
+import { REACTIONS } from "../combat/reactions";
+import { ENEMY_ATTACKS, isEnemyKind } from "../combat/moves/enemies";
+import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon } from "../combat/types";
 import { STEP } from "../core/loop";
 import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
 import { centerOf } from "../sim/actors";
+import { HERO } from "../sim/player";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
 import { CameraRig } from "./cameraRig";
+import { Feedback, SHAKE } from "./feedback";
+import { Beam } from "./fx/beam";
 import { Vfx, c4 } from "./fx/vfx";
 import type { LookName } from "./looks";
 import { ProjectileViews } from "./projectiles";
-import { DummyRig } from "./rig/dummyRig";
+import { EnemyRig } from "./rig/enemy/base";
+import { CAST_COLORS, castColor } from "./rig/heroGear";
 import { HeroRig, type HeroAct } from "./rig/heroRig";
-import { stabHit } from "./rig/moveAnims";
+import { stabHit, type HurtPose } from "./rig/moveAnims";
+import { TargetRigs } from "./rig/targetRigs";
 import { hex, type Stage } from "./stage";
 
-/** Trauma added per feedback event (squared and scaled by settings.shake in the camera). */
-const SHAKE = { light: 0.16, heavy: 0.5, launch: 0.22, slam: 0.32, kill: 0.3, land: 0.14, plunge: 0.62, charge1: 0.06, charge2: 0.16, hurt: 0.35 };
+const HURT_POSES: readonly HurtPose[] = ["flinch", "stagger", "blown", "down", "getUp", "ko"];
+
+/** Frames the pistols stay in hand after a shot. */
+const GUNS_OUT_FRAMES = 36;
+/** Every move the hero can play, for previews (blade, gauntlets, spells, items, reactions). */
+const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
 
 const PREVIEW_AIR_LIFT = 1.6; // m: air moves previewed on the ground float at jump height
 const HIST = 32;
@@ -39,7 +53,8 @@ interface Preview {
 export class View {
   readonly camera: CameraRig;
   private hero!: HeroRig;
-  private dummies: DummyRig[] = [];
+  private rigs!: TargetRigs;
+  private feedback!: Feedback;
   private vfx!: Vfx;
   private projectiles!: ProjectileViews;
   private ambient: (t: number) => void = () => undefined;
@@ -50,11 +65,23 @@ export class View {
   private time = 0;
   private lastGt = -1;
   private alpha = 0;
-  private chroma = 0;
+  /** Hero facing as drawn: the sim yaw, except while knocked down (he faces the hit). */
+  private heroYaw = 0;
+  private yawHold = 0;
+  private heroPreview: { pose: HurtPose | "guard"; k: number } | null = null;
   private preview: Preview | null = null;
-  private landStart = -1;
   private lastStab = -1;
-  private readonly act: HeroAct = { state: "free", move: null, f: 0, landF: -1, chargeLevel: 0, bladeOut: true, surge: false };
+  private readonly act: HeroAct = {
+    state: "free", move: null, f: 0, landF: -1, chargeLevel: 0, bladeOut: true, surge: false, hurt: null, hurtK: 0,
+    weapon: "blade", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null,
+  };
+  private readonly castState = { color: "#ffffff", k: 0 };
+  /** Last item used (vial colour). */
+  private lastItem = "potion";
+  /** View-only previews: pistols out with this charge (null = off), weapon for non-gauntlet moves. */
+  private previewGuns: number | null = null;
+  private previewWeapon: Weapon = "blade";
+  private previewSurgeOn = false;
   private readonly heroPos = new Vector3();
   private readonly hist = Array.from({ length: HIST }, () => ({ f: -1, p: new Vector3() }));
   private readonly previewProj: ProjectileView[] = [];
@@ -65,6 +92,14 @@ export class View {
   private slashC = new Color4();
   private coreC = new Color4();
   private sparkC = new Color4();
+  private surgeC = new Color4();
+  private readonly fxC = new Color4();
+  private lastEffectF = -1;
+  private lastWarpFrame = -1;
+  private auraAcc = 0;
+  /** Wisp Snare: the target the tether runs to (-1 = none) and the tether itself. */
+  private snareTarget = -1;
+  private tether!: Beam;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
     this.camera = new CameraRig(stage.camera, settings);
@@ -76,13 +111,19 @@ export class View {
     this.stage.applyLook(name); // disposes the previous look's meshes (hero, dummies, VFX pools)
     this.ambient = buildArena(this.stage);
     this.hero = new HeroRig(this.stage);
-    this.dummies = this.world.targets.map((t) => new DummyRig(this.stage, t));
     this.vfx = new Vfx(this.stage, this.settings);
+    // target rigs are matched to target ids every frame (enemies spawn and die at runtime)
+    this.rigs = new TargetRigs(this.stage, { vfx: this.vfx, shake: (a) => this.camera.addTrauma(a) });
     this.projectiles = new ProjectileViews(this.stage, this.vfx);
+    this.tether = new Beam(this.stage, "snareTether", hex("#ffffff"), hex(this.stage.look.slash[1]));
+    this.tether.mat.setFloat("falloff", 0.05);
+    this.tether.mat.setFloat("gain", 2.6);
+    this.feedback = new Feedback(this.stage, this.world, this.vfx, this.camera, this.hero, this.rigs, this.settings);
     const look = this.stage.look;
     this.slashC = c4(look.slash[1], 1);
     this.coreC = c4(look.slash[0], 1);
     this.sparkC = c4(look.spark[1], 1);
+    this.surgeC = c4(look.magic.surge, 1);
     this.lockRing = this.ring("lockRing", this.stage.look.accent, 1.2, 1.0, 0.11);
     this.softRing = this.ring("softRing", "#ffffff", 0.35, 0.8, 0.04);
     this.hero.snap();
@@ -118,6 +159,7 @@ export class View {
     let airborne = !p.grounded;
     if (pv) airborne = this.previewAct(alpha);
     else this.liveAct(alpha);
+    if (this.previewSurgeOn) this.act.surge = true;
 
     const speed = Math.hypot(p.vel.x, p.vel.z);
     if (p.grounded && !this.wasGrounded) this.landT = 0.12;
@@ -128,24 +170,45 @@ export class View {
     const ground = p.motion === "run" ? (forwardness > 0.5 ? "run" : "strafe") : "idle";
     this.hero.setPose(this.landT > 0 ? "land" : p.motion === "jump" ? "jump" : p.motion === "fall" ? "fall" : ground, this.landT > 0 ? 0.05 : 0.14);
 
+    // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
+    this.rigs.sync(this.world.targets, dt, this.time, alpha, this.world.frame);
     for (const e of events) this.onEvent(e);
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
-    this.hero.update(dt, this.time, this.heroPos, p.yaw, pv ? 0 : speed, airborne, this.act, rootAt);
-    for (const d of this.dummies) d.update(dt, this.time, alpha);
+    this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
     this.projectiles.update(pv ? this.previewProjectiles() : this.world.projectiles, alpha, this.time);
     this.chargeEmbers(dt);
     this.stabFx();
+    this.effectFx();
+    this.snareFx();
+    this.warpFx();
+    this.surgeAura(dt);
 
     const lock = this.world.lock;
     this.placeRing(this.lockRing, lock.target?.pos ?? null, this.time * 1.5);
     this.placeRing(this.softRing, lock.target ? null : lock.soft?.pos ?? null, 0);
     this.ambient(this.time);
     this.camera.update(dt, this.time, look, this.heroPos, lock.target ? centerOf(lock.target) : null);
-    this.vfx.update(dt);
-    // chromatic kick on heavy impacts, scaled like the shake so a 0% shake setting keeps the image clean
-    this.chroma = Math.max(0, this.chroma - dt * 7);
-    this.stage.pipeline.chromaticAberration.aberrationAmount = this.chroma * 14 * Math.min(1, this.settings.shake);
+    // effects run slower for a moment after a perfect guard (the view-only "pop"); chroma and
+    // exposure kicks decay in the feedback module
+    this.vfx.update(dt * this.feedback.update(dt));
+  }
+
+  /** Drawn hero yaw: the sim's, but while knocked down he faces back toward the hit (he fell away from it). */
+  private facing(dt: number, simYaw: number): number {
+    const h = this.act.hurt;
+    const knocked = h === "blown" || h === "down" || h === "getUp" || h === "ko";
+    const d = this.world.player.hurt.dir;
+    if (knocked && !this.heroPreview && Math.hypot(d.x, d.z) > 1e-3) {
+      const want = Math.atan2(-d.x, -d.z);
+      this.heroYaw += wrap(want - this.heroYaw) * (1 - Math.exp(-14 * dt));
+      this.yawHold = 0.25;
+    } else if (this.yawHold > 0) {
+      // ease back onto the sim yaw after getting up instead of snapping
+      this.yawHold = Math.max(0, this.yawHold - dt);
+      this.heroYaw += wrap(simYaw - this.heroYaw) * (1 - Math.exp(-16 * dt));
+    } else this.heroYaw = simYaw;
+    return this.heroYaw;
   }
 
   // ---- acting ------------------------------------------------------------------------------
@@ -158,14 +221,55 @@ export class View {
     a.chargeLevel = c.chargeLevel;
     a.bladeOut = c.bladeOut;
     a.surge = c.surge;
-    // plunge landing: the fighter holds `frame` while its land hit plays; time it from touchdown
-    if (c.move?.landHit && p.grounded) {
-      if (this.landStart < 0) this.landStart = this.world.frame;
-      a.landF = Math.max(0, this.world.frame - this.landStart - 1 + alpha);
-    } else {
-      this.landStart = -1;
-      a.landF = -1;
+    // plunge landing: the fighter holds `frame` while its land hit plays and counts `land` instead
+    a.landF = c.move && (c.land ?? -1) >= 0 ? Math.max(0, (c.land ?? 0) - 1 + alpha) : -1;
+    a.weapon = c.weapon ?? "blade";
+    // pistols: out for a moment after each shot and while Shoot charges
+    const g = p.guns.view;
+    const since = g.lastShot >= 0 ? this.world.frame - g.lastShot : Infinity;
+    a.gunCharge = g.level > 0 ? 1 : Math.min(1, g.charge / (GUNS.chargeFull - GUNS.chargeStart));
+    a.gunsOut = since < GUNS_OUT_FRAMES || g.charge > 0 || g.level > 0;
+    if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
+    else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
+    this.castAct(c.move, a.f);
+    this.hurtAct(alpha);
+  }
+
+  /** Spell glow in the casting hand and the item vial, from the move being played. */
+  private castAct(m: MoveDef | null, f: number): void {
+    const a = this.act;
+    a.vial = m?.anim === "item.use" ? CAST_COLORS[this.lastItem] ?? CAST_COLORS.potion! : null;
+    a.cast = null;
+    if (m?.id.startsWith("magic.")) {
+      const at = m.spawn?.at ?? m.effect?.at ?? 10;
+      // gathers up to the release frame, then fades as the spell leaves the hand
+      const k = f < at ? f / at : Math.max(0, 1 - (f - at) / 8);
+      this.castState.color = castColor(this.stage.look, m.id.slice(6));
+      this.castState.k = k;
+      a.cast = this.castState;
     }
+  }
+
+  /** Which hit reaction the hero acts out, from his HurtView (or a view-only preview). */
+  private hurtAct(alpha: number): void {
+    const a = this.act, p = this.world.player, h = p.hurt;
+    const hp = this.heroPreview;
+    if (hp) {
+      a.hurt = hp.pose === "guard" ? null : hp.pose;
+      a.hurtK = hp.k;
+      if (hp.pose === "guard") { a.state = "guard"; a.move = null; }
+      return;
+    }
+    const getUp = h.getUp ?? 0;
+    a.hurtK = 0;
+    if (h.airborne && (h.reaction === "knockback" || p.ko)) a.hurt = "blown";
+    else if (h.down) a.hurt = p.ko ? "ko" : "down";
+    else if (getUp > 0) {
+      a.hurt = "getUp";
+      a.hurtK = Math.min(1, Math.max(0, (HERO.getUpFrames - getUp + alpha) / HERO.getUpFrames));
+    } else if (h.reaction === "stagger") a.hurt = "stagger";
+    else if (h.reaction === "flinch") a.hurt = "flinch";
+    else a.hurt = null;
   }
 
   /** Root position `back` frames ago, from positions recorded per sim frame. */
@@ -186,19 +290,10 @@ export class View {
 
   // ---- feedback from sim events ----------------------------------------------------------------
 
+  /** Hero-side feedback lives here (landings, charge, projectiles); hits, guards, enemies in Feedback. */
   private onEvent(e: GameEvent): void {
     const vfx = this.vfx, look = this.stage.look;
     switch (e.type) {
-      case "hit": {
-        vfx.hit(e.pos, e.dir, e.heavy);
-        let tr = e.heavy ? SHAKE.heavy : SHAKE.light;
-        if (e.reaction === "launch") tr += SHAKE.launch;
-        if (e.reaction === "slam") tr += SHAKE.slam;
-        if (e.killed) tr += SHAKE.kill;
-        this.camera.addTrauma(tr);
-        if (e.heavy) this.chroma = 1;
-        break;
-      }
       case "land":
         if (e.actor !== PLAYER_ID) {
           // a juggled / launched target hitting the floor
@@ -230,46 +325,175 @@ export class View {
         break;
       case "projectile": {
         this.v.set(e.pos.x, e.pos.y, e.pos.z);
-        vfx.flare(this.v, this.coreC, e.kind === "wave" ? 2.2 : 1.2, 0.12);
-        vfx.ring(this.v, { size: e.kind === "wave" ? 2.2 : 1.3, life: 0.25, ground: e.kind === "wave" });
+        if (e.owner !== PLAYER_ID) break; // enemy shots: the muzzle flash / cast hands carry the release
+        // spells and bullets: the cast hand / muzzle flash carries the release (a ring per ice shard
+        // or bolt would stack into a bubble); a fireball leaves the palm in a small burst of flame
+        if (e.kind === "fire") { vfx.flare(this.v, this.fxC.copyFrom(c4(look.magic.fire, 1)), 0.9, 0.1); break; }
+        if (e.kind !== "wave" && e.kind !== "bladeThrow") break;
+        vfx.flare(this.v, this.coreC, e.kind === "wave" ? 1.6 : 0.8, 0.1);
+        vfx.ring(this.v, { size: e.kind === "wave" ? 2.2 : 0.6, life: e.kind === "wave" ? 0.25 : 0.14, ground: e.kind === "wave" });
         if (e.kind === "wave") { vfx.dustBurst(e.pos, 16, 0.8, 5); this.camera.addTrauma(SHAKE.heavy * 0.6); }
         break;
       }
       case "projectileEnd": {
         this.v.set(e.pos.x, e.pos.y, e.pos.z);
-        vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
-        vfx.embers(this.v, this.sparkC, 10, 0.3, 3);
-        if (e.kind === "wave") vfx.dustBurst(e.pos, 10, 0.8, 3);
+        const look = this.stage.look;
+        if (e.kind === "fire") {
+          // Fire bursts where it ends (its area hit reaches 2.4 m): an orange bloom, a flame spray and a
+          // floor ring that size. The bloom stays dim enough to read orange over the victim's hit flash.
+          const c = this.fxC.copyFrom(c4(look.magic.fire, 1));
+          vfx.embers(this.v, c, 40, 0.6, 4.5);
+          c.scaleInPlace(0.6);
+          c.a = 1;
+          vfx.flare(this.v, c, 2.2, 0.22);
+          this.v.y = Math.max(0.05, e.pos.y - 1);
+          vfx.ring(this.v, { size: 2.4, life: 0.4, ground: true, gain: 2, core: hex("#ffe0a0"), edge: hex(look.magic.fire) });
+          this.camera.addTrauma(SHAKE.light);
+        } else if (e.kind === "ice") {
+          vfx.embers(this.v, this.fxC.set(0.75, 0.95, 1, 1), 8, 0.25, 1.5);
+        } else if (e.kind === "thunder") {
+          // strike: a bright point and a floor ring (the hit event adds the sparks on a victim; two
+          // heavy bursts per bolt blew the whole group out to white)
+          const c = this.fxC.copyFrom(c4(look.magic.thunder, 1));
+          vfx.flare(this.v, c, 1.4, 0.12);
+          vfx.embers(this.v, c, 10, 0.3, 3);
+          this.v.y = 0.05;
+          vfx.ring(this.v, { size: 1.8, life: 0.3, ground: true, gain: 2.4, edge: hex(look.magic.thunder) });
+          this.camera.addTrauma(SHAKE.heavy * 0.7);
+        } else if (e.kind === "bullet" || e.kind === "bulletCharged") {
+          vfx.embers(this.v, this.sparkC, e.kind === "bullet" ? 3 : 10, 0.15, 2);
+        } else {
+          vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
+          vfx.embers(this.v, this.sparkC, 10, 0.3, 3);
+          if (e.kind === "wave") vfx.dustBurst(e.pos, 10, 0.8, 3);
+        }
         break;
       }
-      case "guard":
-        vfx.hit(e.pos, { x: 0, y: 1, z: 0 }, e.perfect);
+      case "item":
+        this.lastItem = e.item;
         break;
-      case "guardBreak":
-        vfx.hit(e.pos, { x: 0, y: 1, z: 0 }, true);
-        this.camera.addTrauma(SHAKE.heavy);
-        break;
-      case "death":
-        vfx.dustBurst(e.pos, 18, 0.8, 4);
-        break;
-      case "playerHurt":
-        this.camera.addTrauma(SHAKE.hurt);
+      case "reactionUsed":
+        if (e.command === "snare") this.snareTarget = this.snareTargetId();
+        this.feedback.onEvent(e);
         break;
       default:
+        this.feedback.onEvent(e);
         break;
     }
   }
 
-  /** Plunge touchdown: shockwave ring, dust, sparks, a hard shake and a flash of the slash colour. */
+  /** A move's effect frame (heal, item, reaction strike) plays its burst once. */
+  private effectFx(): void {
+    const a = this.act, m = a.move;
+    const at = m?.effect?.at;
+    if (!m || at === undefined || a.landF >= 0) {
+      this.lastEffectF = -1;
+      return;
+    }
+    const prev = this.lastEffectF;
+    this.lastEffectF = a.f;
+    if (!(prev < at && a.f >= at)) return;
+    const id = m.effect!.id, vfx = this.vfx, p = this.heroPos;
+    if (id === "heal" || id.startsWith("item.")) {
+      const col = hex(CAST_COLORS[id === "heal" ? "heal" : this.lastItem] ?? "#6dffb0");
+      const c = this.fxC.set(col.r, col.g, col.b, 1);
+      this.v.set(p.x, p.y + 1.1, p.z);
+      vfx.flare(this.v, c, 2.2, 0.25);
+      vfx.embers(this.v, c, 34, 0.5, 2.6);
+      this.v.y = p.y + 0.05;
+      vfx.ring(this.v, { size: 2.4, life: 0.6, ground: true, gain: 1.8, edge: col });
+    }
+    // reaction strikes burst on the victim from their hit event (Feedback), not here at the blade
+  }
+
+  /**
+   * Wisp Snare: a line of light shoots from the left hand to the wisp, stays taut through the
+   * yank and snaps a few frames after the strike drags it down.
+   */
+  private snareFx(): void {
+    const a = this.act, m = a.move;
+    const at = m?.effect?.at ?? 0;
+    const rig = this.snareTarget >= 0 ? this.rigs.get(this.snareTarget) : undefined;
+    if (m?.id !== "react.snare" || !rig || a.f < 3 || a.f > at + 8) {
+      this.tether.hide();
+      if (m?.id !== "react.snare") this.snareTarget = -1;
+      return;
+    }
+    this.hero.hand("L", this.v);
+    rig.center(this.v2);
+    const reach = Math.min(1, (a.f - 3) / 5);
+    Vector3.LerpToRef(this.v, this.v2, reach, this.v2);
+    const fade = a.f > at ? 1 - (a.f - at) / 8 : 1;
+    this.tether.set(this.v, this.v2, 0.07 + (a.f > at - 2 && a.f < at + 2 ? 0.05 : 0), fade * (1.2 + Math.sin(this.time * 70) * 0.25), this.vfx.cam);
+    if (reach < 1) this.vfx.flare(this.v2, this.slashC, 0.35, 0.04);
+  }
+
+  /** The snared wisp: the sim turned the hero to face it, so the hovering enemy nearest his facing in range. */
+  private snareTargetId(): number {
+    const p = this.world.player;
+    let best = -1, bestScore = Infinity;
+    for (const t of this.world.targets) {
+      if (!t.alive || t.kind !== "wisp") continue;
+      const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > REACTIONS.snare.range + 1) continue;
+      const off = Math.abs(wrap(Math.atan2(dx, dz) - p.yaw));
+      const score = off * 4 + d * 0.1;
+      if (score < bestScore) { bestScore = score; best = t.id; }
+    }
+    return best;
+  }
+
+  /** The sim warped the hero (reaction commands): afterimage flashes at both ends and a streak between. */
+  private warpFx(): void {
+    const p = this.world.player;
+    const d = Math.hypot(p.pos.x - p.prevPos.x, p.pos.z - p.prevPos.z);
+    if (d < 1.6 || this.world.frame === this.lastWarpFrame) return;
+    this.lastWarpFrame = this.world.frame;
+    const c = this.slashC, vfx = this.vfx;
+    for (let i = 0; i <= 6; i++) {
+      Vector3.LerpToRef(p.prevPos, p.pos, i / 6, this.v);
+      this.v.y += 1.1;
+      vfx.flare(this.v, c, i === 0 || i === 6 ? 1.6 : 0.7, 0.18);
+    }
+    this.v.set(p.prevPos.x, p.prevPos.y + 0.05, p.prevPos.z);
+    vfx.ring(this.v, { size: 1.4, life: 0.3, ground: true, gain: 1.6 });
+  }
+
+  /**
+   * Trigger Surge: motes of the surge colour stream off the hero while it lasts, with soft flame
+   * licks flaring up and down the body (a readable aura at gameplay distance, particles only).
+   */
+  private surgeAura(dt: number): void {
+    if (!this.act.surge) return;
+    this.auraAcc += dt * 70;
+    const n = Math.floor(this.auraAcc);
+    if (n <= 0) return;
+    this.auraAcc -= n;
+    this.v.set(this.heroPos.x, this.heroPos.y + 1.0, this.heroPos.z);
+    this.vfx.embers(this.v, this.surgeC, n, 0.45, 2.4);
+    for (let i = 0; i < n; i += 3) {
+      const h = (this.time * 5.3 + i * 0.37) % 1;
+      const a = this.time * 11 + i * 2.4;
+      this.v.set(this.heroPos.x + Math.sin(a) * 0.28, this.heroPos.y + 0.3 + h * 1.5, this.heroPos.z + Math.cos(a) * 0.28);
+      this.vfx.flare(this.v, this.surgeC, 0.55, 0.12);
+    }
+  }
+
+  /**
+   * Plunge touchdown: a flat shockwave ring on the floor, low dust, sparks and a hard shake. Kept low
+   * and see-through (no billboard flash dome) so the hero and the slam's victim stay readable.
+   */
   private slamFx(at: { x: number; y: number; z: number }): void {
     const look = this.stage.look;
-    this.v.set(at.x, at.y + 0.08, at.z);
-    this.vfx.ring(this.v, { size: 4.2, life: 0.45, ground: true, gain: 2.4 });
-    this.vfx.ring(this.v, { size: 2.2, life: 0.25, ground: true, gain: 2, edge: hex(look.spark[1]) });
-    this.vfx.dustBurst(at, 26, 1.1, 6);
-    this.vfx.hit({ x: at.x, y: at.y + 0.2, z: at.z }, { x: 0, y: 1, z: 0 }, true, false); // its own two rings are enough
+    this.v.set(at.x, at.y + 0.05, at.z);
+    this.vfx.ring(this.v, { size: 3.2, life: 0.4, ground: true, gain: 1.5 });
+    this.vfx.ring(this.v, { size: 1.5, life: 0.22, ground: true, gain: 1.2, edge: hex(look.spark[1]) });
+    this.vfx.dustBurst(at, 16, 1.0, 5);
+    this.v.set(at.x, at.y + 0.15, at.z);
+    this.vfx.embers(this.v, this.sparkC, 18, 0.5, 4.5);
     this.camera.addTrauma(SHAKE.plunge);
-    this.chroma = 1;
+    this.feedback.chroma = 1;
   }
 
   private chargeFx(level: 1 | 2): void {
@@ -334,12 +558,20 @@ export class View {
     const m = pv.move;
     a.surge = false;
     a.landF = -1;
+    a.hurt = null;
+    a.hurtK = 0;
+    a.gunsOut = this.previewGuns !== null;
+    a.gunCharge = this.previewGuns ?? 0;
+    a.gunAim.x = Math.sin(this.world.player.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(this.world.player.yaw);
+    a.weapon = pv.move?.weapon === "gauntlets" ? "gauntlets" : this.previewWeapon;
     a.chargeLevel = pv.charge ?? 0;
     a.bladeOut = true;
     if (!m) {
       a.state = pv.charge !== null ? "charge" : "free";
       a.move = null;
       a.f = 0;
+      a.vial = null;
+      a.cast = null;
       return false;
     }
     const f = this.previewFrame(alpha);
@@ -349,6 +581,7 @@ export class View {
     a.move = f < end ? m : null;
     a.f = Math.min(f, land);
     if (f >= land) a.landF = f - land;
+    this.castAct(a.move, a.f);
     if (m.spawn?.kind === "bladeThrow") a.bladeOut = f < m.spawn.at || f >= end;
     this.previewRoot(0, this.v2);
     this.heroPos.copyFrom(this.v2);
@@ -419,7 +652,7 @@ export class View {
   }
 
   private registerPreviews(): void {
-    const byId = new Map(BLADE_MOVES.map((m) => [m.id, m]));
+    const byId = new Map(HERO_MOVES.map((m) => [m.id, m]));
     // previewMove(id, frame, delay?): shows the move at `frame` and plays on as sim frames advance;
     // `delay` sim frames of live view pass before it starts. previewMove(null) returns to live state.
     registerDebug("previewMove", (id: unknown, frame: unknown, delay: unknown) => {
@@ -455,9 +688,10 @@ export class View {
       if (typeof heavy !== "boolean") throw new Error("previewHit: heavy must be true or false");
       const n = age ?? 0;
       if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 60) throw new Error("previewHit: age must be an integer 0..60 (frames)");
-      const d = this.dummies[0];
-      if (!d) throw new Error("previewHit: no dummy");
-      const c = centerOf(d.target);
+      const t = this.world.targets.find((x) => !x.enemy && x.alive);
+      const d = t ? this.rigs.get(t.id) : undefined;
+      if (!t || !d) throw new Error("previewHit: no dummy");
+      const c = centerOf(t);
       const hero = this.world.player.pos;
       const dir = { x: c.x - hero.x, y: 0, z: c.z - hero.z };
       const len = Math.hypot(dir.x, dir.z) || 1;
@@ -467,13 +701,78 @@ export class View {
       this.vfx.hit(at, dir, heavy);
       d.kick(dir, heavy ? "knockback" : "flinch", heavy);
       this.camera.addTrauma(heavy ? SHAKE.heavy : SHAKE.light);
-      if (heavy) this.chroma = 1;
+      if (heavy) this.feedback.chroma = 1;
       // age the view-only effects so a capture can show the burst mid-flight
       for (let i = 0; i < n; i++) {
         this.vfx.update(1 / 60);
         d.update(1 / 60, this.time, this.alpha);
       }
       return { at, heavy, age: n };
+    });
+    // previewEnemy(kind, move, frame): the first live enemy of `kind` acts out one of its attacks at
+    // `frame` and plays on with sim frames (view only; the AI state is untouched). (kind, null) stops.
+    registerDebug("previewEnemy", (kind: unknown, move: unknown, frame: unknown) => {
+      if (!isEnemyKind(kind)) throw new Error("previewEnemy: kind must be imp, wisp, brute or gunner");
+      const t = this.world.targets.find((x) => x.alive && x.enemy?.kind === kind);
+      const r = t ? this.rigs.get(t.id) : undefined;
+      if (!t || !(r instanceof EnemyRig)) throw new Error(`previewEnemy: no live ${kind} (spawn one first)`);
+      if (move === null || move === undefined) {
+        r.preview = null;
+        return null;
+      }
+      const att = typeof move === "string" ? ENEMY_ATTACKS.get(move) : undefined;
+      if (!att || !t.enemy || !ENEMY_ATTACKS.has(att.id) || !att.id.startsWith(kind + ".")) throw new Error(`previewEnemy: unknown ${kind} attack ${JSON.stringify(move)}`);
+      const f = frame ?? 0;
+      if (typeof f !== "number" || !Number.isInteger(f) || f < 0 || f >= att.move.frames) throw new Error(`previewEnemy: frame must be an integer 0..${att.move.frames - 1}`);
+      r.preview = { move: att.move, frame: f, anchor: this.world.frame };
+      r.snapNext = true;
+      return { id: t.id, move: att.id, frame: f, frames: att.move.frames, tell: att.tell };
+    });
+    // previewHero(pose, k?): the hero holds a guard / hit-reaction pose (k = get-up progress 0..1).
+    registerDebug("previewHero", (pose: unknown, k: unknown) => {
+      if (pose === null || pose === undefined) {
+        this.heroPreview = null;
+        return null;
+      }
+      if (pose !== "guard" && !(HURT_POSES as readonly unknown[]).includes(pose)) throw new Error(`previewHero: pose must be guard or one of ${HURT_POSES.join(", ")}`);
+      const kk = k ?? 0;
+      if (typeof kk !== "number" || !Number.isFinite(kk) || kk < 0 || kk > 1) throw new Error("previewHero: k must be a number 0..1");
+      this.heroPreview = { pose: pose as HurtPose | "guard", k: kk };
+      this.hero.snap();
+      return { pose, k: kk };
+    });
+    // previewGuns(charge): pistols out and aimed ahead with this charge 0..1 (1 = charged shot ready); null = off
+    registerDebug("previewGuns", (charge: unknown) => {
+      if (charge === null || charge === undefined) {
+        this.previewGuns = null;
+        return null;
+      }
+      if (typeof charge !== "number" || !Number.isFinite(charge) || charge < 0 || charge > 1) throw new Error("previewGuns: charge must be a number 0..1 (or null)");
+      this.previewGuns = charge;
+      if (!this.preview) this.preview = { move: null, frame: 0, anchor: this.world.frame, charge: null };
+      this.hero.snap();
+      return { charge };
+    });
+    // previewWeapon(w): melee weapon shown in previews of non-gauntlet moves (blade / gauntlets)
+    registerDebug("previewWeapon", (w: unknown) => {
+      if (w !== "blade" && w !== "gauntlets") throw new Error("previewWeapon: blade or gauntlets");
+      this.previewWeapon = w;
+      return { weapon: w };
+    });
+    // previewSurge(on): the Trigger Surge look without spending meter (view only)
+    registerDebug("previewSurge", (on: unknown) => {
+      if (typeof on !== "boolean") throw new Error("previewSurge: true or false");
+      if (on !== this.previewSurgeOn) this.feedback.onEvent({ type: "surge", on });
+      this.previewSurgeOn = on;
+      return { on };
+    });
+    // previewGuard(perfect): block feedback at the hero's blade as if an attack from the front was guarded
+    registerDebug("previewGuard", (perfect: unknown) => {
+      if (typeof perfect !== "boolean") throw new Error("previewGuard: perfect must be true or false");
+      const p = this.world.player;
+      const at = { x: p.pos.x + Math.sin(p.yaw) * 0.5, y: p.pos.y + 1.4, z: p.pos.z + Math.cos(p.yaw) * 0.5 };
+      this.feedback.onEvent({ type: "guard", defender: PLAYER_ID, attacker: -1, perfect, pos: at });
+      return { perfect, at };
     });
     registerDebug("viewStats", () => {
       const engine = this.stage.engine as unknown as { _drawCalls?: { current: number } };
@@ -490,4 +789,11 @@ export class View {
       };
     });
   }
+}
+
+function wrap(a: number): number {
+  let d = a % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }

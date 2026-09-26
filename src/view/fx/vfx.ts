@@ -101,8 +101,9 @@ export class Vfx {
     this.flare(this.p, warm, heavy ? 1.6 : 0.75, heavy ? 0.1 : 0.06);
     this.flare(this.p, white, heavy ? 0.75 : 0.38, heavy ? 0.12 : 0.07);
     if (!rings) return;
-    this.ring(this.p, { size: heavy ? 1.1 : 0.7, life: heavy ? 0.22 : 0.15, gain: heavy ? 2.6 : 1.6 });
-    if (heavy) this.ring(this.p, { size: 1.8, life: 0.32, gain: 1.3, edge: hex(this.look.spark[2]) });
+    // small, quick rings: camera-facing rings grow into bubbles that hide the victim on multi-hits
+    this.ring(this.p, { size: heavy ? 0.65 : 0.42, life: heavy ? 0.16 : 0.1, gain: heavy ? 2.2 : 1.3 });
+    if (heavy) this.ring(this.p, { size: 0.95, life: 0.2, gain: 0.6, edge: hex(this.look.spark[2]) });
   }
 
   /** A soft additive flash (no motion). */

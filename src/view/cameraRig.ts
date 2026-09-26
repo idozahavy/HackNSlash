@@ -16,6 +16,8 @@ export class CameraRig {
   pitch = 0.3;
   distance = 6.4;
   private trauma = 0;
+  private fovKick = 0;
+  private baseFov = 0;
   private readonly pivot = new Vector3(0, 1.5, -6);
   private readonly lookAt = new Vector3(0, 1.5, 0);
   private readonly wantLook = new Vector3();
@@ -27,6 +29,11 @@ export class CameraRig {
 
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /** A quick zoom-in that eases back out (perfect guard). Scaled by the shake setting like the shake. */
+  punch(amount: number): void {
+    this.fovKick = Math.min(1, Math.max(this.fovKick, amount));
   }
 
   /** Current shake strength after the player's setting (0 = still). */
@@ -71,5 +78,8 @@ export class CameraRig {
     const roll = n(37, 4) * 0.04 * tr;
     this.camera.upVector.set(Math.sin(roll), Math.cos(roll), 0);
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
+    if (this.baseFov === 0) this.baseFov = this.camera.fov;
+    this.fovKick = Math.max(0, this.fovKick - dt * 3);
+    this.camera.fov = this.baseFov * (1 - this.fovKick * this.fovKick * 0.1 * Math.min(1, this.settings.shake));
   }
 }

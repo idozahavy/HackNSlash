@@ -94,7 +94,15 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 | Items deck | **KH classic**: Potion, Ether, Elixir (full HP + MP), Mega-Potion (party heal later; in the solo sandbox a large self-heal). Counts refill on sandbox reset. |
 | Reaction commands | **4 contextual** on E: Counter (after a perfect guard), Shield Crash (rip the shield off a staggered brute), Wisp Snare (yank a hovering wisp to the ground), Finisher (flashy kill on an enemy under 15% HP, big style). |
 
+## Round 7: HUD follow-ups and sandbox rules (2026-09-26)
+
+| Topic | Decision |
+|-------|----------|
+| Hero HP colour | **Fixed sunfire gradient in every area**; the area accent stays on panels, focus and the weapon hex. Red is reserved for danger / low HP. |
+| Low-HP warning | **Under ~25% HP: the HP bar pulses, a thin red vignette breathes at the screen edges, a soft heartbeat sound**; reduced motion = static red edges. |
+| Sandbox rules | **Keep both**: at 0 HP the hero is knocked down and gets up with full HP after ~2 s (no game over); at most 2 enemies attack in melee at once. |
+| Improvised HUD / design choices | **Approved as built** (`design/open-questions.md` sections 2 and 4); raise any that cause problems in playtests. |
+
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).
-- To confirm at the next round (provisional so phase 3 can run): in the sandbox, the hero at 0 HP is knocked down and gets back up with full HP after ~2 s (no game over); enemies take turns attacking (at most 2 melee attackers at once, DMC-style fairness).

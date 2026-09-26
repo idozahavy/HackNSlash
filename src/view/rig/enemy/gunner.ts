@@ -1,0 +1,181 @@
+import { Matrix, MeshBuilder, Quaternion, Vector3, type TransformNode } from "@babylonjs/core";
+import { ENEMY_ATTACKS, dangerFrame } from "../../../combat/moves/enemies";
+import { Beam } from "../../fx/beam";
+import { hex, type Stage } from "../../stage";
+import { aimQuatToRef } from "../poses";
+import { EnemyRig, type RigEnv } from "./base";
+import { K, at, node, paint, part, reach } from "./kit";
+
+const L1 = 0.3, L2 = 0.3;
+const LASER = 22; // m
+
+/**
+ * Gunner: lean, hooded, a long pistol in the right hand. Idles with the gun lowered; for a shot it
+ * raises the arm straight along its `aim` (the sim's aim vector, so the gun points where the bullet
+ * will go), steadies it with the left hand and shows a laser sight during the telegraph. The laser
+ * wavers while it tracks, then turns solid and bright once the aim locks (the frames a sidestep
+ * dodges), and flickers white just before the shot. Recoil kicks the arm up on release.
+ */
+export class GunnerRig extends EnemyRig {
+  private readonly hips: TransformNode;
+  private readonly torso: TransformNode;
+  private readonly head: TransformNode;
+  private readonly shR: TransformNode;
+  private readonly elR: TransformNode;
+  private readonly shL: TransformNode;
+  private readonly elL: TransformNode;
+  private readonly hipR: TransformNode;
+  private readonly hipL: TransformNode;
+  private readonly knR: TransformNode;
+  private readonly knL: TransformNode;
+  private readonly muzzleN: TransformNode;
+  private readonly laser: Beam;
+  private readonly chain: TransformNode[];
+  private aimK = 0;
+  private recoil = 0;
+  private stride = 0;
+  private readonly idleQ = new Quaternion();
+  private readonly aimQ = new Quaternion();
+  private readonly inv = new Matrix();
+  private readonly aimL = new Vector3();
+  private readonly a = new Vector3();
+  private readonly b = new Vector3();
+
+  constructor(stage: Stage, env: RigEnv) {
+    super(stage, env, "gunner", 0.95, 0.3);
+    const { scene } = stage;
+    const e = this.look.enemy;
+    const S = MeshBuilder;
+    this.hips = node(stage, "gunHips", this.facing, [0, 0.95, 0]);
+    part(stage, "gunCoat", this.hips, [
+      paint(at(S.CreateCylinder("skirt", { diameterTop: 0.36, diameterBottom: 0.56, height: 0.62, tessellation: 10 }, scene), [0, -0.2, -0.03], [0, 0, 0], [1, 1, 0.8]), e.dark),
+    ], this.skin);
+    this.torso = node(stage, "gunTorso", this.hips, [0, 0.04, 0]);
+    part(stage, "gunChest", this.torso, [
+      paint(at(S.CreateCapsule("chest", { height: 0.64, radius: 0.16, tessellation: 10 }, scene), [0, 0.3, 0], [0, 0, 0], [1.15, 1, 0.75]), e.body),
+      paint(at(S.CreateCylinder("scarf", { diameterTop: 0.2, diameterBottom: 0.3, height: 0.14, tessellation: 10 }, scene), [0, 0.6, 0]), e.horn),
+      paint(at(S.CreateBox("strap", { width: 0.05, height: 0.62, depth: 0.26 }, scene), [0, 0.3, 0], [0, 0, 0.6]), e.dark),
+    ], this.skin);
+    this.head = node(stage, "gunHead", this.torso, [0, 0.74, 0]);
+    part(stage, "gunSkull", this.head, [
+      paint(at(S.CreateSphere("skull", { diameter: 0.27, segments: 10 }, scene), [0, 0, 0]), e.dark),
+      paint(at(S.CreateCylinder("hood", { diameterTop: 0.05, diameterBottom: 0.36, height: 0.34, tessellation: 8 }, scene), [0, 0.07, -0.04], [-0.3, 0, 0]), e.body),
+    ], this.skin);
+    part(stage, "gunVisor", this.head, [at(S.CreateBox("visor", { width: 0.2, height: 0.045, depth: 0.05 }, scene), [0, 0.01, 0.12])], this.glow, { outline: false, shadow: false });
+    const arm = (side: 1 | -1, gun: boolean): [TransformNode, TransformNode] => {
+      const sh = node(stage, "gunSh", this.torso, [side * 0.22, 0.56, 0]);
+      sh.rotationQuaternion = Quaternion.Identity();
+      part(stage, "gunUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.32, radius: 0.055, tessellation: 8 }, scene), [0, -0.15, 0]), e.body)], this.skin);
+      const el = node(stage, "gunEl", sh, [0, -L1, 0]);
+      el.rotationQuaternion = Quaternion.Identity();
+      const fore = [
+        paint(at(S.CreateCapsule("f", { height: 0.3, radius: 0.05, tessellation: 8 }, scene), [0, -0.14, 0]), e.body),
+        paint(at(S.CreateSphere("hand", { diameter: 0.1, segments: 6 }, scene), [0, -L2, 0]), e.dark),
+      ];
+      if (gun) {
+        // the gun continues the forearm line (local -y), grip in the hand, sight on top (+z)
+        fore.push(paint(at(S.CreateBox("slide", { width: 0.075, height: 0.36, depth: 0.12 }, scene), [0, -L2 - 0.14, 0.05]), "#2a2833"));
+        fore.push(paint(at(S.CreateCylinder("barrel", { diameter: 0.05, height: 0.2, tessellation: 8 }, scene), [0, -L2 - 0.4, 0.07]), "#1a1822"));
+        fore.push(paint(at(S.CreateBox("grip", { width: 0.06, height: 0.06, depth: 0.14 }, scene), [0, -L2 + 0.02, -0.02]), "#2a2833"));
+      }
+      part(stage, "gunFore", el, fore, this.skin);
+      return [sh, el];
+    };
+    [this.shR, this.elR] = arm(1, true);
+    [this.shL, this.elL] = arm(-1, false);
+    part(stage, "gunStrip", this.elR, [at(S.CreateBox("strip", { width: 0.02, height: 0.3, depth: 0.02 }, scene), [0.045, -L2 - 0.15, 0.08])], this.glow, { outline: false, shadow: false });
+    this.muzzleN = node(stage, "gunMuzzle", this.elR, [0, -L2 - 0.52, 0.07]);
+    const leg = (side: 1 | -1): [TransformNode, TransformNode] => {
+      const hip = node(stage, "gunHip", this.hips, [side * 0.1, -0.02, 0]);
+      part(stage, "gunThigh", hip, [paint(at(S.CreateCapsule("t", { height: 0.48, radius: 0.07, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark)], this.skin);
+      const kn = node(stage, "gunKnee", hip, [0, -0.45, 0]);
+      part(stage, "gunShin", kn, [
+        paint(at(S.CreateCapsule("s", { height: 0.46, radius: 0.06, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark),
+        paint(at(S.CreateBox("boot", { width: 0.12, height: 0.1, depth: 0.24 }, scene), [0, -0.46, 0.05]), e.body),
+      ], this.skin);
+      return [hip, kn];
+    };
+    [this.hipR, this.knR] = leg(1);
+    [this.hipL, this.knL] = leg(-1);
+    this.laser = new Beam(stage, "gunLaser", hex("#ffffff"), hex(e.eye));
+    this.chain = [this.root, this.tilt, this.squash, this.facing, this.hips, this.torso];
+    aimQuatToRef([0.25, -0.9, 0.3], 0, [1, 0, 0], this.idleQ);
+  }
+
+  protected reset(): void {
+    this.aimK = this.recoil = 0;
+    this.laser.hide();
+  }
+
+  protected eyes(out: Vector3): Vector3 {
+    return out.copyFrom(this.head.getAbsolutePosition()).addInPlaceFromFloats(0, 0.01, 0);
+  }
+
+  override onTell(move: Parameters<EnemyRig["onTell"]>[0]): void {
+    super.onTell(move);
+    this.env.vfx.flare(this.muzzleN.getAbsolutePosition(), this.tmpC.set(1, 1, 1, 1), 0.9, 0.14);
+  }
+
+  /** The shot left the barrel (the view calls this on the gunner's `shot` event). */
+  fired(): void {
+    this.recoil = 1;
+  }
+
+  protected pose(dt: number, t: number): void {
+    const a = this.act, v = a.view, m = v.move, p = a.p;
+    const shooting = m?.id === "gunner.shot" && p >= 0;
+    const aiming = shooting ? K(p, [[0, 0], [0.25, 1], [2.3, 1], [2.9, 0]]) : 0;
+    this.aimK = this.ap(this.aimK, aiming, 14, dt);
+    this.recoil = Math.max(0, this.recoil - dt * 4);
+    // walk: legs swing with ground speed
+    let swing = 0, bob = 0;
+    if (a.speed > 0.4 && !shooting) {
+      this.stride += dt * (4 + a.speed * 1.6);
+      swing = Math.sin(this.stride) * Math.min(1, a.speed / 4);
+      bob = Math.abs(Math.cos(this.stride)) * 0.04;
+    }
+    this.hipR.rotation.x = -swing * 0.6;
+    this.hipL.rotation.x = swing * 0.6;
+    this.knR.rotation.x = Math.max(0, swing) * 0.8;
+    this.knL.rotation.x = Math.max(0, -swing) * 0.8;
+    this.hips.position.y = 0.95 - this.aimK * 0.05 + bob + Math.sin(t * 2) * 0.01;
+    // side-on shooting stance: body turns a little, leans back on recoil
+    this.torso.rotation.set(0.05 - this.recoil * 0.15, this.aimK * -0.25, 0);
+    this.head.rotation.set(0, this.aimK * 0.2, 0);
+
+    // right arm: straight down the aim line (in torso space), blended from the lowered idle pose
+    for (const n of this.chain) n.computeWorldMatrix(true);
+    this.torso.getWorldMatrix().invertToRef(this.inv);
+    Vector3.TransformNormalFromFloatsToRef(v.aim.x, v.aim.y + this.recoil * 0.45, v.aim.z, this.inv, this.aimL);
+    this.aimL.normalize();
+    aimQuatToRef([this.aimL.x, this.aimL.y, this.aimL.z], 0, [0, 0, 1], this.aimQ);
+    Quaternion.SlerpToRef(this.idleQ, this.aimQ, this.aimK, this.shR.rotationQuaternion!);
+    Quaternion.RotationAxisToRef(Vector3.RightReadOnly, -0.5 * (1 - this.aimK), this.elR.rotationQuaternion!);
+    // left hand steadies the gun while aiming, hangs otherwise
+    this.a.copyFrom(this.aimL).scaleInPlace(L1 + L2 * 0.8).addInPlace(this.shR.position);
+    this.b.set(-0.28, 0.2, 0.18);
+    Vector3.LerpToRef(this.b, this.a, this.aimK, this.a);
+    reach(this.shL, this.elL, L1, L2, this.a, [-1, -0.5, -0.3]);
+
+    this.updateLaser(shooting ? m : null, a.f, a.tell, t);
+  }
+
+  private updateLaser(m: Parameters<typeof dangerFrame>[0] | null, f: number, tell: number, t: number): void {
+    if (!m || tell < 0 || this.act.dead >= 0) {
+      this.laser.hide();
+      return;
+    }
+    const danger = dangerFrame(m);
+    const lock = ENEMY_ATTACKS.get(m.id)?.aimLock ?? 0;
+    const locked = f >= danger - lock;
+    for (const n of [this.shR, this.elR, this.muzzleN]) n.computeWorldMatrix(true);
+    this.a.copyFrom(this.muzzleN.absolutePosition);
+    const aim = this.act.view.aim;
+    this.b.set(this.a.x + aim.x * LASER, this.a.y + aim.y * LASER, this.a.z + aim.z * LASER);
+    const last = danger - f < 4;
+    const width = locked ? (last ? 0.07 : 0.05) : 0.025;
+    const fade = locked ? (last ? 1.2 + Math.sin(t * 90) * 0.5 : 1) : 0.35 + tell * 0.35 + Math.sin(t * 40) * 0.12;
+    this.laser.mat.setFloat("falloff", locked ? 0.35 : 0.9);
+    this.laser.set(this.a, this.b, width, fade, this.env.vfx.cam);
+  }
+}
