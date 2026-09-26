@@ -1,0 +1,114 @@
+[
+  {
+    "id": "hero",
+    "triangles": 19256,
+    "bytes": 494488,
+    "materials": 15,
+    "parts": 96,
+    "budget": 24000
+  },
+  {
+    "id": "imp",
+    "triangles": 2160,
+    "bytes": 64352,
+    "materials": 4,
+    "parts": 42,
+    "budget": 2500
+  },
+  {
+    "id": "wisp",
+    "triangles": 2352,
+    "bytes": 66056,
+    "materials": 6,
+    "parts": 20,
+    "budget": 2500
+  },
+  {
+    "id": "brute",
+    "triangles": 5592,
+    "bytes": 153148,
+    "materials": 4,
+    "parts": 58,
+    "budget": 7000
+  },
+  {
+    "id": "gunner",
+    "triangles": 3016,
+    "bytes": 87660,
+    "materials": 4,
+    "parts": 41,
+    "budget": 5000
+  },
+  {
+    "id": "dummy",
+    "triangles": 2444,
+    "bytes": 62596,
+    "materials": 4,
+    "parts": 21,
+    "budget": 2500
+  },
+  {
+    "id": "blade",
+    "triangles": 2276,
+    "bytes": 60844,
+    "materials": 5,
+    "parts": 23,
+    "budget": 3500
+  },
+  {
+    "id": "gauntlets",
+    "triangles": 2064,
+    "bytes": 56144,
+    "materials": 4,
+    "parts": 28,
+    "budget": 3000
+  },
+  {
+    "id": "whip",
+    "triangles": 1188,
+    "bytes": 31956,
+    "materials": 4,
+    "parts": 7,
+    "budget": 1200
+  },
+  {
+    "id": "scythe",
+    "triangles": 2172,
+    "bytes": 56616,
+    "materials": 5,
+    "parts": 19,
+    "budget": 3500
+  },
+  {
+    "id": "pistol",
+    "triangles": 1100,
+    "bytes": 30400,
+    "materials": 4,
+    "parts": 16,
+    "budget": 1500
+  },
+  {
+    "id": "shotgun",
+    "triangles": 1724,
+    "bytes": 45468,
+    "materials": 4,
+    "parts": 21,
+    "budget": 2500
+  },
+  {
+    "id": "rocket",
+    "triangles": 1824,
+    "bytes": 48136,
+    "materials": 5,
+    "parts": 12,
+    "budget": 2500
+  },
+  {
+    "id": "spread",
+    "triangles": 804,
+    "bytes": 22916,
+    "materials": 4,
+    "parts": 8,
+    "budget": 2000
+  }
+]

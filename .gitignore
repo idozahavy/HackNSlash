@@ -9,3 +9,9 @@ prof/
 qa/*.log
 qa/full-list.txt
 .claude/worktrees/
+# ChatGPT model pack: sources in git, heavy images on disk only (round 10 decision)
+design/models/production/renders/*
+!design/models/production/renders/all-models.png
+design/models/production/concepts/*.png
+design/models/production/__pycache__/
+design/models/production/*.zip

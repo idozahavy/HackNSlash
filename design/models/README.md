@@ -2,6 +2,10 @@
 
 External models (made with ChatGPT, or by a human in Blender) replace the game's primitive rigs. A model that passes `npm run model-check` fits the game with no conversion. Every rule below comes from how the game animates and draws its characters; the numbers live in [`contract.json`](contract.json), the single source of truth.
 
+## Created model set (2026-09-26)
+
+The original 14-model set, approved concept sheets, editable Blender files, actual mesh renders and validation reports are in [`production/`](production/README.md). These assets were built from scratch without using the reference GLB files. Start with the [rendered model overview](production/renders/all-models.png), [GLB files](production/glb/) or [approved concepts](production/concepts/).
+
 ## Workflow
 
 1. Pick the model's prompt in [`prompts/`](prompts) (one per model, self-contained).

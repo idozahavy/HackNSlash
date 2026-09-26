@@ -196,3 +196,16 @@ Bugs from the playtest (fixed without a decision): lock-on halo drawn over the h
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).
+
+## 2026-09-26 - Original model concept approval
+
+The user approved all 14 newly generated model concept sheets and explicitly authorized creating the full 3D models from them. Build original meshes; do not reuse the low-quality reference GLBs. Keep the existing contract's rigid joints, anchors, palette, dimensions and budgets. The sheets and approval are recorded in `design/models/production/`. Deliver GLBs in `public/models/`; game-side loading remains separate work.
+
+## Round 10: 3D models in the game (2026-09-26)
+
+| Topic | Decision |
+|-------|----------|
+| ChatGPT's 14 models | **In the game now, as placeholders.** They pass the contract and attach cleanly (in-game captures), but the characters are code-built shapes (Opus review: placeholder quality). Better models drop into the same `public/models/<id>.glb` slots with no code change. |
+| Lighting of the models | **Per-look character light**: exposure / fill light for characters tuned per arena look so the designed colours hold (the hero blew out to near-white in plaza; enemies read near-black). Model colours stay as designed. |
+| Next model quality step | **Image-to-3D + a conversion script**: the user generates each character from the approved concept images in an image-to-3D tool (their account); a project script turns that output into a contract file (scale, rest pose, rigid parts cut at the joints, colours mapped to the named materials, triangle budget). |
+| Model sources in git | **Sources only**: the 14 game files, Blender sources, build scripts, docs and one overview image are committed; the 82 MB of renders and the full-size concept PNGs stay on disk, ignored by git. |

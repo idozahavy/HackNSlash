@@ -4,6 +4,7 @@
 import { part, taper, G } from "./ink.mjs";
 import { S, poly, xf, ellPts } from "./geo.mjs";
 import { M } from "./mats.mjs";
+import { markAt, markSVG } from "./emblem.mjs";
 
 export const BLADE_LEN = 580;
 
@@ -48,17 +49,14 @@ export function sword(x, y, deg, k = 1, { fx = false, parts = ["blade", "hilt"],
     const guard = [[-68, 26, 1], [-56, 2], [-30, -10], [0, -13], [30, -10], [62, 0], [78, 28, 1], [52, 13], [24, 9], [0, 11], [-24, 9], [-48, 13]];
     out.push(part(S(T(guard)), M.steel, { v: "s", gloss: true, lw }));
     out.push(part(S(T(ellPts(0, 0, 13, 13, 0, 12))), M.brass, { v: "xs", gloss: true, lw: 1.4,
-      inner: `<path d="${S(T(ellPts(0, 0, 6, 6, 0, 10)))}" fill="${M.glow}"/>` }));
+      // the Dusk Fang mark engraved on the boss: steel crescent, ember fang, brass gap
+      inner: markSVG(0, 0, 0, { T: (p) => T([[p[0] * 1.6, p[1] * 1.6]])[0], k: 1.6 * k, mirrored: fx, crescent: "#2a2f45", fang: M.lining.c, gap: M.brass.c }) }));
   }
   return out.join("");
 }
 
-/** Crescent-and-fang emblem centred on (cx, cy), radius r (flat, for stitching or brass relief). */
+/** The Dusk Fang mark as one path (crescent + fang union), centred on (cx, cy), radius r. See emblem.mjs. */
 export function emblemPath(cx, cy, r) {
-  // crescent: outer circle minus a circle shifted up-right, drawn as one closed shape
-  const pts = [];
-  for (let i = 0; i <= 20; i++) { const a = Math.PI * (0.15 + 1.5 * (i / 20)); pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
-  for (let i = 20; i >= 0; i--) { const a = Math.PI * (0.15 + 1.5 * (i / 20)); pts.push([cx + r * 0.3 + Math.cos(a) * r * 0.78, cy - r * 0.22 + Math.sin(a) * r * 0.78]); }
-  const fang = [[cx - r * 0.18, cy - r * 1.05], [cx + r * 0.2, cy - r * 0.2], [cx + r * 0.02, cy + r * 1.15], [cx - r * 0.28, cy - r * 0.1]];
-  return poly(pts) + " " + poly(fang);
+  const p = markAt(cx, cy, r);
+  return p.crescent + " " + p.fang;
 }

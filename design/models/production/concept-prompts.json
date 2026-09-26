@@ -1,0 +1,4 @@
+{
+  "method": "built-in image_gen",
+  "contract": "../contract.json"
+}
