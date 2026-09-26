@@ -36,7 +36,9 @@ export type FighterEvent =
   /** A move's non-hit effect frame (heal, item, reaction strike). */
   | { type: "effect"; id: string; move: MoveDef }
   /** A holding move lets its grabbed victim go (throw / suplex / air slam). */
-  | { type: "release"; move: MoveDef };
+  | { type: "release"; move: MoveDef }
+  /** A holding move strikes its victim without letting go (round 9 ground slam): `index` into move.heldHits. */
+  | { type: "heldHit"; move: MoveDef; index: number };
 
 /** How the body should move this step. */
 export interface FighterMotion {
@@ -53,6 +55,8 @@ export interface FighterMotion {
   track: boolean;
   /** Movement speed multiplier when not rooted. */
   moveScale: number;
+  /** Facing turn rate (deg/s) from the move's root motion (giant swing); 0 / missing = none. */
+  turn?: number;
 }
 
 export interface ActiveHit {
@@ -128,6 +132,7 @@ export class Fighter {
       if (m?.landHit && this.landFrame < 0) {
         this.landFrame = 0;
         this.events.push({ type: "landHit", move: m });
+        if (m.release?.onLand) this.events.push({ type: "release", move: m });
         handled = true;
       } else if (m?.air) {
         this.endMove(false);
@@ -151,26 +156,35 @@ export class Fighter {
   }
 
   motion(air: boolean): FighterMotion {
-    const out: FighterMotion = { forward: null, up: null, gravity: 1, rooted: false, snap: false, track: false, moveScale: 1 };
+    const out: FighterMotion = { forward: null, up: null, gravity: 1, rooted: false, snap: false, track: false, moveScale: 1, turn: 0 };
     if (this.charging) {
       out.moveScale = CHARGE_WALK;
       return out;
     }
     const m = this.move;
     if (!m) return out;
+    if (m.walk !== undefined && this.landFrame < 0) {
+      // a walking hold (human shield): the stick moves the attacker slowly, the move keeps running
+      out.moveScale = m.walk;
+      return out;
+    }
     out.rooted = true;
     if (this.landFrame >= 0) {
       out.forward = 0;
       return out;
     }
     const f = this.frame;
-    out.snap = f === 0;
-    out.track = f < trackUntil(m);
+    // a holding move with its victim already in hand (throws, grapple follow-ups) keeps the facing: turning to
+    // the aim target would swing the victim round; aimed throws pick their direction at the release
+    const inHand = holdsVictim(m);
+    out.snap = f === 0 && !inHand;
+    out.track = !inHand && f < trackUntil(m);
     // an air hang move whose budget is spent falls normally
     const hang = !m.float || (air && this.floatLeft > 0);
     for (const seg of m.motion ?? []) {
       if (f < seg.from || f >= seg.to) continue;
       if (seg.forward !== undefined && out.forward === null) out.forward = seg.stopOnHit && this.connected ? 0 : seg.forward * this.speed;
+      if (seg.turn !== undefined) out.turn = seg.turn * this.speed;
       if (!hang) continue;
       if (seg.up !== undefined && out.up === null) out.up = seg.up;
       if (seg.gravity !== undefined) out.gravity = seg.gravity;
@@ -331,8 +345,8 @@ export class Fighter {
     const recent = this.last && this.tick - this.last.endedAt <= this.set.timing.chainGrace ? this.last : null;
     const prev = m ? { id: m.id, set: this.moveSet } : recent;
     if (prev && prev.set !== this.set) {
-      const plain = !b.dir && !b.far && !b.grab && !b.heavy;
-      next = (plain ? continuation(prev.id, prev.set, this.set, air) : null)
+      const plain = !b.dir && !b.far && !b.grab;
+      next = (plain ? continuation(prev.id, prev.set, this.set, air, b.heavy) : null)
         ?? this.set.resolve({ air, current: null, cancellable: true, last: null, dir: b.dir, far: b.far, grab: b.grab, heavy: b.heavy })?.move ?? null;
     } else {
       const last = !m && this.last ? { id: this.last.id, since: this.tick - this.last.endedAt } : null;
@@ -340,13 +354,14 @@ export class Fighter {
     }
     if (next) {
       this.buffer = null;
-      this.start(this.substitute?.(next) ?? next, true);
+      this.start(this.substitute?.(next) ?? next, true, b.heavy);
     } else if (!m) {
       this.buffer = null; // neutral and nothing applies: the press is spent
     }
   }
 
-  private start(m: MoveDef, byPress: boolean): void {
+  /** `heavy`: the press that started it was a heavy one (only that button's hold counts for follow / charge). */
+  private start(m: MoveDef, byPress: boolean, heavy = false): void {
     this.move = m;
     this.moveSet = this.set;
     this.stall = 0;
@@ -356,8 +371,8 @@ export class Fighter {
     this.connected = false;
     this.useId++;
     this.tracker.reset();
-    this.holdFromStart = byPress && this.heldSincePress;
-    this.holdHeavyFromStart = byPress && this.heavyHeldSincePress;
+    this.holdFromStart = byPress && !heavy && this.heldSincePress;
+    this.holdHeavyFromStart = byPress && heavy && this.heavyHeldSincePress;
     this.events.push({ type: "moveStart", move: m });
   }
 
@@ -376,7 +391,8 @@ export class Fighter {
     const following = (this.holdFromStart && inp.attackHeld) || (this.holdHeavyFromStart && inp.heavyHeld);
     if (m.follow && m.follow.at === f && following && !air) this.events.push({ type: "follow", up: m.follow.up });
     if (m.effect && m.effect.at === f) this.events.push({ type: "effect", id: m.effect.id, move: m });
-    if (m.release && m.release.at === f) this.events.push({ type: "release", move: m });
+    if (m.release && !m.release.onLand && m.release.at === f) this.events.push({ type: "release", move: m });
+    if (m.heldHits) m.heldHits.forEach((h, index) => { if (h.at === f) this.events.push({ type: "heldHit", move: m, index }); });
     if (main && m.float && air && this.floatLeft > 0) this.floatLeft--;
   }
 
@@ -429,6 +445,13 @@ export class Fighter {
     const to = !this.move && !this.charging && l && l.set === this.set && since <= t.pauseMax ? this.set.pauseBranch(l.id) : null;
     v.ready = to && l ? { from: this.set.move(l.id), to, since, armed: since >= t.pauseMin } : null;
   }
+}
+
+/** A holding move that already has its victim in hand (not a grab itself: its hits never grab). */
+function holdsVictim(m: MoveDef): boolean {
+  if (!m.holds) return false;
+  for (const h of m.hits) if (h.reaction === "grab") return false;
+  return true;
 }
 
 /** Frames the attacker keeps turning toward its target. */

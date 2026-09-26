@@ -8,6 +8,9 @@ import type { Sfx } from "./sfx";
  * so retuning the mix never touches combat code. `posOf` resolves an actor id to its position
  * (null = unknown / gone, the sound plays centred).
  */
+/** Round 9 grapple moves whose slam is a body driven into the floor (a heavier crunch than a plain slam hit). */
+const GRAPPLE_SLAMS = new Set(["gauntlets.piledriver", "gauntlets.groundSlam", "gauntlets.suplex"]);
+
 export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor: number) => Vec3 | null): void {
   // A lock switch also emits `lock` in the same step; the switch tick replaces the lock-on chirp.
   const switched = events.some((e) => e.type === "lockSwitch");
@@ -23,7 +26,7 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         if (e.weapon === "gauntlets") sfx.play("hitBlunt", pos);
         else sfx.play(e.heavy ? "hitHeavy" : "hit", pos);
         if (e.reaction === "launch") sfx.play("launch", pos);
-        else if (e.reaction === "slam") sfx.play("slam", pos);
+        else if (e.reaction === "slam") sfx.play(GRAPPLE_SLAMS.has(e.move) ? "grappleSlam" : "slam", pos);
         break;
       }
       case "guard":
@@ -119,6 +122,7 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         break;
       case "throw":
         if (e.thrown) sfx.play("swingHeavy", { pos: e.pos, pitch: -2 });
+        else if (e.move === "gauntlets.skyToss") sfx.play("toss", { pos: e.pos });
         break;
       case "enemyTell":
         sfx.play("enemyTell", { pos: e.pos });

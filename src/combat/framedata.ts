@@ -81,9 +81,13 @@ export function frameData(m: MoveDef): FrameData {
   for (const h of m.hits) active.push({ kind: "hit", from: h.from, to: h.to, every: h.every, reaction: h.reaction, damage: h.damage, breaksGuard: h.breaksGuard });
   if (m.spawn) active.push({ kind: "projectile", from: m.spawn.at, to: m.spawn.at + 1, what: m.spawn.kind });
   if (m.effect) active.push({ kind: "effect", from: m.effect.at, to: m.effect.at + 1, what: m.effect.id });
-  if (m.release) active.push({ kind: "release", from: m.release.at, to: m.release.at + 1, reaction: m.release.hit.reaction, damage: m.release.hit.damage });
+  // round 9 grapple: blows on the held victim (ground slam) are release-kind windows that keep the hold
+  for (const h of m.heldHits ?? []) active.push({ kind: "release", from: h.at, to: h.at + 1, reaction: h.hit.reaction, damage: h.hit.damage });
+  if (m.release && !m.release.onLand) active.push({ kind: "release", from: m.release.at, to: m.release.at + 1, reaction: m.release.hit.reaction, damage: m.release.hit.damage });
   active.sort((a, b) => a.from - b.from || a.to - b.to);
   if (m.landHit) active.push({ kind: "land", from: m.landHit.from, to: m.landHit.to, reaction: m.landHit.reaction, damage: m.landHit.damage, breaksGuard: m.landHit.breaksGuard });
+  // a release on landing (air piledriver) counts from the landing frame like the land hit
+  if (m.release?.onLand) active.push({ kind: "land", from: 0, to: 1, reaction: m.release.hit.reaction, damage: m.release.hit.damage });
   const timed = active.filter((w) => w.kind !== "land");
   const startup = timed[0]?.from ?? null;
   const lastEnd = timed.reduce((e, w) => Math.max(e, w.to), 0);
@@ -92,6 +96,7 @@ export function frameData(m: MoveDef): FrameData {
   for (const h of m.hits) damage += h.damage * (h.every ? Math.ceil((h.to - h.from) / h.every) : 1);
   if (m.landHit) damage += m.landHit.damage;
   if (m.release) damage += m.release.hit.damage;
+  for (const h of m.heldHits ?? []) damage += h.hit.damage;
   const first = m.hits[0];
   const onHit = first && !KNOCKDOWN.includes(first.reaction) ? first.stun - Math.max(0, m.cancelFrom - first.from) : null;
   return {

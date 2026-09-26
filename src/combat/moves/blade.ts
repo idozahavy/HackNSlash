@@ -92,17 +92,17 @@ export const BLADE_MOVES: readonly MoveDef[] = [
   // heavy string (round 9, decision round 9): H H H, ender is a 360 sweep that knocks everyone back and staggers the crowd
   move({
     id: "blade.h1", name: "Dusk Hammer", frames: 38, cancelFrom: 24, motion: [{ from: 0, to: 9, forward: 4 }],
-    hits: [slash(9, 14, arc(2.5, -55, 55, 0, 2.6), 18, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 26, heavy: true, style: 14 })],
+    hits: [slash(9, 14, arc(2.5, -55, 55, 0, 2.6), 18, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 26, heavy: true, stop: 3, style: 14 })],
   }),
   move({
     id: "blade.h2", name: "Night Hammer", frames: 40, cancelFrom: 26, motion: [{ from: 0, to: 9, forward: 4 }],
-    hits: [slash(9, 14, arc(2.5, -55, 55, 0, 2.6), 20, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 28, heavy: true, style: 16 })],
+    hits: [slash(9, 14, arc(2.5, -55, 55, 0, 2.6), 20, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 28, heavy: true, stop: 3, style: 16 })],
   }),
   move({
     id: "blade.h3", name: "Sunset Maelstrom", frames: 54, cancelFrom: 40,
     hits: [
-      slash(10, 16, arc(3, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, style: 20 }),
-      slash(24, 30, arc(3.2, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
+      slash(10, 16, arc(3, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, stop: 2, style: 20 }),
+      slash(24, 30, arc(3.2, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, stop: 5, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
     ],
   }),
   // light / heavy mixes: each a distinct move with its own identity
@@ -112,30 +112,30 @@ export const BLADE_MOVES: readonly MoveDef[] = [
   }),
   move({
     id: "blade.lh", name: "Dusk Reversal", frames: 36, cancelFrom: 24, motion: [{ from: 0, to: 8, forward: 4 }],
-    hits: [slash(8, 13, arc(2.5, -90, 90, 0, 2.4), 20, { reaction: "knockback", push: { back: 5, up: 2 }, stun: 30, heavy: true, style: 18 })],
+    hits: [slash(8, 13, arc(2.5, -90, 90, 0, 2.4), 20, { reaction: "knockback", push: { back: 5, up: 2 }, stun: 30, heavy: true, stop: 3, style: 18 })],
   }),
   move({
     id: "blade.llh", name: "Rising Star Cleave", frames: 40, cancelFrom: 26, motion: [{ from: 0, to: 9, forward: 4 }],
-    hits: [slash(9, 14, arc(2.6, -60, 60, 0, 3), 24, { reaction: "launch", push: { back: 2, up: 9 }, stun: 38, heavy: true, style: 20 })],
+    hits: [slash(9, 14, arc(2.6, -60, 60, 0, 3), 24, { reaction: "launch", push: { back: 2, up: 9 }, stun: 38, heavy: true, stop: 4, style: 20 })],
   }),
   move({
     id: "blade.lllh", name: "Starfall Requiem", frames: 46, cancelFrom: 32, motion: [{ from: 0, to: 10, forward: 5 }],
-    hits: [slash(10, 16, arc(2.8, -70, 70, 0, 2.6), 28, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 34, heavy: true, style: 24 })],
+    hits: [slash(10, 16, arc(2.8, -70, 70, 0, 2.6), 28, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 34, heavy: true, stop: 5, style: 24 })],
   }),
   // heavy launcher (lock + away + heavy): bigger than Rising Moon, the hero follows the victim up
   move({
     id: "blade.heavyLauncher", name: "Lunar Ascension", frames: 44, cancelFrom: 30, follow: { at: 10, up: 17 },
-    hits: [slash(9, 14, arc(2.6, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
+    hits: [slash(9, 14, arc(2.6, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, stop: 3, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
   }),
   // heavyToward (lock + toward + heavy): a charging heavy strike, bigger than Comet Thrust
   move({
     id: "blade.heavyToward", name: "Dusk Charge", frames: 46, cancelFrom: 32, trackUntil: 18, motion: [{ from: 3, to: 22, forward: 30, stopOnHit: true }],
-    hits: [slash(5, 24, ball(1.4, 1.1, 1), 26, { reaction: "knockback", push: { back: 11, up: 2 }, stun: 34, heavy: true, style: 22 })],
+    hits: [slash(5, 24, ball(1.4, 1.1, 1), 26, { reaction: "knockback", push: { back: 11, up: 2 }, stun: 34, heavy: true, stop: 4, style: 22 })],
   }),
   // air heavy: a downward meteor smash, bigger than Meteor Fall
   move({
     id: "blade.airHeavy", name: "Twilight Meteor", air: true, float: true, frames: 36, cancelFrom: 26, motion: [{ from: 0, to: 12, up: 0.3 }, { from: 12, to: 36, gravity: 0.7 }],
-    hits: [slash(8, 13, arc(2.6, -100, 100, -1, 2.4), 22, { reaction: "slam", push: { back: 6, up: -8 }, stun: 34, heavy: true, style: 22 })],
+    hits: [slash(8, 13, arc(2.6, -100, 100, -1, 2.4), 22, { reaction: "slam", push: { back: 6, up: -8 }, stun: 34, heavy: true, stop: 4, style: 22 })],
   }),
 ];
 
@@ -171,8 +171,8 @@ export const BLADE_COMBOS: readonly ComboEdge[] = [
   // lock-on heavy commands
   { from: "*", on: "heavyToward", to: "blade.heavyToward", air: false },
   { from: "*", on: "heavyAway", to: "blade.heavyLauncher", air: false },
-  // air heavy
-  { from: null, on: "heavy", to: "blade.airHeavy", air: true },
+  // air heavy: from neutral in the air or out of any air move past its cancel frame (air string ender)
+  { from: "*", on: "heavy", to: "blade.airHeavy", air: true },
 ];
 
 export const BLADE_PROJECTILES: readonly ProjectileDef[] = [

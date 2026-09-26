@@ -9,6 +9,7 @@ import { GUARD, type GuardInput } from "../combat/guard";
 import { GUN_DEFS, GUN_ORDER, Guns } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
+import { HOLD, SHIELD_MOVE } from "../combat/moves/grapple";
 import { freshFighterView, freshHurtView, PLAYER_ID, type AbilitiesView, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
@@ -144,6 +145,8 @@ export interface PlayerStepCtx {
   effect(id: string, move: MoveDef): void;
   /** A holding move lets its grabbed victim go. */
   release(move: MoveDef): void;
+  /** A holding move strikes its victim without letting go (round 9 ground slam). */
+  heldHit?(move: MoveDef, index: number): void;
   /** Sim frame (muzzle flash timing). */
   frame: number;
   /** Burst escape (round 9): spend one Trigger Surge bar; false = not enough meter (refused). */
@@ -169,6 +172,8 @@ export class Player {
   motion: PlayerMotion = "idle";
   /** Combat state for the view / HUD (move, frame, charge). */
   readonly combat: FighterView = freshFighterView();
+  /** This step's stick direction in world space (camera-relative; round 9: the giant swing lets go that way). */
+  readonly wish = { x: 0, z: 0 };
   /** Guard state for the view / HUD (phase 3). */
   readonly guard: GuardView = { up: false, held: 0, lastPerfect: -1, air: false };
   /** Hit reaction state for the view (reaction "flinch" / "stagger" / "knockback", down, getUp). */
@@ -220,6 +225,8 @@ export class Player {
   /** KH magnetism: sliding into reach of `target` (stop at `stop` m) before the swing. */
   private magnet: { target: Target; stop: number } | null = null;
   private pendingSlot: { deck: DeckName; slot: number; left: number } | null = null;
+  /** Burst escape press kept this many frames (pressed in hitstop, or while it cannot fire yet). */
+  private burstBuffer = 0;
   private coyote = 0;
   private jumpBuffer = 0;
   /** Touched the floor at the end of the last step (the fighter hears about it next step). */
@@ -329,6 +336,8 @@ export class Player {
     const wishX = Math.cos(cy) * input.moveX + Math.sin(cy) * input.moveY;
     const wishZ = -Math.sin(cy) * input.moveX + Math.cos(cy) * input.moveY;
     const wishLen = Math.hypot(wishX, wishZ);
+    this.wish.x = wishX;
+    this.wish.z = wishZ;
 
     // command context for an attack press: lock direction (or, holding a grab, the stick against the
     // facing: pull back = suplex), far gap-closer, grab on a staggered target
@@ -341,14 +350,21 @@ export class Player {
     const grab = aimT !== null && aimT.alive && aimT.hurt.reaction === "stagger" && flatDist(this.pos, aimT.pos) <= aimT.radius + HERO.grabReach;
 
     this.stepDecks(input, ctx);
+    // burst escape (guard + heavy): a heavy press with the guard held is the burst, never a heavy attack
+    const burstPress = input.pressed.heavy && input.held.guard;
+    const heavyPressed = input.pressed.heavy && !burstPress;
+    if (burstPress) this.burstBuffer = BURST.buffer;
+    else if (this.burstBuffer > 0 && (!input.held.guard || this.freeze === 0)) this.burstBuffer--;
     if (this.freeze > 0) {
       this.freeze--;
-      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed: input.pressed.heavy, heavyHeld: input.held.heavy });
+      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed, heavyHeld: input.held.heavy });
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
       this.stepGuns(input, ctx, false);
       return;
     }
-    if (this.hurtActive) {
+    if (this.burstBuffer > 0 && input.held.guard && this.tryBurst(ctx)) {
+      // burst out of a flinch / guard-break stagger (the combo breaker), or cut through any move
+    } else if (this.hurtActive) {
       this.stepHurt(dt, ctx);
       this.stepGuns(input, ctx, false);
       writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
@@ -379,9 +395,12 @@ export class Player {
     this.advanceDodge(wishLen);
     if (input.pressed.rush && this.canDodge()) this.startDodge(wishX, wishZ, wishLen, lock, ctx);
     const rolling = this.dodge.active;
-    if (!rolling) {
-      this.useSlot(ctx);
-      this.tryBurst(input, ctx);
+    if (!rolling) this.useSlot(ctx);
+
+    // human shield (round 9): guard while holding a grabbed enemy lifts it up in front (a guard never drops a hold)
+    if (input.pressed.guard && !rolling && f.move?.id === HOLD) {
+      const shield = f.moveSet.moves.get(SHIELD_MOVE);
+      if (shield) this.forceMove(shield, ctx.emit);
     }
 
     let jumped = false;
@@ -390,7 +409,7 @@ export class Player {
     } else if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
-      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed: input.pressed.heavy, heavyHeld: input.held.heavy });
+      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed, heavyHeld: input.held.heavy });
       for (const e of f.events) {
         switch (e.type) {
           case "moveStart":
@@ -417,6 +436,9 @@ export class Player {
             break;
           case "release":
             ctx.release(e.move);
+            break;
+          case "heldHit":
+            ctx.heldHit?.(e.move, e.index);
             break;
           case "landHit":
             break;
@@ -465,7 +487,9 @@ export class Player {
       const want = lock ? yawTo(this.pos, lock.pos) : wishLen > 0.1 ? Math.atan2(wishX, wishZ) : null;
       if (want !== null) this.yaw += clampAngle(angleDiff(this.yaw, want), HERO.guardTurnRate * dt);
     } else if (mo.rooted) {
-      if (mo.snap) {
+      if (mo.turn) {
+        this.yaw += (mo.turn * Math.PI * dt) / 180; // a spinning hold (giant swing) turns the whole hero
+      } else if (mo.snap) {
         if (aim) this.yaw = yawTo(this.pos, aim.pos);
         else if (wishLen > 0.1) this.yaw = Math.atan2(wishX, wishZ);
       } else if (mo.track && aim) {
@@ -745,18 +769,29 @@ export class Player {
   /**
    * Burst escape (round 9, decision round 9 crowd control): guard held + a heavy press. Costs one
    * Trigger Surge bar (ctx.burst()); refused with a "meter" castFail event (HUD / deny sound) if short.
-   * Works on the ground and in the air: forceMove does not care about grounded state, and the move's
-   * own invulnerability comes from Player.invuln (its first BURST.invuln frames), not the full move.
+   * It is the escape button (Opus pass): it breaks out of a flinch or a guard-break stagger (a combo
+   * breaker), cuts through any of the hero's own moves, and a press during hitstop is kept (burstBuffer)
+   * until the freeze ends. Not while knocked down / getting up / KO (already untouchable), rolling,
+   * holding a grab or in an invulnerable move. Works in the air too (the move hangs the hero briefly).
+   * Its invulnerability is Player.invuln for the first BURST.invuln frames, not the whole move.
    */
-  private tryBurst(input: InputFrame, ctx: PlayerStepCtx): void {
-    if (!this.guard.up || !input.pressed.heavy) return;
+  private tryBurst(ctx: PlayerStepCtx): boolean {
+    const m = this.fighter.move;
+    if (this.ko || this.knocked || this.hurt.down || this.getUpLeft > 0 || this.dodge.active || m?.holds || m?.invuln) return false;
+    this.burstBuffer = 0;
     if (!ctx.burst()) {
       ctx.emit({ type: "castFail", reason: "meter", slot: "burst" });
-      return;
+      return false;
     }
+    if (this.hurtActive) {
+      this.clearHurt();
+      this.fighter.dropBuffer();
+    }
+    this.endMagnet();
     this.forceMove(BURST_MOVE, ctx.emit);
     this.invuln = BURST.invuln;
     ctx.emit({ type: "burst", actor: PLAYER_ID, pos: this.xyz() });
+    return true;
   }
 
   /** Pistols: rapid shots, charge, charged release. `canFire` = neutral, air, or past the move's cancel frame. */
@@ -860,8 +895,9 @@ export class Player {
       return false;
     }
     this.guardDownFor = Math.min(this.guardDownFor + 1, 1e6);
-    if (!held || !f.canInterrupt()) return false;
+    if (!held || !f.canInterrupt() || f.move?.holds) return false;
     if (f.move || f.charging) f.interrupt();
+    f.dropBuffer(); // a press buffered before the guard rose must not fire when it drops, seconds later
     this.endMagnet();
     if (!this.grounded && !this.airHangUsed) {
       // air guard (round 8): the fall pauses briefly once per airtime

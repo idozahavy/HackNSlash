@@ -1,4 +1,4 @@
-import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Mesh } from "@babylonjs/core";
+import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Mesh, type Quaternion } from "@babylonjs/core";
 import type { HitReaction, Vec3 } from "../../combat/types";
 import type { Target } from "../../sim/actors";
 import { makeBlob, placeBlob } from "../fx/blobShadow";
@@ -21,6 +21,8 @@ export interface TargetRig {
   kick(dir: Vec3, reaction: HitReaction, heavy: boolean): void;
   /** Gravity: pressed flat for a moment. */
   press(): void;
+  /** Round 9 grapple: the held body is turned toward world rotation `q` by `k` (after update). */
+  holdPose?(q: Quaternion, k: number): void;
   /** Mid-body point in world space (sparks, telegraph glints). */
   center(out: Vector3): Vector3;
 }
@@ -87,6 +89,10 @@ export class DummyRig implements TargetRig {
 
   press(): void {
     this.react.press();
+  }
+
+  holdPose(q: Quaternion, k: number): void {
+    this.react.holdPose(q, k);
   }
 
   center(out: Vector3): Vector3 {

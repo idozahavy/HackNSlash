@@ -59,7 +59,14 @@ const READY_HOLD = 0.55;
 export type RootHistory = (back: number, out: Vector3) => void;
 
 /** Trail history per move, in frames: long for lunges (the trail stretches along the dash), short for stabs. */
-const TRAIL_HIST: Record<string, number> = { "blade.flurry": 2, "blade.thrust": 7, "blade.lunge": 6, "blade.plunge": 7, "blade.airSpin": 3.5, "blade.sweep": 3 };
+const TRAIL_HIST: Record<string, number> = {
+  "blade.flurry": 2, "blade.thrust": 7, "blade.lunge": 6, "blade.plunge": 7, "blade.airSpin": 3.5, "blade.sweep": 3,
+  // round 9 heavies: a longer smear (the swing reads as one heavy sweep, not a streak)
+  "blade.h1": 6, "blade.h2": 6, "blade.h3": 5, "blade.lh": 5.5, "blade.llh": 5.5, "blade.lllh": 6.5, "blade.heavyToward": 7, "blade.heavyLauncher": 5.5, "blade.airHeavy": 6,
+  "gauntlets.h1": 5.5, "gauntlets.h2": 5.5, "gauntlets.h3": 5, "gauntlets.lh": 5, "gauntlets.llh": 5, "gauntlets.lllh": 5.5, "gauntlets.heavyToward": 7, "gauntlets.heavyLauncher": 5, "gauntlets.airHeavy": 5.5,
+};
+/** Trail brightness for heavy swings (x the normal / surge gain). */
+const TRAIL_HEAVY_GAIN = 1.35;
 const TRAIL_STEP = 0.125; // frames between trail samples (fast spins turn ~8 degrees per sample)
 const TRAIL_MAX = 60;
 const TRAIL_FOLLOW = 2; // frames past a window's end that still extend the trail
@@ -100,6 +107,12 @@ export class HeroRig {
   private gripChain: TransformNode[] = [];
   private chainR: TransformNode[] = [];
   private chainL: TransformNode[] = [];
+  /** Arm-band trail anchors (round 9 heavies): mid-forearm -> just past the knuckles, and their chains. */
+  private readonly armBase = {} as Record<"R" | "L", TransformNode>;
+  private readonly armTip = {} as Record<"R" | "L", TransformNode>;
+  private chainArmR: TransformNode[] = [];
+  private chainArmL: TransformNode[] = [];
+  private trailGain = 2.2;
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -246,6 +259,12 @@ export class HeroRig {
     this.gripChain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, J.shL];
     this.chainR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.gear.fistBase.R, this.gear.fistTip.R];
     this.chainL = [this.root, hips, J.torso, J.shL, J.elL, this.handL, this.gear.fistBase.L, this.gear.fistTip.L];
+    for (const side of ["R", "L"] as const) {
+      this.armBase[side] = node("armBase" + side, J[`el${side}`], [0, -0.1, 0]);
+      this.armTip[side] = node("armTip" + side, side === "R" ? J.wrR : this.handL, [0, -0.22, 0]);
+    }
+    this.chainArmR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.armBase.R, this.armTip.R];
+    this.chainArmL = [this.root, hips, J.torso, J.shL, J.elL, this.handL, this.armBase.L, this.armTip.L];
 
     this.edgeBase = hex(look.hero.glow).scale(0.25);
     this.edgeHot = hex(look.slash[1]);
@@ -424,7 +443,9 @@ export class HeroRig {
       // wing tips ride the air: a slow bank and wobble
       this.j.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, 0, Math.sin(t * 1.7) * 7 * this.glideK, this.q));
     }
-    this.runLayer(dt, t, speed, airborne, acting);
+    // a walking hold (human shield) keeps its arms on the victim but its legs walk
+    const walking = m?.walk !== undefined;
+    this.runLayer(dt, t, speed, airborne, acting && !walking, walking);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
@@ -484,7 +505,12 @@ export class HeroRig {
       this.trailSurge = act.surge;
       const edge = act.surge ? Color3.Lerp(this.edgeSurge, Color3.White(), 0.35) : this.edgeHot;
       this.trail.mat.setColor3("edge", edge);
-      this.trail.mat.setFloat("gain", act.surge ? 3.2 : 2.2);
+    }
+    // heavy swings burn brighter than light ones
+    const gain = (act.surge ? 3.2 : 2.2) * (m && heavyMove(m) ? TRAIL_HEAVY_GAIN : 1);
+    if (gain !== this.trailGain) {
+      this.trailGain = gain;
+      this.trail.mat.setFloat("gain", gain);
     }
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
 
@@ -538,7 +564,7 @@ export class HeroRig {
   }
 
   /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */
-  private runLayer(dt: number, t: number, speed: number, airborne: boolean, acting: boolean): void {
+  private runLayer(dt: number, t: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
     this.run = lerp(this.run, !acting && !airborne && speed > 0.5 ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
     if (this.run <= 0.01) {
       this.legSwing = 0;
@@ -555,6 +581,7 @@ export class HeroRig {
     eulerQuatToRef(Math.max(0, -Math.cos(ph)) * 80, 0, 0, q); mix(J.knL);
     // the free (left) arm swings against the legs; the sword arm only bobs so the blade stays readable.
     // Rush keeps both arms swept back instead.
+    if (legsOnly) return;
     if (this.pose !== "rush") {
       aimQuatToRef([-0.3, -1, swing * 0.8], 0, undefined, q); mix(J.shL);
       eulerQuatToRef(-40 - Math.max(0, swing) * 40, 0, 0, q); mix(J.elL);
@@ -640,8 +667,10 @@ export class HeroRig {
   private updateTrail(act: HeroAct, yaw: number, rootAt: RootHistory): void {
     const m = act.move;
     const tr0 = m && act.landF < 0 ? trackFor(m) : undefined;
-    // a blade trail needs the sword in hand; fists always leave theirs
-    const fist = tr0?.trailFrom === "fistR" ? "R" : tr0?.trailFrom === "fistL" ? "L" : null;
+    // a blade trail needs the sword in hand; fists (and arm bands) always leave theirs
+    const from = tr0?.trailFrom;
+    const fist = from === "fistR" || from === "armR" ? "R" : from === "fistL" || from === "armL" ? "L" : null;
+    const arm = from === "armR" || from === "armL";
     const tr = fist || (act.bladeOut && act.weapon === "blade" && !act.gunsOut) ? tr0 : undefined;
     const wins = m && tr?.trail ? trailWindows(m) : [];
     let win: [number, number] | undefined;
@@ -663,8 +692,8 @@ export class HeroRig {
     const n = Math.min(TRAIL_MAX, Math.floor((head - tail) / TRAIL_STEP) + 1);
     const P = this.tmpPose, J = this.j;
     const joints = fist === "L" ? ARM_CHAIN_L : ARM_CHAIN;
-    const chain = fist === "L" ? this.chainL : fist === "R" ? this.chainR : this.chain;
-    const base = fist ? this.gear.fistBase[fist] : this.bladeBase, tip = fist ? this.gear.fistTip[fist] : this.bladeTip;
+    const chain = arm ? (fist === "L" ? this.chainArmL : this.chainArmR) : fist === "L" ? this.chainL : fist === "R" ? this.chainR : this.chain;
+    const base = fist ? (arm ? this.armBase : this.gear.fistBase)[fist] : this.bladeBase, tip = fist ? (arm ? this.armTip : this.gear.fistTip)[fist] : this.bladeTip;
     this.trail.begin();
     for (let i = 0; i < n; i++) {
       const sf = head - i * TRAIL_STEP;
@@ -676,8 +705,8 @@ export class HeroRig {
       computeTips(chain);
       this.trail.push(base.absolutePosition, tip.absolutePosition);
     }
-    // fists leave a thinner, dimmer streak than the blade
-    this.trail.end(fist ? fade * 0.75 : fade);
+    // fists leave a thinner, dimmer streak than the blade (an arm band is as bright as a blade)
+    this.trail.end(fist && !arm ? fade * 0.75 : fade);
   }
 }
 
@@ -686,6 +715,12 @@ export class HeroRig {
  * ancestor first, so forcing each chain node in turn redid the whole chain per node (~55 matrices per trail
  * sample); forcing just the two ends computes the same values with ~20 (perf PERF-008).
  */
+/** Any heavy hit window in the move (heavy strings, finishers, charge moves): its trail burns brighter. */
+function heavyMove(m: MoveDef): boolean {
+  for (const h of m.hits) if (h.heavy) return true;
+  return false;
+}
+
 function computeTips(chain: readonly TransformNode[]): void {
   chain[chain.length - 2]!.computeWorldMatrix(true);
   chain[chain.length - 1]!.computeWorldMatrix(true);

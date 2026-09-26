@@ -1,4 +1,5 @@
 import type { ComboEdge, HitDef, HitShape, MoveDef, ProjectileDef } from "../types";
+import { GRAPPLE_COMBOS, GRAPPLE_MOVES } from "./grapple";
 
 /**
  * Gauntlets moveset (decisions 5b / 6: fast fists + grapple, big set). Same conventions as blade.ts:
@@ -15,10 +16,12 @@ import type { ComboEdge, HitDef, HitShape, MoveDef, ProjectileDef } from "../typ
  *   - while holding: attack (or toward / side) = Twilight Toss (throw: the enemy flies and hits others)
  *   - while holding: away (stick pulled back, lock not needed) + attack = Horizon Suplex (slam behind + shock)
  *   - holding with no input: auto throw when the hold runs out
+ *   - round 9 (grapple.ts): heavy = giant swing, away + heavy = sky toss, toward + heavy = bowling,
+ *     side + heavy = ground slam, guard = human shield
  * - air: attack x4 ................... Sky Jab I / II, Sky Hook, Sky Hammer (juggles, then knocks down)
  * - air: lock + toward + attack ...... Falling Comet dive kick
  * - air: lock + away + attack ........ Earthshaker ground pound (dives, landing shockwave all round)
- * - air: lock + side + attack ........ Sky Grapple air grab (grab, then slam it into the floor)
+ * - air: lock + side + attack ........ Sky Grapple air grab (grab, then slam it into the floor; + heavy = air piledriver)
  */
 
 const arc = (rMax: number, a0: number, a1: number, y0 = 0.2, y1 = 2.1): HitShape => ({ kind: "arc", rMin: 0, rMax, a0, a1, y0, y1 });
@@ -121,24 +124,25 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
     landRecovery: 24,
   }),
   move({
-    id: "gauntlets.airGrab", name: "Sky Grapple", air: true, float: true, frames: 36, cancelFrom: 30, trackUntil: 4, holds: true, motion: [{ from: 0, to: 20, up: 0.3 }],
+    // cancelFrom 11 (just after the grab window, before the auto slam at 20): a heavy there is the air piledriver
+    id: "gauntlets.airGrab", name: "Sky Grapple", air: true, float: true, frames: 36, cancelFrom: 11, trackUntil: 4, holds: true, motion: [{ from: 0, to: 20, up: 0.3 }],
     hits: [punch(4, 10, ball(1, 0.8, 0.8), 2, { reaction: "grab", push: { back: 0, up: 0 }, stun: 60, style: 5 })],
     release: { at: 20, to: { x: 0, y: -0.6, z: 1 }, hit: punch(0, 1, ball(0, 1, 1), 22, { reaction: "slam", push: { back: 1, up: -20 }, stun: 40, heavy: true, style: 25 }) },
   }),
   // heavy string (round 9): H H H, ender is a 360 spin punch that knocks everyone back and staggers the crowd
   move({
     id: "gauntlets.h1", name: "Dawn Crusher", frames: 34, cancelFrom: 22, motion: [{ from: 0, to: 8, forward: 4 }],
-    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 18, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 26, heavy: true, style: 14 })],
+    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 18, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 26, heavy: true, stop: 3, style: 14 })],
   }),
   move({
     id: "gauntlets.h2", name: "Dusk Crusher", frames: 36, cancelFrom: 24, motion: [{ from: 0, to: 8, forward: 4 }],
-    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 20, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 28, heavy: true, style: 16 })],
+    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 20, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 28, heavy: true, stop: 3, style: 16 })],
   }),
   move({
     id: "gauntlets.h3", name: "Solar Maelstrom", frames: 50, cancelFrom: 38,
     hits: [
-      punch(9, 14, arc(2.7, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, style: 20 }),
-      punch(22, 27, arc(2.9, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
+      punch(9, 14, arc(2.7, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, stop: 2, style: 20 }),
+      punch(22, 27, arc(2.9, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, stop: 5, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
     ],
   }),
   // light / heavy mixes: each a distinct move with its own identity
@@ -148,31 +152,33 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   }),
   move({
     id: "gauntlets.lh", name: "Dusk Cross", frames: 34, cancelFrom: 22, motion: [{ from: 0, to: 7, forward: 4 }],
-    hits: [punch(7, 11, arc(2.4, -80, 80, 0, 2.4), 20, { reaction: "knockback", push: { back: 5, up: 2 }, stun: 30, heavy: true, style: 18 })],
+    hits: [punch(7, 11, arc(2.4, -80, 80, 0, 2.4), 20, { reaction: "knockback", push: { back: 5, up: 2 }, stun: 30, heavy: true, stop: 3, style: 18 })],
   }),
   move({
     id: "gauntlets.llh", name: "Rising Haymaker", frames: 38, cancelFrom: 24, motion: [{ from: 0, to: 8, forward: 4 }],
-    hits: [punch(8, 12, arc(2.5, -55, 55, 0, 2.8), 24, { reaction: "launch", push: { back: 2, up: 9 }, stun: 38, heavy: true, style: 20 })],
+    hits: [punch(8, 12, arc(2.5, -55, 55, 0, 2.8), 24, { reaction: "launch", push: { back: 2, up: 9 }, stun: 38, heavy: true, stop: 4, style: 20 })],
   }),
   move({
     id: "gauntlets.lllh", name: "Horizon Crusher", frames: 44, cancelFrom: 30, motion: [{ from: 0, to: 9, forward: 5 }],
-    hits: [punch(9, 14, arc(2.7, -65, 65, 0, 2.6), 28, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 34, heavy: true, style: 24 })],
+    hits: [punch(9, 14, arc(2.7, -65, 65, 0, 2.6), 28, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 34, heavy: true, stop: 5, style: 24 })],
   }),
   // heavy launcher (lock + away + heavy): bigger than Rising Sun, the hero follows the victim up
   move({
     id: "gauntlets.heavyLauncher", name: "Solar Ascension", frames: 42, cancelFrom: 28, follow: { at: 10, up: 17 },
-    hits: [punch(8, 12, arc(2.4, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
+    hits: [punch(8, 12, arc(2.4, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, stop: 3, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
   }),
   // heavyToward (lock + toward + heavy): a charging heavy straight, bigger than Comet Straight
   move({
     id: "gauntlets.heavyToward", name: "Comet Crusher", frames: 44, cancelFrom: 30, trackUntil: 18, motion: [{ from: 3, to: 20, forward: 28, stopOnHit: true }],
-    hits: [punch(4, 22, ball(1.3, 1.2, 0.95), 26, { reaction: "knockback", push: { back: 11, up: 2 }, stun: 34, heavy: true, style: 22 })],
+    hits: [punch(4, 22, ball(1.3, 1.2, 0.95), 26, { reaction: "knockback", push: { back: 11, up: 2 }, stun: 34, heavy: true, stop: 4, style: 22 })],
   }),
   // air heavy: a two-fisted hammer, bigger than Sky Hammer
   move({
     id: "gauntlets.airHeavy", name: "Sky Crusher", air: true, float: true, frames: 34, cancelFrom: 24, motion: [{ from: 0, to: 11, up: 0.3 }, { from: 11, to: 34, gravity: 0.65 }],
-    hits: [punch(9, 14, arc(2.6, -70, 70, -1, 2.4), 24, { reaction: "slam", push: { back: 6, up: -8 }, stun: 34, heavy: true, style: 22 })],
+    hits: [punch(9, 14, arc(2.6, -70, 70, -1, 2.4), 24, { reaction: "slam", push: { back: 6, up: -8 }, stun: 34, heavy: true, stop: 4, style: 22 })],
   }),
+  // round 9 grapple: giant swing, sky toss, bowling, ground slam, human shield, air piledriver
+  ...GRAPPLE_MOVES,
 ];
 
 export const GAUNTLET_COMBOS: readonly ComboEdge[] = [
@@ -217,8 +223,10 @@ export const GAUNTLET_COMBOS: readonly ComboEdge[] = [
   // lock-on heavy commands
   { from: "*", on: "heavyToward", to: "gauntlets.heavyToward", air: false },
   { from: "*", on: "heavyAway", to: "gauntlets.heavyLauncher", air: false },
-  // air heavy
-  { from: null, on: "heavy", to: "gauntlets.airHeavy", air: true },
+  // air heavy: from neutral in the air or out of any air move past its cancel frame (air string ender)
+  { from: "*", on: "heavy", to: "gauntlets.airHeavy", air: true },
+  // round 9 grapple commands (holding a grab, the human shield, the air grab)
+  ...GRAPPLE_COMBOS,
 ];
 
 export const GAUNTLET_PROJECTILES: readonly ProjectileDef[] = [];

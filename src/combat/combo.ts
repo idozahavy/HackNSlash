@@ -52,13 +52,18 @@ export interface Resolved {
   move: MoveDef;
 }
 
-/** Commands that get KH magnetism (round 8): plain attack/pause strings, and heavy presses (round 9). */
-const MAGNET_COMMANDS = new Set<Command>(["attack", "pause", "heavy", "heavyToward", "heavyAway", "heavySide"]);
+/**
+ * Commands that get KH magnetism (round 8): plain attack/pause strings, and plain heavy presses (round 9). The
+ * lock-on commands keep their own reach, light or heavy: toward is already a dash, away a launcher in place.
+ */
+const MAGNET_COMMANDS = new Set<Command>(["attack", "pause", "heavy"]);
 
 /** A weapon's attack strings in order (combo steps), for swap continuation (round 8). */
 export interface ComboStrings {
   ground: readonly string[];
   air: readonly string[];
+  /** The heavy string H H H (round 9): a heavy after a swap continues it, a light takes the H L mix from that step. */
+  heavy?: readonly string[];
 }
 
 /** A weapon's moves, combo graph and projectiles. */
@@ -85,7 +90,7 @@ export class Moveset {
       if (e.from !== null && e.from !== "*" && !this.moves.has(e.from)) throw new Error(`combo edge from unknown move ${e.from}`);
       if (MAGNET_COMMANDS.has(e.on) && !this.moves.get(e.to)!.holds) this.magnet.add(e.to);
     }
-    for (const id of [...strings.ground, ...strings.air]) if (!this.moves.has(id)) throw new Error(`combo string has unknown move ${id}`);
+    for (const id of [...strings.ground, ...strings.air, ...(strings.heavy ?? [])]) if (!this.moves.has(id)) throw new Error(`combo string has unknown move ${id}`);
   }
 
   /** Where a move sits in this weapon's strings (0-based step), or null. */
@@ -134,8 +139,8 @@ export class Moveset {
       return (
         (hdir && tryCmd(hdir, anyFrom)) ||
         (cur
-          ? tryCmd("heavy", (e) => e.from === cur.id)
-          : (ctx.last && ctx.last.since <= t.chainGrace && tryCmd("heavy", (e) => e.from === ctx.last!.id)) || tryCmd("heavy", (e) => e.from === null)) ||
+          ? tryCmd("heavy", (e) => e.from === cur.id || (e.from === "*" && anyFrom(e)))
+          : (ctx.last && ctx.last.since <= t.chainGrace && tryCmd("heavy", (e) => e.from === ctx.last!.id)) || tryCmd("heavy", (e) => e.from === null || e.from === "*")) ||
         null
       );
     }
@@ -169,11 +174,32 @@ export class Moveset {
  * other weapon from the same step. Step n (0-based) of the old string -> step n + 1 of the new one,
  * clamped to its finisher; ground strings map to ground strings, air to air (blade s2 -> gauntlets j3,
  * gauntlets j5 -> blade s4, blade a2 -> gauntlets a3). A finisher ends the combo: no continuation.
+ * `heavy` = the press after the swap was a heavy one (see the heavy-string rules below).
  */
-export function continuation(prevId: string, prevSet: Moveset, to: Moveset, air: boolean): MoveDef | null {
+export function continuation(prevId: string, prevSet: Moveset, to: Moveset, air: boolean, heavy = false): MoveDef | null {
+  // Round 9 heavies: the heavy string maps step to step like the light ones (blade h1 -> gauntlets h2); a
+  // heavy after a light step takes the new weapon's L..H mix from that step, a light after a heavy its H L mix.
+  const hs = prevSet.strings.heavy ?? [];
+  const hStep = hs.indexOf(prevId);
+  const toHeavy = to.strings.heavy ?? [];
+  if (hStep >= 0) {
+    if (air || hStep === hs.length - 1 || toHeavy.length === 0) return null;
+    const at = Math.min(hStep, toHeavy.length - 1);
+    return heavy ? to.move(toHeavy[Math.min(hStep + 1, toHeavy.length - 1)]!) : chainFrom(to, toHeavy[at]!, "attack");
+  }
   const s = prevSet.stepOf(prevId);
   if (!s || s.last || s.air !== air) return null;
   const list = air ? to.strings.air : to.strings.ground;
+  if (heavy) {
+    // the last step with a heavy mix below the finisher (a finisher itself has none)
+    return air ? null : chainFrom(to, list[Math.min(s.step, list.length - 2)] ?? "", "heavy");
+  }
   const id = list[Math.min(s.step + 1, list.length - 1)];
   return id ? to.move(id) : null;
+}
+
+/** The move an `on` press chains into from `fromId` (ground edges only), or null. */
+function chainFrom(set: Moveset, fromId: string, on: Command): MoveDef | null {
+  const e = set.edges.find((x) => x.from === fromId && x.on === on && !x.air);
+  return e ? set.move(e.to) : null;
 }

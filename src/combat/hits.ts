@@ -45,19 +45,23 @@ export function resolveHit(def: HitDef, from: Vec3, fromYaw: number, victim: Vec
  * or again every `every` frames for multi-hits. Keyed by the HitDef's slot in its move.
  */
 export class HitTracker {
-  private readonly last = new Map<string, number>();
+  /** Keyed by target * SLOTS + slot: a number, so the per-frame hit checks allocate no strings. */
+  private readonly last = new Map<number, number>();
 
   reset(): void {
     this.last.clear();
   }
 
   canHit(def: HitDef, slot: number, target: number, now: number): boolean {
-    const t = this.last.get(`${slot}|${target}`);
+    const t = this.last.get(target * SLOTS + slot);
     if (t === undefined) return true;
     return def.every !== undefined && now - t >= def.every;
   }
 
   record(slot: number, target: number, now: number): void {
-    this.last.set(`${slot}|${target}`, now);
+    this.last.set(target * SLOTS + slot, now);
   }
 }
+
+/** Slots per target key: hit windows per move (plus the land hit) stay far below this. */
+const SLOTS = 64;

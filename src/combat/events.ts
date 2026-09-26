@@ -58,8 +58,8 @@ export type GameEvent =
   | { type: "castFail"; reason: "mp" | "empty" | "meter"; slot: string }
   /** Burst escape connected (round 9: guard + heavy): the view shows a shockwave ring + flash, audio plays a boom. */
   | { type: "burst"; actor: number; pos: Vec3 }
-  /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others). */
-  | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3 }
+  /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others); `move` = the move that let go (round 9). */
+  | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3; move?: string }
   /** Lock-on moved to another target (wheel / flick, or a hop when the locked one died). `lock` follows too. */
   | { type: "lockSwitch"; from: number; to: number }
   /** The one air jump (double jump). */

@@ -15,6 +15,8 @@ export const BURST = {
   /** Frames 0..invuln the hero cannot be hit (Player.invuln), well inside the move's own length. */
   invuln: 12,
   frames: 30,
+  /** Frames a guard + heavy press waits to fire (pressed during hitstop). */
+  buffer: 8,
 } as const;
 
 const shockwave: HitDef = {
@@ -25,4 +27,6 @@ const shockwave: HitDef = {
 export const BURST_MOVE: MoveDef = {
   id: "burst.escape", name: "Trigger Burst", weapon: "blade", anim: "burst.escape", air: false,
   frames: BURST.frames, cancelFrom: BURST.frames - 6, hits: [shockwave],
+  // in the air it hangs the hero for the shockwave instead of dropping through it (no effect on the ground)
+  motion: [{ from: 0, to: 14, up: 0 }, { from: 14, to: BURST.frames, gravity: 0.4 }],
 };

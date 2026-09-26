@@ -1,0 +1,105 @@
+{
+  "gr-skytoss": {
+    "look": "plaza", "camera": [0, 0.22],
+    "setup": [{ "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] }],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "move": [0, -1], "press": ["heavy"] }, { "at": 17, "move": [0, 0] }, { "at": 60, "release": ["heavy"] },
+      { "at": 56, "tap": ["attack"] }, { "at": 70, "tap": ["attack"] }
+    ],
+    "frames": 24,
+    "after": [{ "call": "setCamera", "args": [0.9, 0.1] }]
+  },
+  "gr-swing": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] },
+      { "call": "spawn", "args": ["imp", 1, 2.1, -6.3] }, { "call": "spawn", "args": ["imp", 1, -2, -5.4] }, { "call": "spawn", "args": ["imp", 1, 0.4, -8.1] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "tap": ["lock"] }, { "at": 18, "tap": ["heavy"] }, { "at": 78, "move": [1, 0] }, { "at": 90, "move": [0, 0] }
+    ],
+    "frames": 34,
+    "after": [{ "call": "setCamera", "args": [0.7, 0.42] }]
+  },
+  "gr-swing-release": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] },
+      { "call": "spawn", "args": ["imp", 1, 5, -5] }, { "call": "spawn", "args": ["imp", 1, 6, -3.8] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "tap": ["lock"] }, { "at": 18, "tap": ["heavy"] }, { "at": 78, "move": [1, 0] }, { "at": 90, "move": [0, 0] }
+    ],
+    "frames": 84,
+    "after": [{ "call": "setCamera", "args": [-0.4, 0.3] }]
+  },
+  "gr-bowling": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] },
+      { "call": "spawn", "args": ["imp", 1, 0, -2] }, { "call": "spawn", "args": ["imp", 1, 0.4, 0] }, { "call": "spawn", "args": ["imp", 1, -0.3, 2.4] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "move": [0, 1], "press": ["heavy"] }, { "at": 17, "move": [0, 0], "release": ["heavy"] }
+    ],
+    "frames": 26,
+    "after": [{ "call": "setCamera", "args": [1.2, 0.3] }]
+  },
+  "gr-slam": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] },
+      { "call": "spawn", "args": ["imp", 1, 1.8, -5.3] }, { "call": "spawn", "args": ["imp", 1, -1.8, -5.4] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "move": [1, 0], "press": ["heavy"] }, { "at": 17, "move": [0, 0], "release": ["heavy"] }
+    ],
+    "frames": 30,
+    "after": [{ "call": "setCamera", "args": [0.25, 0.28] }]
+  },
+  "gr-shield": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] }, { "call": "spawn", "args": ["gunner", 1, 2, 3.5] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "tap": ["guard"] }, { "at": 22, "move": [0, 1] }, { "at": 60, "move": [0, 0] }
+    ],
+    "frames": 84,
+    "after": [{ "call": "setCamera", "args": [0.8, 0.25] }]
+  },
+  "gr-piledriver": {
+    "look": "plaza", "camera": [0, 0.2],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.6] },
+      { "call": "spawn", "args": ["imp", 1, 2, -3.6] }, { "call": "spawn", "args": ["imp", 1, -2.1, -4] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] },
+      { "at": 3, "move": [0, -1], "press": ["attack"] }, { "at": 4, "move": [0, 0] }, { "at": 26, "release": ["attack"] },
+      { "at": 28, "move": [1, 0], "press": ["attack"] }, { "at": 29, "move": [0, 0], "release": ["attack"] },
+      { "at": 36, "tap": ["heavy"] }
+    ],
+    "frames": 38,
+    "after": [{ "call": "setCamera", "args": [0.9, 0.18] }]
+  },
+  "gr-aimed": {
+    "look": "plaza", "camera": [0, 0.3],
+    "setup": [
+      { "call": "placePlayer", "args": [0, -6, 0] }, { "call": "setAi", "args": [false] }, { "call": "spawn", "args": ["imp", 1, 0, -4.7] },
+      { "call": "spawn", "args": ["imp", 1, 2.6, -0.8] }
+    ],
+    "script": [
+      { "at": 0, "tap": ["swapNext"] }, { "at": 1, "tap": ["lock"] }, { "at": 3, "move": [1, 0], "press": ["attack"] }, { "at": 4, "move": [0, 0], "release": ["attack"] },
+      { "at": 16, "tap": ["lock"] }, { "at": 18, "tap": ["attack"] }
+    ],
+    "frames": 26,
+    "after": [{ "call": "setCamera", "args": [1.3, 0.3] }]
+  }
+}

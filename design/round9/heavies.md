@@ -134,3 +134,56 @@ heavy-spin blade/fist trail (`hv-gauntlets-hhh`) reads noticeably fainter mid-sw
 equivalent trail at the same point in its spin - still visible, just less punchy; a trail-intensity
 tweak for fist trails specifically (`src/view/fx`) would be a nice follow-up but is outside this
 session's combat/sim lane.
+
+## Opus pass (audit + feel, 2026-09-26)
+
+### Bugs fixed (each has a regression test: `tests/combat/heavies-audit.test.ts`, `tests/heavies-audit-world.test.ts`)
+
+1. **Hold ownership.** A heavy started while attack was still held from an earlier light press inherited that
+   hold: it ended in the charge stance, and a tapped heavy launcher followed the victim up on the attack hold.
+   `Fighter.start` now credits the hold only to the button whose press started the move.
+2. **Swap continuation for heavies** (round 8 "swap anytime"): blade H then Q then H restarted at gauntlets H1.
+   `ComboStrings.heavy` + `continuation(..., heavy)`: H1 -> the other weapon's H2, a light step -> the other
+   weapon's L..H mix from that step, H1 then L -> the other weapon's H L.
+3. **Air heavy was only reachable from neutral**, so it could not end an air string (a1 / a2 / a3 had no heavy
+   edge). Now a `"*"` air edge (any air move of the weapon past its cancel frame), resolved by `combo.ts`.
+4. **Splash overwrote direct hits.** A 360 ender hitting two enemies splashed the first one with the second one's
+   stagger, replacing its knockback. Splash now skips everything the same move use already hit or splashed, and
+   leaves juggled, downed, held, thrown and well-pinned enemies alone (a splash stagger gave a juggled imp a free
+   hang and a grab window), and respects an armored brute attack (as light as a flinch). No per-hit allocation.
+5. **Burst escape** was lost in hitstop (the press became a heavy attack: guard + heavy there did an L H mix) and
+   unusable while reeling. Guard + heavy is now never a heavy attack; the press is kept 8 frames (hitstop), it
+   breaks out of a flinch / guard-break stagger (the combo breaker a "burst" is for), cuts through the hero's own
+   moves, and hangs in the air for its shockwave. Not while knocked down / getting up / KO (already
+   untouchable), rolling, holding a grab or in an invulnerable move. **Please confirm** the hitstun break.
+6. **Stale buffered press.** A press buffered in a move's recovery survived the guard rising (the fighter's clock
+   stops while guarding) and fired when the guard dropped, seconds later. Raising the guard now drops it.
+7. **Magnetism on lock-on heavies.** heavyToward (already a dash) and heavyAway (a launcher in place) slid first,
+   unlike their light versions; now only the plain heavy string slides in.
+8. `HitTracker` built a string key per hit check per target per frame; numeric keys now.
+
+### Feel / visuals (captured and reviewed: `hv-blade-h1`, `hv-gauntlets-h1` (new), `hv-blade-hhh`,
+`hv-gauntlets-hhh`, `hv-launch`, `hv-burst`, `hv-air`, plus `cb-launch`, `cb-air`, `cb-plunge`, `mo-*` for the camera)
+
+1. **Impact stop** (new `HitDef.stop`, improvised: please confirm): heavy hits freeze hero and victim for 3-6
+   frames on top of the hitstop setting (the setting's 0 ms default is unchanged, light strings keep flowing).
+2. **Contact pose on the stop.** The first capture showed the stop freezing the blade / fist still cocked behind
+   the head (the pose reached contact after the first active frame, and the view draws one frame behind). Every
+   heavy track is re-timed: cocked hold to p 0.65, contact at p 0.85, so the frozen frame shows the strike landing.
+3. **Heavier openers:** deeper coil (torso wound and leaning back, weight on the back foot, `fwd` -0.08), a drive
+   into a low lunge (crouch 0.5+, `fwd` 0.2) and a held impact pose; longer, brighter trails for heavies
+   (`TRAIL_HIST`, 1.35x trail gain).
+4. **360 enders spin for real:** three turns in one motion (still turning through the gap, overspinning into a low
+   planted finish), and a floor shockwave ring the size of the sweep on each heavy 360 hit, so the spin reads in
+   any single frame. Gauntlets' Solar Maelstrom is a two-fisted lariat (both arms wide, leaning into the turn).
+5. **Gauntlets heavy trail too faint:** new `trailFrom: "armR"` - a band from mid-forearm to past the knuckles,
+   as bright as the blade's (the fist streak was a 0.2 m thread across the knuckles).
+6. **Burst shockwave:** `view/fx/shockwave.ts` - a floor ring with a standing wall of light racing out to the
+   burst's 5 m reach, radial streaks, dust; the pose crunches in, then explodes open onto the toes.
+7. **Launch camera** (`cameraRig.ts`): the orbit centre now rises only 55% of the hero's height, the aim leans
+   up toward him and the camera eases back a little with height, so launchers climb up the frame with the
+   floor (and the other dummies) in view as the height reference; jumps / glide / air guard keep the hero framed.
+
+Remaining weaknesses: the arm-band trail kinks where the lariat pulls its arms in between the two spins; the
+burst's recovery holds a stiff arms-wide pose for ~20 frames; the sword worn on the back juts out during
+gauntlet spins (gear placement, not these tracks).

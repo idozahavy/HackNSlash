@@ -15,6 +15,7 @@ import { resolveHit, type HitResult } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
+import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
@@ -22,7 +23,7 @@ import { Readout } from "../combat/readout";
 import { StyleMeter } from "../combat/style";
 import { SURGE_MAX, SurgeMeter } from "../combat/surge";
 import { PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type ReactionView, type Team, type Vec3, type Weapon } from "../combat/types";
-import { localToWorld, yawTo } from "../combat/vec";
+import { angleDiff, flatDist, localToWorld, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
 import { Dummy, type Target } from "./actors";
@@ -47,6 +48,16 @@ export const THROW_FRAMES = 60;
 
 /** Scratch for well clump math (Gravity / Magnet): written and read within one step, never held across steps. */
 const WELL_SCRATCH: Vec3 = { x: 0, y: 0, z: 0 };
+
+/** Scratch result for splash staggers (VictimBody.applyHit copies what it keeps). */
+const SPLASH_HIT: HitResult = { damage: 0, reaction: "stagger", push: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 1 }, stun: 0, style: 0, heavy: false, blocked: false };
+/** A splash is as light as a flinch against armor (an armored brute attack shrugs it off). */
+const SPLASH_ARMOR_PROBE = { reaction: "flinch" } as HitDef;
+/** Human shield (round 9): blows from within this half angle of the hero's front land on the held enemy; its style per catch. */
+const SHIELD_FRONT = 75;
+const SHIELD_STYLE = 8;
+/** Scratch for the held victim's attacker-local carry position (written and read inside pin()). */
+const PIN_LOCAL: Vec3 = { x: 0, y: 0, z: 0 };
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
 /** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
@@ -164,8 +175,16 @@ export class World {
   private aeroUse = 0;
   /** Gauntlets: the target held by a grab (pinned in front of the hero), or null. */
   held: { id: number } | null = null;
+  /** Splash bookkeeping (round 9): the move use it belongs to and the targets it already hit or splashed. */
+  private splashMove: MoveDef | null = null;
+  private splashUse = -1;
+  private readonly splashSeen = new Set<number>();
   /** Thrown enemies still flying as missiles. */
-  private readonly thrown: { id: number; left: number; hits: Set<number>; move: MoveDef; use: number }[] = [];
+  private readonly thrown: {
+    id: number; left: number; hits: Set<number>; move: MoveDef; use: number;
+    /** Round 9 aimed throws: the target it homes on (-1 = none), a steady ground slide speed (bowling, 0 = none), what it does on contact. */
+    aim: number; roll: number; hit: HitDef;
+  }[] = [];
   /** Gravity (round 9): the ball above the hero pulling / holding its victims, or null. */
   private gravityWell: Well | null = null;
   /** Magnet (round 9): the orb over the target pulling / holding its victims, or null. */
@@ -223,6 +242,7 @@ export class World {
       shoot: (charged) => this.shoot(charged),
       effect: (id, move) => this.effect(id, move),
       release: (move) => this.release(move),
+      heldHit: (move, index) => this.heldHit(move, index),
       burst: () => this.surge.spend(BURST.cost),
     });
     this.playerHits();
@@ -449,6 +469,7 @@ export class World {
   /** Damage, reaction, meters, readout, events and hitstop for one hit the hero landed. */
   private applyHit(h: HeroHit, t: Target): void {
     const { move } = h;
+    this.noteSplashUse(move, h.use, t.id);
     const e = t instanceof Enemy ? t : null;
     const gravity = h.def.hpPercent !== undefined || h.def.drag === true;
     const def = gravity ? gravityHit(h.def, t, e) : h.def;
@@ -490,12 +511,14 @@ export class World {
       reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(h.source, t), dir: r.dir, heavy: r.heavy, killed,
     });
     this.rankChanged(rank);
-    if (def.splash) this.applySplash(def, t.pos, t.id);
-    if (this.hitstopFrames > 0 && !killed) {
+    if (def.splash) this.applySplash(def, t.pos);
+    // heavy impact stop (HitDef.stop) rides on top of the setting; it also lands on a kill (the hero's side)
+    const stop = Math.max(this.hitstopFrames, h.melee ? (def.stop ?? 0) : 0);
+    if (stop > 0 && (!killed || h.melee)) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
-      t.body.freeze = Math.max(t.body.freeze, this.hitstopFrames + 1);
-      if (h.melee) this.player.freeze = Math.max(this.player.freeze, this.hitstopFrames);
+      if (!killed) t.body.freeze = Math.max(t.body.freeze, stop + 1);
+      if (h.melee && (!killed || def.stop)) this.player.freeze = Math.max(this.player.freeze, stop);
     }
     if (killed) {
       if (this.held?.id === t.id) this.held = null;
@@ -515,22 +538,46 @@ export class World {
    * away from `origin`; no damage, no style. A shielded brute facing `origin` blocks it unless the
    * HitDef also breaks guards (mirrors the frontal guard rule in combat/guard.ts).
    */
-  private applySplash(def: HitDef, origin: Vec3, victimId: number): void {
+  private applySplash(def: HitDef, origin: Vec3): void {
     const s = def.splash!;
+    const r = SPLASH_HIT;
     for (const t of this.targets) {
-      if (!(t instanceof Enemy) || !t.alive || t.id === victimId || t.id === this.held?.id) continue;
-      const d = Math.hypot(t.pos.x - origin.x, t.pos.z - origin.z);
-      if (d > s.radius) continue;
-      if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
+      // only standing, free enemies: never the ones this move use already hit or splashed (a direct knockback
+      // must not turn into a stagger), nor juggled / downed / held / thrown / well-pinned ones, nor an armored attack
+      if (!(t instanceof Enemy) || !t.alive || t.id === this.held?.id || this.splashSeen.has(t.id)) continue;
+      if (t.hurt.airborne || t.down || this.inWell(t.id) || this.isThrown(t.id)) continue;
+      if (!def.breaksGuard && t.mind.armored(SPLASH_ARMOR_PROBE)) continue;
       const dx = t.pos.x - origin.x;
       const dz = t.pos.z - origin.z;
-      const l = Math.hypot(dx, dz) || 1;
-      const dir: Vec3 = { x: dx / l, y: 0, z: dz / l };
-      const r: HitResult = { damage: 0, reaction: "stagger", push: { x: dir.x * s.push, y: 0, z: dir.z * s.push }, dir, stun: s.stun, style: 0, heavy: false, blocked: false };
+      const d = Math.hypot(dx, dz);
+      if (d > s.radius) continue;
+      if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
+      this.splashSeen.add(t.id);
+      const l = d || 1;
+      r.dir.x = dx / l;
+      r.dir.z = dz / l;
+      r.push.x = r.dir.x * s.push;
+      r.push.z = r.dir.z * s.push;
+      r.stun = s.stun;
       t.body.applyHit(r, this.frame);
-      t.yaw = Math.atan2(-dir.x, -dir.z);
+      t.yaw = Math.atan2(-r.dir.x, -r.dir.z);
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
+  }
+
+  /** Starts a fresh splash bookkeeping set for each move use, and marks `id` as hit directly by it. */
+  private noteSplashUse(move: MoveDef, use: number, id: number): void {
+    if (this.splashMove !== move || this.splashUse !== use) {
+      this.splashMove = move;
+      this.splashUse = use;
+      this.splashSeen.clear();
+    }
+    this.splashSeen.add(id);
+  }
+
+  private isThrown(id: number): boolean {
+    for (const th of this.thrown) if (th.id === id) return true;
+    return false;
   }
 
   // ---------------------------------------------------------------- grab, hold, throw
@@ -548,7 +595,14 @@ export class World {
 
   private pin(t: Target): void {
     const p = this.player;
-    const at = localToWorld(p.pos, p.yaw, { x: 0, y: p.grounded ? 0.35 : -0.4, z: p.radius + t.radius + 0.35 });
+    const l = PIN_LOCAL;
+    l.x = 0;
+    l.y = p.grounded ? 0.35 : -0.4;
+    l.z = p.radius + t.radius + 0.35;
+    // round 9 grapple: a holding move may carry the victim along a path (overhead, swung out, under the hero)
+    const m = p.fighter.move;
+    if (m?.holds && m.carry && m.carry.length > 0) carryAt(m.carry, p.fighter.frame, l);
+    const at = localToWorld(p.pos, p.yaw, l);
     t.pos.set(at.x, Math.max(0, at.y), at.z);
     t.body.vel.x = t.body.vel.y = t.body.vel.z = 0;
     const hv = t.hurt;
@@ -598,20 +652,37 @@ export class World {
     if (!t || !t.alive) return;
     const p = this.player;
     const f = p.fighter;
+    // aimed throws (round 9): the stick (giant swing) or the facing gives the direction, the nearest target in a
+    // cone that way (the lock target first) becomes the mark; the hero turns to it and the body homes on it
+    let mark: Target | null = null;
+    if (rel.thrown) {
+      const stick = rel.stick === true && Math.hypot(p.wish.x, p.wish.z) > 0.3;
+      const yaw = stick ? Math.atan2(p.wish.x, p.wish.z) : p.yaw;
+      mark = this.throwMark(yaw, t.id, !rel.stick);
+      p.yaw = mark ? yawTo(p.pos, mark.pos) : yaw;
+    }
     if (rel.to) {
       const at = localToWorld(p.pos, p.yaw, rel.to);
+      t.pos.set(at.x, Math.max(0, at.y), at.z);
+    } else if (rel.thrown) {
+      // no set release point: keep its height and reach, swung round to the (maybe new) facing
+      const at = localToWorld(p.pos, p.yaw, { x: 0, y: t.pos.y - p.pos.y, z: Math.max(0.8, flatDist(p.pos, t.pos)) });
       t.pos.set(at.x, Math.max(0, at.y), at.z);
     }
     this.freeFromHold(t);
     move.hits.forEach((_, slot) => f.tracker.record(slot, t.id, f.tick)); // its shockwave spares the victim
+    if (move.landHit) f.tracker.record(move.hits.length, t.id, f.tick); // and so does a landing shockwave (piledriver)
     this.applyHit({ move, use: f.useId, def: rel.hit, from: p.pos, fromYaw: p.yaw, source: centerOf(t), melee: true, guardFrom: p.pos }, t);
     const thrown = rel.thrown === true && t.alive;
-    if (thrown) this.thrown.push({ id: t.id, left: THROW_FRAMES, hits: new Set([t.id]), move, use: f.useId });
-    this.emit({ type: "throw", actor: PLAYER_ID, target: t.id, thrown, pos: xyz(t.pos) });
+    if (thrown) {
+      const roll = rel.roll;
+      this.thrown.push({ id: t.id, left: roll ? roll.frames : THROW_FRAMES, hits: new Set([t.id]), move, use: f.useId, aim: mark?.id ?? -1, roll: roll?.speed ?? 0, hit: roll ? BOWL_HIT : THROWN_HIT });
+    }
+    this.emit({ type: "throw", actor: PLAYER_ID, target: t.id, thrown, pos: xyz(t.pos), move: move.id });
   }
 
-  /** Thrown enemies crash into others: each target once per throw. */
-  private stepThrown(): void {
+  /** Thrown enemies crash into others: each target once per throw. Bowled ones keep sliding; aimed ones home in. */
+  private stepThrown(dt: number): void {
     for (let i = this.thrown.length - 1; i >= 0; i--) {
       const th = this.thrown[i]!;
       const t = this.targetById(th.id);
@@ -621,12 +692,94 @@ export class World {
         this.thrown.splice(i, 1);
         continue;
       }
+      const speed = Math.hypot(v.x, v.z);
+      if (th.roll > 0) {
+        // bowling: a steady slide along the ground (friction undone every step) until a wall stops it
+        if (speed < th.roll * 0.8) th.roll = 0;
+        else {
+          v.x *= th.roll / speed;
+          v.z *= th.roll / speed;
+        }
+      }
+      const mark = th.aim >= 0 ? this.targetById(th.aim) : null;
+      if (mark && mark.alive && !th.hits.has(mark.id) && speed > 1) {
+        // aimed throw: bend the flight toward the mark, a limited turn per step (a slight home-in, not a seeker)
+        const cur = Math.atan2(v.x, v.z);
+        const turn = Math.max(-THROW_AIM.homing * dt, Math.min(THROW_AIM.homing * dt, angleDiff(cur, yawTo(t.pos, mark.pos))));
+        const s = Math.hypot(v.x, v.z);
+        v.x = Math.sin(cur + turn) * s;
+        v.z = Math.cos(cur + turn) * s;
+      }
       for (const o of this.targets) {
         if (o === t || !o.alive || th.hits.has(o.id) || o.id === this.held?.id || !touching(t, o)) continue;
         th.hits.add(o.id);
-        this.applyHit({ move: th.move, use: th.use, def: THROWN_HIT, from: pushFrom(o.pos, v, t.pos), fromYaw: Math.atan2(v.x, v.z), source: centerOf(t), melee: false, guardFrom: t.pos }, o);
+        this.applyHit({ move: th.move, use: th.use, def: th.hit, from: pushFrom(o.pos, v, t.pos), fromYaw: Math.atan2(v.x, v.z), source: centerOf(t), melee: false, guardFrom: t.pos }, o);
       }
     }
+  }
+
+  /**
+   * Aimed throws: the target a throw toward `yaw` is aimed at: the lock target when `anyLock` (a plain throw goes
+   * at the lock target wherever it is, as it did before round 9) or when it is that way, else the nearest one in the cone.
+   */
+  private throwMark(yaw: number, exclude: number, anyLock: boolean): Target | null {
+    const p = this.player.pos;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const cos = Math.cos((THROW_AIM.cone * Math.PI) / 180);
+    const inCone = (o: Target, wide: number): number => {
+      if (!o.alive || o.id === exclude) return -1;
+      const dx = o.pos.x - p.x, dz = o.pos.z - p.z, d = Math.hypot(dx, dz);
+      return d > 0.5 && d <= THROW_AIM.range && (dx * fx + dz * fz) / d >= wide ? d : -1;
+    };
+    const lock = this.lock.target;
+    if (lock && inCone(lock, anyLock ? -1.01 : Math.cos((THROW_AIM.cone * 1.5 * Math.PI) / 180)) >= 0) return lock;
+    let best: Target | null = null;
+    let bestD = Infinity;
+    for (const o of this.targets) {
+      const d = inCone(o, cos);
+      if (d >= 0 && d < bestD) {
+        best = o;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** A holding move strikes its victim without letting go (round 9 ground slam); it stays in the grip. */
+  private heldHit(move: MoveDef, index: number): void {
+    const h = this.held;
+    const hit = move.heldHits?.[index]?.hit;
+    if (!h || !hit) return;
+    const t = this.targetById(h.id);
+    if (!t || !t.alive) return;
+    const p = this.player;
+    this.applyHit({ move, use: p.fighter.useId, def: hit, from: p.pos, fromYaw: p.yaw, source: centerOf(t), melee: true, guardFrom: p.pos }, t);
+    if (t.alive && this.held?.id === t.id) this.pin(t);
+  }
+
+  /** The held enemy, while the hero's move holds it up as a human shield (round 9); else null. */
+  private shieldVictim(): Target | null {
+    const h = this.held;
+    if (!h || !this.player.fighter.move?.shield) return null;
+    const t = this.targetById(h.id);
+    return t && t.alive ? t : null;
+  }
+
+  /** A shot flying this way comes at the hero's front (within SHIELD_FRONT of his facing). */
+  private shieldFacing(vel: Vec3): boolean {
+    const l = Math.hypot(vel.x, vel.z);
+    if (l < 1e-3) return false;
+    const yaw = this.player.yaw;
+    return -(vel.x * Math.sin(yaw) + vel.z * Math.cos(yaw)) / l >= Math.cos((SHIELD_FRONT * Math.PI) / 180);
+  }
+
+  /** An enemy blow or shot from the front lands on the human shield instead of the hero: its damage, no reaction. */
+  private shieldHit(def: HitDef, t: Target, from: Vec3): void {
+    const p = this.player;
+    const f = p.fighter;
+    const caught: HitDef = { ...def, reaction: "flinch", push: { back: 0, up: 0 }, style: SHIELD_STYLE, splash: undefined, stop: undefined, breaksGuard: true };
+    this.applyHit({ move: f.move!, use: f.useId, def: caught, from, fromYaw: yawTo(from, t.pos), source: centerOf(t), melee: false, guardFrom: from }, t);
+    if (t.alive && this.held?.id === t.id) this.pin(t);
   }
 
   // ---------------------------------------------------------------- surge, effects, reactions
@@ -829,8 +982,16 @@ export class World {
     const p = this.player;
     const dodging = p.dodging;
     if (!move || (!p.vulnerable && !dodging)) return;
+    const shield = this.shieldVictim();
     for (const { def, slot } of m.activeHits()) {
       if (!m.tracker.canHit(def, slot, PLAYER_ID, m.frame)) continue;
+      if (shield && isFrontal(p.pos, p.yaw, e.pos, SHIELD_FRONT) && (shapeHits(def.shape, e.pos, e.yaw, shield) || shapeHits(def.shape, e.pos, e.yaw, p))) {
+        // human shield: the blow lands on the held enemy
+        m.tracker.record(slot, PLAYER_ID, m.frame);
+        m.connected = true;
+        this.shieldHit(def, shield, e.pos);
+        continue;
+      }
       if (!shapeHits(def.shape, e.pos, e.yaw, p)) continue;
       m.tracker.record(slot, PLAYER_ID, m.frame);
       if (dodging) {
@@ -1044,6 +1205,7 @@ export class World {
         return t && t.alive ? centerOf(t) : null;
       },
     };
+    const shield = this.shieldVictim();
     for (const s of this.shots) {
       const shot = s.p;
       shot.step(dt, world);
@@ -1061,6 +1223,9 @@ export class World {
               this.rankChanged(rank);
             }
           }
+        } else if (shield && this.shieldFacing(shot.vel) && shot.tryHit(shield.id, shot.overlaps(shield) ? shield : player)) {
+          // human shield (round 9): a shot coming at the hero's front that would reach him or the held body hits the body
+          this.shieldHit(shot.def.hit, shield, pushFrom(shield.pos, shot.vel, shot.pos));
         } else if (player.dodging && shot.graze(PLAYER_ID, player)) {
           this.perfectDodge(shot.owner); // flies on through the rolling hero
         } else if (player.vulnerable && shot.overlaps(player)) {
@@ -1325,7 +1490,7 @@ export class World {
       const land = t.body.step(dt, ARENA_RADIUS);
       if (land) this.emit({ type: "land", actor: t.id, pos: xyz(t.pos), hard: land.hard });
     }
-    this.stepThrown();
+    this.stepThrown(dt);
     this.removeCorpses();
     this.separate();
     for (const t of this.targets) t.syncCollider();
@@ -1549,6 +1714,26 @@ function pushFrom(victim: Vec3, vel: Vec3, fallback: Vec3): Vec3 {
   const l = Math.hypot(vel.x, vel.z);
   if (l < 0.5) return fallback;
   return { x: victim.x - vel.x / l, y: victim.y, z: victim.z - vel.z / l };
+}
+
+/** Round 9 grapple: the carry path position at move frame `f` into `out` (which holds the plain grip on entry). */
+function carryAt(keys: readonly { at: number; to: Vec3 }[], f: number, out: Vec3): void {
+  let a: Vec3 = out;
+  let a0 = 0;
+  for (const k of keys) {
+    if (f <= k.at) {
+      const s = k.at > a0 ? (f - a0) / (k.at - a0) : 1;
+      out.x = a.x + (k.to.x - a.x) * s;
+      out.y = a.y + (k.to.y - a.y) * s;
+      out.z = a.z + (k.to.z - a.z) * s;
+      return;
+    }
+    a = k.to;
+    a0 = k.at;
+  }
+  out.x = a.x;
+  out.y = a.y;
+  out.z = a.z;
 }
 
 /** Two targets' capsules touch (thrown bodies). */

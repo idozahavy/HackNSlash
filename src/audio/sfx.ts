@@ -12,7 +12,9 @@ export type SfxName =
   | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion" | "burst"
   | "aero" | "magnet" | "magnetTick"
   /** Round 9 guns: shotgun boom, rocket launch whoosh + splash detonation, spread burst. */
-  | "shotgunBlast" | "rocketLaunch" | "rocketExplosion" | "spreadBurst";
+  | "shotgunBlast" | "rocketLaunch" | "rocketExplosion" | "spreadBurst"
+  /** Round 9 grapple: a body hurled up (sky toss), a body driven into the floor (piledriver, ground slam). */
+  | "toss" | "grappleSlam";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */
