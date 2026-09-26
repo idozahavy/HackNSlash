@@ -6,3 +6,5 @@ qa/audio/
 .env
 .env.*
 prof/
+qa/*.log
+qa/full-list.txt

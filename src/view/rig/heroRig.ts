@@ -39,7 +39,18 @@ export interface HeroAct {
   vial: string | null;
   /** Spell glow in the casting hand, else null. */
   cast: { color: string; k: number } | null;
+  /** Pause-branch window after a string move (FighterView.ready): hold a coiled stance leaning into `to`. */
+  ready: FighterView["ready"];
 }
+
+/** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
+const READY_LEAN = 0.7;
+/** Faster than this (m/s) the hero is running, not waiting: the run cycle takes over. */
+const READY_MAX_SPEED = 1.5;
+/** Frames the lean takes (about the pause window's opening: pauseMin). */
+const READY_EASE_FRAMES = 14;
+/** Where in the finished move's recovery the held pose is sampled (0 = end of the hit, 1 = back at idle). */
+const READY_HOLD = 0.55;
 
 /** Where the rig root was `back` frames before now (render time), for world-space trails. */
 export type RootHistory = (back: number, out: Vector3) => void;
@@ -94,6 +105,7 @@ export class HeroRig {
   private readonly target: PoseQuats = clonePose(POSE_QUATS.idle);
   private readonly shown: PoseQuats = clonePose(POSE_QUATS.idle);
   private readonly from: PoseQuats = clonePose(POSE_QUATS.idle);
+  private readonly readyTo: PoseQuats = clonePose(POSE_QUATS.idle);
   private readonly tmpPose: PoseQuats = clonePose(POSE_QUATS.idle);
   private blending = false;
   private blendT = 0;
@@ -223,9 +235,9 @@ export class HeroRig {
     // Assign after building: Babylon treats an empty include list as "light everything" and
     // only resyncs the list's meshes on later pushes, which left the floor lit.
     key.includedOnlyMeshes = heroMeshes;
-    // the body never glows on its own; kept out of the glow layer so the hurt flash shows as a red rim
-    // (the glow layer blooms raw emissive and would paint the whole body red)
-    for (const m of heroMeshes) stage.noGlow(m);
+    // the body never glows on its own (the glow layer blooms raw emissive and would paint the whole body red
+    // on the hurt flash), but it hides glow behind it: drawn black into the glow layer
+    for (const m of heroMeshes) stage.glowOccluder(m);
     this.gear = new HeroGear(stage, J.torso, J.wrR, this.handL, this.sword);
     this.chain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.sword, this.bladeBase, this.bladeTip];
     this.gripChain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, J.shL];
@@ -341,9 +353,10 @@ export class HeroRig {
   update(dt: number, t: number, pos: Vector3, yaw: number, speed: number, airborne: boolean, act: HeroAct, rootAt: RootHistory): void {
     const m = act.move;
     const acting = m !== null || act.state === "charge" || act.state === "guard" || act.state === "hurt" || act.hurt !== null;
+    const ready = !acting && !airborne && speed < READY_MAX_SPEED ? act.ready ?? null : null;
 
     // 1. pick the source and cross-fade when it changes
-    const key = act.hurt ? "hurt:" + act.hurt : m ? (act.landF >= 0 ? "land:" : "move:") + m.id : acting ? act.state + act.chargeLevel : "loco:" + this.pose;
+    const key = act.hurt ? "hurt:" + act.hurt : m ? (act.landF >= 0 ? "land:" : "move:") + m.id : acting ? act.state + act.chargeLevel : ready ? "ready:" + ready.from.id : "loco:" + this.pose;
     const restarted = m !== null && key === this.srcKey && act.f + 0.5 < this.lastF;
     if (key !== this.srcKey || restarted) this.beginBlend(this.srcKey, key, m);
     this.srcKey = key;
@@ -366,7 +379,15 @@ export class HeroRig {
       T.torso.multiplyInPlace(eulerQuatToRef(Math.sin(t * 47) * 0.8 * k, Math.sin(t * 39 + 1) * 0.9 * k, 0, this.q));
     } else if (act.state === "guard") copyPose(GUARD_Q, T);
     else if (act.state === "hurt") sampleHurt("flinch", 0, T);
-    else copyPose(POSE_QUATS[this.pose], T);
+    else if (ready) {
+      // hold the finished swing's follow-through (its last frame is the blend back to idle), easing toward the
+      // branch's windup: the next move reads before it comes
+      const an = anchorsOf(ready.from);
+      const a0 = an[an.length - 2] ?? 0, a1 = an[an.length - 1] ?? ready.from.frames;
+      sampleMove(ready.from, a0 + (a1 - a0) * READY_HOLD, T);
+      sampleMove(ready.to, anchorsOf(ready.to)[1] ?? 0, this.readyTo);
+      blendPose(T, this.readyTo, READY_LEAN * easeOut3(Math.min(1, ready.since / READY_EASE_FRAMES)), T, true);
+    } else copyPose(POSE_QUATS[this.pose], T);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
     const guardAir = act.state === "guard" && airborne;
@@ -446,6 +467,7 @@ export class HeroRig {
     if (act.state === "charge") want = act.chargeLevel === 2 ? 2.4 + Math.sin(t * 26) * 0.5 : act.chargeLevel === 1 ? 1.3 : 0.6;
     else if (m && this.inWindow(m, act.f)) want = 1.1;
     else if (act.state === "guard") want = 0.8;
+    else if (ready?.armed) want = 1.5 + Math.sin(t * 18) * 0.3; // the pause branch is live: the blade gleams
     if (act.surge) want = Math.max(want, 1.2);
     this.perfectK = Math.max(0, this.perfectK - dt * 3);
     want = Math.max(want, this.perfectK * 3.5);

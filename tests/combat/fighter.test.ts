@@ -267,3 +267,32 @@ describe("Fighter: motion, interrupts, blade", () => {
     expect(f.view.move?.id).toBe("blade.s1");
   });
 });
+
+describe("Fighter: pause-branch ready stance (playtest 1)", () => {
+  it("after s1 ends, the view names the branch move until pauseMax; armed from pauseMin; cleared by a new move", () => {
+    const f = fighter();
+    tap(f);
+    idle(f, 26); // s1 is 26 frames: now neutral
+    expect(f.move).toBe(null);
+    expect(f.view.ready).toMatchObject({ from: { id: "blade.s1" }, to: { id: "blade.sweep" }, since: 0, armed: false });
+    idle(f, T.pauseMin);
+    expect(f.view.ready?.armed).toBe(true);
+    idle(f, T.pauseMax - T.pauseMin + 1);
+    expect(f.view.ready).toBe(null);
+    const g = fighter();
+    tap(g);
+    idle(g, 26 + T.pauseMin);
+    tap(g);
+    expect(g.move?.id).toBe("blade.sweep");
+    expect(g.view.ready).toBe(null);
+  });
+
+  it("no ready stance after a move without a pause branch (the finisher)", () => {
+    const f = fighter();
+    tap(f);
+    for (let k = 0; k < 3; k++) { idle(f, 14); tap(f); }
+    expect(f.move?.id).toBe("blade.s4");
+    idle(f, 60);
+    expect(f.view.ready).toBe(null);
+  });
+});

@@ -4,12 +4,17 @@
  */
 export const ACTIONS = [
   "attack",
+  /** Heavy attack (round 9): its own strings and light/heavy mixes; guard + heavy = burst escape. */
+  "heavy",
   "lock",
   "jump",
   "shoot",
   "guard",
+  /** Melee weapon cycle (Q). swapPrev is the reverse cycle (gamepad d-pad left). */
   "swapNext",
   "swapPrev",
+  /** Gun cycle (R, round 9). */
+  "gunNext",
   "surge",
   "reaction",
   "magicDeck",

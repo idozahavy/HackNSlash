@@ -42,6 +42,8 @@ export interface ComboContext {
   far: boolean;
   /** The aim target is staggered and within grab reach (gauntlets turn the press into a grab). */
   grab?: boolean;
+  /** A heavy press (round 9): resolved through the heavy commands only. */
+  heavy?: boolean;
 }
 
 export interface Resolved {
@@ -123,6 +125,17 @@ export class Moveset {
     // "*" = neutral, or any move of the same weapon past its cancel frame
     const anyFrom = (e: ComboEdge) =>
       e.from === "*" ? !cur || this.move(e.to).weapon === cur.weapon : cur ? e.from === cur.id : e.from === null;
+    if (ctx.heavy) {
+      // heavy: lock-on + stick > chain from the current / just-finished move (L L H, H H...) > neutral
+      const hdir = ctx.dir === "toward" ? "heavyToward" : ctx.dir === "away" ? "heavyAway" : ctx.dir === "side" ? "heavySide" : null;
+      return (
+        (hdir && tryCmd(hdir, anyFrom)) ||
+        (cur
+          ? tryCmd("heavy", (e) => e.from === cur.id)
+          : (ctx.last && ctx.last.since <= t.chainGrace && tryCmd("heavy", (e) => e.from === ctx.last!.id)) || tryCmd("heavy", (e) => e.from === null)) ||
+        null
+      );
+    }
     const found =
       (ctx.grab && !ctx.dir && tryCmd("grab", anyFrom)) ||
       (ctx.dir && tryCmd(ctx.dir, anyFrom)) ||
@@ -133,6 +146,12 @@ export class Moveset {
           (ctx.last && ctx.last.since >= t.pauseMin && ctx.last.since <= t.pauseMax && tryCmd("pause", (e) => e.from === ctx.last!.id)) ||
           tryCmd("attack", (e) => e.from === null));
     return found || null;
+  }
+
+  /** The pause-branch move that follows `fromId` (a tap after a pause), or null. */
+  pauseBranch(fromId: string): MoveDef | null {
+    const edge = this.edges.find((e) => e.on === "pause" && e.from === fromId);
+    return edge ? this.move(edge.to) : null;
   }
 
   /** Charge release from the stance (neutral): charge1 / charge2 edges. */

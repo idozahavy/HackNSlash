@@ -121,3 +121,40 @@ describe("combo graph: blade", () => {
     for (const id of BLADE.moves.keys()) expect(reachable.has(id), id).toBe(true);
   });
 });
+
+describe("combo graph: heavy presses (round 9 contract)", () => {
+  const mv = (id: string, air = false) => ({ id, name: id, weapon: "blade" as const, anim: id, air, frames: 30, cancelFrom: 15, hits: [] });
+  const set = new Moveset(
+    [mv("x.l1"), mv("x.l2"), mv("x.h1"), mv("x.h2"), mv("x.lh"), mv("x.hl"), mv("x.hLaunch"), mv("x.hAir", true)],
+    [
+      { from: null, on: "attack", to: "x.l1", air: false },
+      { from: "x.l1", on: "attack", to: "x.l2", air: false },
+      { from: null, on: "heavy", to: "x.h1", air: false },
+      { from: "x.h1", on: "heavy", to: "x.h2", air: false },
+      { from: "x.l1", on: "heavy", to: "x.lh", air: false },
+      { from: "x.h1", on: "attack", to: "x.hl", air: false },
+      { from: "*", on: "heavyAway", to: "x.hLaunch", air: false },
+      { from: null, on: "heavy", to: "x.hAir", air: true },
+    ],
+    [],
+    T,
+  );
+  const r = (o: Partial<ComboContext>) => set.resolve(ctx(o))?.move.id ?? null;
+  const cur = (id: string) => set.move(id);
+
+  it("neutral heavy, heavy string (H H), mixes both ways (L H, H L), air heavy", () => {
+    expect(r({ heavy: true })).toBe("x.h1");
+    expect(r({ heavy: true, current: cur("x.h1") })).toBe("x.h2");
+    expect(r({ heavy: true, current: cur("x.l1") })).toBe("x.lh");
+    expect(r({ current: cur("x.h1") })).toBe("x.hl");
+    expect(r({ heavy: true, air: true })).toBe("x.hAir");
+  });
+
+  it("chain grace works for heavies; a heavy never takes light edges; lock + away = heavy launcher", () => {
+    expect(r({ heavy: true, last: { id: "x.l1", since: T.chainGrace } })).toBe("x.lh");
+    expect(r({ heavy: true, last: { id: "x.l1", since: T.chainGrace + 1 } })).toBe("x.h1");
+    expect(r({ heavy: true, current: cur("x.l2") })).toBe(null); // no heavy edge from l2: nothing (not l-chain)
+    expect(r({ heavy: true, dir: "away", current: cur("x.l1") })).toBe("x.hLaunch");
+    expect(r({ heavy: true, dir: "toward" })).toBe("x.h1"); // no heavyToward edge: falls through to the neutral heavy
+  });
+});

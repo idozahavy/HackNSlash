@@ -93,6 +93,24 @@ describe("KH mobility (round 8, headless World)", () => {
     n.dispose();
   });
 
+  it("Quick Run while locked faces the run direction (round 9); a plain locked run still faces the target", async () => {
+    const yawOfVel = (s: { player: { vel: number[] } }) => Math.atan2(s.player.vel[0]!, s.player.vel[2]!);
+    const diff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const h = await arena({ at: [0, -4] });
+    const r = play(h, 60, [{ at: 0, tap: ["lock"] }, { at: 2, move: [1, 0], press: ["rush"] }]);
+    const s = r.snaps[55]!;
+    expect(s.player.motion).toBe("rush");
+    expect(s.lock).not.toBe(null);
+    expect(diff(s.player.yaw, yawOfVel(s))).toBeLessThan(0.15);
+    const w = await arena({ at: [0, -4] });
+    const rw = play(w, 60, [{ at: 0, tap: ["lock"] }, { at: 2, move: [1, 0] }]);
+    const sw = rw.snaps[55]!;
+    expect(sw.player.motion).toBe("run");
+    expect(diff(sw.player.yaw, yawOfVel(sw))).toBeGreaterThan(1); // strafing: facing the dummy, moving sideways
+    h.dispose();
+    w.dispose();
+  });
+
   it("Rush: a tap rolls (dodge, no run); holding while moving rolls into Quick Run at ~1.6x; not in the air", async () => {
     const h = await arena({ dummies: false, at: [0, -12] });
     const r = play(h, 100, [{ at: 0, move: [0, 1] }, { at: 5, tap: ["rush"] }, { at: 40, press: ["rush"] }, { at: 90, release: ["rush"] }]);

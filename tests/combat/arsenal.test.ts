@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { continuation, type ComboContext } from "../../src/combat/combo";
 import { Decks, freshDeckView, ItemBag, ITEMS, MP, MpMeter, SPELLS, writeDeckView } from "../../src/combat/decks";
 import { Fighter, type FighterInput } from "../../src/combat/fighter";
-import { GUNS, Guns } from "../../src/combat/guns";
+import { GUNS, Guns, type GunTrigger } from "../../src/combat/guns";
 import { GAUNTLET_MOVES } from "../../src/combat/moves/gauntlets";
 import { BLADE, GAUNTLETS } from "../../src/combat/movesets";
 import { pickReaction, REACTIONS, type ReactionCandidate } from "../../src/combat/reactions";
@@ -157,12 +157,12 @@ describe("Fighter: weapon swap, Surge speed, chained moves", () => {
 });
 
 describe("twin pistols", () => {
-  const run = (g: Guns, frames: number, input: (i: number) => { pressed?: boolean; down?: boolean; canFire?: boolean }) => {
+  const run = (g: Guns, frames: number, input: (i: number) => { pressed?: boolean; down?: boolean; canFire?: boolean }, trigger: GunTrigger = "charge") => {
     const out: { at: number; charged: boolean }[] = [];
     const charges: number[] = [];
     for (let i = 0; i < frames; i++) {
       const x = input(i);
-      g.step(x.pressed ?? false, x.down ?? false, x.canFire ?? true, i);
+      g.step(x.pressed ?? false, x.down ?? false, x.canFire ?? true, i, trigger);
       for (const e of g.events) if (e.type === "fire") out.push({ at: i, charged: e.charged });
       else charges.push(i);
     }
@@ -176,7 +176,15 @@ describe("twin pistols", () => {
     for (let k = 1; k < mash.length; k++) expect(mash[k]!.at - mash[k - 1]!.at).toBe(GUNS.interval);
   });
 
-  it("hold to charge: charge event at chargeFull, release fires one charged (piercing) shot", () => {
+  it("auto trigger: holding fires every `interval` frames, a tap fires once, nothing while busy", () => {
+    const hold = run(new Guns(), 50, (i) => ({ pressed: i === 0, down: i < 40 }), "auto");
+    expect(hold.charges).toEqual([]);
+    expect(hold.shots.map((s) => s.at)).toEqual(Array.from({ length: Math.ceil(40 / GUNS.interval) }, (_, k) => k * GUNS.interval));
+    expect(run(new Guns(), 20, (i) => ({ pressed: i === 0, down: i === 0 }), "auto").shots).toEqual([{ at: 0, charged: false }]);
+    expect(run(new Guns(), 30, (i) => ({ pressed: i === 0, down: true, canFire: i >= 10 }), "auto").shots[0]).toEqual({ at: 10, charged: false });
+  });
+
+  it("charge trigger: hold to charge: charge event at chargeFull, release fires one charged (piercing) shot", () => {
     const hold = GUNS.chargeFull + 10;
     const r = run(new Guns(), hold + 5, (i) => ({ pressed: i === 0, down: i < hold }));
     expect(r.charges).toEqual([GUNS.chargeFull]);

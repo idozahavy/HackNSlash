@@ -1,3 +1,4 @@
+import type { GunId } from "./guns";
 import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 
 /**
@@ -45,6 +46,8 @@ export type GameEvent =
   | { type: "spawn"; actor: number; kind: string; pos: Vec3 }
   | { type: "playerHurt"; damage: number; hp: number; pos: Vec3 }
   | { type: "weaponSwap"; weapon: Weapon }
+  /** R cycled the gun (round 9). */
+  | { type: "gunSwap"; gun: GunId }
   | { type: "lock"; target: number | null }
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }

@@ -20,6 +20,8 @@ export class Stage {
   readonly sun: DirectionalLight;
   readonly shadows: ShadowGenerator;
   readonly glow: GlowLayer;
+  /** Meshes drawn black into the glow layer: they never glow, but they hide glow behind them. */
+  private readonly glowOccluders = new Set<number>();
   readonly pipeline: DefaultRenderingPipeline;
   readonly dot: DynamicTexture;
   look: Look = LOOKS.plaza;
@@ -48,6 +50,14 @@ export class Stage {
     this.shadows.bias = 0.0015;
     this.glow = new GlowLayer("glow", scene, { mainTextureSamples: 2, blurKernelSize: 40 });
     this.glow.intensity = 0.55;
+    this.glow.customEmissiveColorSelector = (mesh, _sub, mat, out) => {
+      if (this.glowOccluders.has(mesh.uniqueId)) return void out.set(0, 0, 0, 1);
+      // Babylon's default selection (thinGlowLayer._setEmissiveTextureAndColor)
+      const m = mat as StandardMaterial;
+      if (!m.emissiveColor) return void out.set(0, 0, 0, 0);
+      const k = (m.emissiveTexture?.level ?? 1) * ((m as { emissiveIntensity?: number }).emissiveIntensity ?? 1);
+      out.set(m.emissiveColor.r * k, m.emissiveColor.g * k, m.emissiveColor.b * k, m.alpha);
+    };
     const p = (this.pipeline = new DefaultRenderingPipeline("pp", true, scene, [this.camera]));
     p.samples = 4;
     p.fxaaEnabled = true;
@@ -151,6 +161,17 @@ export class Stage {
   noGlow<T extends AbstractMesh>(mesh: T): T {
     this.glow.addExcludedMesh(mesh as never);
     mesh.onDisposeObservable.add(() => this.glow.removeExcludedMesh(mesh as never));
+    return mesh;
+  }
+
+  /**
+   * Opaque bodies that must not glow (raw emissive would bloom them: hurt flashes, rim skins) but must hide
+   * glow behind them. `noGlow` leaves a mesh out of the glow pass entirely, so a glowing ring behind the
+   * hero bled through his body (playtest 1).
+   */
+  glowOccluder<T extends AbstractMesh>(mesh: T): T {
+    this.glowOccluders.add(mesh.uniqueId);
+    mesh.onDisposeObservable.add(() => this.glowOccluders.delete(mesh.uniqueId));
     return mesh;
   }
 

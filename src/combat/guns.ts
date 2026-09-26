@@ -1,9 +1,11 @@
 import type { GunView, HitDef, MoveDef, ProjectileDef } from "./types";
 
 /**
- * Twin pistols on Shoot (decision 5b): rapid low-damage shots whose air hits keep an airborne enemy
- * hanging (juggle); hold Shoot to charge a piercing shot. They sit beside the melee weapon: they fire in
- * neutral, in the air, or once the current move is past its cancel frame, and never cancel the move.
+ * Guns on Shoot (decision 5b, round 9): they sit beside the melee weapon: they fire in neutral, in the air,
+ * or once the current move is past its cancel frame, and never cancel the move. Each gun has a trigger:
+ * "auto" fires every `interval` frames while Shoot is held (twin pistols: low-damage shots whose air hits
+ * keep an airborne enemy hanging); "charge" fires on the press and charges while held, and a release at
+ * full charge fires the charged shot.
  */
 export const GUNS = {
   /** Minimum frames between two shots (mash for rapid fire). */
@@ -38,11 +40,32 @@ export const GUN_MOVES = {
   charged: gunMove("guns.charged", "Charge Shot"),
 } as const;
 
+export type GunTrigger = "auto" | "charge";
+
+/** Guns on R (round 9). Pistols ship first; shotgun, rocket launcher and spread burst join GUN_ORDER when built. */
+export type GunId = "pistols" | "shotgun" | "rocket" | "spread";
+
+export interface GunDef {
+  id: GunId;
+  name: string;
+  trigger: GunTrigger;
+}
+
+export const GUN_DEFS: Readonly<Record<GunId, GunDef>> = {
+  pistols: { id: "pistols", name: "Twin Pistols", trigger: "auto" },
+  shotgun: { id: "shotgun", name: "Shotgun", trigger: "auto" },
+  rocket: { id: "rocket", name: "Rocket Launcher", trigger: "charge" },
+  spread: { id: "spread", name: "Spread Burst", trigger: "auto" },
+};
+
+/** Gun cycle order (R). Only guns that are built are listed. */
+export const GUN_ORDER: readonly GunId[] = ["pistols"];
+
 export type GunEvent = { type: "fire"; charged: boolean } | { type: "charge" };
 
-/** Pistol trigger logic: rapid fire, press buffer, charge and release. Pure; the sim spawns the bullets. */
+/** Gun trigger logic: auto fire, press buffer, charge and release. Pure; the sim spawns the shots. */
 export class Guns {
-  readonly view: GunView = { charge: 0, level: 0, lastShot: -1, aim: { x: 0, y: 0, z: 1 } };
+  readonly view: GunView = { charge: 0, level: 0, lastShot: -1, aim: { x: 0, y: 0, z: 1 }, gun: "pistols" };
   readonly events: GunEvent[] = [];
   private cooldown = 0;
   /** Frames Shoot has been held (-1 = up). */
@@ -51,7 +74,7 @@ export class Guns {
   private chargedLeft = 0;
 
   /** One step. `canFire` = the hero may shoot now (neutral, air, or past the move's cancel frame). */
-  step(pressed: boolean, down: boolean, canFire: boolean, frame: number): void {
+  step(pressed: boolean, down: boolean, canFire: boolean, frame: number, trigger: GunTrigger = "auto"): void {
     this.events.length = 0;
     if (this.cooldown > 0) this.cooldown--;
     if (this.pressLeft > 0) this.pressLeft--;
@@ -62,6 +85,18 @@ export class Guns {
       this.pressLeft = GUNS.pressBuffer;
     } else if (down && this.held >= 0) {
       this.held++;
+    }
+    if (trigger === "auto") {
+      // hold = a steady stream; a quick tap still fires once (press buffer)
+      if (!down) this.held = -1;
+      else this.pressLeft = Math.max(this.pressLeft, 1);
+      v.charge = 0;
+      v.level = 0;
+      if (canFire && this.pressLeft > 0 && this.cooldown === 0) {
+        this.pressLeft = 0;
+        this.fire(false, frame);
+      }
+      return;
     }
     if (!down && this.held >= 0) {
       // released: a ready charge becomes a charged shot (now or as soon as the hero is free)

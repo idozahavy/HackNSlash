@@ -120,6 +120,29 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 | Dodge input | **Tap X = dodge, hold X while moving = Quick Run** (KH2 style; the roll flows into the run); gamepad on the same button as Rush. |
 | Projectile parry | **Guard + slash reflect**: a perfect guard (ground or air) reflects an enemy projectile back homing at its shooter (double damage + stagger); a slash or punch hitting a projectile during its active frames bats it back at the shooter (normal damage); a normal guard just blocks. |
 
+## Round 9: playtest 1 follow-ups (2026-09-26)
+
+Source: `playtest-1.md` (the user's first hands-on session).
+
+| Topic | Decision |
+|-------|----------|
+| Heavy attack | **RMB = heavy.** Lock-on toggle moves to **G** (wheel still switches targets). Shoot stays on MMB / V, guard on C / mouse back. |
+| Heavy strings | **Every melee weapon** (blade, gauntlets, whip, scythe) gets a heavy string plus light/heavy mixes (L L H, L H H, heavy launcher, air heavy); each heavy string ends in a **360 sweep** that knocks everyone back. |
+| Shoot | **Hold = auto-fire** for the pistols (steady stream). |
+| Guns | **Q cycles melee weapons, R cycles guns** (DMC3). Guns: **pistols, shotgun** (close cone, knockback), **rocket launcher** (splash; **hold charges a bigger blast** instead of auto-fire; the pistols' charged pierce shot is gone), **spread burst** (wide fan that staggers several enemies). |
+| Quick Run while locked | **Face the run direction** (KH2); the hero turns back to the target on the next attack. |
+| Magic deck picker | **User specified:** a small popup beside the slot lists only the spells not in the deck, plus **None** (empty slot allowed); picking never moves the other slots. |
+| Gravity | **User specified:** KH final-Gravity style: a ball appears above the hero and sucks every nearby enemy into it (then crushes), instead of the dome. |
+| Crowd control | All four: **heavy 360 sweeps**, **burst escape** (guard + heavy when surrounded: shockwave pushes everyone away, costs meter), **Aero** (wind barrier knocking back whoever touches you) and **Magnet** (pulls a group into one spot) as new spells, **enemies stagger more** (finishers and heavies stagger nearby enemies too). |
+| New weapons | **Whip and scythe, big sets (~14 moves each), crowd-control focus.** Whip: long-reach lashes, 360 spin lash, lash-pull an enemy to you, pull yourself to an enemy, snap a group into a pile, air lashes. Scythe: wide front arcs, full-circle reap, hook-and-drag a group toward you, spinning scythe throw orbiting the hero, air reap, plunge. User will revise after trying them. |
+| Grapple | All four added, plus **throw aimed at other enemies**: **sky toss** (into a juggle), **giant swing** (circle hits, release in stick direction), **human shield / bowling**, **air piledriver + ground slam**. |
+| Free-roam scene | **Open field + ruins first** (rolling terrain, ruined walls and pillars, long sightlines, room for crowds). Twilight town district and Gothic castle are todo (`ideas.md`). |
+| Free-roam enemies | **Encounter zones + spawn menu**: entering a marked area starts a wave (KH ambush); the sandbox spawn menu works anywhere. |
+| Wall jumps / hangs | **Built with the free-roam scene**: kick-jump off walls, grab a ledge, hang, climb up. |
+| Model art | Mockups of better model art first (several directions); the user picks before any art work. |
+
+Bugs from the playtest (fixed without a decision): lock-on halo drawn over the hero; the arm relaxing during a pause-branch wait so the next move snaps out of a rest pose.
+
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).

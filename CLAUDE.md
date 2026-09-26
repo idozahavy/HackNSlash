@@ -62,7 +62,7 @@ npm run capture -- --screen lock --size 1920x1080
 Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core (SwiftShader WebGL, so it is slow: ~15 s per screen).
 Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
 ```
-npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, RMB lock-on, look while a button is held, chords, WASD
+npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, G lock-on (RMB = heavy, must not lock), look while a button is held, chords, WASD
 ```
 
 ```
@@ -77,7 +77,7 @@ Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, 
 
 Mobility (round 8): X tap = dodge, hold while moving = Quick Run; Jump in the air = double jump, hold after it = glide; guard works in the air; wheel / right-stick flick switches the lock target; Q/R swap any time; perfect guard or a slash reflects enemy projectiles. `__game.equip("explosion")`, `__game.setSpells(["fire","ice","thunder","gravity"])`; screens `tools/screens/mobility.json` (`mo-*`, `reflect-*`); view previews `r8-*`, `lv-*` in `tools/screens/view.json`.
 
-Arsenal: Q/R swap blade/gauntlets, Shoot = pistols (hold = charge), hold Shift/Tab + 1-4 = magic/items, F = Trigger Surge, E = reaction command; screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`.
+Arsenal: Q cycles melee weapons, R cycles guns, RMB = heavy attack, G = lock-on, Shoot = hold for auto fire (rocket launcher: hold = charge), hold Shift/Tab + 1-4 = magic/items, F = Trigger Surge, E = reaction command; screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`.
 
 Pause menu: Esc / Start / lost mouse capture (live play only); `__game.menu("controls"|"video"|"audio"|"hud"|"sandbox"|"closed")`, `__game.framePanel(true)`. Menu screens: `tools/screens/menus.json` (`menu-<tab>-<look>`, `frames-combo-<look>`). Enemy/arsenal visual screens: `tools/screens/view-enemies.json`, previews `pv-*` / `lv-*` in `tools/screens/view.json`.
 

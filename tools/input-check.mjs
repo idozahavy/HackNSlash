@@ -38,13 +38,18 @@ await withBrowser(5198, async ({ browser, base }) => {
   const locked = await g("document.pointerLockElement?.id ?? null");
   check("click captures the mouse (pointer lock)", locked === "view" ? true : null, `pointerLockElement=${locked}`);
 
-  // 2. Right click toggles lock-on.
+  // 2. G toggles lock-on (round 9: RMB is the heavy attack and must not lock).
+  const tapKey = async (k) => { await page.keyboard.down(k); await step(1); await page.keyboard.up(k); };
   await page.mouse.click(cx, cy, { button: "right" });
   let snap = await step();
-  check("RMB click locks on", snap.lock !== null, `lock=${snap.lock}`);
-  await page.mouse.click(cx, cy, { button: "right" });
+  check("RMB click does not lock on (heavy attack)", snap.lock === null, `lock=${snap.lock}`);
+  snap = await step(60);
+  await tapKey("KeyG");
   snap = await step();
-  check("RMB click again releases", snap.lock === null, `lock=${snap.lock}`);
+  check("G locks on", snap.lock !== null, `lock=${snap.lock}`);
+  await tapKey("KeyG");
+  snap = await step();
+  check("G again releases", snap.lock === null, `lock=${snap.lock}`);
 
   // 3. Mouse movement while a button is held still turns the camera.
   const before = await g("window.__game.camera()");
@@ -57,16 +62,16 @@ await withBrowser(5198, async ({ browser, base }) => {
   check("mousemove events arrive while LMB is held", heldMoves > 0, `mousemove-with-button=${heldMoves}`);
   check("camera turns while LMB is held", locked === "view" ? Math.abs(after.yaw - before.yaw) > 0.05 : null, `yaw ${before.yaw.toFixed(3)} -> ${after.yaw.toFixed(3)}`);
 
-  // 4. Chord: RMB while LMB is still held.
-  await page.mouse.click(cx, cy, { button: "right" });
+  // 4. Chord: G while LMB is still held.
+  await tapKey("KeyG");
   snap = await step();
-  check("RMB click while LMB held locks on", snap.lock !== null, `lock=${snap.lock}`);
+  check("G while LMB held locks on", snap.lock !== null, `lock=${snap.lock}`);
   await page.mouse.up();
-  await page.mouse.click(cx, cy, { button: "right" });
+  await tapKey("KeyG");
   await step();
 
   // 4b. Mouse wheel while locked switches the lock-on target (round 8); the page must not scroll.
-  await page.mouse.click(cx, cy, { button: "right" });
+  await tapKey("KeyG");
   snap = await step();
   const lockedOn = snap.lock;
   const scrollBefore = await g("window.scrollY");
@@ -77,7 +82,7 @@ await withBrowser(5198, async ({ browser, base }) => {
   snap = await step();
   check("wheel up switches back", snap.lock === lockedOn, `lock -> ${snap.lock}`);
   check("the wheel does not scroll the page", (await g("window.scrollY")) === scrollBefore, `scrollY ${scrollBefore}`);
-  await page.mouse.click(cx, cy, { button: "right" });
+  await tapKey("KeyG");
   await step();
 
   // 5. Keyboard movement.

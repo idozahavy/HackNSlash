@@ -155,9 +155,9 @@ export const ENEMY_NAMES: Readonly<Record<string, string>> = {
   gunner: "Gunner",
 };
 
-export const WEAPON_NAMES: Readonly<Record<Weapon, string>> = { blade: "Blade", gauntlets: "Gauntlets", guns: "Pistols" };
+export const WEAPON_NAMES: Readonly<Record<Weapon, string>> = { blade: "Blade", gauntlets: "Gauntlets", whip: "Whip", scythe: "Scythe", guns: "Pistols" };
 
-/** Melee weapons in swap order (Q = previous, R = next), from the sim's moveset list. */
+/** Melee weapons in cycle order (Q), from the sim's moveset list. */
 const MELEE_WEAPONS: readonly Weapon[] = MELEE.map((m) => m.weapon);
 
 function slot(key: string): HudSlot {

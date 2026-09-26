@@ -12,6 +12,8 @@ When one is picked up, it first goes through a decision round (options + recomme
 | 5 | **Double jump** | **Picked up (round 8)**: KH high jump + one air jump, plus Glide | Air mobility; interacts with air combos, enemy-step and jump-cancel. |
 | 6 | **Teleport + dodge** | Dodge **picked up (round 8)**; teleport still parked | Dodge for everyone; teleport only on specific styles. Used both in fights and for traversal/running. |
 | 8 | **Kingdom Hearts style summons** | Parked | KH1/KH2 summons: call an ally character that fights beside you (or takes over briefly with its own moveset / limit), costs MP or a summon gauge, lasts a limited time. Needs: which summons, how they are called (deck slot? drive gauge?), ally AI, their own attacks and visuals. Decision round before building. |
+| 9 | **Twilight town district** (free-roam scene 2) | Todo (round 9) | KH Twilight Town: streets, plaza, stairs, alleys, reachable rooftops, walls/ledges for wall jumps, a tower to climb. |
+| 10 | **Gothic castle** (free-roam scene 3) | Todo (round 9) | DMC-style courtyard, halls, bridges, towers; tight spaces with verticality. |
 | 7 | **Trigger Surge per style** | Parked (user said "maybe") | Each style gets its own surge (effects, look, maybe moves). Prepared for: surge effects are a data definition (`SurgeDef`), the sandbox ships one (DT classic). Needs styles first. |
 
 ## Already decided as "later" in the design rounds

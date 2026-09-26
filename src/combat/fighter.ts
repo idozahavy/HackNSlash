@@ -18,6 +18,8 @@ export interface FighterInput {
   far: boolean;
   /** The aim target is staggered within grab reach (gauntlets: the press grabs). */
   grab?: boolean;
+  /** Heavy attack pressed this step (round 9); buffered like an attack press. */
+  heavyPressed?: boolean;
 }
 
 export type FighterEvent =
@@ -95,7 +97,7 @@ export class Fighter {
   readonly tracker = new HitTracker();
   /** Events from the last step (cleared at the start of each step). */
   readonly events: FighterEvent[] = [];
-  private buffer: { at: number; dir: Direction | null; far: boolean; grab: boolean } | null = null;
+  private buffer: { at: number; dir: Direction | null; far: boolean; grab: boolean; heavy: boolean } | null = null;
   private heldSincePress = false;
   private holdFromStart = false;
   private last: { id: string; endedAt: number; set: Moveset } | null = null;
@@ -138,7 +140,7 @@ export class Fighter {
   }
 
   /** Hitstop: time stands still, but presses are still buffered. */
-  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab">): void {
+  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed">): void {
     this.events.length = 0;
     this.notePress(inp);
   }
@@ -242,10 +244,13 @@ export class Fighter {
     return this.set.weapon !== "blade" || this.bladeOut;
   }
 
-  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab">): void {
+  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed">): void {
     if (inp.attackPressed) {
-      this.buffer = { at: this.tick, dir: inp.dir, far: inp.far, grab: inp.grab ?? false };
+      this.buffer = { at: this.tick, dir: inp.dir, far: inp.far, grab: inp.grab ?? false, heavy: false };
       this.heldSincePress = true;
+    } else if (inp.heavyPressed) {
+      // a heavy press never grabs or gap-closes; it does not start the attack-hold charge
+      this.buffer = { at: this.tick, dir: inp.dir, far: false, grab: false, heavy: true };
     }
     if (!inp.attackHeld) {
       this.heldSincePress = false;
@@ -316,12 +321,12 @@ export class Fighter {
     const recent = this.last && this.tick - this.last.endedAt <= this.set.timing.chainGrace ? this.last : null;
     const prev = m ? { id: m.id, set: this.moveSet } : recent;
     if (prev && prev.set !== this.set) {
-      const plain = !b.dir && !b.far && !b.grab;
+      const plain = !b.dir && !b.far && !b.grab && !b.heavy;
       next = (plain ? continuation(prev.id, prev.set, this.set, air) : null)
-        ?? this.set.resolve({ air, current: null, cancellable: true, last: null, dir: b.dir, far: b.far, grab: b.grab })?.move ?? null;
+        ?? this.set.resolve({ air, current: null, cancellable: true, last: null, dir: b.dir, far: b.far, grab: b.grab, heavy: b.heavy })?.move ?? null;
     } else {
       const last = !m && this.last ? { id: this.last.id, since: this.tick - this.last.endedAt } : null;
-      next = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far, grab: b.grab })?.move ?? null;
+      next = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far, grab: b.grab, heavy: b.heavy })?.move ?? null;
     }
     if (next) {
       this.buffer = null;
@@ -406,6 +411,11 @@ export class Fighter {
     v.land = this.landFrame;
     v.floatLeft = this.floatLeft;
     v.weapon = this.set.weapon;
+    const l = this.last;
+    const since = l ? this.tick - l.endedAt : 0;
+    const t = this.set.timing;
+    const to = !this.move && !this.charging && l && l.set === this.set && since <= t.pauseMax ? this.set.pauseBranch(l.id) : null;
+    v.ready = to && l ? { from: this.set.move(l.id), to, since, armed: since >= t.pauseMin } : null;
   }
 }
 

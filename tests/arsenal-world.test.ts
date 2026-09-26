@@ -1,4 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
+import { GUNS } from "../src/combat/guns";
 import { describe, expect, it } from "vitest";
 import { SPELLS } from "../src/combat/decks";
 import type { GameEvent } from "../src/combat/events";
@@ -144,13 +145,13 @@ describe("arsenal in the headless World", () => {
     gun.dispose();
   });
 
-  it("hold Shoot: gun charge event, then a piercing charged shot", async () => {
+  it("hold Shoot: the pistols auto-fire a steady stream (round 9), no charge", async () => {
     const h = await arena();
     const r = play(h, 90, { script: [{ at: 0, press: ["shoot"] }, { at: 60, release: ["shoot"] }] });
-    expect(of(r, "charge")).toMatchObject([{ actor: PLAYER_ID, level: 1, gun: true }]);
-    expect(of(r, "shot").map((e) => e.charged)).toEqual([false, true]);
-    expect(of(r, "projectile").map((e) => e.kind)).toEqual(["bullet", "bulletCharged"]);
-    expect(r.byHero.some((e) => e.move === "guns.charged" && e.reaction === "knockback")).toBe(true);
+    expect(of(r, "charge")).toEqual([]);
+    const shots = of(r, "shot").filter((e) => e.actor === PLAYER_ID);
+    expect(shots.length).toBe(Math.ceil(60 / GUNS.interval));
+    expect(shots.every((e) => !e.charged)).toBe(true);
     h.dispose();
   });
 

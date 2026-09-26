@@ -5,7 +5,7 @@ import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter,
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
-import { Guns } from "../combat/guns";
+import { GUN_DEFS, GUN_ORDER, Guns } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
 import { freshFighterView, freshHurtView, PLAYER_ID, type AbilitiesView, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
@@ -340,7 +340,7 @@ export class Player {
     this.stepDecks(input, ctx);
     if (this.freeze > 0) {
       this.freeze--;
-      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab });
+      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed: input.pressed.heavy });
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
       this.stepGuns(input, ctx, false);
       return;
@@ -364,6 +364,13 @@ export class Player {
       const next = MELEE[(i + (input.pressed.swapNext ? 1 : MELEE.length - 1)) % MELEE.length]!;
       if (f.swap(next)) ctx.emit({ type: "weaponSwap", weapon: next.weapon });
     }
+    // gun cycle (R, round 9): any time; a charge in progress is dropped
+    if (input.pressed.gunNext && GUN_ORDER.length > 1) {
+      const gv = this.guns.view;
+      gv.gun = GUN_ORDER[(GUN_ORDER.indexOf(gv.gun) + 1) % GUN_ORDER.length]!;
+      this.guns.reset();
+      ctx.emit({ type: "gunSwap", gun: gv.gun });
+    }
     // dodge roll: a Rush press on the ground (tap = roll; held past rushHold while moving = roll into Quick Run)
     this.rushHeld = input.held.rush ? this.rushHeld + 1 : 0;
     this.advanceDodge(wishLen);
@@ -377,7 +384,7 @@ export class Player {
     } else if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
-      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab });
+      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed: input.pressed.heavy });
       for (const e of f.events) {
         switch (e.type) {
           case "moveStart":
@@ -460,7 +467,9 @@ export class Player {
       }
     } else {
       let wantYaw: number | null = null;
-      if (lock) wantYaw = yawTo(this.pos, lock.pos);
+      // Quick Run faces the run direction even when locked (round 9, KH2); the next attack snaps back to the lock
+      const running = (this.rushing || this.rushAir) && wishLen > 0.1;
+      if (lock && !running) wantYaw = yawTo(this.pos, lock.pos);
       else if (wishLen > 0.1) wantYaw = Math.atan2(wishX, wishZ);
       if (wantYaw !== null) this.yaw += clampAngle(angleDiff(this.yaw, wantYaw), MOVE.turnRate * dt);
     }
@@ -728,7 +737,7 @@ export class Player {
   /** Pistols: rapid shots, charge, charged release. `canFire` = neutral, air, or past the move's cancel frame. */
   private stepGuns(input: InputFrame, ctx: PlayerStepCtx, canFire: boolean): void {
     const g = this.guns;
-    g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame);
+    g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame, GUN_DEFS[g.view.gun].trigger);
     for (const e of g.events) {
       if (e.type === "charge") ctx.emit({ type: "charge", actor: PLAYER_ID, level: 1, gun: true });
       else ctx.shoot(e.charged);

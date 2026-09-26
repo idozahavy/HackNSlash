@@ -1,3 +1,4 @@
+import type { GunId } from "./guns";
 /**
  * Combat data contract. Pure TypeScript with no Babylon imports, so every rule runs headless in tests.
  *
@@ -12,7 +13,8 @@ export interface Vec3 {
   z: number;
 }
 
-export type Weapon = "blade" | "gauntlets" | "guns";
+/** Melee weapons (Q cycles them, round 9 adds whip + scythe) and "guns" for shots (R cycles the gun). */
+export type Weapon = "blade" | "gauntlets" | "whip" | "scythe" | "guns";
 export type Team = "player" | "enemy";
 
 /** Actor id of the player; targets and enemies count up from 1. */
@@ -142,7 +144,14 @@ export interface MoveDef {
  * charge1 / charge2: attack released after holding it to charge level 1 / 2.
  * grab: attack while the aim target is staggered and within reach (gauntlets grab it).
  */
-export type Command = "attack" | "pause" | "toward" | "away" | "side" | "far" | "charge1" | "charge2" | "grab";
+/**
+ * Combo graph inputs. Light (attack) presses: attack, pause, toward / away / side (lock-on + stick), far,
+ * charge1 / charge2 (hold release), grab. Heavy presses (round 9): heavy (string / chain / neutral / air) and
+ * heavyToward / heavyAway / heavySide (lock-on + stick; heavyAway = the heavy launcher).
+ */
+export type Command =
+  | "attack" | "pause" | "toward" | "away" | "side" | "far" | "charge1" | "charge2" | "grab"
+  | "heavy" | "heavyToward" | "heavyAway" | "heavySide";
 
 /**
  * Edge of the combo graph. `from: null` = from neutral (not in a move, or in the charge stance for
@@ -176,6 +185,11 @@ export interface FighterView {
   weapon?: Weapon;
   /** KH magnetism: sliding into reach of the target before the swing (the move holds its first frame meanwhile). */
   magnet?: boolean;
+  /**
+   * Neutral right after a string move that has a pause branch, until the pause window closes: the view holds
+   * a coiled stance leaning into `to` instead of relaxing (playtest 1). `armed` = an attack now takes the branch.
+   */
+  ready?: { from: MoveDef; to: MoveDef; since: number; armed: boolean } | null;
 }
 
 /** Victim state the view reads for hit reactions. */
@@ -227,6 +241,8 @@ export interface GunView {
   lastShot: number;
   /** Unit aim direction of the last shot (world). */
   aim: Vec3;
+  /** Gun in hand (round 9: R cycles). */
+  gun: GunId;
 }
 
 /** One deck slot for the HUD. */

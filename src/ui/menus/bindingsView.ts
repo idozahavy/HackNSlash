@@ -26,15 +26,15 @@ export interface BindingRow {
 }
 
 const ACTION_LABELS: Record<Action, string> = {
-  attack: "Attack", lock: "Lock on / off", lockNext: "Next target (while locked)", lockPrev: "Previous target (while locked)",
-  rush: "Tap: dodge / Hold: Quick Run", shoot: "Shoot (pistols)", jump: "Jump", guard: "Guard",
-  swapPrev: "Previous weapon", swapNext: "Next weapon", surge: "Trigger Surge", reaction: "Reaction command",
+  attack: "Attack", heavy: "Heavy attack (guard + heavy: burst escape)", lock: "Lock on / off", lockNext: "Next target (while locked)", lockPrev: "Previous target (while locked)",
+  rush: "Tap: dodge / Hold: Quick Run", shoot: "Shoot (hold: auto fire)", jump: "Jump", guard: "Guard",
+  swapPrev: "Previous melee weapon", swapNext: "Next melee weapon", gunNext: "Next gun", surge: "Trigger Surge", reaction: "Reaction command",
   magicDeck: "Magic deck (hold)", itemDeck: "Items deck (hold)",
   slot1: "Deck slot 1", slot2: "Deck slot 2", slot3: "Deck slot 3", slot4: "Deck slot 4", pause: "Pause",
 };
 
 /** Display order: movement first, then the order a new player needs them. */
-const ORDER: readonly Action[] = ["attack", "jump", "lock", "lockNext", "lockPrev", "rush", "guard", "shoot", "swapPrev", "swapNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
+const ORDER: readonly Action[] = ["attack", "heavy", "jump", "lock", "lockNext", "lockPrev", "rush", "guard", "shoot", "swapNext", "swapPrev", "gunNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
 
 const MOUSE: Record<number, string> = { 0: "LMB", 1: "MMB", 2: "RMB", 3: "Mouse 4", 4: "Mouse 5" };
 

@@ -93,7 +93,7 @@ export class View {
   private lastStab = -1;
   private readonly act: HeroAct = {
     state: "free", move: null, f: 0, landF: -1, chargeLevel: 0, bladeOut: true, surge: false, hurt: null, hurtK: 0,
-    weapon: "blade", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null,
+    weapon: "blade", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null, ready: null,
   };
   private readonly castState = { color: "#ffffff", k: 0 };
   /** Last item used (vial colour). */
@@ -438,6 +438,7 @@ export class View {
     a.chargeLevel = c.chargeLevel;
     a.bladeOut = c.bladeOut;
     a.surge = c.surge;
+    a.ready = c.ready ?? null;
     // plunge landing: the fighter holds `frame` while its land hit plays and counts `land` instead
     a.landF = c.move && (c.land ?? -1) >= 0 ? Math.max(0, (c.land ?? 0) - 1 + alpha) : -1;
     // a swap mid-swing lets the current swing finish with its weapon; the new one shows on the next move
@@ -808,6 +809,7 @@ export class View {
     const pv = this.preview!, a = this.act;
     const m = pv.move;
     a.surge = false;
+    a.ready = null;
     a.landF = -1;
     a.hurt = null;
     a.hurtK = 0;
