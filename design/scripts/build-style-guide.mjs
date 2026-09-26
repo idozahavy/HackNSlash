@@ -267,7 +267,7 @@ section.sec { margin-top: var(--space-7); scroll-margin-top: var(--space-4); }
 .hud-bar { position: relative; width: var(--size-hp-w); height: var(--size-hp-h); transform: skewX(var(--shape-skew-fill)); background: var(--color-bar-track); box-shadow: 0 0 0 max(1px, var(--border-frame)) var(--color-ink), inset 0 0 0 max(1px, var(--border-frame)) var(--color-frame); }
 .hud-bar i { position: absolute; inset: 0; transform-origin: right center; transform: scaleX(var(--v, 1)); }
 .hud-bar .trail { transform: scaleX(var(--g, 1)); background: var(--color-trail); box-shadow: 0 0 var(--space-hud-2) var(--color-trail-glow); }
-.hud-bar.hp .fill { background: linear-gradient(90deg, var(--color-accent-lo), var(--color-accent) 40%, var(--color-accent-hi)); box-shadow: var(--shadow-glow-bar); }
+.hud-bar.hp .fill { background: linear-gradient(90deg, var(--color-hp-lo), var(--color-hp) 40%, var(--color-hp-hi)); box-shadow: var(--shadow-glow-hp); }
 .hud-bar.mp { width: var(--size-mp-w); height: var(--size-mp-h); }
 .hud-bar.mp .fill { background: linear-gradient(90deg, var(--color-mp-lo), var(--color-mp)); }
 .hud-bar.enemy { width: var(--size-enemy-w); height: var(--size-enemy-h); }

@@ -1,4 +1,4 @@
-/* GENERATED from design/tokens.json (Twilight Stack 1.0.0) by design/scripts/build-tokens-css.mjs.
+/* GENERATED from design/tokens.json (Twilight Stack 1.1.0) by design/scripts/build-tokens-css.mjs.
    Do not edit by hand: change design/tokens.json and run node design/scripts/build.mjs.
    Switch the area accent with data-area="plaza|neon|golden|eclipse" on <html>. */
 :root {
@@ -19,6 +19,7 @@
   --color-orange-500: #ff8a3d;
   --color-orange-700: #ff5a1f;
   --color-gold-300: #ffd36b;
+  --color-sun-400: #ffc454;
   --color-magenta-200: #ffb8dc;
   --color-magenta-500: #ff3d9a;
   --color-magenta-700: #d4127a;
@@ -83,6 +84,9 @@
   --color-surge: var(--color-area-plaza-surge);
   --color-mp: var(--color-cyan-500);
   --color-mp-lo: var(--color-blue-500);
+  --color-hp: var(--color-sun-400);
+  --color-hp-hi: var(--color-amber-100);
+  --color-hp-lo: var(--color-orange-500);
   --color-cast-hi: var(--color-cyan-100);
   --color-danger: var(--color-rose-500);
   --color-danger-lo: var(--color-rose-800);
@@ -315,6 +319,7 @@
   --space-hud-2: 0.6cqw;
   --space-hud-3: 1.2cqw;
   --space-hud-edge: 2.8cqw;
+  --space-hud-vignette: 6cqw;
   /* size */
   --size-control: 46px;
   --size-tab: 42px;
@@ -370,6 +375,7 @@
   --shadow-chip: 2px 2px 0px var(--color-ink);
   --shadow-glow-bar: 0cqw 0cqw 0.8cqw var(--color-accent);
   --shadow-glow-surge: 0cqw 0cqw 0.6cqw var(--color-surge);
+  --shadow-glow-hp: 0cqw 0cqw 0.8cqw var(--color-hp);
   /* z */
   --z-scene: 0;
   --z-world: 10;
@@ -393,6 +399,7 @@
   --duration-pulse-slow: 500ms;
   --duration-hold: 700ms;
   --duration-flash: 1000ms;
+  --duration-breathe: 1100ms;
   --duration-spin: 3000ms;
   --duration-toast: 3200ms;
   --duration-decay: 6000ms;

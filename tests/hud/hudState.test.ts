@@ -58,6 +58,18 @@ describe("buildHudState: enemy bar", () => {
   });
 });
 
+describe("buildHudState: low-HP warning", () => {
+  it("is on under 25% HP and off at 25%, while knocked out, and in presets above it", () => {
+    expect(buildHudState(source({ hp: 24, hpMax: 100 }), ctx()).lowHp).toBe(true);
+    expect(buildHudState(source({ hp: 25, hpMax: 100 }), ctx()).lowHp).toBe(false);
+    const ko = source({ hp: 0, hpMax: 100 });
+    (ko.player as { ko?: boolean }).ko = true;
+    expect(buildHudState(ko, ctx()).lowHp).toBe(false);
+    expect(hudPreset("low-hp", "eclipse", "stack").lowHp).toBe(true);
+    expect(hudPreset("full", "eclipse", "stack").lowHp).toBe(false);
+  });
+});
+
 describe("buildHudState: decks, surge, reaction", () => {
   it("maps a castFail to its deck and slot and bumps the serial once per event", () => {
     const out = createHudState();

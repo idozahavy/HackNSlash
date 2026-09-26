@@ -1,6 +1,6 @@
 {
-  "$description": "HackNSlash components, Twilight Stack 1.0.0. Each state binds text and background (plus UI parts) to tokens so verify-design.mjs can compute contrast in every area. Class names are the ones product code should use; design/style-guide.html implements them.",
-  "version": "1.0.0",
+  "$description": "HackNSlash components, Twilight Stack 1.1.0. Each state binds text and background (plus UI parts) to tokens so verify-design.mjs can compute contrast in every area. Class names are the ones product code should use; design/style-guide.html implements them.",
+  "version": "1.1.0",
   "contrast": {
     "wcag": { "normal": 4.5, "large": 3, "ui": 3 },
     "apcaWarn": { "normal": 60, "large": 45, "ui": 30 },
@@ -209,10 +209,13 @@
     "bar": {
       "id": "M9", "name": "Bars: HP, MP, Surge, enemy", "layer": "hud", "selectors": [".hud-bar", ".hud-surge", ".hud-fkey", ".hud-num", ".hud-vit", ".hud-hilt", ".hud-cells", ".hud-enemy"],
       "reference": "design/references/refine.html M9, A2",
-      "anatomy": "All at shape.skew.fill with color.frame and an ink rim. Player bars anchor right, the enemy bar anchors left with 10 ticks. The damage trail is white. Numbers sit behind a white hilt (shape.skew.hilt). The F chip sits on the Surge row: charging / ready / surging.",
+      "anatomy": "All at shape.skew.fill with color.frame and an ink rim. Player bars anchor right, the enemy bar anchors left with 10 ticks. The hero's HP is the fixed sunfire gradient (color.hp-lo -> hp -> hp-hi, shadow.glow-hp) in every area; red stays for enemies, danger and low HP. The damage trail is white. Numbers sit behind a white hilt (shape.skew.hilt). The F chip sits on the Surge row: charging / ready / surging. Low HP (under 25%): a danger overlay pulses on the HP bar and a space.hud.vignette red edge breathes (duration.breathe, opacity only); reduced motion keeps both static.",
       "tokens": { "hp": "{size.hp-w}", "mp": "{size.mp-w}", "enemy": "{size.enemy-w}", "cell": "{size.cell-w}", "skew": "{shape.skew.fill}", "number": "{type.hp}" },
       "variants": {
-        "hp": { "states": { "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "fill", "color": "{color.accent}", "against": "{color.bar-track}" }, { "part": "trail", "color": "{color.trail}", "against": "{color.accent}", "decorative": true }] } } },
+        "hp": { "states": {
+          "default": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "fill", "color": "{color.hp}", "against": "{color.bar-track}" }, { "part": "trail", "color": "{color.trail}", "against": "{color.hp}", "decorative": true }] },
+          "error": { "text": "{color.text}", "background": "{color.ink}", "textSize": "large", "note": "low HP (< 25%): the bar pulses toward danger, red edges breathe", "ui": [{ "part": "low-HP pulse", "color": "{color.danger}", "against": "{color.bar-track}" }] }
+        } },
         "mp": { "states": {
           "default": { "text": "{color.mp}", "background": "{color.ink}", "textSize": "large", "ui": [{ "part": "fill", "color": "{color.mp}", "against": "{color.bar-track}" }] },
           "empty": { "text": "{color.text-muted}", "background": "{color.ink}", "textSize": "large" }

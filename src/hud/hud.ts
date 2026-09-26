@@ -1,5 +1,5 @@
 /**
- * Combat HUD renderer (Twilight Stack 1.0.0, design/references/chosen.html). The DOM is built once;
+ * Combat HUD renderer (Twilight Stack 1.1.0, design/references/chosen.html). The DOM is built once;
  * `update` writes only what changed: text nodes when their value changes, bars through transform
  * scaleX, classes through cached toggles. No layout reads per frame (the rank cut is measured only
  * when the rank changes). One-shot motion (damage trail, shake, rank-up, deck open, refused slot)
@@ -277,6 +277,8 @@ export class Hud {
   private readonly m: Motion;
   private readonly reducedQuery: MediaQueryList | null;
   private readonly surging: Flag;
+  private readonly low: Flag;
+  private readonly lowEdge: Show;
   private layout: "stack" | "cells" | null = null;
 
   // regions
@@ -378,6 +380,9 @@ export class Hud {
     const root = (this.root = el("div", "hud"));
     root.setAttribute("aria-hidden", "true");
     this.surging = new Flag(root, "surging");
+    this.low = new Flag(root, "low");
+    // Low-HP red edges: first child, so every panel draws over it; hidden (no cost) until needed.
+    this.lowEdge = new Show(el("i", "low-edge", root));
 
     this.tl = el("div", "tl", root);
     const tc = el("div", "tc", root);
@@ -492,7 +497,9 @@ export class Hud {
     const htrail = el("i", "trail", this.hpBar);
     this.hpTrailBar = new ScaleX(htrail);
     this.hpTrailOpacity = new Opacity(htrail);
-    this.hpFill = new ScaleX(el("i", "fill", this.hpBar));
+    const hpFillEl = el("i", "fill", this.hpBar);
+    el("b", "warn", hpFillEl);
+    this.hpFill = new ScaleX(hpFillEl);
     this.hpFlash = el("i", "flash", this.hpBar);
     this.hpHilt = el("i", "hud-hilt");
     this.hpNum = el("div", "hud-num hp");
@@ -652,6 +659,8 @@ export class Hud {
       this.hpTrailBar.set(trail);
       this.hpTrailOpacity.set(fade);
     }
+    this.low.set(s.lowHp);
+    this.lowEdge.set(s.lowHp);
     this.hpText.num(Math.ceil(s.hp));
     this.hpMaxText.num(s.hpMax, (n) => `/${fmtInt(n)}`);
 

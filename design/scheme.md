@@ -1,6 +1,6 @@
 # Design scheme: Twilight Stack
 
-**Version 1.0.0** (semver: major = a token or component is removed or renamed, minor = something is added, patch = a value is tuned). Approved 2026-09-25 (`design/.state/state.json`).
+**Version 1.1.0** (semver: major = a token or component is removed or renamed, minor = something is added, patch = a value is tuned). Approved 2026-09-25 (`design/.state/state.json`); 1.1.0 from decisions round 7 (2026-09-26).
 
 The HUD and menus of HackNSlash: **direction A (Twilight Stack)** as the base, three parts adopted from **direction B (Razor Dusk)**, one new key helper, and the approved refinements C-alt1, T-alt1 and M-alt1. The visual references are `design/references/chosen.html` (merged HUD) and `design/references/refine.html` (every decision with an ID).
 
@@ -23,7 +23,8 @@ The HUD and menus of HackNSlash: **direction A (Twilight Stack)** as the base, t
 
 ### Colour (C)
 - **Twilight trio on deep violet.** Accent (orange in Plaza), magenta, cyan on `#1c0d30`, page ink `#0d0b11`, one text white `#f4eef8`. Why: approved in the Feel Lab (rounds 3/3b) and it matches the dusk art direction.
-- **The accent follows the area** (Plaza orange, Neon magenta, Golden amber, Eclipse red). It paints the HP fill, the rank slash, primary buttons, selected tabs, panel bars and the held chip. **MP is always cyan, Surge always magenta, except in Neon, where Surge turns amber** so it never matches HP. Why: players learn resource colours once.
+- **The accent follows the area** (Plaza orange, Neon magenta, Golden amber, Eclipse red). It paints the rank slash, primary buttons, selected tabs, panel bars, focus, the weapon hex and the held chip. **MP is always cyan, Surge always magenta, except in Neon, where Surge turns amber.** Why: players learn resource colours once.
+- **The hero's HP is a fixed sunfire gradient in every area** (`color.hp-lo` #ff8a3d -> `color.hp` #ffc454 -> `color.hp-hi` #fff0b8, 1.1.0, round 7). Why: in Eclipse the red accent made HP read as danger; **red is reserved for enemies, danger and low HP**.
 - **Danger `#ff4d5e`** for enemy HP, errors and destructive actions; destructive buttons also carry hazard stripes, so colour is never the only signal.
 - **New: success mint `#4dffb8`, warning yellow `#ffe066`** for toasts (from the refine sheet).
 - **Focus brackets use the area accent (C-alt1, approved).** On accent-filled elements a 2 px on-accent inner rim keeps focus visible.
@@ -45,6 +46,7 @@ The HUD and menus of HackNSlash: **direction A (Twilight Stack)** as the base, t
 - **Rank-up (approved proposal):** the old letter splits along its cut (380 ms), the new one slams in from 170% with a −6° twist and a flash (260 ms, overshoot), the slash strikes, the word wipes in while its chromatic split closes, and the decay bar refills and drains over 6 s.
 - **Damage trail:** HP drops at once, the white trail holds 700 ms and drains at 40% of the bar per second; the stack shakes 300 ms.
 - Only transform, opacity and clip-path animate in the HUD (plus one short text-shadow on the word).
+- **Low-HP warning (1.1.0):** under 25% HP a danger tint pulses on the HP bar and a thin red edge vignette (`space.hud.vignette`, far from the centre) breathes over `duration.breathe`, opacity only; the game adds a heartbeat sound. Reduced motion: static red edges and a steady tint.
 - **Reduced motion** (OS setting or in-game toggle): crossfades only; no scale, rotation, split, shake, slide or loop. Information stays: the decay bar still drains, and the trail fades in place.
 
 ### Components (M)
@@ -85,4 +87,5 @@ _(empty)_
 4. Change tokens or components only in the JSON files, then run `node design/scripts/build.mjs` (it refreshes `design/.lock`).
 
 ## Changelog
+- **1.1.0** (2026-09-26, decisions round 7): fixed sunfire HP (`color.sun.400`, `color.hp`, `hp-hi`, `hp-lo`, `shadow.glow-hp`); low-HP warning state (`duration.breathe`, `space.hud.vignette`, bar component `error` state); menus and sandbox tools as components: status screen (M16), controls hint (M17), HUD frame (M18), readout (M19), weapon hex (M20), pause menu (M21), frame-data panel (M22). The improvised choices in `design/open-questions.md` sections 2, 4 and 5 are approved as built.
 - **1.0.0** (2026-09-25): first release. A base; B's style section, HP number and top-centre enemy bar; new F chip; C-alt1 focus in the accent; T-alt1 type (Big Shoulders Display + Sofia Sans Condensed); M-alt1 cut key chips; disabled = hatching + dimmed text. Adds success and warning colours, toast, loading/empty states, and z-index layers.

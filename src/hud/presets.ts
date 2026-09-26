@@ -7,7 +7,7 @@ import { REACTIONS } from "../combat/reactions";
 import { STYLE_RANKS } from "../combat/style";
 import { SURGE_RANK_MUL } from "../combat/surge";
 import type { Area } from "../ui/area";
-import { createHudState, type HealthLayout, type HudDeck, type HudState } from "./hudState";
+import { createHudState, LOW_HP, type HealthLayout, type HudDeck, type HudState } from "./hudState";
 
 export const HUD_PRESETS = ["full", "cells", "deck-magic", "deck-items", "reaction", "low-hp", "sss", "empty", "error"] as const;
 export type HudPreset = (typeof HUD_PRESETS)[number];
@@ -74,6 +74,12 @@ function full(area: Area, layout: HealthLayout): HudState {
 
 /** Builds a named preset. `area` and `layout` come from the running game unless the preset fixes them. */
 export function hudPreset(name: HudPreset, area: Area, layout: HealthLayout): HudState {
+  const s = build(name, area, layout);
+  s.lowHp = s.hp / s.hpMax < LOW_HP;
+  return s;
+}
+
+function build(name: HudPreset, area: Area, layout: HealthLayout): HudState {
   const s = full(area, layout);
   switch (name) {
     case "full":

@@ -21,6 +21,8 @@ export const READOUT_MOVE_ROWS = 3;
 export const CELL_COUNT = 12;
 /** Surge meter cells. */
 export const SURGE_CELLS = 10;
+/** Low-HP warning below this fraction of max HP (decisions round 7). */
+export const LOW_HP = 0.25;
 
 export interface HudSlot {
   /** Key on the chip (1-4). */
@@ -55,6 +57,8 @@ export interface HudState {
   hpMax: number;
   /** Fixed damage-trail fraction for demos; null = the HUD runs its own trail from HP changes. */
   hpTrail: number | null;
+  /** Under LOW_HP and not knocked out: the bar pulses, red edges breathe (and the game plays a heartbeat). */
+  lowHp: boolean;
   mp: number;
   mpMax: number;
   /** 0..10 cells (fractional: the next cell fills up). */
@@ -113,6 +117,8 @@ export interface HudSource {
   readonly player: {
     readonly hp: number;
     readonly hpMax: number;
+    /** 0 HP knockout running (no low-HP warning while down). */
+    readonly ko?: boolean;
     readonly mp: { readonly value: number; readonly max: number };
     readonly deck: DeckView;
     readonly combat: FighterView;
@@ -162,7 +168,7 @@ export function createHudState(): HudState {
   const deck = (): HudDeck => ({ open: false, slots: ["1", "2", "3", "4"].map(slot) });
   return {
     area: "plaza", layout: "stack",
-    hp: 100, hpMax: 100, hpTrail: null, mp: 100, mpMax: 100,
+    hp: 100, hpMax: 100, hpTrail: null, lowHp: false, mp: 100, mpMax: 100,
     surgeBars: 0, surge: "charging",
     rank: 0, rankLetter: "", rankWord: "", rankProgress: 0,
     comboShow: false, comboHits: 0, comboDamage: 0, comboPoints: 0,
@@ -216,6 +222,7 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
   out.hpMax = Math.max(1, finite(p.hpMax, 1));
   out.hp = Math.min(out.hpMax, Math.max(0, finite(p.hp)));
   out.hpTrail = null;
+  out.lowHp = out.hp / out.hpMax < LOW_HP && p.ko !== true;
   out.mpMax = Math.max(1, finite(p.mp.max, 1));
   out.mp = Math.min(out.mpMax, Math.max(0, finite(p.mp.value)));
 

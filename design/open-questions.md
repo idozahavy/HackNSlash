@@ -1,4 +1,4 @@
-# Open questions (design system 1.0.0)
+# Open questions (design system 1.1.0)
 
 Log every undefined decision here when UI work meets one, then ask the user. Newest last.
 
@@ -19,7 +19,9 @@ Log every undefined decision here when UI work meets one, then ask the user. New
 
 Still open: `design/style-guide.html` declares `@font-face` rules for `design/fonts/<file>.woff2` (`local()` first), which do not exist; it renders with installed fonts or the fallback stack. Pointing the generator at the package files is a follow-up for the style guide, not the game.
 
-## 2. Decisions improvised while building 1.0.0 (please confirm or change)
+## 2. Decisions improvised while building 1.0.0: approved as built
+
+**Approved** (decisions round 7, 2026-09-26): all items below stand as built; raise any that cause problems in playtests.
 
 1. **Big numbers use the UI face.** T-alt1 says "Sofia Sans Condensed for UI text and numbers", so the hit count, HP, MP and readout numbers are Sofia Sans Condensed 800 italic with tabular figures. In the refine sheet's T-alt1 column they were still Big Shoulders with digit cells.
 2. **Focus on accent-filled elements.** Because focus brackets now use the accent (C-alt1), a focused primary button or selected tab also gets a 2 px on-accent inner rim; otherwise the brackets merge with the fill.
@@ -36,12 +38,14 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 13. **APCA advisories (33 warnings)** fall mainly on dark text on the accent (Eclipse is the lowest) and on muted captions. They pass WCAG AA. Decide whether to lighten `text-muted` or darken the Eclipse accent-lo.
 14. **Keyboard tab switching** is ←/→ on the focused tab row (LB/RB on gamepad); no Ctrl holds.
 
-## 3. Migration (in progress, three `design-migrate:` commits)
+## 3. Migration (done: three `design-migrate:` commits)
 1. **Fonts + tokens (done):** `src/main.ts` imports `src/ui/fonts.ts` and `src/ui/tokens.css`; the Google Fonts links are gone; `data-area` on `<html>` follows the current look (`src/ui/area.ts`, set once per render from `stage.lookName`).
 2. **Status + hint (done):** `src/style.css` uses tokens only; key chips are the M-alt1 cut chips; the error screen shows the message as text in a danger banner.
 3. **Combat HUD (done):** `src/hud/` (`hudState.ts` reads the sim into a plain HudState, `hud.ts` renders it, `presets.ts` feeds `__game.hudDemo`). Components added: `.hud` (M18 frame and regions), `.hud-readout` (M19), `.hud-weapon` (M20); `.hud-vit`, `.hud-hilt`, `.hud-cells`, `.hud-enemy` joined the bar component (M9).
 
-## 4. Decisions improvised while building the combat HUD (please confirm or change)
+## 4. Decisions improvised while building the combat HUD: approved as built
+
+**Approved** (decisions round 7, 2026-09-26). Round 7 also changed one thing here: the hero's HP is a fixed sunfire gradient in every area (scheme 1.1.0), with a low-HP warning under 25%.
 
 1. **Cells = always 12 cells of hpMax / 12.** The keep list says "12 cells of 100 HP", but the hero has 100 HP today.
 2. **Enemy bar:** lock target, else the last enemy hit while it is alive, else hidden (the brief). The designed "No target" dashed line is not shown, and the last-hit target never times out.
@@ -60,7 +64,9 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 15. **Rank down** swaps the letter instantly (no motion designed).
 16. **Reduced motion** follows the OS setting only; the in-game toggle is not built yet.
 
-## 5. Decisions improvised while building the pause menu and frame-data panel (please confirm or change)
+## 5. Decisions improvised while building the pause menu and frame-data panel: approved as built
+
+**Approved** (decisions round 7, 2026-09-26).
 
 1. **Pause opens** on Esc / Start and whenever the mouse capture is lost during live play (Esc, alt-tab); never in tool runs (`paused=1` or scripted input). The sim stops while it is open.
 2. **Resume** by click or Enter captures the mouse again; Esc, B and Start close without capturing (browsers only allow it on a click or key press), so the click-to-play hint shows. After a gamepad close the sim waits until every pad button is released, so the A that pressed Resume never jumps.
