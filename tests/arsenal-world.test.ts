@@ -1,5 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
-import { GUNS } from "../src/combat/guns";
+import { GUN_DEFS, GUN_ORDER, GUNS } from "../src/combat/guns";
 import { describe, expect, it } from "vitest";
 import { SPELLS } from "../src/combat/decks";
 import type { GameEvent } from "../src/combat/events";
@@ -150,8 +150,84 @@ describe("arsenal in the headless World", () => {
     const r = play(h, 90, { script: [{ at: 0, press: ["shoot"] }, { at: 60, release: ["shoot"] }] });
     expect(of(r, "charge")).toEqual([]);
     const shots = of(r, "shot").filter((e) => e.actor === PLAYER_ID);
-    expect(shots.length).toBe(Math.ceil(60 / GUNS.interval));
+    expect(shots.length).toBe(Math.ceil(60 / GUN_DEFS.pistols.interval));
     expect(shots.every((e) => !e.charged)).toBe(true);
+    h.dispose();
+  });
+
+  it("R (gunNext) cycles pistols -> shotgun -> rocket -> spread -> pistols", async () => {
+    const h = await arena();
+    const r = play(h, 20, { script: taps("gunNext", 0, 4, 8, 12) });
+    expect(of(r, "gunSwap").map((e) => e.gun)).toEqual(["shotgun", "rocket", "spread", "pistols"]);
+    expect(r.last.player.guns.gun).toBe("pistols");
+    expect(GUN_ORDER).toEqual(["pistols", "shotgun", "rocket", "spread"]);
+    h.dispose();
+  });
+
+  it("shotgun: a close pellet cone knocks a group of imps back, with a point-blank stagger", async () => {
+    const h = await arena({ at: [0, -8], dummies: false });
+    h.world.setAi(false);
+    h.world.player.guns.view.gun = "shotgun";
+    const imps = h.world.spawn("imp", 3, { x: 0, z: -6.7 });
+    const heroX = h.world.player.pos.x, heroZ = h.world.player.pos.z;
+    const distBefore = new Map(imps.map((id) => { const p = h.world.enemyById(id)!.pos; return [id, Math.hypot(p.x - heroX, p.z - heroZ)]; }));
+    const r = play(h, 40, { script: taps("shoot", 0) });
+    expect(r.last.player.guns.gun).toBe("shotgun");
+    const hits = r.byHero.filter((e) => e.move === "guns.shotgun");
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.some((e) => e.reaction === "stagger")).toBe(true); // point-blank blast
+    expect(hits.some((e) => e.reaction === "knockback")).toBe(true); // pellets push the crowd back
+    // every enemy a pellet knocked back (not just staggered by the point-blank blast, which pins
+    // rather than pushes) ends up farther from the hero than before
+    const pushedIds = new Set(hits.filter((e) => e.reaction === "knockback").map((e) => e.target));
+    expect(pushedIds.size).toBeGreaterThan(0);
+    for (const id of pushedIds) {
+      const p = enemy(r.last, id).pos;
+      const distAfter = Math.hypot(p[0] - heroX, p[2] - heroZ);
+      expect(distAfter).toBeGreaterThan(distBefore.get(id)! + 0.15);
+    }
+    h.dispose();
+  });
+
+  it("rocket: splashes on contact, hitting every nearby enemy exactly once", async () => {
+    const h = await arena({ at: [0, -8], dummies: false });
+    h.world.setAi(false);
+    h.world.player.guns.view.gun = "rocket";
+    const imps = h.world.spawn("imp", 3, { x: 0, z: -3 });
+    const r = play(h, 60, { script: taps("shoot", 0) });
+    const hits = r.byHero.filter((e) => e.move === "guns.rocket");
+    expect(new Set(hits.map((e) => e.target))).toEqual(new Set(imps));
+    expect(hits.every((e) => e.reaction === "knockback")).toBe(true);
+    h.dispose();
+  });
+
+  it("rocket, charged: a full hold fires a bigger rocket that launches instead of knocking back", async () => {
+    const h = await arena({ at: [0, -8], dummies: false });
+    h.world.setAi(false);
+    h.world.player.guns.view.gun = "rocket";
+    const [imp] = h.world.spawn("imp", 1, { x: 0, z: -3 });
+    const hold = GUNS.chargeFull + 10;
+    const r = play(h, hold + 200, { script: [{ at: 0, press: ["shoot"] }, { at: hold, release: ["shoot"] }] });
+    expect(of(r, "charge")).toMatchObject([{ level: 1, gun: true }]);
+    const hit = r.byHero.find((e) => e.move === "guns.rocketCharged" && e.target === imp);
+    expect(hit).toBeDefined();
+    expect(hit!.reaction).toBe("launch");
+    h.dispose();
+  });
+
+  it("spread burst: a wide fan hits several enemies spread across the angle at once", async () => {
+    const h = await arena({ at: [0, -8], dummies: false });
+    h.world.setAi(false);
+    h.world.player.guns.view.gun = "spread";
+    // roughly along the fan's center and +-17.5 degree rays (5 shots across 70 degrees), so 3 of the
+    // 5 pellets each land on a different imp
+    const [left] = h.world.spawn("imp", 1, { x: -1, z: -5 });
+    const [mid] = h.world.spawn("imp", 1, { x: 0, z: -5 });
+    const [right] = h.world.spawn("imp", 1, { x: 1, z: -5 });
+    const r = play(h, 30, { script: taps("shoot", 0) });
+    const targets = new Set(r.byHero.filter((e) => e.move === "guns.spread").map((e) => e.target));
+    expect(targets.size).toBeGreaterThanOrEqual(2); // several enemies across the fan, not just the one dead ahead
+    expect([left, mid, right].some((id) => targets.has(id!))).toBe(true);
     h.dispose();
   });
 

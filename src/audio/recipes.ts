@@ -135,15 +135,44 @@ export const RECIPES: Record<SfxName, Recipe> = {
       tone(v, { f: [[0, 300], [0.04, 80]], a: 0.0005, d: 0.07, peak: 0.8, to: drive(v, 3) });
     },
   },
-  shotCharged: {
-    jitter: 1, wet: 0.2, level: 0.413,
+  /** Shotgun: a punchy close-range boom (round 9). */
+  shotgunBlast: {
+    jitter: 1, wet: 0.16, level: 0.54, duck: true,
     play(v) {
-      noise(v, { filter: "highpass", f: 1000, a: 0.0005, d: 0.08, peak: 1 });
-      tone(v, { f: [[0, 180], [0.15, 38]], a: 0.001, d: 0.4, peak: 1, to: drive(v, 2.5) });
-      const zap = filter(v, "lowpass", [[0, 4000], [0.3, 300]], 4);
-      tone(v, { type: "sawtooth", f: [[0, 520], [0.25, 110]], a: 0.002, d: 0.3, peak: 0.3, to: zap });
-      tone(v, { type: "sawtooth", f: [[0, 520], [0.25, 110]], cents: 15, a: 0.002, d: 0.3, peak: 0.3, to: zap });
-      noise(v, { color: "pink", filter: "lowpass", f: [[0, 2500], [0.6, 300]], a: 0.01, d: 0.6, peak: 0.6 });
+      noise(v, { filter: "highpass", f: 800, a: 0.0003, d: 0.05, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 600], [0.05, 2600]], q: 1.4, a: 0.001, d: 0.14, peak: 0.9 });
+      tone(v, { f: [[0, 160], [0.12, 45]], a: 0.001, d: 0.3, peak: 1, to: drive(v, 3) });
+      noise(v, { color: "brown", filter: "lowpass", f: 300, a: 0.01, d: 0.22, peak: 0.6 });
+    },
+  },
+  /** Rocket launcher: ignition whoosh on the tap/release (round 9); rocketExplosion is the splash. */
+  rocketLaunch: {
+    jitter: 0.5, wet: 0.14, level: 1.05,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 1200], [0.5, 300]], q: 1.6, a: 0.02, d: 0.5, peak: 1 });
+      noise(v, { color: "pink", filter: "lowpass", f: [[0, 3000], [0.4, 700]], a: 0.005, d: 0.4, peak: 0.6 });
+      tone(v, { f: [[0, 90], [0.4, 55]], a: 0.01, d: 0.45, peak: 0.5 });
+      noise(v, { color: "crackle", filter: "highpass", f: 3000, a: 0.001, d: 0.15, peak: 0.4 });
+    },
+  },
+  /** Rocket splash (round 9): a heavier, plain detonation (no magic chord) than the Explosion ability. */
+  rocketExplosion: {
+    jitter: 0.4, wet: 0.26, level: 0.46,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 500], [0.1, 2800]], q: 1.1, a: 0.04, d: 0.35, peak: 1 });
+      tone(v, { f: [[0, 100], [0.35, 30]], a: 0.003, d: 0.7, peak: 1, to: drive(v, 2.5) });
+      noise(v, { color: "brown", filter: "lowpass", f: [[0, 350], [0.08, 2000], [0.5, 500]], a: 0.02, d: 0.55, peak: 0.9 });
+      noise(v, { at: 0.05, color: "crackle", filter: "highpass", f: 4500, a: 0.08, d: 0.6, peak: 0.5 });
+    },
+  },
+  /** Spread burst (round 9): denser than a single pistol shot, a doubled click reads as several shots. */
+  spreadBurst: {
+    jitter: 1, wet: 0.1, level: 0.5, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 1200, a: 0.0003, d: 0.05, peak: 1 });
+      noise(v, { filter: "bandpass", f: 1000, q: 0.9, a: 0.0005, d: 0.09, peak: 0.85 });
+      tone(v, { f: [[0, 260], [0.06, 70]], a: 0.0005, d: 0.09, peak: 0.7, to: drive(v, 3) });
+      tone(v, { at: 0.02, f: [[0, 240], [0.06, 65]], a: 0.0005, d: 0.08, peak: 0.5, to: drive(v, 3) });
     },
   },
   chargeReady: {

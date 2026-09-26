@@ -11,6 +11,13 @@ const TILT = 0.45; // the spin plane tips toward the camera so the blade shows i
 const SWIRL_FRAMES = 2.6; // frames of spin the tip trail covers
 const SWIRL_STEP = 0.2;
 const TRACER = 1.8; // m of streak behind a bullet
+/** Tracer look per hitscan-ish gun kind (round 9: shotgun pellets, spread burst). */
+const TRACER_CFG: Record<"bullet" | "pellet" | "spreadShot", { len: number; width: number; gain: number; falloff: number }> = {
+  bullet: { len: TRACER, width: 0.09, gain: 1, falloff: 1.5 },
+  pellet: { len: 1.1, width: 0.065, gain: 1.15, falloff: 1.9 },
+  spreadShot: { len: 1.35, width: 0.075, gain: 1.1, falloff: 1.7 },
+};
+const ROCKET_SMOKE_STEP = 2; // frames between smoke puffs
 const BOLT_SEGS = 5;
 const FIRE_TRAIL = 12; // rendered positions kept behind a fireball for its flame tongue
 const FIRE_SEGS = 3;
@@ -38,6 +45,8 @@ interface Visual {
   /** Fire: recent positions, newest first (the homing path the flame trail follows). */
   hist?: Vector3[];
   histN?: number;
+  /** Rocket: age (frames) the smoke trail last puffed, so puffs land every ROCKET_SMOKE_STEP frames. */
+  smokeAt?: number;
 }
 
 /**
@@ -65,7 +74,8 @@ export class ProjectileViews {
   private readonly fireCore = new Color4(1, 0.9, 0.6, 1);
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
   private readonly boltGlow: Color4;
-  private readonly gunGlow: Color4;
+  /** Rocket trail: dim grey smoke puffs. */
+  private readonly smoke = new Color4(0.5, 0.5, 0.52, 1);
   private readonly fireHalo: Color4;
   private lastT = -1;
 
@@ -74,7 +84,10 @@ export class ProjectileViews {
     for (let i = 0; i < 3; i++) this.pool.push(this.buildWave(i));
     for (let i = 0; i < 6; i++) this.pool.push(this.buildOrb(i));
     for (let i = 0; i < 10; i++) this.pool.push(this.buildBullet(i, "bullet"));
-    for (let i = 0; i < 3; i++) this.pool.push(this.buildBullet(i, "bulletCharged"));
+    for (let i = 0; i < 10; i++) this.pool.push(this.buildBullet(i, "pellet"));
+    for (let i = 0; i < 8; i++) this.pool.push(this.buildBullet(i, "spreadShot"));
+    for (let i = 0; i < 2; i++) this.pool.push(this.buildRocket(i, "rocket"));
+    for (let i = 0; i < 2; i++) this.pool.push(this.buildRocket(i, "rocketCharged"));
     for (let i = 0; i < 3; i++) this.pool.push(this.buildFire(i));
     for (let i = 0; i < 10; i++) this.pool.push(this.buildIce(i));
     for (let i = 0; i < 4; i++) this.pool.push(this.buildBolt(i));
@@ -88,7 +101,6 @@ export class ProjectileViews {
     this.fireHalo = c4(look.magic.fire, 1).scaleInPlace(0.4);
     this.fireHalo.a = 1;
     this.boltGlow = c4(look.magic.thunder, 1);
-    this.gunGlow = c4(look.magic.gun, 1);
   }
 
   private buildBlade(i: number): Visual {
@@ -176,13 +188,27 @@ export class ProjectileViews {
     return { kind: "orb", id: -1, node, ribbon: null, beam: null, mats: [], used: false };
   }
 
-  private buildBullet(i: number, kind: "bullet" | "bulletCharged"): Visual {
+  private buildBullet(i: number, kind: "bullet" | "pellet" | "spreadShot"): Visual {
     const { scene, look } = this.stage;
     const node = new TransformNode(kind + i, scene);
     node.parent = this.stage.root;
+    const cfg = TRACER_CFG[kind];
     const beam = new Beam(this.stage, kind + "Tracer" + i, Color3.White(), hex(look.magic.gun));
-    beam.mat.setFloat("falloff", kind === "bullet" ? 1.5 : 0.8);
-    beam.mat.setFloat("gain", kind === "bullet" ? 3 : 3.5);
+    beam.mat.setFloat("falloff", cfg.falloff);
+    beam.mat.setFloat("gain", cfg.gain * 3);
+    node.setEnabled(false);
+    return { kind, id: -1, node, ribbon: null, beam, mats: [], used: false };
+  }
+
+  /** Rocket: a warm elongated tracer (its own mesh would barely read at gameplay speed) with a puffed smoke trail. */
+  private buildRocket(i: number, kind: "rocket" | "rocketCharged"): Visual {
+    const { scene, look } = this.stage;
+    const node = new TransformNode(kind + i, scene);
+    node.parent = this.stage.root;
+    const big = kind === "rocketCharged";
+    const beam = new Beam(this.stage, kind + "Tracer" + i, Color3.White(), hex(look.magic.fire));
+    beam.mat.setFloat("falloff", 0.9);
+    beam.mat.setFloat("gain", big ? 3.6 : 3);
     node.setEnabled(false);
     return { kind, id: -1, node, ribbon: null, beam, mats: [], used: false };
   }
@@ -316,6 +342,7 @@ export class ProjectileViews {
         v.id = pr.id;
         v.linger = 0;
         v.histN = 0;
+        v.smokeAt = 0;
         this.byId.set(pr.id, v);
       }
       v.used = true;
@@ -332,6 +359,7 @@ export class ProjectileViews {
       else if (v.kind === "ice") this.drawIce(v, pr, age);
       else if (v.kind === "thunder") this.drawBolt(v, pr.id, t, 1);
       else if (v.kind === "gravity") this.drawGravity(v, age, t);
+      else if (v.kind === "rocket" || v.kind === "rocketCharged") this.drawRocket(v, age);
       else this.drawBullet(v, age, refl);
       v.node.setEnabled(true);
     }
@@ -503,13 +531,29 @@ export class ProjectileViews {
 
   private drawBullet(v: Visual, age: number, refl = false): void {
     // tracer: from the round back along its flight, shorter for the first frame out of the barrel
-    const big = v.kind === "bulletCharged";
-    const len = Math.min(big ? TRACER * 2.4 : TRACER, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
+    const cfg = TRACER_CFG[v.kind as "bullet" | "pellet" | "spreadShot"];
+    const len = Math.min(cfg.len, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
     const l = Math.hypot(this.d.x, this.d.y, this.d.z) || 1;
     this.base.set(this.p.x - (this.d.x / l) * len, this.p.y - (this.d.y / l) * len, this.p.z - (this.d.z / l) * len);
-    v.beam!.set(this.p, this.base, big ? 0.26 : refl ? 0.14 : 0.09, refl ? 1.4 : 1, this.vfx.cam);
+    v.beam!.set(this.p, this.base, refl ? cfg.width * 1.6 : cfg.width, refl ? 1.4 : 1, this.vfx.cam);
     if (refl) this.reflectTrail();
-    this.vfx.flare(this.p, this.orbCore, big ? 0.9 : 0.3, 0.03);
-    if (big) this.vfx.embers(this.p, this.gunGlow, 2, 0.1, 0.5);
+    this.vfx.flare(this.p, this.orbCore, 0.3, 0.03);
+  }
+
+  /** Rocket: a warm tracer along its flight, puffing smoke behind it every ROCKET_SMOKE_STEP frames. */
+  private drawRocket(v: Visual, age: number): void {
+    const big = v.kind === "rocketCharged";
+    const len = Math.min(big ? 1.3 : 0.95, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
+    const l = Math.hypot(this.d.x, this.d.y, this.d.z) || 1;
+    this.base.set(this.p.x - (this.d.x / l) * len, this.p.y - (this.d.y / l) * len, this.p.z - (this.d.z / l) * len);
+    v.beam!.set(this.p, this.base, big ? 0.24 : 0.16, 1, this.vfx.cam);
+    this.vfx.flare(this.p, this.orbCore, big ? 0.7 : 0.45, 0.04);
+    this.vfx.embers(this.p, this.fireCore, 1, 0.08, 0.3);
+    const last = v.smokeAt ?? -100;
+    if (age - last >= ROCKET_SMOKE_STEP) {
+      v.smokeAt = age;
+      this.tip.set(this.p.x - (this.d.x / l) * 0.3, this.p.y - (this.d.y / l) * 0.3 + 0.05, this.p.z - (this.d.z / l) * 0.3);
+      this.vfx.embers(this.tip, this.smoke, big ? 3 : 2, big ? 0.35 : 0.25, -0.6);
+    }
   }
 }

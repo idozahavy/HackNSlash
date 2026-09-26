@@ -111,6 +111,10 @@
 .hud-weapon > .key.q { left: calc(var(--space-hud-1) * -1.7); }
 .hud-weapon > .key.r { right: calc(var(--space-hud-1) * -1.7); }
 
+/* ---- gun chip (R): current gun, the next one, and the rocket launcher's charge (round 9) ---- */
+.hud-gun.charging .hex { filter: brightness(0.75) saturate(0.7); }
+.hud-gun.ready .hex { filter: drop-shadow(var(--shadow-chip)) drop-shadow(0 0 var(--space-hud-2) var(--color-accent)); }
+
 /* ---- enemy bar (top centre): lock target, else the last enemy hit ---- */
 .hud-enemy { display: flex; flex-direction: column; align-items: center; gap: var(--space-hud-1); }
 .hud-enemy .nmrow { display: flex; align-items: center; justify-content: center; gap: var(--space-hud-2); max-width: 100%; }

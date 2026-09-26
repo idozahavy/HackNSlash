@@ -1,4 +1,5 @@
 import { Color3, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
+import type { GunId } from "../../combat/guns";
 import type { Weapon } from "../../combat/types";
 import { GRAVITY_COLOR } from "../fx/spellFx";
 import type { Look } from "../looks";
@@ -33,8 +34,14 @@ export class HeroGear {
   readonly muzzle: Record<"R" | "L", TransformNode>;
   private readonly gaunts: TransformNode[] = [];
   private readonly pistols: TransformNode[] = [];
+  /** Two-handed guns (round 9): one mesh each, right hand only. */
+  private readonly twoHanded: Record<"shotgun" | "rocket" | "spread", TransformNode>;
+  private readonly muzzleShotgun: TransformNode;
+  private readonly muzzleSpread: TransformNode;
+  private readonly muzzleRocket: TransformNode;
   private readonly gauntGlow: StandardMaterial;
-  private readonly pistolGlow: StandardMaterial;
+  /** Shared accent strip material for whichever gun is equipped (charge glow, round 9). */
+  private readonly gunGlow: StandardMaterial;
   private readonly vial: TransformNode;
   private readonly vialMat: StandardMaterial;
   private readonly castGlow: TransformNode;
@@ -55,7 +62,7 @@ export class HeroGear {
     const metal = stage.mat("gauntM", look.hero.trim, { spec: 0.8, power: 90 });
     const dark = stage.mat("gauntDark", "#2a2833", { spec: 0.6 });
     this.gauntGlow = stage.emissive("gauntGlowM", look.hero.glow, 0.6);
-    this.pistolGlow = stage.emissive("pistolGlowM", look.magic.gun, 0.6);
+    this.gunGlow = stage.emissive("gunGlowM", look.magic.gun, 0.6);
     const make = (m: Mesh, parent: TransformNode, mat: StandardMaterial, pos: [number, number, number], o: { outline?: boolean; shadow?: boolean } = {}) => {
       m.parent = parent;
       m.material = mat;
@@ -91,7 +98,7 @@ export class HeroGear {
       pst.parent = hand;
       make(MeshBuilder.CreateBox("pSlide", { width: 0.07, height: 0.34, depth: 0.1 }, scene), pst, dark, [0, -0.16, 0.05]);
       make(MeshBuilder.CreateBox("pGrip", { width: 0.06, height: 0.07, depth: 0.14 }, scene), pst, dark, [0, 0.01, -0.02]);
-      make(MeshBuilder.CreateBox("pStrip", { width: 0.02, height: 0.28, depth: 0.02 }, scene), pst, this.pistolGlow, [side === "R" ? 0.04 : -0.04, -0.16, 0.09], { outline: false, shadow: false });
+      make(MeshBuilder.CreateBox("pStrip", { width: 0.02, height: 0.28, depth: 0.02 }, scene), pst, this.gunGlow, [side === "R" ? 0.04 : -0.04, -0.16, 0.09], { outline: false, shadow: false });
       const m = new TransformNode("muzzle" + side, scene);
       m.parent = pst;
       m.position.set(0, -0.36, 0.05);
@@ -109,6 +116,46 @@ export class HeroGear {
     this.fistBase = fb;
     this.fistTip = ft;
     this.muzzle = mz;
+
+    // Two-handed guns (round 9): one mesh each, right hand only (both arms converge on it in the pose
+    // layer); a shared muzzle out past the longest barrel.
+    const shotgun = new TransformNode("shotgun", scene);
+    shotgun.parent = handR;
+    // receiver at the grip, barrel butted against its front edge, pump on the barrel, stock behind
+    make(MeshBuilder.CreateBox("sgReceiver", { width: 0.1, height: 0.13, depth: 0.22 }, scene), shotgun, metal, [0, -0.02, -0.06]);
+    make(MeshBuilder.CreateCylinder("sgBarrel", { diameter: 0.06, height: 0.5, tessellation: 8 }, scene), shotgun, dark, [0, -0.34, 0.06]);
+    make(MeshBuilder.CreateBox("sgPump", { width: 0.09, height: 0.1, depth: 0.16 }, scene), shotgun, dark, [0, -0.33, 0.07]);
+    make(MeshBuilder.CreateBox("sgStock", { width: 0.07, height: 0.09, depth: 0.24 }, scene), shotgun, dark, [0, 0.02, -0.17]);
+    make(MeshBuilder.CreateBox("sgStrip", { width: 0.11, height: 0.02, depth: 0.02 }, scene), shotgun, this.gunGlow, [0, -0.02, 0.06], { outline: false, shadow: false });
+    shotgun.setEnabled(false);
+
+    const rocket = new TransformNode("rocket", scene);
+    rocket.parent = handR;
+    make(MeshBuilder.CreateCylinder("rkTube", { diameter: 0.24, height: 0.85, tessellation: 10 }, scene), rocket, dark, [0, -0.48, 0.02]);
+    make(MeshBuilder.CreateCylinder("rkNose", { diameterTop: 0, diameterBottom: 0.24, height: 0.14, tessellation: 10 }, scene), rocket, metal, [0, -0.97, 0.02]);
+    make(MeshBuilder.CreateCylinder("rkTail", { diameter: 0.28, height: 0.12, tessellation: 10 }, scene), rocket, metal, [0, 0.02, 0.02]);
+    make(MeshBuilder.CreateTorus("rkStrip", { diameter: 0.26, thickness: 0.02, tessellation: 14 }, scene), rocket, this.gunGlow, [0, -0.2, 0.02], { outline: false, shadow: false });
+    rocket.setEnabled(false);
+
+    const spread = new TransformNode("spread", scene);
+    spread.parent = handR;
+    make(MeshBuilder.CreateBox("spBody", { width: 0.16, height: 0.15, depth: 0.28 }, scene), spread, metal, [0, -0.16, 0]);
+    for (const bx of [-0.055, 0, 0.055]) make(MeshBuilder.CreateCylinder("spBarrel", { diameter: 0.05, height: 0.24, tessellation: 8 }, scene), spread, dark, [bx, -0.32, 0.02]);
+    make(MeshBuilder.CreateBox("spStrip", { width: 0.14, height: 0.02, depth: 0.02 }, scene), spread, this.gunGlow, [0, -0.05, 0.14], { outline: false, shadow: false });
+    spread.setEnabled(false);
+
+    this.twoHanded = { shotgun, rocket, spread };
+    // each gun gets its own muzzle at its barrel's actual tip (they differ in length)
+    this.muzzleShotgun = new TransformNode("muzzleShotgun", scene);
+    this.muzzleShotgun.parent = handR;
+    this.muzzleShotgun.position.set(0, -0.6, 0.06);
+    this.muzzleSpread = new TransformNode("muzzleSpread", scene);
+    this.muzzleSpread.parent = handR;
+    this.muzzleSpread.position.set(0, -0.45, 0.02);
+    this.muzzleRocket = new TransformNode("muzzleRocket", scene);
+    this.muzzleRocket.parent = handR;
+    this.muzzleRocket.position.set(0, -0.98, 0.02);
+
     // item vial in the left hand
     this.vial = new TransformNode("vial", scene);
     this.vial.parent = handL;
@@ -130,18 +177,20 @@ export class HeroGear {
 
   /**
    * @param weapon melee weapon equipped
-   * @param gunsOut pistols in hand (shooting / charging)
-   * @param gunCharge 0..1 charge progress, >= 1 = charged shot ready
+   * @param gun current gun (round 9: pistols, shotgun, rocket, spread)
+   * @param gunsOut a gun in hand (shooting / the rocket launcher charging)
+   * @param gunCharge 0..1 charge progress (rocket launcher only), >= 1 = the big shot is ready
    * @param bladeOut false while the thrown sword is away
    * @param vial item colour while drinking, else null
    * @param cast spell colour and strength 0..1 while casting, else null
    * @param stow sword on the back even with the blade equipped (gliding: the arms are wings)
    */
-  update(t: number, weapon: Weapon, gunsOut: boolean, gunCharge: number, bladeOut: boolean, vial: string | null, cast: { color: string; k: number } | null, stow = false): void {
+  update(t: number, weapon: Weapon, gun: GunId, gunsOut: boolean, gunCharge: number, bladeOut: boolean, vial: string | null, cast: { color: string; k: number } | null, stow = false): void {
     const gauntlets = weapon === "gauntlets";
     for (const g of this.gaunts) g.setEnabled(gauntlets && !gunsOut);
-    for (const p of this.pistols) p.setEnabled(gunsOut);
-    // the sword lives in the right hand only when the blade is the weapon and the pistols are away
+    for (const p of this.pistols) p.setEnabled(gunsOut && gun === "pistols");
+    for (const id of ["shotgun", "rocket", "spread"] as const) this.twoHanded[id].setEnabled(gunsOut && gun === id);
+    // the sword lives in the right hand only when the blade is the weapon and no gun is out
     const home = weapon === "blade" && !gunsOut && !stow ? "hand" : "back";
     if (home !== this.swordHome) {
       this.swordHome = home;
@@ -151,11 +200,12 @@ export class HeroGear {
     }
     this.sword.setEnabled(bladeOut);
     this.scabbard.setEnabled(home === "back");
-    // pistol charge: the strips brighten and pulse as the charged shot builds, white-hot when ready
+    // gun charge (rocket launcher, round 9 - same feedback the pistols' charged shot used): the
+    // strip(s) on the equipped gun brighten and pulse as the charge builds, white-hot when ready
     const ready = gunCharge >= 1;
     const k = ready ? 2.6 + Math.sin(t * 30) * 0.8 : 0.6 + gunCharge * 1.4;
-    hex(this.stage.look.magic.gun).scaleToRef(k, this.pistolGlow.emissiveColor);
-    if (ready) this.pistolGlow.emissiveColor.addInPlaceFromFloats(0.4, 0.4, 0.4);
+    hex(this.stage.look.magic.gun).scaleToRef(k, this.gunGlow.emissiveColor);
+    if (ready) this.gunGlow.emissiveColor.addInPlaceFromFloats(0.4, 0.4, 0.4);
     this.vial.setEnabled(vial !== null);
     if (vial) hex(vial).scaleToRef(0.9, this.vialMat.emissiveColor);
     this.castGlow.setEnabled(cast !== null && cast.k > 0.02);
@@ -172,9 +222,10 @@ export class HeroGear {
     return this.swordHome === "back";
   }
 
-  /** World position of the muzzle of one pistol (muzzle flashes). */
-  muzzleWorld(side: "R" | "L", out: Vector3): Vector3 {
-    this.muzzle[side].computeWorldMatrix(true);
-    return out.copyFrom(this.muzzle[side].absolutePosition);
+  /** World position of the current gun's muzzle (muzzle flashes): pistols alternate hands, the rest is one two-handed weapon. */
+  muzzleWorld(gun: GunId, side: "R" | "L", out: Vector3): Vector3 {
+    const n = gun === "pistols" ? this.muzzle[side] : gun === "rocket" ? this.muzzleRocket : gun === "shotgun" ? this.muzzleShotgun : this.muzzleSpread;
+    n.computeWorldMatrix(true);
+    return out.copyFrom(n.absolutePosition);
   }
 }

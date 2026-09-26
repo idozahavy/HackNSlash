@@ -34,7 +34,8 @@ export type GameEvent =
   | { type: "charge"; actor: number; level: 1 | 2; gun?: boolean }
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
-  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3 }
+  /** `gun` is the hero's current gun for a player shot; enemy shots (gunner) omit it. */
+  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId }
   | { type: "spell"; actor: number; spell: "fire" | "ice" | "thunder" | "heal" | "gravity"; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
   | { type: "styleRank"; rank: number; up: boolean }

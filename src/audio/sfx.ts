@@ -5,11 +5,13 @@ import { SynthLib, type Voice } from "./synth";
 
 export type SfxName =
   | "swing" | "swingHeavy" | "hit" | "hitHeavy" | "hitBlunt" | "launch" | "slam"
-  | "guard" | "perfectGuard" | "guardBreak" | "shot" | "shotCharged" | "chargeReady"
+  | "guard" | "perfectGuard" | "guardBreak" | "shot" | "chargeReady"
   | "fire" | "ice" | "thunder" | "heal" | "item" | "jump" | "land"
   | "rankUp" | "rankDown" | "surgeOn" | "surgeOff" | "enemyDeath" | "playerHurt" | "enemyTell"
   | "lockOn" | "lockOff" | "swap" | "deckOpen" | "deckMove" | "confirm" | "deny" | "reactionPrompt"
-  | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion";
+  | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion"
+  /** Round 9 guns: shotgun boom, rocket launch whoosh + splash detonation, spread burst. */
+  | "shotgunBlast" | "rocketLaunch" | "rocketExplosion" | "spreadBurst";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */

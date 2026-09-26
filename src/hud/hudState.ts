@@ -4,6 +4,7 @@
  * No Babylon or DOM imports, so it runs headless in tests.
  */
 import type { GameEvent } from "../combat/events";
+import { GUN_DEFS, GUN_ORDER, GUNS, type GunId } from "../combat/guns";
 import { MELEE } from "../combat/movesets";
 import type { ReadoutSnapshot } from "../combat/readout";
 import { REACTIONS, type ReactionCommand } from "../combat/reactions";
@@ -86,6 +87,12 @@ export interface HudState {
   enemyTrail: number | null;
   weapon: Weapon;
   nextWeapon: Weapon;
+  /** Current gun and the next one on R (round 9). */
+  gun: GunId;
+  nextGun: GunId;
+  /** Rocket launcher charge, like the old pistol charge: 0..1, 1 = the big shot is ready. */
+  gunCharge: number;
+  gunReady: boolean;
   magic: HudDeck;
   items: HudDeck;
   /** Incremented on every refused slot press (castFail); the HUD flashes that slot. */
@@ -122,6 +129,7 @@ export interface HudSource {
     readonly mp: { readonly value: number; readonly max: number };
     readonly deck: DeckView;
     readonly combat: FighterView;
+    readonly guns: { readonly view: { readonly gun: GunId; readonly charge: number; readonly level: 0 | 1 } };
   };
   readonly targets: readonly HudTarget[];
   readonly lock: { readonly target: { readonly id: number } | null };
@@ -156,6 +164,7 @@ export const ENEMY_NAMES: Readonly<Record<string, string>> = {
 };
 
 export const WEAPON_NAMES: Readonly<Record<Weapon, string>> = { blade: "Blade", gauntlets: "Gauntlets", whip: "Whip", scythe: "Scythe", guns: "Pistols" };
+export const GUN_NAMES: Readonly<Record<GunId, string>> = { pistols: "Pistols", shotgun: "Shotgun", rocket: "Rocket", spread: "Spread" };
 
 /** Melee weapons in cycle order (Q), from the sim's moveset list. */
 const MELEE_WEAPONS: readonly Weapon[] = MELEE.map((m) => m.weapon);
@@ -174,6 +183,7 @@ export function createHudState(): HudState {
     comboShow: false, comboHits: 0, comboDamage: 0, comboPoints: 0,
     enemyShow: false, enemyId: -1, enemyName: "", enemyHp: 0, enemyHpMax: 1, enemyLocked: false, enemyTag: "", enemyTrail: null,
     weapon: "blade", nextWeapon: "gauntlets",
+    gun: "pistols", nextGun: "shotgun", gunCharge: 0, gunReady: false,
     magic: deck(), items: deck(),
     deniedSerial: 0, deniedDeck: "magic", deniedSlot: 0, deniedReason: "mp",
     reaction: "",
@@ -291,11 +301,20 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
     out.enemyTag = target.hurt.reaction === "stagger" ? "Stagger" : "";
   }
 
-  // Weapon hex: melee weapon in hand, the next one on R
+  // Weapon hex: melee weapon in hand, the next one on Q
   const w = p.combat.weapon ?? "blade";
   out.weapon = w;
   const wi = MELEE_WEAPONS.indexOf(w);
   out.nextWeapon = MELEE_WEAPONS[(Math.max(0, wi) + 1) % MELEE_WEAPONS.length] ?? w;
+
+  // Gun chip: current gun, the next one on R, and the rocket-launcher charge (round 9)
+  const gv = p.guns.view;
+  out.gun = gv.gun;
+  const gi = GUN_ORDER.indexOf(gv.gun);
+  out.nextGun = GUN_ORDER[(Math.max(0, gi) + 1) % GUN_ORDER.length] ?? gv.gun;
+  const def = GUN_DEFS[gv.gun];
+  out.gunReady = gv.level === 1;
+  out.gunCharge = def.trigger === "charge" ? (out.gunReady ? 1 : clamp01(gv.charge / (GUNS.chargeFull - GUNS.chargeStart))) : 0;
 
   // Decks
   const moveId = p.combat.move?.id;

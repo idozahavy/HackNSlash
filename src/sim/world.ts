@@ -6,7 +6,7 @@ import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, resolveGuard } from "../combat/guard";
-import { GUN_MOVES, GUN_PROJECTILES, GUNS } from "../combat/guns";
+import { GUN_MOVES, GUN_PROJECTILES, GUNS, SHOTGUN, SPREAD, spreadDirs } from "../combat/guns";
 import { resolveHit, type HitResult } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
@@ -884,10 +884,15 @@ export class World {
     return [0, 1, 2].map((k) => localToWorld(p.pos, p.yaw + (k - 1) * 1.2, { x: 0, y: 1, z: 3 }));
   }
 
-  /** Pistols: aim at the lock / soft / auto target's chest (else straight ahead); the hero turns to it from neutral. */
+  /**
+   * Fires the current gun: aims at the lock / soft / auto target's chest (else straight ahead), the
+   * hero turns to it from neutral. Pistols: one bullet. Shotgun: a pellet cone plus a point-blank
+   * stagger. Rocket: one rocket (bigger, slower when `charged`); it splashes on contact or at max
+   * range (Projectile.burst, applied in stepProjectiles like the Fire spell). Spread: a wide fan.
+   */
   private shoot(charged: boolean): void {
     const p = this.player;
-    const def = GUN_PROJECTILES.find((d) => d.kind === (charged ? "bulletCharged" : "bullet"))!;
+    const gun = p.guns.view.gun;
     const target = this.lock.target ?? this.lock.auto;
     if (target && !p.fighter.move) p.yaw = yawTo(p.pos, target.pos);
     const from = localToWorld(p.pos, p.yaw, GUNS.muzzle);
@@ -897,13 +902,42 @@ export class World {
       const l = Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z);
       if (l > 1e-3) dir = { x: (c.x - from.x) / l, y: (c.y - from.y) / l, z: (c.z - from.z) / l };
     }
-    const move = charged ? GUN_MOVES.charged : GUN_MOVES.shot;
-    this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, ++this.gunUse, p.pos, p.yaw, null, { from, dir }), move, "player");
+    const use = ++this.gunUse;
+    const fire = (kind: ProjectileKind, move: MoveDef, d: Vec3) => {
+      const def = GUN_PROJECTILES.find((x) => x.kind === kind)!;
+      this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir: d }), move, "player");
+    };
+    switch (gun) {
+      case "pistols":
+        fire("bullet", GUN_MOVES.shot, dir);
+        break;
+      case "shotgun":
+        for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) fire("pellet", GUN_MOVES.shotgun, d);
+        this.shotgunBlast(from);
+        break;
+      case "rocket":
+        fire(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, dir);
+        break;
+      case "spread":
+        for (const d of spreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots)) fire("spreadShot", GUN_MOVES.spread, d);
+        break;
+    }
     const aim = p.guns.view.aim;
     aim.x = dir.x;
     aim.y = dir.y;
     aim.z = dir.z;
-    this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir });
+    this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir, gun });
+  }
+
+  /** Shotgun, point blank: any target within `SHOTGUN.blastRange` of the muzzle also takes a stagger hit. */
+  private shotgunBlast(from: Vec3): void {
+    const p = this.player;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id) continue;
+      const c = centerOf(t);
+      if (Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z) > SHOTGUN.blastRange) continue;
+      this.applyHit({ move: GUN_MOVES.shotgun, use: this.gunUse, def: SHOTGUN.blastHit, from: p.pos, fromYaw: p.yaw, source: c, melee: false, guardFrom: p.pos }, t);
+    }
   }
 
   /** Orb / bullet from an enemy's muzzle along its aim. */
@@ -1209,7 +1243,7 @@ export class World {
         abilities: { ap: p.abilities.ap, apMax: p.abilities.apMax, equipped: [...p.abilities.equipped] },
         hurt: { reaction: p.hurt.reaction, down: p.hurt.down, stun: p.hurt.stun, getUp: p.hurt.getUp ?? 0, ko: p.ko, invuln: p.invuln },
         weapon: c.weapon ?? "blade", mp: r(p.mp.value), mpMax: p.mp.max, items: { ...p.items.counts }, deck: p.deck.open,
-        guns: { charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
+        guns: { gun: p.guns.view.gun, charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
       },
       lock: this.lock.target?.id ?? null,
       soft: this.lock.soft?.id ?? null,

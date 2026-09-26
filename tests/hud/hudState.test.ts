@@ -16,7 +16,7 @@ function source(over: Partial<{ targets: HudTarget[]; lock: number | null; hp: n
   const lockId = over.lock ?? null;
   return {
     frame: 100,
-    player: { hp: over.hp ?? 100, hpMax: over.hpMax ?? 100, mp: { value: 30, max: 100 }, deck: freshDeckView(), combat: freshFighterView() },
+    player: { hp: over.hp ?? 100, hpMax: over.hpMax ?? 100, mp: { value: 30, max: 100 }, deck: freshDeckView(), combat: freshFighterView(), guns: { view: { gun: "pistols", charge: 0, level: 0 } } },
     targets,
     lock: { target: lockId === null ? null : { id: lockId } },
     style: { rank: 0, progress: 0 },

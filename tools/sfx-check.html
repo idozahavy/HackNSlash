@@ -128,7 +128,7 @@
         const ctx = newCtx(3);
         const sfx = new Sfx(ctx, 3);
         const errors = [];
-        const names = ["hitHeavy", "slam", "guardBreak", "shotCharged", "thunder", "surgeOn", "playerHurt", "hit", "explosion", "gravity"];
+        const names = ["hitHeavy", "slam", "guardBreak", "rocketExplosion", "thunder", "surgeOn", "playerHurt", "hit", "explosion", "gravity"];
         names.forEach((name, i) => at(ctx, i * 0.008, () => sfx.play(name), errors));
         return finish(ctx, errors, true);
       }
