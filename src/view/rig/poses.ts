@@ -121,9 +121,10 @@ export function clonePose(p: PoseQuats): PoseQuats {
   return out;
 }
 
-export function copyPose(src: PoseQuats, dst: PoseQuats): void {
+/** `joints` limits the copy to those joints (scalars are always copied). */
+export function copyPose(src: PoseQuats, dst: PoseQuats, joints: readonly Joint[] = JOINTS): void {
   for (const s of SCALARS) dst[s] = src[s];
-  for (const j of JOINTS) dst[j].copyFrom(src[j]);
+  for (const j of joints) dst[j].copyFrom(src[j]);
 }
 
 /** Shortest signed difference between two angles in degrees. */
@@ -136,9 +137,10 @@ export function degDiff(a: number, b: number): number {
 
 /**
  * out = a -> b at k. Track keys spin linearly (a 60 -> 1080 key pair is three turns); cross-fades
- * pass `shortSpin` so blending out of a finished 3-turn spin does not unwind it.
+ * pass `shortSpin` so blending out of a finished 3-turn spin does not unwind it. `joints` limits the blend
+ * to those joints (the others in `out` are left as they were; scalars are always blended).
  */
-export function blendPose(a: PoseQuats, b: PoseQuats, k: number, out: PoseQuats, shortSpin = false): void {
-  for (const j of JOINTS) Quaternion.SlerpToRef(a[j], b[j], k, out[j]);
+export function blendPose(a: PoseQuats, b: PoseQuats, k: number, out: PoseQuats, shortSpin = false, joints: readonly Joint[] = JOINTS): void {
+  for (const j of joints) Quaternion.SlerpToRef(a[j], b[j], k, out[j]);
   for (const s of SCALARS) out[s] = s === "spin" && shortSpin ? a.spin + degDiff(a.spin, b.spin) * k : a[s] + (b[s] - a[s]) * k;
 }

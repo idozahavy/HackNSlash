@@ -5,7 +5,7 @@ import { BLADE_MOVES } from "../../combat/moves/blade";
 import { GAUNTLET_MOVES } from "../../combat/moves/gauntlets";
 import { REACTIONS } from "../../combat/reactions";
 import { ARSENAL_TRACKS } from "./arsenalAnims";
-import { POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type PoseDef, type PoseQuats, type V3 } from "./poses";
+import { JOINTS, POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type Joint, type PoseDef, type PoseQuats, type V3 } from "./poses";
 import { A, EASE, IDLE_ARMS, STANCE, TRAIL_LEGS, TUCK, TUCK_HIGH, type KeyDef, type TrackDef } from "./trackKit";
 
 /**
@@ -468,15 +468,15 @@ function phaseAt(anchors: number[], f: number, activeEase: (t: number) => number
   return anchors.length - 1;
 }
 
-function sampleKeys(tr: Track, phase: number, out: PoseQuats): void {
+function sampleKeys(tr: Track, phase: number, out: PoseQuats, joints: readonly Joint[] = JOINTS): void {
   const keys = tr.keys;
   const first = keys[0]!;
-  if (phase <= first.p) return copyPose(first.q, out);
+  if (phase <= first.p) return copyPose(first.q, out, joints);
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i]!, b = keys[i + 1]!;
-    if (phase < b.p) return blendPose(a.q, b.q, b.ease((phase - a.p) / (b.p - a.p)), out);
+    if (phase < b.p) return blendPose(a.q, b.q, b.ease((phase - a.p) / (b.p - a.p)), out, false, joints);
   }
-  copyPose(keys[keys.length - 1]!.q, out);
+  copyPose(keys[keys.length - 1]!.q, out, joints);
 }
 
 export function trackFor(m: MoveDef): Track | undefined {
@@ -484,9 +484,13 @@ export function trackFor(m: MoveDef): Track | undefined {
 }
 
 /** Pose of `m` at fractional frame `f`. */
-export function sampleMove(m: MoveDef, f: number, out: PoseQuats): void {
+/**
+ * Pose of `m` at fractional frame `f`. `joints` limits the work to those joints (the blade trail needs only
+ * the arm chain; the values it gets are the same as a full sample's).
+ */
+export function sampleMove(m: MoveDef, f: number, out: PoseQuats, joints: readonly Joint[] = JOINTS): void {
   const tr = TRACKS.get(m.anim);
-  if (!tr) return copyPose(POSE_QUATS.idle, out);
+  if (!tr) return copyPose(POSE_QUATS.idle, out, joints);
   const anchors = anchorsOf(m);
   const ph = phaseAt(anchors, f, tr.activeEase);
   const st = tr.stabs;
@@ -500,10 +504,10 @@ export function sampleMove(m: MoveDef, f: number, out: PoseQuats): void {
     const ext = s < 0.35 ? 1 - (1 - s / 0.35) ** 2 : 1 - EASE.inout((s - 0.35) / 0.65);
     // a left-right rush alternates arms on every other stab
     const set = st.alt && n % 2 === 1 ? st.alt : st.extend;
-    blendPose(st.chamber, set[n % set.length]!, ext, out);
+    blendPose(st.chamber, set[n % set.length]!, ext, out, false, joints);
     return;
   }
-  sampleKeys(tr, ph, out);
+  sampleKeys(tr, ph, out, joints);
 }
 
 /** The multi-hit window a stab track fills (Star Flurry), for per-stab effects; undefined otherwise. */

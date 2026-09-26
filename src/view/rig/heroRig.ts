@@ -462,7 +462,7 @@ export class HeroRig {
     }
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
 
-    for (const n of this.chain) n.computeWorldMatrix(true);
+    computeTips(this.chain);
     // blade tip velocity (the swing direction: slash-parry streaks run along it)
     if (dt > 0) this.tipVel.copyFrom(this.bladeTip.absolutePosition).subtractInPlace(this.tipWorld).scaleInPlace(1 / dt);
     this.tipWorld.copyFrom(this.bladeTip.absolutePosition);
@@ -637,17 +637,27 @@ export class HeroRig {
     this.trail.begin();
     for (let i = 0; i < n; i++) {
       const sf = head - i * TRAIL_STEP;
-      sampleMove(m, sf, P);
+      sampleMove(m, sf, P, joints); // only the chain's joints: the rest of the pose is not used here
       for (const jn of joints) J[jn].rotationQuaternion!.copyFrom(P[jn]);
       this.applyScalars(P, 0);
       rootAt(act.f - sf, this.root.position);
       this.root.rotation.y = yaw;
-      for (const node of chain) node.computeWorldMatrix(true);
+      computeTips(chain);
       this.trail.push(base.absolutePosition, tip.absolutePosition);
     }
     // fists leave a thinner, dimmer streak than the blade
     this.trail.end(fist ? fade * 0.75 : fade);
   }
+}
+
+/**
+ * World matrices of a chain's last two nodes (base and tip). computeWorldMatrix(true) recomputes every
+ * ancestor first, so forcing each chain node in turn redid the whole chain per node (~55 matrices per trail
+ * sample); forcing just the two ends computes the same values with ~20 (perf PERF-008).
+ */
+function computeTips(chain: readonly TransformNode[]): void {
+  chain[chain.length - 2]!.computeWorldMatrix(true);
+  chain[chain.length - 1]!.computeWorldMatrix(true);
 }
 
 const ARM_CHAIN = ["torso", "shR", "elR", "wrR"] as const;
