@@ -75,7 +75,7 @@ export interface MotionSeg {
   stopOnHit?: boolean;
 }
 
-export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "bulletCharged" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet";
+export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "pellet" | "rocket" | "rocketCharged" | "spreadShot" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet";
 
 export interface ProjectileDef {
   kind: ProjectileKind;
@@ -231,7 +231,7 @@ export interface EnemyView {
   shield?: boolean;
 }
 
-/** Twin pistols state the view / HUD read (aim pose, charge glow, muzzle flash). */
+/** Current gun state the view / HUD read (aim pose, charge glow, muzzle flash). */
 export interface GunView {
   /** Frames Shoot has been held past the charge start (0 = not charging). */
   charge: number;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { continuation, type ComboContext } from "../../src/combat/combo";
 import { Decks, freshDeckView, ItemBag, ITEMS, MP, MpMeter, SPELLS, writeDeckView } from "../../src/combat/decks";
 import { Fighter, type FighterInput } from "../../src/combat/fighter";
-import { GUNS, Guns, type GunTrigger } from "../../src/combat/guns";
+import { GUN_DEFS, GUN_MOVES, GUN_ORDER, GUN_PROJECTILES, GUNS, Guns, type GunDef } from "../../src/combat/guns";
 import { GAUNTLET_MOVES } from "../../src/combat/moves/gauntlets";
 import { BLADE, GAUNTLETS } from "../../src/combat/movesets";
 import { pickReaction, REACTIONS, type ReactionCandidate } from "../../src/combat/reactions";
@@ -156,35 +156,49 @@ describe("Fighter: weapon swap, Surge speed, chained moves", () => {
   });
 });
 
-describe("twin pistols", () => {
-  const run = (g: Guns, frames: number, input: (i: number) => { pressed?: boolean; down?: boolean; canFire?: boolean }, trigger: GunTrigger = "charge") => {
+describe("guns (round 9: pistols, shotgun, rocket launcher, spread burst)", () => {
+  const run = (g: Guns, frames: number, input: (i: number) => { pressed?: boolean; down?: boolean; canFire?: boolean }, def: Pick<GunDef, "trigger" | "interval"> = GUN_DEFS.rocket) => {
     const out: { at: number; charged: boolean }[] = [];
     const charges: number[] = [];
     for (let i = 0; i < frames; i++) {
       const x = input(i);
-      g.step(x.pressed ?? false, x.down ?? false, x.canFire ?? true, i, trigger);
+      g.step(x.pressed ?? false, x.down ?? false, x.canFire ?? true, i, def);
       for (const e of g.events) if (e.type === "fire") out.push({ at: i, charged: e.charged });
       else charges.push(i);
     }
     return { shots: out, charges };
   };
 
+  it("GUN_ORDER lists all four, each with its own trigger and fire-rate interval", () => {
+    expect(GUN_ORDER).toEqual(["pistols", "shotgun", "rocket", "spread"]);
+    expect(GUN_DEFS.pistols).toMatchObject({ trigger: "auto", interval: 7 });
+    expect(GUN_DEFS.shotgun).toMatchObject({ trigger: "auto" });
+    expect(GUN_DEFS.rocket).toMatchObject({ trigger: "charge" });
+    expect(GUN_DEFS.spread).toMatchObject({ trigger: "auto" });
+    // shotgun (crowd control) fires slower than the pistols; spread burst faster than the shotgun
+    expect(GUN_DEFS.shotgun.interval).toBeGreaterThan(GUN_DEFS.pistols.interval);
+    expect(GUN_DEFS.spread.interval).toBeLessThan(GUN_DEFS.shotgun.interval);
+  });
+
   it("a tap fires one shot; mashing fires at most every `interval` frames; a press during the interval is buffered", () => {
-    expect(run(new Guns(), 20, (i) => ({ pressed: i === 0, down: i === 0 })).shots).toEqual([{ at: 0, charged: false }]);
-    const mash = run(new Guns(), 60, (i) => ({ pressed: i % 3 === 0, down: i % 3 === 0 })).shots;
-    expect(mash.length).toBe(Math.ceil(60 / GUNS.interval));
-    for (let k = 1; k < mash.length; k++) expect(mash[k]!.at - mash[k - 1]!.at).toBe(GUNS.interval);
+    for (const def of [GUN_DEFS.pistols, GUN_DEFS.shotgun, GUN_DEFS.spread]) {
+      expect(run(new Guns(), 20, (i) => ({ pressed: i === 0, down: i === 0 }), def).shots).toEqual([{ at: 0, charged: false }]);
+      const mash = run(new Guns(), 90, (i) => ({ pressed: i % 3 === 0, down: i % 3 === 0 }), def).shots;
+      expect(mash.length).toBe(Math.ceil(90 / def.interval));
+      for (let k = 1; k < mash.length; k++) expect(mash[k]!.at - mash[k - 1]!.at).toBe(def.interval);
+    }
   });
 
-  it("auto trigger: holding fires every `interval` frames, a tap fires once, nothing while busy", () => {
-    const hold = run(new Guns(), 50, (i) => ({ pressed: i === 0, down: i < 40 }), "auto");
+  it("auto trigger (pistols, shotgun, spread): holding fires every `interval` frames, a tap fires once, nothing while busy", () => {
+    const def = GUN_DEFS.shotgun;
+    const hold = run(new Guns(), 90, (i) => ({ pressed: i === 0, down: i < 80 }), def);
     expect(hold.charges).toEqual([]);
-    expect(hold.shots.map((s) => s.at)).toEqual(Array.from({ length: Math.ceil(40 / GUNS.interval) }, (_, k) => k * GUNS.interval));
-    expect(run(new Guns(), 20, (i) => ({ pressed: i === 0, down: i === 0 }), "auto").shots).toEqual([{ at: 0, charged: false }]);
-    expect(run(new Guns(), 30, (i) => ({ pressed: i === 0, down: true, canFire: i >= 10 }), "auto").shots[0]).toEqual({ at: 10, charged: false });
+    expect(hold.shots.map((s) => s.at)).toEqual(Array.from({ length: Math.ceil(80 / def.interval) }, (_, k) => k * def.interval));
+    expect(run(new Guns(), 20, (i) => ({ pressed: i === 0, down: i === 0 }), def).shots).toEqual([{ at: 0, charged: false }]);
+    expect(run(new Guns(), 40, (i) => ({ pressed: i === 0, down: true, canFire: i >= 10 }), def).shots[0]).toEqual({ at: 10, charged: false });
   });
 
-  it("charge trigger: hold to charge: charge event at chargeFull, release fires one charged (piercing) shot", () => {
+  it("charge trigger (rocket launcher): hold to charge: charge event at chargeFull, release fires one big rocket", () => {
     const hold = GUNS.chargeFull + 10;
     const r = run(new Guns(), hold + 5, (i) => ({ pressed: i === 0, down: i < hold }));
     expect(r.charges).toEqual([GUNS.chargeFull]);
@@ -199,6 +213,32 @@ describe("twin pistols", () => {
     expect(r.shots).toEqual([{ at: 0, charged: false }, { at: hold + 5, charged: true }]);
     const busy = run(new Guns(), 30, (i) => ({ pressed: i === 0, down: i === 0, canFire: false }));
     expect(busy.shots).toEqual([]);
+  });
+
+  it("the charged rocket is bigger, slower and launches; the plain one knocks back (round 9)", () => {
+    const rocket = GUN_PROJECTILES.find((d) => d.kind === "rocket")!;
+    const big = GUN_PROJECTILES.find((d) => d.kind === "rocketCharged")!;
+    expect(big.speed).toBeLessThan(rocket.speed);
+    expect(big.radius).toBeGreaterThan(rocket.radius);
+    expect(big.burst!.radius).toBeGreaterThan(rocket.burst!.radius);
+    expect(big.burst!.hit.damage).toBeGreaterThan(rocket.burst!.hit.damage);
+    expect(big.hit.reaction).toBe("launch");
+    expect(rocket.hit.reaction).toBe("knockback");
+  });
+
+  it("the pistols' round-8 charged pierce shot is gone: no bulletCharged kind or guns.charged move", () => {
+    expect(GUN_PROJECTILES.some((d) => d.kind === ("bulletCharged" as never))).toBe(false);
+    expect((GUN_MOVES as Record<string, unknown>).charged).toBeUndefined();
+  });
+
+  it("switching guns resets the trigger state (R cycle, round 9: Guns.reset)", () => {
+    const g = new Guns();
+    g.step(true, true, true, 0, GUN_DEFS.rocket);
+    for (let i = 1; i < 20; i++) g.step(false, true, true, i, GUN_DEFS.rocket);
+    expect(g.view.charge).toBeGreaterThan(0);
+    g.reset();
+    expect(g.view.charge).toBe(0);
+    expect(g.view.level).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 import { Color4, MeshBuilder, Vector3, type Mesh } from "@babylonjs/core";
 import type { GameEvent } from "../combat/events";
 import { ITEMS, SPELLS } from "../combat/decks";
-import { GUNS } from "../combat/guns";
+import { GUN_ORDER, GUNS, type GunId } from "../combat/guns";
 import { BLADE_MOVES } from "../combat/moves/blade";
 import { GAUNTLET_MOVES } from "../combat/moves/gauntlets";
 import { REACTIONS } from "../combat/reactions";
@@ -92,13 +92,14 @@ export class View {
   private lastStab = -1;
   private readonly act: HeroAct = {
     state: "free", move: null, f: 0, landF: -1, chargeLevel: 0, bladeOut: true, surge: false, hurt: null, hurtK: 0,
-    weapon: "blade", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null, ready: null,
+    weapon: "blade", gun: "pistols", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null, ready: null,
   };
   private readonly castState = { color: "#ffffff", k: 0 };
   /** Last item used (vial colour). */
   private lastItem = "potion";
-  /** View-only previews: pistols out with this charge (null = off), weapon for non-gauntlet moves. */
+  /** View-only previews: guns out with this charge (null = off), weapon for non-gauntlet moves. */
   private previewGuns: number | null = null;
+  private previewGunId: GunId = "pistols";
   private previewWeapon: Weapon = "blade";
   private previewSurgeOn = false;
   private readonly heroPos = new Vector3();
@@ -459,6 +460,7 @@ export class View {
     // pistols: out for a moment after each shot and while Shoot charges
     const g = p.guns.view;
     const since = g.lastShot >= 0 ? this.world.frame - g.lastShot : Infinity;
+    a.gun = g.gun;
     a.gunCharge = g.level > 0 ? 1 : Math.min(1, g.charge / (GUNS.chargeFull - GUNS.chargeStart));
     a.gunsOut = since < GUNS_OUT_FRAMES || g.charge > 0 || g.level > 0;
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
@@ -592,8 +594,20 @@ export class View {
           this.v.y = 0.05;
           vfx.ring(this.v, { size: 1.8, life: 0.3, ground: true, gain: 2.4, edge: hex(look.magic.thunder) });
           this.camera.addTrauma(SHAKE.heavy * 0.7);
-        } else if (e.kind === "bullet" || e.kind === "bulletCharged") {
-          vfx.embers(this.v, this.sparkC, e.kind === "bullet" ? 3 : 10, 0.15, 2);
+        } else if (e.kind === "bullet" || e.kind === "pellet" || e.kind === "spreadShot") {
+          vfx.embers(this.v, this.sparkC, e.kind === "spreadShot" ? 4 : e.kind === "pellet" ? 2 : 3, 0.15, 2);
+        } else if (e.kind === "rocket" || e.kind === "rocketCharged") {
+          // splash detonation: a warm bloom + ring like Fire's burst, bigger and heavier for the charged shot
+          const big = e.kind === "rocketCharged";
+          const c = this.fxC.copyFrom(c4(look.magic.fire, 1));
+          vfx.embers(this.v, c, big ? 55 : 32, big ? 0.75 : 0.55, big ? 5.5 : 4);
+          c.scaleInPlace(0.6);
+          c.a = 1;
+          vfx.flare(this.v, c, big ? 3 : 2.1, big ? 0.28 : 0.2);
+          vfx.flare(this.v, this.coreC, big ? 1.3 : 0.9, 0.1);
+          this.v.y = Math.max(0.05, e.pos.y - 1);
+          vfx.ring(this.v, { size: big ? 3.6 : 2.6, life: big ? 0.5 : 0.4, ground: true, gain: 2.2, core: hex("#ffe0a0"), edge: hex(look.magic.fire) });
+          this.camera.addTrauma(big ? SHAKE.heavy * 1.1 : SHAKE.heavy * 0.8);
         } else {
           vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
           vfx.embers(this.v, this.sparkC, 10, 0.3, 3);
@@ -831,6 +845,7 @@ export class View {
     a.hurt = null;
     a.hurtK = 0;
     a.gunsOut = this.previewGuns !== null;
+    a.gun = this.previewGunId;
     a.gunCharge = this.previewGuns ?? 0;
     a.gunAim.x = Math.sin(this.world.player.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(this.world.player.yaw);
     a.weapon = pv.move?.weapon === "gauntlets" ? "gauntlets" : this.previewWeapon;
@@ -1013,17 +1028,22 @@ export class View {
       this.hero.snap();
       return { pose, k: kk };
     });
-    // previewGuns(charge): pistols out and aimed ahead with this charge 0..1 (1 = charged shot ready); null = off
-    registerDebug("previewGuns", (charge: unknown) => {
+    // previewGuns(charge, gun?): the given gun out and aimed ahead with this charge 0..1 (1 = charged
+    // ready, meaningful for the rocket launcher only); null = off. gun defaults to the last one used.
+    registerDebug("previewGuns", (charge: unknown, gun: unknown) => {
       if (charge === null || charge === undefined) {
         this.previewGuns = null;
         return null;
       }
       if (typeof charge !== "number" || !Number.isFinite(charge) || charge < 0 || charge > 1) throw new Error("previewGuns: charge must be a number 0..1 (or null)");
+      if (gun !== undefined) {
+        if (!(GUN_ORDER as readonly unknown[]).includes(gun)) throw new Error(`previewGuns: gun must be one of ${GUN_ORDER.join(", ")}`);
+        this.previewGunId = gun as GunId;
+      }
       this.previewGuns = charge;
       if (!this.preview) this.preview = { move: null, frame: 0, anchor: this.world.frame, charge: null };
       this.hero.snap();
-      return { charge };
+      return { charge, gun: this.previewGunId };
     });
     // previewWeapon(w): melee weapon shown in previews of non-gauntlet moves (blade / gauntlets)
     registerDebug("previewWeapon", (w: unknown) => {

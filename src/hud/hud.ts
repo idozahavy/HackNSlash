@@ -7,7 +7,7 @@
  */
 import "./hud.css";
 import { spellIcon } from "../ui/spellIcons";
-import { CELL_COUNT, READOUT_MOVE_ROWS, SURGE_CELLS, WEAPON_NAMES, type DeckName, type HudDeck, type HudState } from "./hudState";
+import { CELL_COUNT, GUN_NAMES, READOUT_MOVE_ROWS, SURGE_CELLS, WEAPON_NAMES, type DeckName, type HudDeck, type HudState } from "./hudState";
 
 type Tag = keyof HTMLElementTagNameMap;
 
@@ -39,6 +39,15 @@ const ICONS: Record<string, string> = {
   blade: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-9 9M20 4l-1 4-8 8M20 4l-4 1-8 8M6 14l4 4M4 20l3-3"/></svg>',
   gauntlets: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V6a2 2 0 0 1 4 0v4M10 9V5a2 2 0 0 1 4 0v5M14 9.5V6a2 2 0 0 1 4 0v7c0 4-3 7-7 7s-6-2-6-5v-3a2 2 0 0 1 3-1"/></svg>',
   guns: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15l2 2v2H9l-1 5H5l1-5H3z"/></svg>',
+};
+
+/** Gun icons (round 9): pistols reuses the weapon hex's gun silhouette. */
+const GUN_ICONS: Record<string, string> = {
+  pistols: ICONS.guns!,
+  shotgun: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h14l4-2.5v5L16 12H9l-1 6H5l1-6H2z"/></svg>',
+  rocket: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3 3 4 6.5 4 10 0 2-1 4-4 8-3-4-4-6-4-8 0-3.5 1-7 4-10z"/><circle cx="12" cy="10" r="1.6"/><path d="M9 14l-3 3v3l3-1.5M15 14l3 3v3l-3-1.5"/></svg>',
+  /** Burst / starburst: reads as a wide spread of shots, distinct from a gun silhouette. */
+  spread: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.5 6.5l17 11M20.5 6.5l-17 11M2 12h20"/></svg>',
 };
 const LOCK_ICON = '<svg class="lock" viewBox="0 0 20 20" aria-hidden="true"><path class="ring" d="M10 1.5L18.5 10 10 18.5 1.5 10z"/><path class="core" d="M10 6.5l3.5 3.5-3.5 3.5-3.5-3.5z"/></svg>';
 
@@ -324,6 +333,14 @@ export class Hud {
   private readonly nextName: Txt;
   private weapon = "";
 
+  // gun (round 9: current gun + the next one on R, next to the weapon hex)
+  private readonly gunChip: HTMLElement;
+  private readonly gunIcon: HTMLElement;
+  private readonly gunName: Txt;
+  private readonly gunNextName: Txt;
+  private gun = "";
+  private gunState = "";
+
   // enemy
   private readonly enemy: Show;
   private readonly enemyName: Txt;
@@ -550,7 +567,18 @@ export class Hud {
     this.weaponIcon = el("span", "icon", hexIn);
     this.weaponName = new Txt(text(el("b", "", hexIn)));
     key("Q", "q", weap);
-    key("R", "r", weap);
+
+    // gun chip (round 9): current gun + the next one on R, beside the melee weapon hex; the rocket
+    // launcher's charge glows the hex the same way the old pistol charge did.
+    const gunEl = (this.gunChip = el("div", "hud-weapon hud-gun", this.br));
+    const gnext = el("span", "next", gunEl);
+    el("em", "", gnext).textContent = "Next";
+    this.gunNextName = new Txt(text(el("span", "", gnext)));
+    const ghex = el("div", "hex", gunEl);
+    const ghexIn = el("div", "hex-in", ghex);
+    this.gunIcon = el("span", "icon", ghexIn);
+    this.gunName = new Txt(text(el("b", "", ghexIn)));
+    key("R", "r", gunEl);
 
     parent.appendChild(root);
     this.setLayout("stack");
@@ -710,6 +738,20 @@ export class Hud {
     }
     this.weaponName.str(WEAPON_NAMES[s.weapon]);
     this.nextName.str(WEAPON_NAMES[s.nextWeapon]);
+
+    if (s.gun !== this.gun) {
+      this.gun = s.gun;
+      this.gunIcon.innerHTML = GUN_ICONS[s.gun] ?? GUN_ICONS.pistols!;
+    }
+    this.gunName.str(GUN_NAMES[s.gun]);
+    this.gunNextName.str(GUN_NAMES[s.nextGun]);
+    // rocket launcher charge: the same charging/ready language as the F key (Trigger Surge)
+    const gs = s.gunReady ? "ready" : s.gunCharge > 0 ? "charging" : "";
+    if (gs !== this.gunState) {
+      if (this.gunState) this.gunChip.classList.remove(this.gunState);
+      if (gs) this.gunChip.classList.add(gs);
+      this.gunState = gs;
+    }
   }
 
   /* ---------------- enemy ---------------- */

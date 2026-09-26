@@ -46,7 +46,19 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         else if (e.kind === "wave") sfx.play("swingHeavy", { pos: e.pos, pitch: -3 });
         break;
       case "shot":
-        sfx.play(e.charged ? "shotCharged" : "shot", { pos: e.pos });
+        switch (e.gun) {
+          case "shotgun":
+            sfx.play("shotgunBlast", { pos: e.pos });
+            break;
+          case "rocket":
+            sfx.play("rocketLaunch", { pos: e.pos, pitch: e.charged ? -3 : 0, gain: e.charged ? 1.2 : 1 });
+            break;
+          case "spread":
+            sfx.play("spreadBurst", { pos: e.pos });
+            break;
+          default:
+            sfx.play("shot", { pos: e.pos });
+        }
         break;
       case "spell":
         sfx.play(e.spell, { pos: e.pos });
@@ -121,8 +133,11 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "aero":
         sfx.play("aero", { pos: e.pos });
         break;
-      case "moveStart":
       case "projectileEnd":
+        // rocket splash: contact or max range, same sound either way
+        if (e.kind === "rocket" || e.kind === "rocketCharged") sfx.play("rocketExplosion", { pos: e.pos, pitch: e.kind === "rocketCharged" ? -3 : 0, gain: e.kind === "rocketCharged" ? 1.15 : 1 });
+        break;
+      case "moveStart":
       case "spawn":
         break; // visual only
     }

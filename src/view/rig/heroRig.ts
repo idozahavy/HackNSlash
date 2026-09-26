@@ -1,4 +1,5 @@
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
+import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
 import { hex, type Stage } from "../stage";
@@ -30,10 +31,12 @@ export interface HeroAct {
   hurtK: number;
   /** Melee weapon equipped. */
   weapon: Weapon;
-  /** Pistols in hand (just fired or charging) and where they point (world, unit). */
+  /** Guns in hand (just fired or charging) and where they point (world, unit). */
   gunsOut: boolean;
   gunAim: Vec3;
-  /** 0..1 charge of the pistols' charged shot (1 = ready). */
+  /** Current gun (round 9: pistols, shotgun, rocket launcher, spread burst). */
+  gun: GunId;
+  /** 0..1 charge of the rocket launcher's big shot (1 = ready). */
   gunCharge: number;
   /** Item vial colour while drinking one, else null. */
   vial: string | null;
@@ -425,13 +428,14 @@ export class HeroRig {
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
-    // pistols: arms thrown straight along the aim while shooting from neutral / the air
+    // guns: arms thrown along the aim while shooting from neutral / the air (twin pistols spread a
+    // little so both read from behind; the two-handed guns bring both hands together on one weapon)
     const gunWant = act.gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
     this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(act.gunsOut ? 30 : 10) * dt));
     this.snapLayers = false;
-    if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK);
+    if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
     const castK = act.cast ? act.cast.k : 0;
-    this.gear.update(t, act.weapon, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
+    this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
     if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
     // a blocked hit shoves the guard back toward the body, then it springs out again
     this.kickBack = Math.max(0, this.kickBack - dt * 6);
@@ -588,25 +592,30 @@ export class HeroRig {
     Quaternion.SlerpToRef(J.elL.rotationQuaternion!, this.q2.set(0, 0, 0, 1), grip, J.elL.rotationQuaternion!);
   }
 
-  /** Twin pistols: both arms thrown straight along the aim (torso space), weight `k` over the pose. */
-  private gunLayer(aim: Vec3, k: number): void {
+  /**
+   * Arms thrown along the aim (torso space), weight `k` over the pose. Twin pistols: both hands
+   * spread a little so both read from behind. The two-handed guns (shotgun, rocket, spread) bring
+   * the left hand in to grip alongside the right, and the rocket launcher lifts to the shoulder.
+   */
+  private gunLayer(aim: Vec3, k: number, gun: GunId): void {
     const J = this.j;
     for (const n of this.gripChain) n.computeWorldMatrix(true);
     J.torso.getWorldMatrix().invertToRef(this.mInv);
     Vector3.TransformNormalFromFloatsToRef(aim.x, aim.y, aim.z, this.mInv, this.v2);
     this.v2.normalize();
-    // the two guns spread a little so both read from behind
-    for (const [sh, el, spread] of [[J.shR, J.elR, 0.06], [J.shL, J.elL, -0.06]] as const) {
-      aimQuatToRef([this.v2.x + spread, this.v2.y + 0.04, this.v2.z], 0, [0, 0, 1], this.q);
+    const twoHanded = gun !== "pistols";
+    const pitch = gun === "rocket" ? 0.1 : 0; // rocket launcher: shouldered a little higher
+    for (const [sh, el, spread] of [[J.shR, J.elR, twoHanded ? 0.02 : 0.06], [J.shL, J.elL, twoHanded ? 0.02 : -0.06]] as const) {
+      aimQuatToRef([this.v2.x + spread, this.v2.y + 0.04 + pitch, this.v2.z], 0, [0, 0, 1], this.q);
       Quaternion.SlerpToRef(sh.rotationQuaternion!, this.q, k, sh.rotationQuaternion!);
       Quaternion.SlerpToRef(el.rotationQuaternion!, this.q2.set(0, 0, 0, 1), k, el.rotationQuaternion!);
     }
-    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(-6 * k, 0, 0, this.q));
+    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef((twoHanded ? -3 : -6) * k, 0, 0, this.q));
   }
 
-  /** Muzzle of one pistol in world space (the view's muzzle flashes alternate hands). */
-  muzzle(side: "R" | "L", out: Vector3): Vector3 {
-    return this.gear.muzzleWorld(side, out);
+  /** Muzzle of the current gun in world space (pistols: alternating hands; the rest: one two-handed muzzle). */
+  muzzle(gun: GunId, side: "R" | "L", out: Vector3): Vector3 {
+    return this.gear.muzzleWorld(gun, side, out);
   }
 
   /** Centre of one fist in world space (the snare tether leaves the left hand). */

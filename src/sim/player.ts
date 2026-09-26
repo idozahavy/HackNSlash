@@ -739,7 +739,7 @@ export class Player {
   /** Pistols: rapid shots, charge, charged release. `canFire` = neutral, air, or past the move's cancel frame. */
   private stepGuns(input: InputFrame, ctx: PlayerStepCtx, canFire: boolean): void {
     const g = this.guns;
-    g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame, GUN_DEFS[g.view.gun].trigger);
+    g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame, GUN_DEFS[g.view.gun]);
     for (const e of g.events) {
       if (e.type === "charge") ctx.emit({ type: "charge", actor: PLAYER_ID, level: 1, gun: true });
       else ctx.shoot(e.charged);

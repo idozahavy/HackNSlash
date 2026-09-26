@@ -21,7 +21,9 @@ type ReflectEvent = Extract<GameEvent, { type: "reflect" }>;
 /** Trauma added per feedback event (squared and scaled by settings.shake in the camera). */
 export const SHAKE = {
   light: 0.16, heavy: 0.5, launch: 0.22, slam: 0.32, kill: 0.3, land: 0.14, plunge: 0.5, charge1: 0.06, charge2: 0.16,
-  hurt: 0.3, block: 0.12, perfect: 0.22, guardBreak: 0.45, shieldBlock: 0.08, shieldBreak: 0.4, shot: 0.05, shotCharged: 0.28, surge: 0.5,
+  hurt: 0.3, block: 0.12, perfect: 0.22, guardBreak: 0.45, shieldBlock: 0.08, shieldBreak: 0.4, shot: 0.05, surge: 0.5,
+  /** Round 9 guns. */
+  shotgun: 0.22, spread: 0.1, rocket: 0.2, rocketCharged: 0.4,
 };
 
 /**
@@ -149,16 +151,21 @@ export class Feedback {
       }
       case "shot": {
         if (e.actor === PLAYER_ID) {
-          // twin pistols alternate hands; the charged shot fires both with a ring
-          this.shotSide = this.shotSide === "R" ? "L" : "R";
-          this.hero.muzzle(e.charged ? "R" : this.shotSide, this.v);
-          this.muzzleFlash(this.v, e.dir, e.charged);
-          if (e.charged) {
-            this.hero.muzzle("L", this.v2);
-            this.muzzleFlash(this.v2, e.dir, true);
-            this.vfx.ring(this.v, { size: 1.4, life: 0.25, gain: 2.2, core: Color3.White(), edge: hex(this.look.magic.gun) });
-            this.camera.addTrauma(SHAKE.shotCharged);
+          const gun = e.gun ?? "pistols";
+          if (gun === "pistols") {
+            // twin pistols alternate hands
+            this.shotSide = this.shotSide === "R" ? "L" : "R";
+            this.hero.muzzle(gun, this.shotSide, this.v);
+            this.muzzleFlash(this.v, e.dir, false);
+            break;
           }
+          this.hero.muzzle(gun, "R", this.v);
+          const big = gun === "rocket" && e.charged;
+          this.muzzleFlash(this.v, e.dir, gun === "shotgun" || big, gun === "rocket" ? hex(this.look.magic.fire) : undefined);
+          if (gun === "rocket") {
+            this.vfx.ring(this.v, { size: big ? 1.7 : 1.2, life: 0.25, gain: 2.2, core: Color3.White(), edge: hex(this.look.magic.fire) });
+            this.camera.addTrauma(big ? SHAKE.rocketCharged : SHAKE.rocket);
+          } else this.camera.addTrauma(gun === "shotgun" ? SHAKE.shotgun : SHAKE.spread);
           break;
         }
         // enemy shot: the flash sits on the drawn gun's muzzle (the sim's shot origin is mid-arm)
@@ -176,7 +183,7 @@ export class Feedback {
         const col = e.weapon === "gauntlets" ? hex(this.look.hero.trim) : hex(this.look.slash[1]);
         const mid = this.world.player.combat.move !== null;
         for (const side of ["R", "L"] as const) {
-          this.hero.muzzle(side, this.v);
+          this.hero.muzzle("pistols", side, this.v);
           this.vfx.flare(this.v, this.c.set(col.r, col.g, col.b, 1), mid ? 0.6 : 0.9, mid ? 0.1 : 0.14);
         }
         if (mid) break;
