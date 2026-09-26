@@ -20,6 +20,8 @@ Scope comes from `decisions.md` rounds 1-4b. Parked ideas in `ideas.md` are out 
 4. **Arsenal + HUD**: gauntlets (fast fists + grapple), twin pistols (charged piercing shot), weapon swap, dual shortcut decks (Shift magic, Tab items), Trigger Surge (DT classic), reaction commands on E (incl. Counter after a perfect guard), HUD from `design/scheme.md` (Stack health, Cells option, style rank, decks, reaction prompt, lock plate, readout panel), SFX wired to events.
 5. **Sandbox tools + polish**: spawn menu, hitbox/frame-data view, settings menu, per-area lighting presets, perf baseline (`perf/`), playtest.
 
+Status (2026-09-26): phases 1-4 done; phase 5 done except the hands-on playtest (spawn menu, settings, hitbox / frame-data view, per-area looks, perf baseline + PERF-001 fix). Decision round 8 (KH mobility: lock switching, magnetism, high + double jump, glide, Quick Run, dodge + perfect dodge, air guard, swap any time, projectile parry, Gravity + spell loadout, Explosion ability with AP) is built on top. Open perf decisions: PERF-002..005 (look-affecting, in `perf/report.md`).
+
 Work split (parallel agents, one owner per folder): combat rules + sim (`src/combat`, `src/sim`), view (`src/view`), audio (`src/audio`), HUD (`src/hud`, after the scheme). The lead owns contracts (`src/combat/types.ts`, `src/combat/events.ts`), wiring (`src/game.ts`, `src/main.ts`), tools and docs.
 
 ## Default keyboard + mouse bindings (rebindable)
