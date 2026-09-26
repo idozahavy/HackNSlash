@@ -46,25 +46,24 @@ function ruler(s) {
 }
 
 function cast(s) {
-  const L = s.mod.layout ?? { front: 250, quarter: 610, imp: 930, brute: 1310, shadows: [150, 150, 110, 230] };
-  const labels = [[L.front, "Hero / front"], [L.quarter, "Hero / three-quarter"], [L.imp, "Imp"], [L.brute, "Shield brute"]];
-  return `<svg class="cast" id="cast-${s.id}" viewBox="0 0 1600 880" role="img" aria-label="${s.name} cast: hero front and three-quarter, imp, shield brute">
-  <line x1="20" y1="${GROUND}" x2="1580" y2="${GROUND}" class="ground"/>
+  const L = s.mod.layout;
+  const labels = [[L.action + (L.actionLabel ?? 0), "Hero / action"], [L.quarter, L.quarterLabel ?? "Hero / three-quarter"], [L.imp, "Imp"], [L.brute, "Shield brute"]];
+  return `<svg class="cast" id="cast-${s.id}" viewBox="0 0 2000 880" role="img" aria-label="${s.name} cast: hero in action and a second hero view, imp, shield brute">
+  <line x1="20" y1="${GROUND}" x2="1980" y2="${GROUND}" class="ground"/>
   ${ruler(s)}
-  ${shadow(L.front, L.shadows[0])}${shadow(L.quarter, L.shadows[1])}${shadow(L.imp, L.shadows[2])}${shadow(L.brute, L.shadows[3])}
-  ${use(s, "heroFront", L.front)}${use(s, "heroQuarter", L.quarter)}${use(s, "imp", L.imp, IMP_SCALE)}${use(s, "brute", L.brute, BRUTE_SCALE)}
+  ${shadow(L.action + (L.actionShadowX ?? 0), L.shadows[0])}${shadow(L.quarter, L.shadows[1])}${shadow(L.imp, L.shadows[2])}${shadow(L.brute, L.shadows[3])}
+  ${use(s, "heroAction", L.action)}${use(s, "heroQuarter", L.quarter)}${use(s, "imp", L.imp, IMP_SCALE)}${use(s, "brute", L.brute, L.bruteScale ?? BRUTE_SCALE)}
   ${labels.map(([x, t]) => `<text x="${x}" y="${GROUND + 44}" class="lbl">${t}</text>`).join("")}
 </svg>`;
 }
 
 function silhouettes(s) {
-  const L = s.mod.layout ?? { front: 250, quarter: 610, imp: 930, brute: 1310 };
-  // same spacing as the cast, one fifth of the size, filled black
-  const k = 0.26;
-  const g = (key, x) => s.mod.figures[key] ? `<use href="#${s.id}-${key}" transform="translate(${x * k * 0.9 + 20} 214) scale(${k})" filter="url(#sil)"/>` : "";
-  return `<svg class="sil" viewBox="0 0 400 230" role="img" aria-label="${s.name} silhouettes">
-  ${g("heroFront", L.front)}${g("imp", L.imp)}${g("brute", L.brute)}
-  <line x1="0" y1="214" x2="400" y2="214" stroke="#15111c" stroke-width="1.5" opacity="0.35"/></svg>`;
+  // hero, imp and brute at their relative sizes, filled black (a read test at thumbnail size)
+  const k = 0.22;
+  const g = (key, x) => s.mod.figures[key] ? `<use href="#${s.id}-${key}" transform="translate(${x} 196) scale(${k})" filter="url(#sil)" style="--fx: none"/>` : "";
+  return `<svg class="sil" viewBox="0 0 460 206" role="img" aria-label="${s.name} silhouettes">
+  ${g("heroAction", 82)}${g("imp", 214)}${g("brute", 362)}
+  <line x1="0" y1="196" x2="460" y2="196" stroke="#15111c" stroke-width="1.5" opacity="0.35"/></svg>`;
 }
 
 function sheet(s) {
@@ -83,13 +82,13 @@ function sheet(s) {
 
 function overview() {
   const tiles = STYLES.map((s) => `<figure class="tile stage-${s.id}">
-    <svg viewBox="-230 -600 460 640" role="img" aria-label="${s.name} hero">
-      <ellipse cx="0" cy="2" rx="150" ry="20" fill="var(--shadow)" opacity="0.22"/>
-      ${s.mod.figures.heroFront ? `<use href="#${s.id}-heroFront"/>` : ""}
+    <svg viewBox="-370 -680 700 720" role="img" aria-label="${s.name} hero in action">
+      <ellipse cx="${s.mod.layout.actionShadowX ?? 0}" cy="2" rx="${s.mod.layout.shadows[0]}" ry="20" fill="var(--shadow)" opacity="0.22"/>
+      ${s.mod.figures.heroAction ? `<use href="#${s.id}-heroAction"/>` : ""}
     </svg>
     <figcaption><span class="num">${s.n}</span> ${s.name}<small>${s.tag}</small></figcaption></figure>`).join("");
   return `<section class="overview" id="overview">
-  <header><h2>The hero in four directions</h2><span class="tag">Same height, same pose, same palette family</span></header>
+  <header><h2>The hero in four directions</h2><span class="tag">Same scale, same move (a rising slash into a lunge), same palette family</span></header>
   <div class="tiles">${tiles}</div></section>`;
 }
 
@@ -127,7 +126,7 @@ h3 { font-family: var(--display); font-weight: 700; font-size: 16px; letter-spac
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
 .tile { margin: 0; display: flex; flex-direction: column; }
 .tile svg { display: block; width: 100%; height: auto; }
-.tile figcaption { background: var(--bg2); padding: 10px 16px 14px; font-family: var(--display); font-weight: 700; font-size: 22px; text-transform: uppercase; letter-spacing: 0.03em; }
+.tile figcaption { background: var(--bg2); color: var(--text); padding: 10px 16px 14px; font-family: var(--display); font-weight: 700; font-size: 22px; text-transform: uppercase; letter-spacing: 0.03em; }
 .tile figcaption .num { font-size: 22px; margin-right: 4px; }
 .tile figcaption small { display: block; font-family: var(--body); font-weight: 400; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--muted); }
 .stage svg.cast { display: block; width: 100%; height: auto; }
@@ -137,7 +136,7 @@ h3 { font-family: var(--display); font-weight: 700; font-size: 16px; letter-spac
 .cast .ruler .rt { font: 700 16px var(--display); letter-spacing: 0.1em; text-transform: uppercase; }
 .cast .lbl { fill: currentColor; opacity: 0.75; font: 700 22px var(--display); letter-spacing: 0.12em; text-transform: uppercase; text-anchor: middle; }
 .stage-kh { background: linear-gradient(180deg, #fff6e6 0%, #ffe3cf 70%, #f7cdb8 100%); color: #3a2a55; }
-.stage-dmc { background: radial-gradient(ellipse 60% 70% at 30% 55%, #3a1520 0%, #1a1119 55%, #0e0a10 100%); color: #d9cfe0; --shadow: #000000; }
+.stage-dmc { background: radial-gradient(ellipse 75% 85% at 30% 45%, #b5a2ab 0%, #7d6874 45%, #463845 100%); color: #f4ecf2; --shadow: #1a0e16; }
 .stage-lowpoly { background: linear-gradient(180deg, #2c2450 0%, #5a3a6e 62%, #8a4f68 100%); color: #f0dff0; --shadow: #140c24; }
 .stage-toy { background: radial-gradient(ellipse 70% 80% at 50% 40%, #fffaf5 0%, #fbe9ee 60%, #f3d9e6 100%); color: #7a5a86; --shadow: #9a6a9a; }
 .meta { display: grid; grid-template-columns: 1.3fr 1.1fr 1fr; gap: 0; background: var(--paper); color: var(--paper-ink); }
