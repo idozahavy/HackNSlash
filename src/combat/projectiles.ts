@@ -19,6 +19,9 @@ export const PROJ = {
   spawnGround: { x: 0, y: 0, z: 1.2 },
 };
 
+/** Orbiting projectiles (round 9 scythe throw): frames to grow the ring out / back in, and its start size (share of the radius). */
+export const ORBIT = { grow: 10, minRadius: 0.3 } as const;
+
 export type ProjectilePhase = "fly" | "hover" | "return";
 
 /** What a projectile needs from the world each step. */
@@ -51,6 +54,8 @@ export class Projectile {
   homing: number | null = null;
   private homeSpeed = 0;
   private homeLife = 0;
+  /** Orbiting projectiles (the thrown scythe): angle around the owner, radians (0 = +z). */
+  private orbitAng = 0;
 
   constructor(
     readonly id: number,
@@ -81,6 +86,7 @@ export class Projectile {
     const f = forwardOf(ownerYaw);
     this.vel.x = f.x * def.speed;
     this.vel.z = f.z * def.speed;
+    this.orbitAng = ownerYaw; // an orbit starts straight ahead of the thrower
   }
 
   step(dt: number, w: ProjectileWorld): void {
@@ -90,6 +96,7 @@ export class Projectile {
     this.age++;
     this.phaseAge++;
     const d = this.def;
+    if (d.orbit && this.homing === null) return this.stepOrbit(dt, w);
     if (this.homing !== null) {
       // reflected: steer at the old shooter (straight on if it is gone), for its own lifetime
       const c = w.targetCenter(this.homing);
@@ -168,6 +175,29 @@ export class Projectile {
     if (!sphereHits(this.hitCenter(), this.def.radius, c)) return false;
     this.tracker.record(0, targetId, this.age);
     return true;
+  }
+
+  /**
+   * Orbit (the thrown scythe): circles the owner's chest, its ring growing out over ORBIT.grow frames and
+   * shrinking back over the last ORBIT.grow, then it is caught (done). The owner gone = done at once.
+   */
+  private stepOrbit(dt: number, w: ProjectileWorld): void {
+    const o = this.def.orbit!;
+    const c = w.ownerCenter(this.owner);
+    if (!c || this.age >= o.frames) {
+      this.done = true;
+      return;
+    }
+    this.orbitAng += o.spin * dt;
+    const k = Math.min(1, this.age / ORBIT.grow, (o.frames - this.age) / ORBIT.grow);
+    const r = o.radius * (ORBIT.minRadius + (1 - ORBIT.minRadius) * (1 - (1 - k) * (1 - k)));
+    this.pos.x = c.x + Math.sin(this.orbitAng) * r;
+    this.pos.y = Math.max(0.3, c.y + o.y);
+    this.pos.z = c.z + Math.cos(this.orbitAng) * r;
+    this.vel.x = (this.pos.x - this.prevPos.x) / dt;
+    this.vel.y = 0;
+    this.vel.z = (this.pos.z - this.prevPos.z) / dt;
+    if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
   }
 
   private turnBack(): void {

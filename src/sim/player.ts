@@ -363,6 +363,7 @@ export class Player {
     this.fighter.interrupt();
     this.fighter.dropBuffer();
     this.fighter.catchBlade();
+    this.fighter.catchScythe();
     if (this.guard.up) this.dropGuard();
     this.guard.lastPerfect = -1;
     this.clearHurt();

@@ -12,7 +12,7 @@ const after = (id: string, since: number, o: Partial<ComboContext> = {}) => next
 
 describe("combo graph: whip (round 9)", () => {
   it("is the third melee weapon on Q", () => {
-    expect(MELEE.map((s) => s.weapon)).toEqual(["blade", "gauntlets", "whip"]);
+    expect(MELEE.map((s) => s.weapon)).toEqual(["blade", "gauntlets", "whip", "scythe"]);
     expect(WHIP.weapon).toBe("whip");
     for (const mv of WHIP_MOVES) {
       expect(mv.weapon).toBe("whip");

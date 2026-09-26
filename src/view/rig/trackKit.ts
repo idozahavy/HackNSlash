@@ -46,9 +46,9 @@ export interface TrackDef {
   /**
    * What leaves the trail: the blade (default), a fist (gauntlets: a short bright band across the knuckles), an
    * arm (round 9 heavies: a wide band from mid-forearm to just past the fist, so a haymaker or a lariat
-   * sweeps a real smear instead of a thread), and which arm; or the whip's lash tip.
+   * sweeps a real smear instead of a thread), and which arm; the whip's lash tip; or the scythe's crescent.
    */
-  trailFrom?: "blade" | "fistR" | "fistL" | "armR" | "armL" | "whip";
+  trailFrom?: "blade" | "fistR" | "fistL" | "armR" | "armL" | "whip" | "scythe";
   stabs?: StabDef;
 }
 

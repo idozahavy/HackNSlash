@@ -89,6 +89,8 @@ export type GameEvent =
   /** Encounter zone lifecycle (field scene): entered (wave spawned, barrier closes) or cleared (barrier drops). */
   | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 }
   /** Whip (round 9): the lash caught `target` and drags it in ("pull") or reels the hero to it ("reel"); `pos` = the victim. */
-  | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 };
+  | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 }
+  /** Scythe hook (round 9): `target` is being dragged from `pos` to `to` (the hook-and-drag yank). */
+  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 };
 
 export type GameEventType = GameEvent["type"];

@@ -22,6 +22,20 @@ describe("event -> sound mapping", () => {
     expect(calls[0]![1]).toEqual({ pos: P });
   });
 
+  it("scythe (round 9): reaping whoosh, slicing hit (heavy keeps the heavy thud), orbit throw whir, hook yank", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [
+      { type: "swing", actor: 0, move: "scythe.s1", weapon: "scythe", heavy: false },
+      { type: "swing", actor: 0, move: "scythe.h3", weapon: "scythe", heavy: true },
+      { type: "hit", attacker: 0, target: 1, move: "scythe.s1", weapon: "scythe", damage: 11, reaction: "flinch", pos: P, dir: P, heavy: false, killed: false },
+      { type: "hit", attacker: 0, target: 1, move: "scythe.s4", weapon: "scythe", damage: 24, reaction: "knockback", pos: P, dir: P, heavy: true, killed: false },
+      { type: "projectile", id: 1, kind: "scytheOrbit", owner: 0, pos: P },
+      { type: "hook", actor: 0, target: 1, pos: P, to: P },
+    ], (id) => (id === 0 ? P : null));
+    expect(calls.map((c) => c[0])).toEqual(["reapSwing", "reapSwing", "reapHit", "reapHit", "hitHeavy", "reapSwing", "hookYank"]);
+    expect(calls[1]![1]).toEqual({ pos: P, pitch: -3, gain: 1.2 });
+  });
+
   it("places swings at the actor and centres them when the actor is unknown", () => {
     const { sfx, calls } = recorder();
     playEvents(sfx, [{ type: "swing", actor: 0, move: "blade.s4", weapon: "blade", heavy: true }, { type: "swing", actor: 9, move: "blade.s1", weapon: "blade", heavy: false }], (id) => (id === 0 ? P : null));

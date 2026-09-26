@@ -93,6 +93,8 @@ export class Fighter {
   useId = 0;
   floatLeft: number;
   bladeOut = true;
+  /** False while the thrown scythe orbits the hero (round 9): scythe moves wait for it. */
+  scytheOut = true;
   charging = false;
   chargeFrames = 0;
   chargeLevel: 0 | 1 | 2 = 0;
@@ -258,9 +260,15 @@ export class Fighter {
     this.view.bladeOut = true;
   }
 
-  /** Blade moves need the blade in hand; the other weapons are always ready. */
+  /** The orbiting scythe came back (round 9). */
+  catchScythe(): void {
+    this.scytheOut = true;
+    this.view.scytheOut = true;
+  }
+
+  /** Blade moves need the blade in hand, scythe moves the scythe; the other weapons are always ready. */
   private get armed(): boolean {
-    return this.set.weapon !== "blade" || this.bladeOut;
+    return (this.set.weapon !== "blade" || this.bladeOut) && (this.set.weapon !== "scythe" || this.scytheOut);
   }
 
   private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed" | "heavyHeld">): void {
@@ -387,6 +395,7 @@ export class Fighter {
     if (m.spawn && m.spawn.at === f) {
       this.events.push({ type: "spawn", kind: m.spawn.kind, move: m });
       if (this.moveSet.projectiles.get(m.spawn.kind)?.seek?.returns) this.bladeOut = false;
+      if (this.moveSet.projectiles.get(m.spawn.kind)?.orbit) this.scytheOut = false;
     }
     const following = (this.holdFromStart && inp.attackHeld) || (this.holdHeavyFromStart && inp.heavyHeld);
     if (m.follow && m.follow.at === f && following && !air) this.events.push({ type: "follow", up: m.follow.up });
@@ -436,6 +445,7 @@ export class Fighter {
     v.charge = this.chargeFrames;
     v.chargeLevel = this.chargeLevel;
     v.bladeOut = this.bladeOut;
+    v.scytheOut = this.scytheOut;
     v.land = this.landFrame;
     v.floatLeft = this.floatLeft;
     v.weapon = this.set.weapon;

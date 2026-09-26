@@ -235,6 +235,14 @@ export function installDebugApi(game: Game): void {
       game.world.setAi(on);
       return game.world.snapshot();
     },
+    /** Melee weapon in hand (screens / console): weapon("blade" | "gauntlets" | "scythe" ...), like pressing Q until it comes up. */
+    weapon(w: unknown) {
+      const set = MELEE.find((s) => s.weapon === w);
+      if (!set) throw new Error(`weapon(w): one of ${MELEE.map((s) => s.weapon).join(", ")}`);
+      if (game.world.player.fighter.swap(set)) game.world.emit({ type: "weaponSwap", weapon: set.weapon });
+      game.loop.advance(0);
+      return { weapon: set.weapon };
+    },
     /** Teleport the hero (feet on the floor) for deterministic setups: x, z inside the arena, yaw in radians. */
     /** Melee weapon in hand (blade / gauntlets / whip ...), as a Q swap would (the running move plays on). */
     setWeapon(w: unknown) {

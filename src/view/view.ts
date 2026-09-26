@@ -5,6 +5,7 @@ import { GUN_ORDER, GUNS, ROCKET, type GunId } from "../combat/guns";
 import { BLADE_MOVES } from "../combat/moves/blade";
 import { GAUNTLET_MOVES } from "../combat/moves/gauntlets";
 import { WHIP_MOVES } from "../combat/moves/whip";
+import { SCYTHE_MOVES } from "../combat/moves/scythe";
 import { REACTIONS } from "../combat/reactions";
 import { ENEMY_ATTACKS, isEnemyKind } from "../combat/moves/enemies";
 import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon, type WellView } from "../combat/types";
@@ -39,7 +40,7 @@ const HURT_POSES: readonly HurtPose[] = ["flinch", "stagger", "blown", "down", "
 /** Frames the pistols stay in hand after a shot. */
 const GUNS_OUT_FRAMES = 36;
 /** Every move the hero can play, for previews (blade, gauntlets, spells, items, reactions). */
-const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move), ...WHIP_MOVES];
+const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...SCYTHE_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move), ...WHIP_MOVES];
 
 const HEAL_AURA = 0.9; // s of rising sparkles after a heal
 const LOCK_SLIDE = 0.12; // s the lock ring takes to jump to a new target
@@ -504,12 +505,13 @@ export class View {
     a.f = c.move ? Math.max(0, c.frame - 1 + alpha) : 0;
     a.chargeLevel = c.chargeLevel;
     a.bladeOut = c.bladeOut;
+    a.scytheOut = c.scytheOut;
     a.surge = c.surge;
     a.ready = c.ready ?? null;
     // plunge landing: the fighter holds `frame` while its land hit plays and counts `land` instead
     a.landF = c.move && (c.land ?? -1) >= 0 ? Math.max(0, (c.land ?? 0) - 1 + alpha) : -1;
     // a swap mid-swing lets the current swing finish with its weapon; the new one shows on the next move
-    const mw = c.move && (c.move.id.startsWith("blade.") || c.move.id.startsWith("gauntlets.")) ? c.move.weapon : null;
+    const mw = c.move && (c.move.id.startsWith("blade.") || c.move.id.startsWith("gauntlets.") || c.move.id.startsWith("scythe.")) ? c.move.weapon : null;
     a.weapon = mw ?? c.weapon ?? "blade";
     if (c.move?.weapon === "whip") a.weapon = "whip"; // a whip move finishes with the whip after a mid-swing swap
     a.lash = this.whipFx.anchor(alpha);
@@ -936,11 +938,12 @@ export class View {
     a.gun = this.previewGunId;
     a.gunCharge = this.previewGuns ?? 0;
     a.gunAim.x = Math.sin(this.world.player.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(this.world.player.yaw);
-    a.weapon = pv.move?.weapon === "gauntlets" ? "gauntlets" : this.previewWeapon;
-    if (pv.move?.weapon === "whip") a.weapon = "whip";
+    const mw = pv.move?.weapon;
+    a.weapon = mw === "gauntlets" || mw === "whip" || mw === "scythe" ? mw : this.previewWeapon;
     a.lash = null;
     a.chargeLevel = pv.charge ?? 0;
     a.bladeOut = true;
+    a.scytheOut = true;
     if (!m) {
       a.state = pv.charge !== null ? "charge" : "free";
       a.move = null;
@@ -958,6 +961,7 @@ export class View {
     if (f >= land) a.landF = f - land;
     this.castAct(a.move, a.f);
     if (m.spawn?.kind === "bladeThrow") a.bladeOut = f < m.spawn.at || f >= end;
+    a.scytheOut = m.spawn?.kind === "scytheOrbit" ? f < m.spawn.at : true;
     this.previewRoot(0, this.v2);
     this.heroPos.copyFrom(this.v2);
     return m.air && f < land;
@@ -1135,9 +1139,9 @@ export class View {
       this.hero.snap();
       return { charge, gun: this.previewGunId };
     });
-    // previewWeapon(w): melee weapon shown in previews of non-gauntlet moves (blade / gauntlets / whip)
+    // previewWeapon(w): melee weapon shown in previews of moves without their own weapon (blade / gauntlets / whip / scythe)
     registerDebug("previewWeapon", (w: unknown) => {
-      if (w !== "blade" && w !== "gauntlets" && w !== "whip") throw new Error("previewWeapon: blade, gauntlets or whip");
+      if (w !== "blade" && w !== "gauntlets" && w !== "whip" && w !== "scythe") throw new Error("previewWeapon: blade, gauntlets, whip or scythe");
       this.previewWeapon = w;
       return { weapon: w };
     });

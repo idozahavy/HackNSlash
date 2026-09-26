@@ -25,6 +25,8 @@ export const SHAKE = {
   hurt: 0.3, block: 0.12, perfect: 0.22, guardBreak: 0.45, shieldBlock: 0.08, shieldBreak: 0.4, shot: 0.05, surge: 0.5,
   /** Round 9 guns. */
   shotgun: 0.24, spread: 0.1, rocket: 0.14, rocketCharged: 0.26, rocketBlast: 0.42, rocketBlastCharged: 0.62,
+  /** Round 9 scythe: per hooked victim (a group of five adds up to a solid jolt). */
+  hook: 0.06,
 };
 
 /**
@@ -68,6 +70,8 @@ export class Feedback {
   private readonly slashLine: Beam;
   private readonly lineA = new Vector3();
   private readonly lineB = new Vector3();
+  /** Scythe reap ring colour (built on first use). */
+  private reapEdge: Color3 | null = null;
   private lineT = -1;
 
   constructor(private readonly stage: Stage, private readonly world: World, private readonly vfx: Vfx, private readonly camera: CameraRig, private readonly hero: HeroRig, private readonly rigs: TargetRigs, private readonly settings: Settings) {
@@ -126,6 +130,7 @@ export class Feedback {
             vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), extra ? 6 : 18, 0.35, 2.5, 1.6);
           }
         }
+        if (e.weapon === "scythe" && !spell && !react) this.reapFx(e);
         // Gravity's crush and Magnet's ticks shake once from their own effect (spellFx), not per victim
         if (e.move === "magic.gravity" || e.move === "magic.magnet") {
           if (e.killed) this.camera.addTrauma(SHAKE.kill * 0.5);
@@ -202,6 +207,8 @@ export class Feedback {
         // flat at the feet: a camera-facing ring this size wrapped the hero in a bubble
         this.v.y = this.world.player.pos.y + 0.05;
         this.vfx.ring(this.v, { size: 1.2, life: 0.25, ground: true, gain: 1.8, core: Color3.White(), edge: col });
+        // the scythe arrives wide: a second, larger ring (the reach the hero now has)
+        if (e.weapon === "scythe") this.vfx.ring(this.v, { size: 3, life: 0.4, ground: true, gain: 1.2, edge: col });
         break;
       }
       case "spell": {
@@ -235,6 +242,9 @@ export class Feedback {
       }
       case "reflect":
         this.reflectFx(e);
+        break;
+      case "hook":
+        this.hookFx(e);
         break;
       case "burst": {
         // guard + heavy escape: a hard white flash and a wide shockwave ring racing out along the floor
@@ -405,6 +415,46 @@ export class Feedback {
     this.vfx.embers(this.v, this.c.set(0.6, 0.9, 1, 1), 16, 0.5, 1.2, 1.6);
     this.camera.addTrauma(0.1);
     this.dodgePop = 1;
+  }
+
+  /**
+   * Scythe hit (round 9): on top of the usual sparks, a reap slice - needle streaks through the contact along
+   * the blade's swing and a spray of slash-coloured motes thrown the way the crescent was travelling. Heavy
+   * reaps also mark the victim's feet with a flat ring (reads across a whole group hit by one sweep).
+   */
+  private reapFx(e: Extract<GameEvent, { type: "hit" }>): void {
+    const vfx = this.vfx;
+    const tv = this.hero.tipVel;
+    if (tv.lengthSquared() > 1) this.v2.copyFrom(tv).normalize();
+    else this.v2.set(e.dir.z, 0, -e.dir.x); // no swing speed (thrown scythe): across the hit
+    this.pos(e.pos);
+    const n = e.heavy ? 6 : 4;
+    for (let i = 0; i < n; i++) {
+      const s = 9 + i * 2.5;
+      this.lineA.set(this.v2.x * s + vfx.rand(-1, 1), this.v2.y * s + vfx.rand(-0.5, 1.5), this.v2.z * s + vfx.rand(-1, 1));
+      vfx.streak(this.v, this.lineA, 0.12 + i * 0.015, 0.07, 0.09, i % 2 ? this.white : this.slash);
+    }
+    vfx.embers(this.v, this.slash, e.heavy ? 10 : 5, 0.25, 1.4);
+    if (e.heavy) {
+      this.v.y = Math.max(0.05, e.pos.y - 0.9);
+      vfx.ring(this.v, { size: 1.1, life: 0.22, ground: true, gain: 1.4, edge: (this.reapEdge ??= hex(this.look.slash[1])) });
+    }
+  }
+
+  /** Scythe hook (round 9): the victim is yanked toward the hero - a streak and floor dust along the drag, a jolt at the victim. */
+  private hookFx(e: Extract<GameEvent, { type: "hook" }>): void {
+    const vfx = this.vfx;
+    const dx = e.to.x - e.pos.x, dz = e.to.z - e.pos.z;
+    const l = Math.hypot(dx, dz) || 1;
+    this.v.set(e.pos.x, e.pos.y + 0.9, e.pos.z);
+    vfx.flare(this.v, this.slash, 0.7, 0.1);
+    for (let i = 0; i < 3; i++) {
+      this.lineA.set((dx / l) * (14 + i * 3), vfx.rand(-0.3, 0.3), (dz / l) * (14 + i * 3));
+      this.v.set(e.pos.x + vfx.rand(-0.2, 0.2), e.pos.y + 0.4 + i * 0.35, e.pos.z + vfx.rand(-0.2, 0.2));
+      vfx.streak(this.v, this.lineA, 0.16, 0.08, 0.12, i === 1 ? this.white : this.slash);
+    }
+    vfx.dustBurst(e.pos, 5, 0.4, 2.5);
+    this.camera.addTrauma(SHAKE.hook);
   }
 
   /**

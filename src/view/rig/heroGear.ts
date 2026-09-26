@@ -4,6 +4,7 @@ import type { Weapon } from "../../combat/types";
 import { AERO_COLOR, GRAVITY_COLOR, MAGNET_COLOR } from "../fx/spellFx";
 import type { Look } from "../looks";
 import { hex, type Stage } from "../stage";
+import { buildScythe, type ScytheParts } from "./scytheMesh";
 
 const DEG = Math.PI / 180;
 
@@ -218,6 +219,18 @@ export class HeroGear {
     make(MeshBuilder.CreateSphere("castCore", { diameter: 0.1, segments: 8 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
     this.castRing = make(MeshBuilder.CreateTorus("castRing", { diameter: 0.3, thickness: 0.018, tessellation: 20 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
     this.castGlow.setEnabled(false);
+    // scythe (round 9): in the right hand while it is the weapon (hidden while a gun is out or it is thrown)
+    this.scythe = buildScythe(stage, "heroScythe");
+    this.scythe.root.parent = handR;
+    this.scythe.root.setEnabled(false);
+  }
+
+  /** The scythe in the right hand (round 9), its trail anchors and its edge glow material. */
+  readonly scythe: ScytheParts;
+
+  /** Shows / hides the scythe in the hand. */
+  showScythe(on: boolean): void {
+    if (this.scythe.root.isEnabled() !== on) this.scythe.root.setEnabled(on);
   }
 
   /**
@@ -243,8 +256,11 @@ export class HeroGear {
       this.sword.rotationQuaternion = home === "hand" ? Quaternion.Identity() : this.sheathQ.clone();
       this.sword.position.set(0, 0, 0);
     }
-    this.sword.setEnabled(bladeOut);
-    this.scabbard.setEnabled(home === "back");
+    // with the scythe equipped the sword is put away entirely: a sword on the back cluttered the reaper
+    // silhouette (and cost ~40 draw calls for meshes nobody reads)
+    const scythe = weapon === "scythe";
+    this.sword.setEnabled(bladeOut && !scythe);
+    this.scabbard.setEnabled(home === "back" && !scythe);
     // gun charge (rocket launcher, round 9 - same feedback the pistols' charged shot used): the
     // equipped gun's accent brightens and pulses as the charge builds, white-hot when ready
     const ready = gunCharge >= 1;

@@ -6,6 +6,8 @@ import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
 import { HeroGhost } from "./heroGhost";
 import { WhipRig } from "./whipRig";
+import { SCYTHE_TRAIL_HIST, scytheCarry } from "./scytheAnims";
+import { SCYTHE } from "./scytheMesh";
 import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
@@ -61,6 +63,8 @@ export interface HeroAct {
   ready: FighterView["ready"];
   /** Whip (round 9): centre of the victim the lash has caught (pull / reel), world, render-interpolated; the whip draws taut to it. */
   lash?: Vector3 | null;
+  /** False while the thrown scythe orbits the hero (round 9); undefined = in hand. */
+  scytheOut?: boolean;
 }
 
 /** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
@@ -81,6 +85,7 @@ const TRAIL_HIST: Record<string, number> = {
   // round 9 heavies: a longer smear (the swing reads as one heavy sweep, not a streak)
   "blade.h1": 6, "blade.h2": 6, "blade.h3": 5, "blade.lh": 5.5, "blade.llh": 5.5, "blade.lllh": 6.5, "blade.heavyToward": 7, "blade.heavyLauncher": 5.5, "blade.airHeavy": 6,
   "gauntlets.h1": 5.5, "gauntlets.h2": 5.5, "gauntlets.h3": 5, "gauntlets.lh": 5, "gauntlets.llh": 5, "gauntlets.lllh": 5.5, "gauntlets.heavyToward": 7, "gauntlets.heavyLauncher": 5, "gauntlets.airHeavy": 5.5,
+  ...SCYTHE_TRAIL_HIST,
 };
 /** Trail brightness for heavy swings (x the normal / surge gain). */
 const TRAIL_HEAVY_GAIN = 1.35;
@@ -135,6 +140,10 @@ export class HeroRig {
   private chainArmR: TransformNode[] = [];
   private chainArmL: TransformNode[] = [];
   private trailGain = 2.2;
+  /** Right-arm chain to the scythe's trail anchors (round 9). */
+  private chainScythe: TransformNode[] = [];
+  /** The scythe is in the hand this frame. */
+  private scytheShown = false;
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -313,6 +322,8 @@ export class HeroRig {
     }
     this.chainArmR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.armBase.R, this.armTip.R];
     this.chainArmL = [this.root, hips, J.torso, J.shL, J.elL, this.handL, this.armBase.L, this.armTip.L];
+    const sc = this.gear.scythe;
+    this.chainScythe = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, sc.root, sc.base, sc.tip];
 
     this.edgeBase = hex(look.hero.glow).scale(0.25);
     this.edgeHot = hex(look.slash[1]);
@@ -458,6 +469,9 @@ export class HeroRig {
       sampleMove(ready.to, anchorsOf(ready.to)[1] ?? 0, this.readyTo);
       blendPose(T, this.readyTo, READY_LEAN * easeOut3(Math.min(1, ready.since / READY_EASE_FRAMES)), T, true);
     } else copyPose(POSE_QUATS[this.pose], T);
+    // scythe (round 9): outside moves the reaper holds it upright at his side instead of the sword's low carry
+    const scy = act.weapon === "scythe" && act.scytheOut !== false && !act.gunsOut && !(!acting && this.pose === "glide");
+    if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
     const guardAir = act.state === "guard" && airborne;
@@ -506,7 +520,10 @@ export class HeroRig {
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
     const castK = act.cast ? act.cast.k : 0;
     this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
-    if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
+    this.scytheShown = scy;
+    this.gear.showScythe(scy);
+    if (scy) this.gripLayer(this.shown.grip, true, SCYTHE.gripL);
+    else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
     // a blocked hit shoves the guard back toward the body, then it springs out again
     this.kickBack = Math.max(0, this.kickBack - dt * 6);
     if (this.kickBack > 0) {
@@ -562,12 +579,15 @@ export class HeroRig {
       this.trail.mat.setFloat("gain", gain);
     }
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
+    if (scy) this.gear.scythe.edge.emissiveColor.copyFrom(this.edgeMat.emissiveColor);
 
-    computeTips(this.chain);
+    // the weapon in hand anchors the VFX (the scythe's blade when it is out)
+    const tipN = scy ? this.gear.scythe.tip : this.bladeTip, baseN = scy ? this.gear.scythe.base : this.bladeBase;
+    computeTips(scy ? this.chainScythe : this.chain);
     // blade tip velocity (the swing direction: slash-parry streaks run along it)
-    if (dt > 0) this.tipVel.copyFrom(this.bladeTip.absolutePosition).subtractInPlace(this.tipWorld).scaleInPlace(1 / dt);
-    this.tipWorld.copyFrom(this.bladeTip.absolutePosition);
-    this.baseWorld.copyFrom(this.bladeBase.absolutePosition);
+    if (dt > 0) this.tipVel.copyFrom(tipN.absolutePosition).subtractInPlace(this.tipWorld).scaleInPlace(1 / dt);
+    this.tipWorld.copyFrom(tipN.absolutePosition);
+    this.baseWorld.copyFrom(baseN.absolutePosition);
     // the whip last: it needs the final hand pose; its trail samples the lash curve, not the arm chain
     this.whip.update(dt, t, act.weapon === "whip" && !act.gunsOut, m && act.landF < 0 ? m : null, act.f, act.state, act.chargeLevel, this.root.position, yaw, act.lash ?? null);
     if (m && act.landF < 0 && trackFor(m)?.trailFrom === "whip") this.whipTrail(m, act, yaw, rootAt);
@@ -685,14 +705,14 @@ export class HeroRig {
   }
 
   /** Two-handed grip: the left arm reaches for the hilt just below the right fist. */
-  private gripLayer(grip: number, bladeOut: boolean): void {
+  private gripLayer(grip: number, bladeOut: boolean, reach = 0.13): void {
     if (grip < 0.01 || !bladeOut) return;
     const J = this.j;
     for (const n of this.gripChain) n.computeWorldMatrix(true);
-    // pommel side of the grip = the hand's +y
+    // pommel side of the grip = the hand's +y (the scythe: further up its shaft)
     const hm = J.wrR.getWorldMatrix();
     Vector3.TransformNormalFromFloatsToRef(0, 1, 0, hm, this.v);
-    this.v.scaleInPlace(0.13).addInPlace(J.wrR.absolutePosition);
+    this.v.scaleInPlace(reach).addInPlace(J.wrR.absolutePosition);
     this.v.subtractInPlace(J.shL.absolutePosition);
     J.torso.getWorldMatrix().invertToRef(this.mInv);
     Vector3.TransformNormalToRef(this.v, this.mInv, this.v2);
@@ -838,11 +858,12 @@ export class HeroRig {
     const m = act.move;
     if (m && act.landF < 0 && trackFor(m)?.trailFrom === "whip") return; // the whip's trail follows its lash (whipTrail)
     const tr0 = m && act.landF < 0 ? trackFor(m) : undefined;
-    // a blade trail needs the sword in hand; fists (and arm bands) always leave theirs
+    // a blade trail needs the sword in hand, a scythe trail the scythe; fists (and arm bands) always leave theirs
     const from = tr0?.trailFrom;
     const fist = from === "fistR" || from === "armR" ? "R" : from === "fistL" || from === "armL" ? "L" : null;
     const arm = from === "armR" || from === "armL";
-    const tr = fist || (act.bladeOut && act.weapon === "blade" && !act.gunsOut) ? tr0 : undefined;
+    const scythe = from === "scythe";
+    const tr = fist || (scythe ? this.scytheShown : act.bladeOut && act.weapon === "blade" && !act.gunsOut) ? tr0 : undefined;
     const wins = m && tr?.trail ? trailWindows(m) : [];
     let win: [number, number] | undefined;
     for (const w of wins) if (act.f >= w[0]) win = w;
@@ -863,8 +884,9 @@ export class HeroRig {
     const n = Math.min(TRAIL_MAX, Math.floor((head - tail) / TRAIL_STEP) + 1);
     const P = this.tmpPose, J = this.j;
     const joints = fist === "L" ? ARM_CHAIN_L : ARM_CHAIN;
-    const chain = arm ? (fist === "L" ? this.chainArmL : this.chainArmR) : fist === "L" ? this.chainL : fist === "R" ? this.chainR : this.chain;
-    const base = fist ? (arm ? this.armBase : this.gear.fistBase)[fist] : this.bladeBase, tip = fist ? (arm ? this.armTip : this.gear.fistTip)[fist] : this.bladeTip;
+    const chain = arm ? (fist === "L" ? this.chainArmL : this.chainArmR) : fist === "L" ? this.chainL : fist === "R" ? this.chainR : scythe ? this.chainScythe : this.chain;
+    const base = fist ? (arm ? this.armBase : this.gear.fistBase)[fist] : scythe ? this.gear.scythe.base : this.bladeBase;
+    const tip = fist ? (arm ? this.armTip : this.gear.fistTip)[fist] : scythe ? this.gear.scythe.tip : this.bladeTip;
     this.trail.begin();
     for (let i = 0; i < n; i++) {
       const sf = head - i * TRAIL_STEP;

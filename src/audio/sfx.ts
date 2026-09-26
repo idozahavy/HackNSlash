@@ -16,7 +16,9 @@ export type SfxName =
   /** Round 9 whip: the crack of a lash (its swing), a lash landing, the line catching (pull / reel). */
   | "whipCrack" | "whipHit" | "whipReel"
   /** Round 9 grapple: a body hurled up (sky toss), a body driven into the floor (piledriver, ground slam). */
-  | "toss" | "grappleSlam";
+  | "toss" | "grappleSlam"
+  /** Round 9 scythe: the long reaping whoosh, the slicing hit, the hook yank. */
+  | "reapSwing" | "reapHit" | "hookYank";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */

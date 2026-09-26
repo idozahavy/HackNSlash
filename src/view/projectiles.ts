@@ -6,11 +6,16 @@ import { arcMaterial, arcMesh } from "./fx/shaders";
 import { c4, type Vfx } from "./fx/vfx";
 import { gunColor } from "./rig/heroGear";
 import { hex, type Stage } from "./stage";
+import { buildScythe, SCYTHE } from "./rig/scytheMesh";
 
 const SPIN = 0.34; // thrown blade spin, radians per frame (~3 turns a second: slow enough to see a sword)
 const TILT = 0.45; // the spin plane tips toward the camera so the blade shows its flat, not its edge
 const SWIRL_FRAMES = 2.6; // frames of spin the tip trail covers
 const SWIRL_STEP = 0.2;
+const SCYTHE_SPIN = 0.42; // thrown scythe, radians per frame (~4 turns a second: a saw, still readable as a scythe)
+const SCYTHE_TILT = 0.4;
+const SCYTHE_SPIN_CENTER = 0.95; // m from the fist along the shaft: the spin hub
+const SCYTHE_SWIRL = 3.2;
 const TRACER = 1.8; // m of streak behind a bullet
 /** Tracer look per hitscan-ish gun kind (round 9: shotgun pellets, spread burst). */
 const TRACER_CFG: Record<"bullet" | "pellet" | "spreadShot", { len: number; width: number; gain: number; falloff: number }> = {
@@ -94,6 +99,7 @@ export class ProjectileViews {
     for (let i = 0; i < 3; i++) this.pool.push(this.buildFire(i));
     for (let i = 0; i < 10; i++) this.pool.push(this.buildIce(i));
     for (let i = 0; i < 4; i++) this.pool.push(this.buildBolt(i));
+    for (let i = 0; i < 2; i++) this.pool.push(this.buildScytheOrbit(i));
     const look = stage.look;
     this.ember = c4(look.slash[1], 1);
     this.waveSpark = c4(look.spark[1], 1);
@@ -138,6 +144,51 @@ export class ProjectileViews {
     const ribbon = new Ribbon(this.stage, "thrownTrail" + i, Math.ceil(SWIRL_FRAMES / SWIRL_STEP) + 1, hex(look.slash[0]), hex(look.slash[1]), 1.6);
     node.setEnabled(false);
     return { kind: "bladeThrow", id: -1, node, ribbon, beam: null, mats: [], used: false };
+  }
+
+  /**
+   * Thrown scythe (round 9): the hero's scythe spinning flat like a saw blade around the middle of its shaft,
+   * tipped toward the camera so the crescent reads, with a glowing edge and a tip trail.
+   */
+  private buildScytheOrbit(i: number): Visual {
+    const { scene, look } = this.stage;
+    const node = new TransformNode("thrownScythe" + i, scene);
+    node.parent = this.stage.root;
+    const spin = new TransformNode("thrownScytheSpin", scene);
+    spin.parent = node;
+    const sc = buildScythe(this.stage, "thrownScythe" + i, { shadow: false, edgeGlow: 1.6 });
+    sc.root.parent = spin;
+    // lay the shaft (-y) along +z in the spin plane, centred on the point between the fist and the head
+    sc.root.rotation.x = -Math.PI / 2;
+    sc.root.position.z = -SCYTHE_SPIN_CENTER;
+    const ribbon = new Ribbon(this.stage, "thrownScytheTrail" + i, Math.ceil(SCYTHE_SWIRL / SWIRL_STEP) + 1, hex(look.slash[0]), hex(look.slash[1]), 2);
+    node.setEnabled(false);
+    return { kind: "scytheOrbit", id: -1, node, ribbon, beam: null, mats: [], used: false };
+  }
+
+  private drawScythe(v: Visual, pr: ProjectileView, age: number): void {
+    const a = age * SCYTHE_SPIN;
+    v.node.position.copyFrom(this.p);
+    v.node.rotation.set(SCYTHE_TILT, pr.yaw, 0);
+    (v.node.getChildren()[0] as TransformNode).rotation.y = a;
+    // the head circling the moving centre, sampled backwards on the tilted plane (same math as the blade)
+    const r = v.ribbon!;
+    r.begin();
+    const n = Math.min(Math.floor(Math.min(age, SCYTHE_SWIRL) / SWIRL_STEP) + 1, 64);
+    const ct = Math.cos(SCYTHE_TILT), st = Math.sin(SCYTHE_TILT), cy = Math.cos(pr.yaw), sy = Math.sin(pr.yaw);
+    const reach = SCYTHE.head - SCYTHE_SPIN_CENTER;
+    for (let i = 0; i < n; i++) {
+      const back = i * SWIRL_STEP, ang = a - back * SCYTHE_SPIN;
+      const cx = this.p.x - this.d.x * back, cyy = this.p.y - this.d.y * back, cz = this.p.z - this.d.z * back;
+      const lx = Math.sin(ang), lz = Math.cos(ang);
+      const ty = -lz * st, tz = lz * ct;
+      const wx = lx * cy + tz * sy, wz = -lx * sy + tz * cy;
+      this.base.set(cx + wx * reach * 0.55, cyy + ty * reach * 0.55, cz + wz * reach * 0.55);
+      this.tip.set(cx + wx * (reach + 0.35), cyy + ty * (reach + 0.35), cz + wz * (reach + 0.35));
+      r.push(this.base, this.tip);
+    }
+    r.end(Math.min(1, age / 2) * 0.85);
+    if (Math.floor(age) % 2 === 0) this.vfx.embers(this.p, this.ember, 1, 0.9, 0.5);
   }
 
   private buildWave(i: number): Visual {
@@ -310,6 +361,7 @@ export class ProjectileViews {
       this.d.set(pr.pos.x - pr.prevPos.x, pr.pos.y - pr.prevPos.y, pr.pos.z - pr.prevPos.z); // per frame
       const age = pr.age + alpha;
       if (v.kind === "bladeThrow") this.drawBlade(v, pr, age);
+      else if (v.kind === "scytheOrbit") this.drawScythe(v, pr, age);
       else if (v.kind === "wave") this.drawWave(v, pr, age, t);
       else if (v.kind === "orb") this.drawOrb(v, age, t, refl);
       else if (v.kind === "fire") this.drawFire(v, age, t);
