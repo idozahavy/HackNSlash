@@ -10,6 +10,7 @@ import { GUARD, type GuardInput } from "../combat/guard";
 import { GUN_DEFS, GUN_ORDER, Guns } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
+import { REEL_HOP, REEL_SPEED } from "../combat/moves/whip";
 import { freshFighterView, freshHurtView, PLAYER_ID, type AbilitiesView, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
@@ -257,6 +258,8 @@ export class Player {
   private airHangUsed = false;
   /** KH magnetism: sliding into reach of `target` (stop at `stop` m) before the swing. */
   private magnet: { target: Target; stop: number } | null = null;
+  /** Whip reel (round 9): flying to `target` on the lash, stopping `gap` m from its body; the move holds its frame meanwhile. */
+  private reel: { target: Target; gap: number; dist: number } | null = null;
   private pendingSlot: { deck: DeckName; slot: number; left: number } | null = null;
   private coyote = 0;
   private jumpBuffer = 0;
@@ -407,7 +410,7 @@ export class Player {
     const holding = f.move?.holds === true;
     const ref = lock ? { x: lock.pos.x - this.pos.x, z: lock.pos.z - this.pos.z } : holding ? forwardOf(this.yaw) : null;
     const dir = ref ? directionCommand({ x: wishX, z: wishZ }, ref) : null;
-    const far = !lock && ctx.auto !== null && flatDist(this.pos, ctx.auto.pos) > BLADE.timing.farMin;
+    const far = !lock && ctx.auto !== null && flatDist(this.pos, ctx.auto.pos) > f.set.timing.farMin;
     const aimT = lock ?? ctx.auto;
     const grab = aimT !== null && aimT.alive && aimT.hurt.reaction === "stagger" && flatDist(this.pos, aimT.pos) <= aimT.radius + HERO.grabReach;
 
@@ -559,7 +562,7 @@ export class Player {
 
     // facing: attacks snap to the lock / auto target (or the stick) on their first frame, then track
     const aim = lock ?? ctx.auto;
-    const sliding = this.dodgeVelocity(lock, dt) || this.magnetVelocity(dt);
+    const sliding = this.dodgeVelocity(lock, dt) || this.magnetVelocity(dt) || this.reelVelocity(dt);
     if (sliding) {
       // dodge roll / KH magnetism: velocity and facing set by the slide
     } else if (guarding) {
@@ -638,7 +641,10 @@ export class Player {
 
     const want = sliding ? Math.hypot(this.vel.x, this.vel.z) : 0;
     const land = this.integrate(dt, support, jumped, ctx.targets);
-    if (sliding && Math.hypot(this.vel.x, this.vel.z) < want * 0.3) this.endMagnet(); // blocked on the way: swing from here
+    if (sliding && Math.hypot(this.vel.x, this.vel.z) < want * 0.3) {
+      this.endMagnet(); // blocked on the way: swing from here
+      this.endReel();
+    }
     if (guarding) {
       this.knock.x = this.vel.x;
       this.knock.z = this.vel.z;
@@ -802,6 +808,62 @@ export class Player {
   private endMagnet(): void {
     if (!this.magnet) return;
     this.magnet = null;
+    this.fighter.stall = 0;
+  }
+
+  /** Whip reel target id while the hero flies to it on the lash (the view keeps the whip taut to it), else null. */
+  get reelTarget(): number | null {
+    return this.reel?.target.id ?? null;
+  }
+
+  /**
+   * Whip reel (round 9, HitDef.reel): the latch connected, so the hero flies to `t` (at most `frames`
+   * frames, stopping `gap` m from its body, in 3D so an airborne target pulls him up) while the move
+   * holds its frame; the move's arrival strike plays once he gets there.
+   */
+  startReel(t: Target, frames: number, gap: number): void {
+    if (this.reel) return;
+    this.endMagnet();
+    this.reel = { target: t, gap, dist: Math.max(0.5, flatDist(this.pos, t.pos) - gap - t.radius - RADIUS) };
+    this.fighter.stall = frames;
+  }
+
+  /** Sets the reel velocity and facing; false when not reeling (or the reel just ended: arrived, timed out, target gone). */
+  private reelVelocity(dt: number): boolean {
+    const r = this.reel;
+    const f = this.fighter;
+    if (!r) return false;
+    const t = r.target;
+    if (!f.move || f.stall <= 0 || !t.alive) {
+      this.endReel();
+      return false;
+    }
+    const dx = t.pos.x - this.pos.x;
+    const dz = t.pos.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const remaining = d - (r.gap + t.radius + RADIUS);
+    // feet to feet, never below the floor, on a low arc (REEL_HOP at mid-flight): the hero leaps along the line
+    const k = Math.max(0, Math.min(1, 1 - remaining / r.dist));
+    const dy = Math.max(0, t.pos.y) + REEL_HOP * 4 * k * (1 - k) - this.pos.y;
+    if (remaining <= 0.05 && Math.abs(dy) < 0.6) {
+      this.endReel();
+      this.vel.x = this.vel.z = 0;
+      this.vel.y = 0;
+      return false;
+    }
+    const flat = Math.max(0, remaining);
+    const len = Math.hypot(flat, dy) || 1;
+    const speed = Math.min(REEL_SPEED, len / dt);
+    this.vel.x = d > 1e-4 ? (dx / d) * (flat / len) * speed : 0;
+    this.vel.z = d > 1e-4 ? (dz / d) * (flat / len) * speed : 0;
+    this.vel.y = (dy / len) * speed;
+    if (d > 1e-4) this.yaw = Math.atan2(dx, dz);
+    return true;
+  }
+
+  private endReel(): void {
+    if (!this.reel) return;
+    this.reel = null;
     this.fighter.stall = 0;
   }
 
@@ -1097,6 +1159,7 @@ export class Player {
   private interruptAll(): void {
     if (this.guard.up) this.dropGuard();
     this.endMagnet();
+    this.endReel();
     this.gliding = this.rushing = false;
     this.endDodge();
     this.fighter.interrupt();

@@ -29,7 +29,7 @@ describe("frame data", () => {
 
   it("tables cover every moveset once, with combo windows on the weapon tables", () => {
     const t = frameTables();
-    expect(t.map((x) => x.id)).toEqual(["blade", "gauntlets", "spells", "items", "reactions", "abilities", "burst", "enemies"]);
+    expect(t.map((x) => x.id)).toEqual(["blade", "gauntlets", "spells", "items", "reactions", "abilities", "burst", "enemies", "whip"]);
     expect(t[0]!.moves).toHaveLength(BLADE.moves.size);
     expect(t[1]!.moves).toHaveLength(GAUNTLETS.moves.size);
     expect(t[0]!.timing).toMatchObject({ chainGrace: COMBO_TIMING.chainGrace, pauseMin: COMBO_TIMING.pauseMin, pauseMax: COMBO_TIMING.pauseMax, buffer: COMBO_TIMING.buffer });

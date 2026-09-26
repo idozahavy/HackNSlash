@@ -500,6 +500,36 @@ export const RECIPES: Record<SfxName, Recipe> = {
       noise(v, { at: 0.1, color: "crackle", filter: "highpass", f: 5000, a: 0.1, d: 0.7, peak: 0.6 });
     },
   },
+  /** Whip lash (round 9, its "swing"): a thin rising whistle, then the supersonic crack, a dry snap and a spit of crackle. */
+  whipCrack: {
+    jitter: 1.5, wet: 0.12, level: 0.8, duck: true, maxVoices: 4,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 900], [0.035, 5200]], q: 2.5, a: 0.03, d: 0.012, peak: 0.45 });
+      noise(v, { at: 0.035, filter: "highpass", f: 2200, a: 0.0003, d: 0.014, peak: 1 });
+      noise(v, { at: 0.035, filter: "bandpass", f: 3600, q: 3, a: 0.0005, d: 0.05, peak: 0.7 });
+      tone(v, { at: 0.035, f: [[0, 420], [0.03, 140]], a: 0.0005, d: 0.04, peak: 0.35, to: drive(v, 3) });
+      noise(v, { at: 0.04, color: "crackle", filter: "highpass", f: 4000, a: 0.001, d: 0.08, peak: 0.25 });
+    },
+  },
+  /** A lash landing: a sharp leather slap on a short body thud (lighter and brighter than a blade hit). */
+  whipHit: {
+    jitter: 1, wet: 0.1, level: 0.66, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 3000, a: 0.0003, d: 0.02, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 2600], [0.06, 1100]], q: 1.4, a: 0.001, d: 0.07, peak: 0.9 });
+      tone(v, { f: [[0, 230], [0.06, 70]], a: 0.001, d: 0.1, peak: 0.6, to: drive(v, 2.5) });
+      ring(v, { at: 0.002, f: 2100, ratios: [1, 2.4], d: 0.07, peak: 0.07 });
+    },
+  },
+  /** The lash catching (pull / reel): a taut creak and a fast zip along the line. */
+  whipReel: {
+    jitter: 0.5, wet: 0.12, level: 2.0,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 700], [0.18, 2600]], q: 4, a: 0.02, d: 0.16, peak: 0.8 });
+      tone(v, { type: "sawtooth", f: [[0, 90], [0.2, 160]], a: 0.01, d: 0.18, peak: 0.18, to: filter(v, "lowpass", 900) });
+      noise(v, { color: "crackle", filter: "highpass", f: 2500, a: 0.005, d: 0.2, peak: 0.3 });
+    },
+  },
   /** Burst escape (round 9): a fast pressure inhale, then a hard low boom with a metallic shockwave ring. */
   burst: {
     jitter: 0.3, wet: 0.2, level: 0.55,

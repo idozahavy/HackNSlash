@@ -4,6 +4,7 @@ import { ITEMS, SPELLS } from "../combat/decks";
 import { GUN_ORDER, GUNS, type GunId } from "../combat/guns";
 import { BLADE_MOVES } from "../combat/moves/blade";
 import { GAUNTLET_MOVES } from "../combat/moves/gauntlets";
+import { WHIP_MOVES } from "../combat/moves/whip";
 import { REACTIONS } from "../combat/reactions";
 import { ENEMY_ATTACKS, isEnemyKind } from "../combat/moves/enemies";
 import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon } from "../combat/types";
@@ -30,13 +31,14 @@ import { HeroRig, type HeroAct } from "./rig/heroRig";
 import { stabHit, type HurtPose } from "./rig/moveAnims";
 import { TargetRigs } from "./rig/targetRigs";
 import { hex, type Stage } from "./stage";
+import { WhipFx } from "./whipFx";
 
 const HURT_POSES: readonly HurtPose[] = ["flinch", "stagger", "blown", "down", "getUp", "ko"];
 
 /** Frames the pistols stay in hand after a shot. */
 const GUNS_OUT_FRAMES = 36;
 /** Every move the hero can play, for previews (blade, gauntlets, spells, items, reactions). */
-const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
+const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move), ...WHIP_MOVES];
 
 const HEAL_AURA = 0.9; // s of rising sparkles after a heal
 const LOCK_SLIDE = 0.12; // s the lock ring takes to jump to a new target
@@ -75,6 +77,8 @@ export class View {
   private hero!: HeroRig;
   private rigs!: TargetRigs;
   private feedback!: Feedback;
+  /** Whip (round 9): crack sparks, lash-catch flashes, the anchor of a caught victim. */
+  private whipFx!: WhipFx;
   private vfx!: Vfx;
   private projectiles!: ProjectileViews;
   private ambient: (t: number) => void = () => undefined;
@@ -181,6 +185,7 @@ export class View {
     this.tether.mat.setFloat("gain", 2.6);
     this.feedback = new Feedback(this.stage, this.world, this.vfx, this.camera, this.hero, this.rigs, this.settings);
     this.mobility = new MobilityFx(this.stage, this.vfx, this.hero);
+    this.whipFx = new WhipFx(this.stage, this.world, this.vfx, this.hero, (a) => this.camera.addTrauma(a));
     const shake = (a: number) => this.camera.addTrauma(a);
     this.gravityFx = new GravityFx(this.stage, this.vfx, shake);
     this.magnetFx = new MagnetFx(this.stage, this.vfx, shake);
@@ -261,6 +266,7 @@ export class View {
     // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
     this.rigs.sync(this.world.targets, dt, this.time, alpha, this.world.frame);
     for (const e of events) this.onEvent(e);
+    for (const e of events) this.whipFx.onEvent(e);
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
@@ -268,6 +274,7 @@ export class View {
     placeBlob(this.heroBlob, this.heroPos.x, this.heroPos.z, this.heroPos.y, 0.7);
     this.chargeEmbers(dt);
     this.stabFx();
+    this.whipFx.update();
     this.effectFx();
     this.healAura(dt);
     this.snareFx();
@@ -463,6 +470,8 @@ export class View {
     // a swap mid-swing lets the current swing finish with its weapon; the new one shows on the next move
     const mw = c.move && (c.move.id.startsWith("blade.") || c.move.id.startsWith("gauntlets.")) ? c.move.weapon : null;
     a.weapon = mw ?? c.weapon ?? "blade";
+    if (c.move?.weapon === "whip") a.weapon = "whip"; // a whip move finishes with the whip after a mid-swing swap
+    a.lash = this.whipFx.anchor(alpha);
     // pistols: out for a moment after each shot and while Shoot charges
     const g = p.guns.view;
     const since = g.lastShot >= 0 ? this.world.frame - g.lastShot : Infinity;
@@ -855,6 +864,8 @@ export class View {
     a.gunCharge = this.previewGuns ?? 0;
     a.gunAim.x = Math.sin(this.world.player.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(this.world.player.yaw);
     a.weapon = pv.move?.weapon === "gauntlets" ? "gauntlets" : this.previewWeapon;
+    if (pv.move?.weapon === "whip") a.weapon = "whip";
+    a.lash = null;
     a.chargeLevel = pv.charge ?? 0;
     a.bladeOut = true;
     if (!m) {
@@ -1051,9 +1062,9 @@ export class View {
       this.hero.snap();
       return { charge, gun: this.previewGunId };
     });
-    // previewWeapon(w): melee weapon shown in previews of non-gauntlet moves (blade / gauntlets)
+    // previewWeapon(w): melee weapon shown in previews of non-gauntlet moves (blade / gauntlets / whip)
     registerDebug("previewWeapon", (w: unknown) => {
-      if (w !== "blade" && w !== "gauntlets") throw new Error("previewWeapon: blade or gauntlets");
+      if (w !== "blade" && w !== "gauntlets" && w !== "whip") throw new Error("previewWeapon: blade, gauntlets or whip");
       this.previewWeapon = w;
       return { weapon: w };
     });

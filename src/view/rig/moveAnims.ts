@@ -6,6 +6,8 @@ import { GAUNTLET_MOVES } from "../../combat/moves/gauntlets";
 import { REACTIONS } from "../../combat/reactions";
 import { ARSENAL_TRACKS } from "./arsenalAnims";
 import { HEAVY_TRACKS } from "./heavyAnims";
+import { WHIP_TRACKS } from "./whipAnims";
+import { WHIP_MOVES } from "../../combat/moves/whip";
 import { BURST_MOVE } from "../../combat/burst";
 import { JOINTS, POSE_QUATS, SCALARS, blendPose, clonePose, copyPose, toQuats, type Aim, type Joint, type PoseDef, type PoseQuats, type V3 } from "./poses";
 import { A, EASE, IDLE_ARMS, STANCE, TRAIL_LEGS, TUCK, TUCK_HIGH, type KeyDef, type TrackDef } from "./trackKit";
@@ -29,7 +31,7 @@ export interface Track {
   keys: BuiltKey[];
   activeEase: (t: number) => number;
   trail: boolean;
-  trailFrom: "blade" | "fistR" | "fistL";
+  trailFrom: "blade" | "fistR" | "fistL" | "whip";
   stabs: { seg: number; chamber: PoseQuats; extend: PoseQuats[]; alt: PoseQuats[] | null } | null;
 }
 
@@ -414,6 +416,7 @@ function buildTrack(t: TrackDef): Track {
 }
 
 const TRACKS = new Map<string, Track>(Object.entries({ ...TRACK_DEFS, ...ARSENAL_TRACKS, ...HEAVY_TRACKS }).map(([k, v]) => [k, buildTrack(v)]));
+for (const [k, v] of Object.entries(WHIP_TRACKS)) TRACKS.set(k, buildTrack(v));
 const LAND_TRACK = buildTrack(plungeLand);
 const CHARGE_Q = CHARGE_DEFS.map((k) => buildKey(k, undefined));
 export const GUARD_Q = buildKey(GUARD_DEF, undefined);
@@ -436,6 +439,7 @@ export function sampleHurt(kind: HurtPose, k: number, out: PoseQuats): void {
 /** Every anim key the hero can play has a track (checked at load so a new move cannot silently T-pose). */
 const ALL_MOVES = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move), BURST_MOVE];
 for (const m of ALL_MOVES) if (!TRACKS.has(m.anim)) throw new Error(`no pose track for anim "${m.anim}" (${m.id})`);
+for (const m of WHIP_MOVES) if (!TRACKS.has(m.anim)) throw new Error(`no pose track for anim "${m.anim}" (${m.id})`);
 
 // ---------------------------------------------------------------------------------------------
 // Sampling

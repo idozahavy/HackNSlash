@@ -87,6 +87,8 @@ export type GameEvent =
   /** Moved away or guarded while hanging: drops off the ledge. */
   | { type: "ledgeDrop"; actor: number; pos: Vec3 }
   /** Encounter zone lifecycle (field scene): entered (wave spawned, barrier closes) or cleared (barrier drops). */
-  | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 };
+  | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 }
+  /** Whip (round 9): the lash caught `target` and drags it in ("pull") or reels the hero to it ("reel"); `pos` = the victim. */
+  | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 };
 
 export type GameEventType = GameEvent["type"];

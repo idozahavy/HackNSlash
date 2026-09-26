@@ -6,6 +6,8 @@ import { ENEMIES, ENEMY_KINDS } from "./moves/enemies";
 import { COMBO_TIMING } from "./moves/blade";
 import { GAUNTLET_TIMING } from "./moves/gauntlets";
 import { BLADE, GAUNTLETS } from "./movesets";
+import { WHIP } from "./movesets";
+import { WHIP_TIMING } from "./moves/whip";
 import { REACTION_PRIORITY, REACTIONS } from "./reactions";
 import type { HitReaction, MoveDef, Weapon } from "./types";
 
@@ -66,7 +68,7 @@ export interface FrameData {
 }
 
 export interface FrameTable {
-  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "abilities" | "burst" | "enemies";
+  id: "blade" | "gauntlets" | "whip" | "spells" | "items" | "reactions" | "abilities" | "burst" | "enemies";
   name: string;
   /** Combo windows (chain grace, pause branch window, buffer, charge levels) for weapon tables. */
   timing?: ComboTiming;
@@ -118,6 +120,7 @@ export function frameTables(): FrameTable[] {
     { id: "abilities", name: "Abilities", moves: [{ ...frameData(EXPLOSION_MOVE), note: "Explosion ability: replaces the ground-string finisher while equipped" }] },
     { id: "burst", name: "Burst Escape", moves: [{ ...frameData(BURST_MOVE), note: "Guard + Heavy: invulnerable frames 0-12, costs 1 Trigger Surge bar" }] },
     { id: "enemies", name: "Enemies", moves: enemyRows },
+    { id: "whip", name: "Whip", timing: WHIP_TIMING, moves: [...WHIP.moves.values()].map(frameData) },
   ];
   return cache;
 }

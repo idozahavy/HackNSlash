@@ -16,11 +16,13 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "swing":
         // Explosion's burst sounds on its one swing (hit window), so it plays once however many it hits.
         if (e.move === EXPLOSION_MOVE.id) sfx.play("explosion", at(posOf(e.actor)));
+        else if (e.weapon === "whip") sfx.play("whipCrack", { ...at(posOf(e.actor)), pitch: e.heavy ? -3 : 0, gain: e.heavy ? 1.2 : 1 });
         else sfx.play(e.heavy ? "swingHeavy" : "swing", at(posOf(e.actor)));
         break;
       case "hit": {
         const pos = { pos: e.pos };
         if (e.weapon === "gauntlets") sfx.play("hitBlunt", pos);
+        else if (e.weapon === "whip" && !e.heavy) sfx.play("whipHit", pos);
         else sfx.play(e.heavy ? "hitHeavy" : "hit", pos);
         if (e.reaction === "launch") sfx.play("launch", pos);
         else if (e.reaction === "slam") sfx.play("slam", pos);
@@ -157,6 +159,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "projectileEnd":
         // rocket splash: contact or max range, same sound either way
         if (e.kind === "rocket" || e.kind === "rocketCharged") sfx.play("rocketExplosion", { pos: e.pos, pitch: e.kind === "rocketCharged" ? -3 : 0, gain: e.kind === "rocketCharged" ? 1.15 : 1 });
+        break;
+      case "lash":
+        sfx.play("whipReel", { pos: e.pos, pitch: e.kind === "reel" ? -2 : 0 });
         break;
       case "moveStart":
       case "spawn":
