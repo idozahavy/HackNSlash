@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HackNSlash Art Lab</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Sofia+Sans+Condensed:wght@500;600;700&display=swap">
+<style>
+  :root{
+    --bg:#0b0810; --panel:rgba(12,8,18,.82); --line:rgba(255,255,255,.16);
+    --text:#f2ecf6; --muted:#c9bdd6; --accent:#ff8a3d;
+    --ui:"Sofia Sans Condensed","Segoe UI",system-ui,sans-serif;
+    --disp:"Big Shoulders Display","Arial Narrow",sans-serif;
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--ui);overflow:hidden;}
+  #stage{position:fixed;inset:0;}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none;}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#07050a;color:var(--muted);
+    font-family:var(--disp);font-weight:800;letter-spacing:.1em;font-size:15px;text-transform:uppercase;z-index:5;}
+  #nav{position:absolute;top:10px;left:10px;display:flex;gap:6px;z-index:4;font-family:var(--disp);
+    font-weight:800;font-size:12px;letter-spacing:.07em;text-transform:uppercase;}
+  #nav a{color:var(--muted);text-decoration:none;background:var(--panel);border:1px solid var(--line);
+    padding:6px 10px;border-radius:4px;}
+  #nav a.on{color:#fff;border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
+  #caps{position:absolute;inset:0;pointer-events:none;z-index:3;}
+  .cap{position:absolute;padding:12px 18px 14px;background:linear-gradient(0deg, rgba(6,4,10,.88), rgba(6,4,10,0));
+    box-sizing:border-box;}
+  .cap h1{margin:0 0 3px;font-family:var(--disp);font-weight:900;font-size:21px;letter-spacing:.01em;
+    text-transform:uppercase;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8);}
+  .cap p{margin:0;font-size:13px;line-height:1.32;color:var(--muted);text-shadow:0 1px 4px rgba(0,0,0,.9);}
+  .cap.single{left:0;bottom:0;width:56%;max-width:600px;}
+  .cap.q{width:50%;}
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="loading">Loading Babylon.js 9…</div>
+    <div id="caps"></div>
+    <nav id="nav"></nav>
+  </div>
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@9.28.0/babylon.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/babylonjs-materials@9.28.0/babylonjs.materials.min.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   Art Lab — four art-direction mockups of the same cast (hero, imp,
+   shield brute) standing on a plaza-dusk floor patch. Standalone,
+   deterministic (no motion unless ?spin=1), everything procedural.
+   Sections: 1 utils  2 direction data  3 materials  4 geometry kit
+   5 stage/env  6 hero  7 imp  8 brute  9 low-poly variants  10 init
+   ===================================================================== */
+const B = BABYLON;
+const V3 = (x, y, z) => new B.Vector3(x, y, z);
+const C3 = (h) => B.Color3.FromHexString(h);
+const C4 = (h, a = 1) => { const c = C3(h); return new B.Color4(c.r, c.g, c.b, a); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+let matCounter = 0;
+const nm = (p) => (p || "m") + "_" + (matCounter++);
+
+const params = new URLSearchParams(location.search);
+const ORDER = ["kh", "dmc", "lowpoly", "toy"];
+let dirParam = (params.get("dir") || "kh").toLowerCase();
+if (dirParam !== "all" && !ORDER.includes(dirParam)) dirParam = "kh";
+const SPIN = params.get("spin") === "1";
+const showAll = dirParam === "all";
+const VIEW = params.get("view") === "bust" ? "bust" : "full";
+// per-direction camera framing so the hero reads clearly at both the group shot and the bust close-up
+// (heights/targets tuned per direction's own proportions, not one generic distance for all four)
+const CAST_YAW = 0; // straight-on by default: any nonzero angle mixes x into z and can put an ally in front
+                     // of the hero for a close bust camera, which is worse than losing the 3/4 turntable flair
+const HERO_LOCAL_Z = 0.15; // the hero's local offset inside `cast` (see buildStage) - cameras aim at its rotated world position
+const CAM = {
+  kh: { full: { dist: 3.35, ty: 1.0, fov: 0.8 }, bust: { dist: 1.15, ty: 1.42, fov: 0.62 } },
+  dmc: { full: { dist: 4.1, ty: 1.25, fov: 0.72 }, bust: { dist: 1.35, ty: 1.85, fov: 0.55 } },
+  lowpoly: { full: { dist: 3.3, ty: 1.05, fov: 0.8 }, bust: { dist: 1.3, ty: 1.55, fov: 0.62 } },
+  toy: { full: { dist: 2.35, ty: 0.62, fov: 0.85 }, bust: { dist: 0.95, ty: 0.85, fov: 0.65 } },
+};
+
+/* ---------- 2. direction data ---------- */
+const PALETTE_LOW = ["#1fb6c9", "#3f8fe0", "#8f6fe8", "#e05fc9", "#ff9a5a"];
+function gradColor(t) {
+  t = clamp(t, 0, 1);
+  const n = PALETTE_LOW.length - 1;
+  const seg = clamp(Math.floor(t * n), 0, n - 1);
+  const lt = t * n - seg;
+  return B.Color3.Lerp(C3(PALETTE_LOW[seg]), C3(PALETTE_LOW[seg + 1]), lt);
+}
+
+const DIRS = {
+  kh: {
+    label: "Kingdom Hearts Stylized",
+    tag: "Chunky heroic proportions, spiky hair and bold cel-shading with ink outlines.",
+    shade: "cel", outline: { color: "#150a22", width: 0.038 },
+    hero: {
+      skin: "#f2c39a", hair: "#171225", coat: "#2a4bd6", trim: "#ffcf3f", glove: "#1a1a22", boot: "#1a1a22",
+      blade: "#e8ecf6", bladeEdge: "#3ae0c9", eyeMode: "cartoon", eyeSclera: "#ffffff", eyePupil: "#161018",
+      headScale: 1.55, handScale: 1.85, footScale: 1.85, torsoScale: 1.08, limbScale: 0.78, hipY: 0.72, hairStyle: "spiky",
+    },
+    imp: { body: "#7a3fd6", dark: "#3a1a5c", horn: "#3aa0ff", eye: "#ffe25a", scale: 1.05 },
+    brute: { body: "#2a4bd6", dark: "#151a3a", horn: "#ffcf3f", shield: "#e0323f", emblem: "#ffe25a", eye: "#ffe25a", scale: 1.0 },
+  },
+  dmc: {
+    label: "DMC Stylized Realism",
+    tag: "Taller heroic build, a long tailed coat over PBR leather and steel, hard rim light.",
+    shade: "pbr", outline: { color: "#6fd8ff", width: 0.026 }, rim: "#6fd8ff",
+    hero: {
+      skin: "#d9b795", hair: "#14121a", coat: "#17141c", trim: "#3a3d46",
+      blade: "#c9d0da", bladeEdge: "#eaf4ff", eyeMode: "glow", eyeGlow: "#ffb35a",
+      headScale: 0.94, handScale: 0.98, footScale: 1.0, torsoScale: 0.92, limbScale: 1.2, hipY: 1.1, hairStyle: "swept", coatLen: 1,
+    },
+    imp: { body: "#241f2c", dark: "#100d16", horn: "#5a5f6c", eye: "#ffb35a", scale: 1.05 },
+    brute: { body: "#2a2530", dark: "#141018", horn: "#5a5f6c", shield: "#2f3038", emblem: "#ff3350", eye: "#ffb35a", scale: 1.08 },
+  },
+  lowpoly: {
+    label: "Faceted Low-Poly",
+    tag: "Hard-edged flat-shaded triangles, clean silhouettes, a cool-to-warm gradient palette.",
+    shade: "flat", outline: null,
+    hero: {}, imp: {}, brute: {},
+  },
+  toy: {
+    label: "Vinyl Toy / Chibi",
+    tag: "Oversized head, soft rounded body and glossy clear-coat vinyl plastic.",
+    shade: "toy", outline: null,
+    hero: {
+      skin: "#ffe3c2", hair: "#5fc9ff", coat: "#ff6fb0", trim: "#ffffff", glove: "#ffffff", boot: "#ffffff",
+      blade: "#ff4f6f", bladeEdge: "#ffffff", eyeMode: "cartoon", eyeSclera: "#ffffff", eyePupil: "#241a2c",
+      headScale: 1.95, handScale: 1.5, footScale: 1.5, torsoScale: 1.15, limbScale: 0.4, hipY: 0.34, hairStyle: "round", chubby: 1.9, torsoH: 0.58,
+    },
+    imp: { body: "#8fe3a8", dark: "#4fae6f", horn: "#ffffff", eye: "#241a2c", scale: 0.85 },
+    brute: { body: "#ffb35a", dark: "#e0863a", horn: "#ffffff", shield: "#ff4f6f", emblem: "#ffffff", eye: "#241a2c", scale: 0.85 },
+  },
+};
+
+/* ---------- 3. materials ---------- */
+let scene, engine, glow, pipeline;
+let CUR_MASK = 0x0fffffff;
+const castNodes = [];
+const cameras = [];
+
+function matFor(dirKey, kind, hex, o = {}) {
+  const d = DIRS[dirKey];
+  if (d.shade === "cel") {
+    const m = new B.CellMaterial(nm("cel"), scene);
+    m.diffuseColor = C3(hex); m.computeHighLevel = true; m.maxSimultaneousLights = 8;
+    return m;
+  }
+  if (d.shade === "pbr") {
+    const m = new B.PBRMetallicRoughnessMaterial(nm("pbr"), scene);
+    m.baseColor = C3(hex); m.metallic = o.metallic ?? 0; m.roughness = o.roughness ?? 0.55;
+    return m;
+  }
+  if (d.shade === "toy") {
+    const m = new B.PBRMaterial(nm("toy"), scene);
+    m.albedoColor = C3(hex); m.metallic = 0; m.roughness = o.roughness ?? 0.28;
+    m.clearCoat.isEnabled = true; m.clearCoat.intensity = 1; m.clearCoat.roughness = 0.08;
+    return m;
+  }
+  const m = new B.StandardMaterial(nm("flat"), scene);
+  m.diffuseColor = C3(hex); m.specularColor = B.Color3.Black();
+  return m;
+}
+function matGlow(hex, strength = 1) {
+  const m = new B.StandardMaterial(nm("glow"), scene);
+  m.disableLighting = true; m.emissiveColor = C3(hex).scale(strength);
+  m.diffuseColor = B.Color3.Black(); m.specularColor = B.Color3.Black();
+  return m;
+}
+
+/* ---------- 4. geometry kit (positions given in the future parent's local space) ---------- */
+function bone(a, b, r, tess = 10) {
+  const d = V3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = Math.max(d.length(), 0.01);
+  const m = B.MeshBuilder.CreateCapsule(nm("bone"), { height: len + r * 1.4, radius: r, tessellation: tess }, scene);
+  m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  m.rotationQuaternion = new B.Quaternion();
+  B.Quaternion.FromUnitVectorsToRef(V3(0, 1, 0), d.normalize(), m.rotationQuaternion);
+  return m;
+}
+function spike(a, b, r, tess = 8, flat = 1) {
+  const d = V3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = Math.max(d.length(), 0.01);
+  const dn = d.clone().normalize();
+  const m = B.MeshBuilder.CreateCylinder(nm("spike"), { diameterTop: 0, diameterBottom: r * 2, height: len, tessellation: tess }, scene);
+  m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  m.rotationQuaternion = new B.Quaternion();
+  B.Quaternion.FromUnitVectorsToRef(V3(0, 1, 0), dn, m.rotationQuaternion);
+  m.scaling.z = flat;
+  return m;
+}
+function at(m, pos, rot = [0, 0, 0], scale = [1, 1, 1]) {
+  m.position.set(pos[0], pos[1], pos[2]);
+  m.rotation.set(rot[0], rot[1], rot[2]);
+  m.scaling.set(scale[0], scale[1], scale[2]);
+  return m;
+}
+function merge(pieces, mat, o = {}) {
+  const m = pieces.length === 1 ? pieces[0] : B.Mesh.MergeMeshes(pieces, true, true, undefined, false, false);
+  m.material = mat;
+  if (o.flat) { if (m.convertToFlatShadedMesh) m.convertToFlatShadedMesh(); }
+  else { if (m.forceSharedVertices) m.forceSharedVertices(); if (m.createNormals) m.createNormals(false); }
+  m.isPickable = false;
+  m.receiveShadows = true;
+  if (o.outline) { m.renderOutline = true; m.outlineColor = C3(o.outline.color); m.outlineWidth = o.outline.width; }
+  if (o.noGlow) glow.addExcludedMesh(m);
+  m.layerMask = CUR_MASK;
+  return m;
+}
+function lathe(profile, tess, arc = 1) {
+  return B.MeshBuilder.CreateLathe(nm("lathe"), {
+    shape: profile.map(([r, y]) => V3(r, y, 0)), tessellation: tess, arc,
+    sideOrientation: B.Mesh.DOUBLESIDE, cap: B.Mesh.CAP_ALL,
+  }, scene);
+}
+function canvasTex(name, w, h, draw, o = {}) {
+  const tex = new B.DynamicTexture(nm(name), { width: w, height: h }, scene, true);
+  draw(tex.getContext(), w, h);
+  tex.update(false);
+  if (o.clamp) { tex.wrapU = tex.wrapV = B.Texture.CLAMP_ADDRESSMODE; }
+  return tex;
+}
+let blobTexCache = null;
+function blobTex() {
+  if (blobTexCache) return blobTexCache;
+  blobTexCache = canvasTex("blob", 128, 128, (g, w) => {
+    const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(0.7, "rgba(0,0,0,.25)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, w, w);
+  });
+  return blobTexCache;
+}
+
+/* ---------- 5. stage / environment (plaza dusk, one floor patch per direction) ---------- */
+const BACKDROPS = {
+  kh: { sky: ["#2a1250", "#8a3a6e", "#ffae4a"], sil: ["#241a52", "#3a1440", "#1a2a52", "#421a4a"], shape: "town" },
+  dmc: { sky: ["#050308", "#170c22", "#3a1638"], sil: ["#0c0810"], shape: "spires" },
+  lowpoly: { sky: ["#123244", "#123244", "#123244"], sil: ["#1fb6c9", "#3f8fe0", "#8f6fe8", "#e05fc9"], shape: "peaks" },
+  toy: { sky: ["#3a2a52", "#a26fbf", "#ffd1e8"], sil: ["#7a4a8a", "#5a3a72", "#8a5a9a"], shape: "clouds" },
+};
+function buildBackdrop(originX, dirKey) {
+  const bd = BACKDROPS[dirKey] || BACKDROPS.kh;
+  const flat = bd.shape === "peaks";
+  const tex = canvasTex("bg", 8, 256, (g, w, h) => {
+    if (flat) { g.fillStyle = bd.sky[0]; g.fillRect(0, 0, w, h); return; }
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, bd.sky[0]); gr.addColorStop(0.48, bd.sky[1]); gr.addColorStop(1, bd.sky[2]);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  }, { clamp: true });
+  const plane = B.MeshBuilder.CreatePlane(nm("backdrop"), { width: 16, height: 9 }, scene);
+  plane.position.set(originX, 4.2, 6.4);
+  plane.rotation.y = Math.PI;
+  const m = new B.StandardMaterial(nm("bgM"), scene);
+  m.disableLighting = true; m.emissiveTexture = tex; m.diffuseColor = B.Color3.Black(); m.specularColor = B.Color3.Black();
+  m.fogEnabled = false;
+  plane.material = m; plane.isPickable = false; plane.layerMask = CUR_MASK;
+  glow.addExcludedMesh(plane);
+  const r = rng(originX * 13 + 7);
+  const silMats = bd.sil.map((h, i) => { const mm = new B.StandardMaterial(nm("silM"), scene); mm.diffuseColor = C3(h); mm.specularColor = B.Color3.Black(); mm.disableLighting = flat; if (flat) mm.emissiveColor = C3(h).scale(0.9); return mm; });
+  for (let i = 0; i < 6; i++) {
+    const x = originX + (-6 + i * 2.3) + (r() - 0.5) * 0.6;
+    const mat = silMats[i % silMats.length];
+    let mesh;
+    if (bd.shape === "spires") {
+      const w = 1.0 + r() * 1.3, h = 3 + r() * 5;
+      const b = B.MeshBuilder.CreateBox(nm("sil"), { width: w, height: h, depth: 1.2 }, scene); b.position.set(x, h / 2 - 0.02, 5.6 + r() * 0.6); b.material = mat; b.layerMask = CUR_MASK;
+      const cap = B.MeshBuilder.CreateCylinder(nm("silCap"), { diameterTop: 0, diameterBottom: w * 1.05, height: 1.4 + r(), tessellation: 4 }, scene);
+      cap.position.set(x, h - 0.02 + cap.getBoundingInfo().boundingBox.extendSize.y, 5.6); cap.rotation.y = Math.PI / 4; cap.material = mat; cap.layerMask = CUR_MASK;
+      mesh = b;
+    } else if (bd.shape === "peaks") {
+      const w = 2.4 + r() * 2.2, h = 2.2 + r() * 3.4;
+      mesh = B.MeshBuilder.CreateCylinder(nm("sil"), { diameterTop: 0, diameterBottom: w, height: h, tessellation: 3 }, scene);
+      mesh.position.set(x, h / 2 - 0.05, 5.6 + r() * 1.2); mesh.rotation.y = r() * Math.PI; mesh.material = mat; mesh.layerMask = CUR_MASK;
+      if (mesh.convertToFlatShadedMesh) mesh.convertToFlatShadedMesh();
+    } else if (bd.shape === "clouds") {
+      const s = 1.6 + r() * 1.8;
+      mesh = B.MeshBuilder.CreateSphere(nm("sil"), { diameter: s, segments: 12 }, scene);
+      mesh.scaling.set(1.3, 0.85, 1); mesh.position.set(x, s * 0.4 + r() * 1.5, 5.8 + r() * 0.8); mesh.material = mat; mesh.layerMask = CUR_MASK;
+    } else {
+      const w = 1.2 + r() * 1.8, h = 1.6 + r() * 3.2;
+      mesh = B.MeshBuilder.CreateCylinder(nm("sil"), { diameterTop: w * 0.6, diameterBottom: w, height: h, tessellation: 10 }, scene);
+      mesh.position.set(x, h / 2 - 0.02, 5.6 + r() * 0.6); mesh.material = mat; mesh.layerMask = CUR_MASK;
+    }
+    mesh.isPickable = false;
+  }
+}
+function buildGround(originX, dirKey) {
+  const d = DIRS[dirKey];
+  const flat = d.shade === "flat";
+  const disc = B.MeshBuilder.CreateDisc(nm("floor"), { radius: 3.3, tessellation: flat ? 10 : 64 }, scene);
+  disc.rotation.x = Math.PI / 2; disc.position.set(originX, 0, 0);
+  let m;
+  // same plaza floor colour in all four directions (only the shading MODEL changes) so the four read as
+  // one consistent world with four different character art styles, not four different environments
+  const FLOOR_HEX = "#5a3a5e";
+  if (flat) { m = new B.StandardMaterial(nm("floorM"), scene); m.diffuseColor = C3(FLOOR_HEX); m.specularColor = B.Color3.Black(); if (disc.convertToFlatShadedMesh) disc.convertToFlatShadedMesh(); }
+  else if (d.shade === "pbr") { m = new B.PBRMetallicRoughnessMaterial(nm("floorM"), scene); m.baseColor = C3("#3a2440"); m.metallic = 0; m.roughness = 0.85; }
+  else if (d.shade === "toy") { m = new B.PBRMaterial(nm("floorM"), scene); m.albedoColor = C3(FLOOR_HEX); m.metallic = 0; m.roughness = 0.4; m.clearCoat.isEnabled = true; m.clearCoat.intensity = 0.5; }
+  else { m = new B.CellMaterial(nm("floorM"), scene); m.diffuseColor = C3(FLOOR_HEX); m.computeHighLevel = true; }
+  disc.material = m; disc.receiveShadows = true; disc.isPickable = false; disc.layerMask = CUR_MASK;
+  const rim = B.MeshBuilder.CreateCylinder(nm("rim"), { diameter: 6.7, height: 0.4, tessellation: flat ? 10 : 48 }, scene);
+  rim.position.set(originX, -0.26, 0); // top sits below the floor disc so their fan triangulations never coplanar-z-fight
+  const rimM = new B.StandardMaterial(nm("rimM"), scene); rimM.diffuseColor = C3("#241426"); rimM.specularColor = B.Color3.Black();
+  rim.material = rimM; rim.isPickable = false; rim.layerMask = CUR_MASK;
+  const lampM = new B.StandardMaterial(nm("lampM"), scene); lampM.diffuseColor = C3("#1c1424"); lampM.specularColor = B.Color3.Black();
+  const bulbM = matGlow("#ffcf7a", 1.5);
+  for (const sx of [-1, 1]) {
+    const x = originX + sx * 2.9, z = -1.6;
+    const pole = B.MeshBuilder.CreateCylinder(nm("pole"), { diameter: 0.14, height: 3.0 }, scene);
+    pole.position.set(x, 1.5, z); pole.material = lampM; pole.isPickable = false; pole.layerMask = CUR_MASK;
+    const bulb = B.MeshBuilder.CreateSphere(nm("bulb"), { diameter: 0.42, segments: 10 }, scene);
+    bulb.position.set(x, 3.05, z); bulb.material = bulbM; bulb.isPickable = false; bulb.layerMask = CUR_MASK;
+    const l = new B.PointLight(nm("lampL"), V3(x, 3.0, z), scene);
+    l.diffuse = C3("#ffcf7a"); l.intensity = 2.1; l.range = 7; l.specular = B.Color3.Black();
+  }
+}
+function dropShadow(parent, x, z, r) {
+  const disc = B.MeshBuilder.CreateDisc(nm("shadow"), { radius: r, tessellation: 24 }, scene);
+  disc.rotation.x = Math.PI / 2; disc.position.set(x, 0.012, z);
+  disc.parent = parent;
+  const m = new B.StandardMaterial(nm("shadowM"), scene);
+  m.diffuseTexture = blobTex(); m.diffuseTexture.hasAlpha = true; m.useAlphaFromDiffuseTexture = true;
+  m.disableLighting = true; m.emissiveColor = B.Color3.Black(); m.diffuseColor = B.Color3.Black(); m.specularColor = B.Color3.Black();
+  disc.material = m; disc.isPickable = false; disc.layerMask = CUR_MASK;
+  glow.addExcludedMesh(disc);
+  return disc;
+}
+
+/* ---------- 6. hero (organic: kh / dmc / toy share a body plan; lowpoly is separate) ---------- */
+function buildBladeOrganic(dirKey) {
+  const d = DIRS[dirKey], H = d.hero;
+  const sword = new B.TransformNode(nm("sword"), scene);
+  const mGrip = matFor(dirKey, "grip", H.trim, { roughness: 0.6 });
+  const mGuard = matFor(dirKey, "guard", H.trim, { roughness: 0.4, metallic: d.shade === "pbr" ? 0.7 : 0 });
+  const mBlade = matFor(dirKey, "blade", H.blade, { roughness: 0.18, metallic: d.shade === "pbr" ? 1 : 0 });
+  const mEdge = matGlow(H.bladeEdge || H.blade, 1.0);
+  let gripLen = 0.24, gripR = 0.024, guardW = 0.3, guardH = 0.05, bladeW = 0.1, bladeLen = 1.0, bladeD = 0.02, tip = 0.16;
+  if (dirKey === "kh") { gripLen = 0.24; gripR = 0.03; guardW = 0.42; guardH = 0.07; bladeW = 0.17; bladeLen = 0.82; bladeD = 0.035; tip = 0.18; }
+  if (dirKey === "dmc") { gripLen = 0.3; gripR = 0.022; guardW = 0.3; guardH = 0.045; bladeW = 0.11; bladeLen = 1.3; bladeD = 0.022; tip = 0.22; }
+  if (dirKey === "toy") { gripLen = 0.18; gripR = 0.036; guardW = 0.26; guardH = 0.07; bladeW = 0.17; bladeLen = 0.5; bladeD = 0.06; tip = 0.12; }
+  const grip = at(B.MeshBuilder.CreateCylinder(nm(), { diameter: gripR * 2, height: gripLen, tessellation: 10 }, scene), [0, -gripLen / 2 + 0.02, 0]);
+  grip.material = mGrip; grip.parent = sword;
+  const guard = at(B.MeshBuilder.CreateBox(nm(), { width: guardW, height: guardH, depth: guardH * 1.1 }, scene), [0, -gripLen + 0.02, 0]);
+  guard.material = mGuard; guard.parent = sword;
+  if (dirKey === "dmc") {
+    for (const sx of [-1, 1]) {
+      const fang = at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0, diameterBottom: 0.03, height: 0.12, tessellation: 6 }, scene), [sx * guardW / 2, -gripLen + 0.02, 0.02], [0, 0, sx * 0.5]);
+      fang.material = mGuard; fang.parent = sword;
+    }
+  }
+  const bladeY0 = -gripLen + 0.02 - guardH / 2;
+  const blade = at(B.MeshBuilder.CreateBox(nm(), { width: bladeW, height: bladeLen, depth: bladeD }, scene), [0, bladeY0 - bladeLen / 2, 0]);
+  blade.material = mBlade; blade.parent = sword;
+  const tipMesh = at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0, diameterBottom: bladeW, height: tip, tessellation: dirKey === "toy" ? 12 : 4 }, scene), [0, bladeY0 - bladeLen - tip / 2, 0]);
+  tipMesh.scaling.z = bladeD / bladeW * 1.3;
+  tipMesh.material = mBlade; tipMesh.parent = sword;
+  const edge = at(B.MeshBuilder.CreateBox(nm(), { width: bladeW * 0.16, height: bladeLen * 0.92, depth: bladeD * 1.1 }, scene), [bladeW * 0.38, bladeY0 - bladeLen / 2, 0]);
+  edge.material = mEdge; edge.parent = sword;
+  if (dirKey === "kh") {
+    const gem = B.MeshBuilder.CreateSphere(nm(), { diameter: 0.09, segments: 10 }, scene);
+    gem.position.set(0, 0.05, 0); gem.material = mEdge; gem.parent = sword;
+  }
+  return sword;
+}
+function buildHeroOrganic(dirKey) {
+  const d = DIRS[dirKey], H = d.hero, outline = d.outline;
+  const root = new B.TransformNode(nm("hero"), scene);
+  const hips = new B.TransformNode(nm("hips"), scene); hips.parent = root; hips.position.y = H.hipY;
+  const torso = new B.TransformNode(nm("torso"), scene); torso.parent = hips; torso.position.set(0, 0.02, 0);
+
+  const mSkin = matFor(dirKey, "skin", H.skin, { roughness: 0.6 });
+  const mCoat = matFor(dirKey, "coat", H.coat, { roughness: 0.62 });
+  const mTrim = matFor(dirKey, "trim", H.trim, { roughness: 0.35, metallic: d.shade === "pbr" ? 0.7 : 0 });
+  const mHair = matFor(dirKey, "hair", H.hair, { roughness: 0.45 });
+  const mForearm = H.glove ? matFor(dirKey, "glove", H.glove, { roughness: 0.4 }) : mCoat;
+  const mHand = H.glove ? mForearm : mSkin;
+  const mEyeWhite = H.eyeMode === "cartoon" ? matFor(dirKey, "eyeW", H.eyeSclera, { roughness: 0.2 }) : null;
+  const mPupil = H.eyeMode === "cartoon" ? matGlow(H.eyePupil, 0.6) : matGlow(H.eyeGlow, 2.0);
+
+  const torsoH = H.torsoH || 1;
+  const shoulderX = 0.27 * Math.sqrt(H.torsoScale), hipX = 0.105 * Math.sqrt(H.torsoScale);
+  const armLen = 0.33 * H.limbScale, foreLen = 0.31 * H.limbScale;
+  const legLen = 0.46 * H.limbScale, shinLen = 0.44 * H.limbScale;
+  const limbR = Math.sqrt(H.torsoScale * H.limbScale) * (H.chubby || 1);
+
+  // torso: skin undersuit + a lathe-sculpted coat/jacket (dmc's opens down the front into two tails)
+  const skinPieces = [at(B.MeshBuilder.CreateCapsule(nm(), { height: 0.4 * H.torsoScale, radius: 0.15 * H.torsoScale, tessellation: 14 }, scene), [0, 0.3, 0], [0, 0, 0], [1.12, 1, 0.8])];
+  let coatProfile;
+  if (dirKey === "kh") coatProfile = [[0.05, -0.02], [0.24, 0.06], [0.27, 0.18], [0.21, 0.28], [0.25, 0.4], [0.3, 0.48], [0.24, 0.56]];
+  else if (dirKey === "dmc") coatProfile = [[0.16, -0.3], [0.4, -0.2], [0.44, 0.0], [0.3, 0.14], [0.2, 0.22], [0.24, 0.34], [0.3, 0.44], [0.22, 0.56]];
+  else coatProfile = [[0.04, -0.05], [0.3, 0.05], [0.34, 0.2], [0.28, 0.34], [0.32, 0.44], [0.22, 0.54]];
+  if (torsoH !== 1) coatProfile = coatProfile.map(([r, y]) => [r, y * torsoH]);
+  const coatMesh = lathe(coatProfile, 22, 1);
+  const collarH = dirKey === "dmc" ? 0.22 : 0.14;
+  const collar = at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: dirKey === "dmc" ? 0.24 : 0.3, diameterBottom: 0.42, height: collarH, tessellation: 16 }, scene), [0, (dirKey === "dmc" ? 0.64 : 0.58) * torsoH, -0.01]);
+  const coatPieces = [coatMesh, collar];
+  if (dirKey === "dmc") {
+    // two long coat tails hanging off the back hip, flaring wide at the top and tapering to a point
+    for (const sx of [-1, 1]) {
+      const path = [V3(0, 0, 0), V3(0, -0.2, -0.03), V3(sx * 0.02, -0.4, -0.05), V3(sx * 0.03, -0.6, -0.04)];
+      const radii = [0.16, 0.12, 0.09, 0.03];
+      const tail = B.MeshBuilder.CreateTube(nm(), { path, radiusFunction: (i) => radii[i], tessellation: 10, cap: B.Mesh.CAP_ALL }, scene);
+      at(tail, [sx * 0.17, -0.14, -0.2]);
+      coatPieces.push(tail);
+    }
+  }
+  const beltPieces = [at(B.MeshBuilder.CreateTorus(nm(), { diameter: 0.36, thickness: 0.045, tessellation: 20 }, scene), [0, 0.02, 0], [0, 0, 0], [1, 1, 0.8])];
+
+  // head
+  const headPivot = new B.TransformNode(nm("headPivot"), scene); headPivot.parent = torso; headPivot.position.set(0, 0.62 * torsoH, 0);
+  const headGrp = new B.TransformNode(nm("headGrp"), scene); headGrp.parent = headPivot; headGrp.scaling.setAll(H.headScale);
+  const headPieces = [at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.3, segments: 16 }, scene), [0, 0.06, 0.01], [0, 0, 0], [0.9, 1.02, 0.98])];
+  const hairPieces = [];
+  if (H.hairStyle === "spiky") {
+    hairPieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.3, segments: 12, slice: 0.6 }, scene), [0, 0.1, -0.03]));
+    const spikesDef = [
+      [[0, 0.16, -0.05], [0.02, 0.56, -0.2]], [[0.08, 0.14, -0.07], [0.32, 0.48, -0.36]], [[-0.08, 0.14, -0.07], [-0.32, 0.48, -0.36]],
+      [[0.13, 0.08, 0.0], [0.4, 0.26, -0.16]], [[-0.13, 0.08, 0.0], [-0.4, 0.26, -0.16]], [[0, 0.1, -0.14], [0, 0.04, -0.44]],
+    ];
+    for (const [a, b] of spikesDef) hairPieces.push(spike(a, b, 0.07));
+  } else if (H.hairStyle === "swept") {
+    // a close-fitting cap plus a couple of low strands trailing back along the skull - reads as slicked
+    // hair, not a radiating crown of spikes (which reads identically to the enemies' horns)
+    hairPieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.31, segments: 14, slice: 0.5 }, scene), [0, 0.1, -0.02], [0, 0, 0], [0.97, 0.85, 1]));
+    const sweepDef = [
+      [[0.01, 0.19, -0.09], [0.05, 0.07, -0.46], 0.075, 0.28], [[0.1, 0.15, -0.08], [0.16, 0.06, -0.32], 0.05, 0.3], [[-0.1, 0.15, -0.08], [-0.15, 0.07, -0.3], 0.048, 0.3],
+    ];
+    for (const [a, b, r, flat] of sweepDef) hairPieces.push(spike(a, b, r, 6, flat));
+  } else {
+    hairPieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.34, segments: 14, slice: 0.58 }, scene), [0, 0.12, -0.04], [0, 0, 0], [1, 1.06, 1.02]));
+  }
+  const eyePieces = [];
+  if (H.eyeMode === "cartoon") for (const sx of [-1, 1]) eyePieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.1, segments: 10 }, scene), [sx * 0.075, 0.1, 0.16], [0, 0, 0], [1, 1.2, 0.55]));
+  const pupilPieces = [];
+  if (H.eyeMode === "cartoon") for (const sx of [-1, 1]) pupilPieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.046, segments: 8 }, scene), [sx * 0.08, 0.098, 0.198]));
+  else for (const sx of [-1, 1]) pupilPieces.push(at(B.MeshBuilder.CreateBox(nm(), { width: 0.07, height: 0.02, depth: 0.02 }, scene), [sx * 0.065, 0.1, 0.165], [0, 0, sx * 0.25]));
+
+  // arms
+  const shR = new B.TransformNode(nm(), scene); shR.parent = torso; shR.position.set(shoulderX, 0.56 * torsoH, 0); shR.rotation.set(-0.18, 0, 0.32);
+  const shL = new B.TransformNode(nm(), scene); shL.parent = torso; shL.position.set(-shoulderX, 0.56 * torsoH, 0); shL.rotation.set(-0.08, 0, -0.22);
+  const elR = new B.TransformNode(nm(), scene); elR.parent = shR; elR.position.set(0, -armLen, 0); elR.rotation.set(-0.12, 0, 0);
+  const elL = new B.TransformNode(nm(), scene); elL.parent = shL; elL.position.set(0, -armLen, 0); elL.rotation.set(-0.18, 0, 0);
+  const handR = new B.TransformNode(nm(), scene); handR.parent = elR; handR.position.set(0, -foreLen, 0);
+  const handL = new B.TransformNode(nm(), scene); handL.parent = elL; handL.position.set(0, -foreLen, 0);
+  function armMesh(len, r, mat) {
+    const pieces = [at(B.MeshBuilder.CreateCapsule(nm(), { height: len, radius: r, tessellation: 12 }, scene), [0, -len / 2, 0]),
+      at(B.MeshBuilder.CreateSphere(nm(), { diameter: r * 2.6, segments: 10 }, scene), [0, -0.01, 0])];
+    return merge(pieces, mat, { outline });
+  }
+  const upperR = armMesh(armLen, 0.072 * limbR, mCoat); upperR.parent = shR;
+  upperR.clone(nm(), shL);
+  const foreR = armMesh(foreLen, 0.062 * limbR, mForearm); foreR.parent = elR;
+  foreR.clone(nm(), elL);
+  const handGrpR = new B.TransformNode(nm(), scene); handGrpR.parent = handR; handGrpR.scaling.setAll(H.handScale);
+  const handGrpL = new B.TransformNode(nm(), scene); handGrpL.parent = handL; handGrpL.scaling.setAll(H.handScale);
+  const fistR = merge([B.MeshBuilder.CreateSphere(nm(), { diameter: 0.11, segments: 10 }, scene)], mHand, { outline });
+  fistR.parent = handGrpR;
+  fistR.clone(nm(), handGrpL);
+
+  // legs
+  const hipR = new B.TransformNode(nm(), scene); hipR.parent = hips; hipR.position.set(hipX, -0.02, 0); hipR.rotation.set(0.03, 0, 0.02);
+  const hipL = new B.TransformNode(nm(), scene); hipL.parent = hips; hipL.position.set(-hipX, -0.02, 0); hipL.rotation.set(-0.02, 0, -0.02);
+  const knR = new B.TransformNode(nm(), scene); knR.parent = hipR; knR.position.set(0, -legLen, 0);
+  const knL = new B.TransformNode(nm(), scene); knL.parent = hipL; knL.position.set(0, -legLen, 0);
+  const ftR = new B.TransformNode(nm(), scene); ftR.parent = knR; ftR.position.set(0, -shinLen, 0);
+  const ftL = new B.TransformNode(nm(), scene); ftL.parent = knL; ftL.position.set(0, -shinLen, 0);
+  function legMesh(len, r, mat) {
+    const pieces = [at(B.MeshBuilder.CreateCapsule(nm(), { height: len, radius: r, tessellation: 12 }, scene), [0, -len / 2, 0])];
+    return merge(pieces, mat, { outline });
+  }
+  const thighR = legMesh(legLen, 0.09 * limbR, mCoat); thighR.parent = hipR;
+  thighR.clone(nm(), hipL);
+  const shinR = legMesh(shinLen, 0.075 * limbR, mSkin); shinR.parent = knR;
+  shinR.clone(nm(), knL);
+  const footGrpR = new B.TransformNode(nm(), scene); footGrpR.parent = ftR; footGrpR.scaling.setAll(H.footScale);
+  const footGrpL = new B.TransformNode(nm(), scene); footGrpL.parent = ftL; footGrpL.scaling.setAll(H.footScale);
+  const mBoot = matFor(dirKey, "boot", H.boot || H.coat, { roughness: 0.5 });
+  const bootR = merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.15, height: 0.15, depth: 0.3 }, scene), [0, -0.07, 0.06])], mBoot, { outline });
+  bootR.parent = footGrpR;
+  bootR.clone(nm(), footGrpL);
+
+  // sword in the right hand, tip resting near the ground
+  const sword = buildBladeOrganic(dirKey);
+  sword.parent = handR; sword.position.set(0, -0.02, 0.01);
+
+  merge(skinPieces, mSkin, { outline }).parent = torso;
+  merge(coatPieces, mCoat, { outline }).parent = torso;
+  merge(beltPieces, mTrim, { outline }).parent = torso;
+  merge(headPieces, mSkin, { outline }).parent = headGrp;
+  merge(hairPieces, mHair, { outline }).parent = headGrp;
+  if (eyePieces.length) merge(eyePieces, mEyeWhite, { outline: null, noGlow: true }).parent = headGrp;
+  merge(pupilPieces, mPupil, { outline: null }).parent = headGrp;
+  return root;
+}
+function buildHero(dirKey) { return dirKey === "lowpoly" ? buildHeroLow() : buildHeroOrganic(dirKey); }
+
+/* ---------- 7. imp ---------- */
+function buildImpOrganic(dirKey) {
+  const d = DIRS[dirKey], E = d.imp, outline = d.outline, s = E.scale || 1;
+  const root = new B.TransformNode(nm("imp"), scene);
+  const pelvis = new B.TransformNode(nm(), scene); pelvis.parent = root; pelvis.position.y = 0.42 * s;
+  const body = new B.TransformNode(nm(), scene); body.parent = pelvis; body.rotation.x = 0.35;
+  const mBody = matFor(dirKey, "impBody", E.body, { roughness: 0.55 });
+  const mDark = matFor(dirKey, "impDark", E.dark, { roughness: 0.6 });
+  const mHorn = matFor(dirKey, "impHorn", E.horn, { roughness: 0.4 });
+  const mEye = matGlow(E.eye, dirKey === "dmc" ? 0.9 : 1.3);
+  const torsoPieces = [
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.4 * s, segments: 14 }, scene), [0, 0.2 * s, 0], [0, 0, 0], [1, 1.2, 0.85]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.3 * s, segments: 10 }, scene), [0, 0.1 * s, 0.09 * s], [0, 0, 0], [1, 1.05, 0.6]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.34 * s, segments: 14 }, scene), [0, 0.48 * s, 0.09 * s], [0, 0, 0], [1.12, 0.9, 1]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.16 * s, segments: 8 }, scene), [0, 0.43 * s, 0.23 * s], [0, 0, 0], [1.25, 0.65, 0.85]),
+  ];
+  const hornPieces = [
+    spike([0.12 * s, 0.55 * s, 0.05 * s], [0.42 * s, 0.72 * s, -0.14 * s], 0.07 * s),
+    spike([-0.12 * s, 0.55 * s, 0.05 * s], [-0.42 * s, 0.72 * s, -0.14 * s], 0.07 * s),
+    spike([0.06 * s, 0.6 * s, 0.06 * s], [0.12 * s, 0.75 * s, -0.04 * s], 0.03 * s),
+    spike([-0.06 * s, 0.6 * s, 0.06 * s], [-0.12 * s, 0.75 * s, -0.04 * s], 0.03 * s),
+  ];
+  const eyePieces = [
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.09 * s, segments: 8 }, scene), [0.08 * s, 0.5 * s, 0.22 * s], [0, 0, 0], [1.4, 0.8, 0.4]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.09 * s, segments: 8 }, scene), [-0.08 * s, 0.5 * s, 0.22 * s], [0, 0, 0], [1.4, 0.8, 0.4]),
+  ];
+  for (const sx of [1, -1]) {
+    const sh = new B.TransformNode(nm(), scene); sh.parent = body; sh.position.set(sx * 0.2 * s, 0.3 * s, 0.03 * s); sh.rotation.set(-0.4, 0, sx * 0.4);
+    const pieces = [bone([0, 0, 0], [0, -0.24 * s, -0.02 * s], 0.045 * s), bone([0, -0.24 * s, -0.02 * s], [0, -0.46 * s, 0.08 * s], 0.038 * s),
+      at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.1 * s, segments: 8 }, scene), [0, -0.47 * s, 0.08 * s])];
+    for (const dx of [-0.04, 0, 0.04]) pieces.push(spike([dx * s, -0.45 * s, 0.1 * s], [dx * 1.6 * s, -0.6 * s, 0.2 * s], 0.024 * s));
+    merge(pieces, mBody, { outline }).parent = sh;
+  }
+  for (const sx of [1, -1]) {
+    const hp = new B.TransformNode(nm(), scene); hp.parent = pelvis; hp.position.set(sx * 0.13 * s, 0, 0);
+    const pieces = [bone([0, 0, 0], [sx * 0.03 * s, -0.2 * s, 0.09 * s], 0.055 * s), bone([sx * 0.03 * s, -0.2 * s, 0.09 * s], [sx * 0.02 * s, -0.38 * s, -0.03 * s], 0.04 * s),
+      at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.13 * s, segments: 8 }, scene), [sx * 0.02 * s, -0.4 * s, 0.02 * s], [0, 0, 0], [0.9, 0.45, 1.5])];
+    merge(pieces, mDark, { outline }).parent = hp;
+  }
+  const tailN = new B.TransformNode(nm(), scene); tailN.parent = pelvis; tailN.position.set(0, 0.04 * s, -0.1 * s); tailN.rotation.x = -0.3;
+  const tp = [[0, 0, 0], [0, -0.1 * s, -0.18 * s], [0, -0.05 * s, -0.36 * s], [0, 0.08 * s, -0.5 * s]];
+  const tailPieces = [bone(tp[0], tp[1], 0.035 * s), bone(tp[1], tp[2], 0.028 * s), bone(tp[2], tp[3], 0.02 * s), spike([0, 0.06 * s, -0.49 * s], [0, 0.22 * s, -0.58 * s], 0.07 * s, 8, 0.3)];
+  merge(tailPieces, mBody, { outline }).parent = tailN;
+  merge(torsoPieces, mBody, { outline }).parent = body;
+  merge(hornPieces, mHorn, { outline }).parent = body;
+  merge(eyePieces, mEye, { outline: null, noGlow: true }).parent = body;
+  return root;
+}
+function buildImp(dirKey) { return dirKey === "lowpoly" ? buildImpLow() : buildImpOrganic(dirKey); }
+
+/* ---------- 8. shield brute ---------- */
+function buildBruteOrganic(dirKey) {
+  const d = DIRS[dirKey], E = d.brute, outline = d.outline, s = E.scale || 1;
+  const root = new B.TransformNode(nm("brute"), scene);
+  const hips = new B.TransformNode(nm(), scene); hips.parent = root; hips.position.y = 1.0 * s;
+  const torso = new B.TransformNode(nm(), scene); torso.parent = hips; torso.position.set(0, 0.06 * s, 0);
+  const mBody = matFor(dirKey, "bruteBody", E.body, { roughness: 0.55, metallic: d.shade === "pbr" ? 0.15 : 0 });
+  const mDark = matFor(dirKey, "bruteDark", E.dark, { roughness: 0.6 });
+  const mHorn = matFor(dirKey, "bruteHorn", E.horn, { roughness: 0.35, metallic: d.shade === "pbr" ? 0.7 : 0 });
+  const mShield = matFor(dirKey, "bruteShield", E.shield, { roughness: 0.4, metallic: d.shade === "pbr" ? 0.5 : 0 });
+  const mEmblem = matGlow(E.emblem, dirKey === "dmc" ? 1.0 : 1.4);
+  const mEye = matGlow(E.eye, dirKey === "dmc" ? 0.9 : 1.3);
+  const torsoProfile = [[0.14, -0.02], [0.34, 0.1], [0.42, 0.32], [0.36, 0.5], [0.4, 0.62], [0.3, 0.74]].map(([r, y]) => [r * s, y * s]);
+  const torsoMesh = lathe(torsoProfile, 20);
+  const beltPiece = at(B.MeshBuilder.CreateCylinder(nm(), { diameter: 0.62 * s, height: 0.16 * s, tessellation: 16 }, scene), [0, 0.06 * s, 0]);
+  const humpPiece = at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.5 * s, segments: 10 }, scene), [0, 0.7 * s, -0.14 * s], [0, 0, 0], [1.15, 0.75, 1]);
+  const bodyHorns = [spike([0.32 * s, 0.66 * s, -0.02 * s], [0.42 * s, 0.9 * s, -0.1 * s], 0.06 * s), spike([-0.32 * s, 0.66 * s, -0.02 * s], [-0.42 * s, 0.9 * s, -0.1 * s], 0.06 * s)];
+  const cute = dirKey === "toy";
+  const headD = cute ? 0.44 * s : 0.3 * s;
+  const head = new B.TransformNode(nm(), scene); head.parent = torso; head.position.set(0, (cute ? 0.86 : 0.78) * s, (cute ? 0.16 : 0.22) * s);
+  const headPieces = [at(B.MeshBuilder.CreateSphere(nm(), { diameter: headD, segments: 14 }, scene), [0, 0.03 * s, 0], [0, 0, 0], [1, 0.94, 1.05])];
+  if (!cute) headPieces.push(at(B.MeshBuilder.CreateBox(nm(), { width: 0.24 * s, height: 0.09 * s, depth: 0.2 * s }, scene), [0, -0.08 * s, 0.08 * s]));
+  const hs = cute ? 1.5 : 1;
+  const headHorns = [spike([0.14 * s * hs, 0.16 * s * hs, -0.02 * s], [0.3 * s * hs, 0.34 * s * hs, -0.1 * s], 0.05 * s), spike([-0.14 * s * hs, 0.16 * s * hs, -0.02 * s], [-0.3 * s * hs, 0.34 * s * hs, -0.1 * s], 0.05 * s)];
+  // toy: big round cartoon eyes (like the hero) so the brute reads as a face, not a snout; others keep
+  // the narrow glowing slit that fits their more aggressive styles
+  const eyeWhitePieces = cute ? [at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.09 * s, segments: 10 }, scene), [0.09 * s, 0.05 * s, headD * 0.42], [0, 0, 0], [1, 1.15, 0.5]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.09 * s, segments: 10 }, scene), [-0.09 * s, 0.05 * s, headD * 0.42], [0, 0, 0], [1, 1.15, 0.5])] : [];
+  const eyePieces = cute ? [at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.042 * s, segments: 8 }, scene), [0.095 * s, 0.045 * s, headD * 0.52]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.042 * s, segments: 8 }, scene), [-0.095 * s, 0.045 * s, headD * 0.52])]
+    : [at(B.MeshBuilder.CreateBox(nm(), { width: 0.07 * s, height: 0.025 * s, depth: 0.02 * s }, scene), [0.065 * s, 0.05 * s, 0.14 * s], [0, 0, -0.2]),
+      at(B.MeshBuilder.CreateBox(nm(), { width: 0.07 * s, height: 0.025 * s, depth: 0.02 * s }, scene), [-0.065 * s, 0.05 * s, 0.14 * s], [0, 0, 0.2])];
+  for (const sx of [1, -1]) {
+    const sh = new B.TransformNode(nm(), scene); sh.parent = torso; sh.position.set(sx * 0.5 * s, 0.58 * s, 0); sh.rotation.z = sx * 0.15;
+    const pieces = [bone([0, 0, 0], [0, -0.42 * s, 0], 0.14 * s), bone([0, -0.42 * s, 0], [0, -0.78 * s, 0.05 * s], 0.13 * s)];
+    if (sx > 0) pieces.push(at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.28 * s, segments: 10 }, scene), [0, -0.8 * s, 0.06 * s], [0, 0, 0], [1, 1.08, 1]));
+    else pieces.push(at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0.3 * s, diameterBottom: 0.32 * s, height: 0.24 * s, tessellation: 10 }, scene), [0, -0.68 * s, 0.05 * s]));
+    merge(pieces, mBody, { outline }).parent = sh;
+  }
+  for (const sx of [1, -1]) {
+    const hp = new B.TransformNode(nm(), scene); hp.parent = hips; hp.position.set(sx * 0.22 * s, 0, 0);
+    const pieces = [bone([0, 0, 0], [sx * 0.02 * s, -0.28 * s, 0.05 * s], 0.16 * s), bone([sx * 0.02 * s, -0.28 * s, 0.05 * s], [sx * 0.01 * s, -0.54 * s, 0], 0.13 * s),
+      at(B.MeshBuilder.CreateBox(nm(), { width: 0.22 * s, height: 0.12 * s, depth: 0.34 * s }, scene), [sx * 0.01 * s, -0.58 * s, 0.06 * s])];
+    merge(pieces, mDark, { outline }).parent = hp;
+  }
+  const shieldN = new B.TransformNode(nm(), scene); shieldN.parent = torso; shieldN.position.set(-0.55 * s, 0.35 * s, 0.3 * s); shieldN.rotation.set(0, -0.3, 0);
+  const shieldProfile = [[0.02, -0.5], [0.3, -0.42], [0.34, -0.1], [0.3, 0.28], [0.14, 0.4]].map(([r, y]) => [r * s, y * s]);
+  const shieldFace = lathe(shieldProfile, 16, 0.5);
+  shieldFace.rotation.y = Math.PI * 0.75; shieldFace.scaling.z = 0.4;
+  const shieldRim = at(B.MeshBuilder.CreateTorus(nm(), { diameter: 0.62 * s, thickness: 0.05 * s, tessellation: 24 }, scene), [0, -0.05 * s, 0], [Math.PI / 2, 0, 0], [1, 1, 0.42]);
+  const emblemPieces = [at(B.MeshBuilder.CreateBox(nm(), { width: 0.05 * s, height: 0.34 * s, depth: 0.03 * s }, scene), [0.06 * s, -0.05 * s, 0.1 * s], [0, 0, -0.5]),
+    at(B.MeshBuilder.CreateBox(nm(), { width: 0.05 * s, height: 0.34 * s, depth: 0.03 * s }, scene), [-0.06 * s, -0.05 * s, 0.1 * s], [0, 0, 0.5])];
+  merge([torsoMesh, beltPiece, humpPiece], mBody, { outline }).parent = torso;
+  merge(bodyHorns, mHorn, { outline }).parent = torso;
+  merge(headPieces, mBody, { outline }).parent = head;
+  merge(headHorns, mHorn, { outline }).parent = head;
+  if (eyeWhitePieces.length) merge(eyeWhitePieces, matFor(dirKey, "bruteEyeW", "#ffffff", { roughness: 0.2 }), { outline: null, noGlow: true }).parent = head;
+  merge(eyePieces, cute ? matGlow(E.eye, 0.55) : mEye, { outline: null, noGlow: true }).parent = head;
+  merge([shieldFace, shieldRim], mShield, { outline }).parent = shieldN;
+  merge(emblemPieces, mEmblem, { outline: null, noGlow: true }).parent = shieldN;
+  return root;
+}
+function buildBrute(dirKey) { return dirKey === "lowpoly" ? buildBruteLow() : buildBruteOrganic(dirKey); }
+
+/* ---------- 9. low-poly variants: coarse tessellation, flat shading, gradient palette ---------- */
+function lowMat(t) { const m = new B.StandardMaterial(nm(), scene); m.diffuseColor = gradColor(t); m.specularColor = B.Color3.Black(); return m; }
+// limbs as stretched octahedra (faceted diamond cross-section) instead of low-tessellation cylinders,
+// so low-poly reads as its own shape language rather than a coarse version of the organic capsule limb
+function polyLimb(mat, size, stretch, pos) {
+  const seg = B.MeshBuilder.CreatePolyhedron(nm(), { type: 1, size }, scene);
+  seg.position.set(pos[0], pos[1], pos[2]); seg.scaling.y = stretch;
+  return merge([seg], mat, { flat: true });
+}
+function buildHeroLow() {
+  const root = new B.TransformNode(nm("heroLow"), scene);
+  const hips = new B.TransformNode(nm(), scene); hips.parent = root; hips.position.y = 0.95;
+  const mLeg = lowMat(0.05), mArm = lowMat(0.55), mTorso = lowMat(0.42), mHead = lowMat(0.85), mHair = lowMat(0.95), mBladeM = lowMat(1);
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0.42, diameterBottom: 0.34, height: 0.5, tessellation: 6 }, scene), [0, 0.32, 0])], mTorso, { flat: true }).parent = hips;
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0.2, diameterBottom: 0.25, height: 0.26, tessellation: 6 }, scene), [0, 0.72, 0])], mHead, { flat: true }).parent = hips;
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0, diameterBottom: 0.16, height: 0.24, tessellation: 5 }, scene), [0, 0.98, -0.04])], mHair, { flat: true }).parent = hips;
+  merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.07, height: 0.06, depth: 0.03 }, scene), [0.07, 0.73, 0.15]),
+    at(B.MeshBuilder.CreateBox(nm(), { width: 0.07, height: 0.06, depth: 0.03 }, scene), [-0.07, 0.73, 0.15])], matGlow("#fff7e0", 1.3), {}).parent = hips;
+  function armLow(sx) {
+    const sh = new B.TransformNode(nm(), scene); sh.parent = hips; sh.position.set(sx * 0.26, 0.56, 0); sh.rotation.set(-0.15, 0, sx * 0.3);
+    polyLimb(mArm, 0.1, 3.2, [0, -0.31, 0]).parent = sh;
+    return sh;
+  }
+  const shR = armLow(1); armLow(-1);
+  function legLow(sx) {
+    const hp = new B.TransformNode(nm(), scene); hp.parent = hips; hp.position.set(sx * 0.12, -0.02, 0);
+    polyLimb(mLeg, 0.13, 3.4, [0, -0.44, 0]).parent = hp;
+  }
+  legLow(1); legLow(-1);
+  const sword = new B.TransformNode(nm(), scene); sword.parent = shR; sword.position.set(0, -0.66, 0.05);
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0, diameterBottom: 0.14, height: 0.9, tessellation: 3 }, scene), [0, -0.45, 0], [0, 0, Math.PI])], mBladeM, { flat: true }).parent = sword;
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameter: 0.05, height: 0.2, tessellation: 5 }, scene), [0, 0.1, 0])], mArm, { flat: true }).parent = sword;
+  return root;
+}
+function buildImpLow() {
+  const root = new B.TransformNode(nm("impLow"), scene);
+  const mBody = lowMat(0.25), mDark = lowMat(0.08);
+  const body = new B.TransformNode(nm(), scene); body.parent = root; body.position.y = 0.42; body.rotation.x = 0.35;
+  merge([at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.4, segments: 6 }, scene), [0, 0.2, 0], [0, 0, 0], [1, 1.2, 0.85]),
+    at(B.MeshBuilder.CreateSphere(nm(), { diameter: 0.32, segments: 6 }, scene), [0, 0.48, 0.09], [0, 0, 0], [1.1, 0.9, 1])], mBody, { flat: true }).parent = body;
+  merge([spike([0.1, 0.55, 0.05], [0.32, 0.7, -0.1], 0.05, 4), spike([-0.1, 0.55, 0.05], [-0.32, 0.7, -0.1], 0.05, 4)], mDark, { flat: true }).parent = body;
+  merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.08, height: 0.05, depth: 0.02 }, scene), [0.08, 0.5, 0.2]),
+    at(B.MeshBuilder.CreateBox(nm(), { width: 0.08, height: 0.05, depth: 0.02 }, scene), [-0.08, 0.5, 0.2])], matGlow("#fff27a", 1.1), {}).parent = body;
+  for (const sx of [1, -1]) {
+    const sh = new B.TransformNode(nm(), scene); sh.parent = body; sh.position.set(sx * 0.2, 0.3, 0.02); sh.rotation.set(-0.4, 0, sx * 0.4);
+    polyLimb(mDark, 0.08, 3.0, [0, -0.25, 0]).parent = sh;
+  }
+  for (const sx of [1, -1]) {
+    const hp = new B.TransformNode(nm(), scene); hp.parent = root; hp.position.set(sx * 0.13, 0.42, 0);
+    polyLimb(mBody, 0.1, 2.2, [0, -0.2, 0]).parent = hp;
+  }
+  return root;
+}
+function buildBruteLow() {
+  const root = new B.TransformNode(nm("bruteLow"), scene);
+  const mBody = lowMat(0.62), mDark = lowMat(0.38), mShield = lowMat(1.0);
+  const hips = new B.TransformNode(nm(), scene); hips.parent = root; hips.position.y = 1.0;
+  merge([at(B.MeshBuilder.CreateCylinder(nm(), { diameterTop: 0.9, diameterBottom: 0.5, height: 0.7, tessellation: 6 }, scene), [0, 0.4, 0])], mBody, { flat: true }).parent = hips;
+  merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.36, height: 0.32, depth: 0.34 }, scene), [0, 1.0, 0.1])], mBody, { flat: true }).parent = hips;
+  merge([spike([0.14, 1.1, 0.05], [0.3, 1.35, -0.05], 0.05, 4), spike([-0.14, 1.1, 0.05], [-0.3, 1.35, -0.05], 0.05, 4)], mDark, { flat: true }).parent = hips;
+  for (const sx of [1, -1]) {
+    const sh = new B.TransformNode(nm(), scene); sh.parent = hips; sh.position.set(sx * 0.55, 0.6, 0);
+    polyLimb(mBody, 0.22, 3.0, [0, -0.35, 0]).parent = sh;
+  }
+  for (const sx of [1, -1]) {
+    const hp = new B.TransformNode(nm(), scene); hp.parent = hips; hp.position.set(sx * 0.24, -0.02, 0);
+    merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.3, height: 0.7, depth: 0.3 }, scene), [0, -0.35, 0])], mDark, { flat: true }).parent = hp;
+  }
+  const shN = new B.TransformNode(nm(), scene); shN.parent = hips; shN.position.set(-0.55, 0.4, 0.3); shN.rotation.y = -0.3;
+  merge([at(B.MeshBuilder.CreateBox(nm(), { width: 0.5, height: 0.7, depth: 0.08 }, scene), [0, 0, 0])], mShield, { flat: true }).parent = shN;
+  return root;
+}
+
+/* ---------- 10. stage assembly + init ---------- */
+function buildStage(i, dirKey) {
+  const originX = i * 11;
+  CUR_MASK = 1 << i;
+  buildBackdrop(originX, dirKey);
+  buildGround(originX, dirKey);
+  const cast = new B.TransformNode(nm("cast"), scene);
+  cast.position.set(originX, 0, 0);
+  cast.rotation.y = CAST_YAW;
+  // the hero is always the closest to camera (dominant, ~60% of frame height); the imp and brute sit
+  // level with or a touch behind it so a close camera never crops them into oversized foreground blobs
+  // hero z is deliberately much smaller (closer to camera) than the allies' by a margin well over what
+  // the turntable rotation can mix into z (0.85*sin(CAST_YAW) at most), so the hero is always unambiguously
+  // the closest thing to camera - a close bust shot can never lock onto an ally instead of the hero
+  const hero = buildHero(dirKey); hero.parent = cast; hero.position.set(0, 0, HERO_LOCAL_Z); hero.rotation.y = Math.PI;
+  const imp = buildImp(dirKey); imp.parent = cast; imp.position.set(-0.78, 0, 0.95); imp.rotation.y = Math.PI - 0.5;
+  const brute = buildBrute(dirKey); brute.parent = cast; brute.position.set(0.85, 0, 0.95); brute.rotation.y = Math.PI + 0.3;
+  dropShadow(cast, 0, HERO_LOCAL_Z, 0.55);
+  dropShadow(cast, -0.78, 0.95, 0.36);
+  dropShadow(cast, 0.85, 0.95, 0.62);
+  const d = DIRS[dirKey];
+  const key = new B.PointLight(nm("key"), V3(0, 1.7, -1.0), scene);
+  key.parent = cast; key.diffuse = C3("#ffc08a"); key.intensity = 1.3; key.range = 5; key.specular = B.Color3.Black();
+  if (d.rim) {
+    const rimL = new B.PointLight(nm("rim"), V3(0.55, 2.35, 1.35), scene);
+    rimL.parent = cast; rimL.diffuse = C3(d.rim); rimL.intensity = 34; rimL.range = 6; rimL.specular = C3(d.rim);
+  }
+  castNodes.push(cast);
+}
+function makeCamera(i, dirKey) {
+  const originX = i * 11;
+  const c = (CAM[dirKey] || CAM.kh)[VIEW];
+  // aim at the hero's actual rotated world position (cast.rotation.y = CAST_YAW), not the stage origin,
+  // so a close bust camera can never end up centred on empty space or on an ally instead of the hero
+  const tx = originX + HERO_LOCAL_Z * Math.sin(CAST_YAW), tz = HERO_LOCAL_Z * Math.cos(CAST_YAW);
+  const cam = new B.UniversalCamera(nm("cam"), V3(tx, c.ty + c.dist * 0.22, tz - c.dist), scene);
+  cam.setTarget(V3(tx, c.ty, tz));
+  cam.fov = c.fov; cam.minZ = 0.05; cam.maxZ = 200;
+  cam.layerMask = 1 << i;
+  cam.inputs.clear();
+  return cam;
+}
+function buildNav() {
+  const nav = document.getElementById("nav");
+  const mk = (label, dv) => {
+    const a = document.createElement("a");
+    const sp = new URLSearchParams(); sp.set("dir", dv); if (SPIN) sp.set("spin", "1"); if (VIEW === "bust") sp.set("view", "bust");
+    a.href = "?" + sp.toString(); a.textContent = label;
+    if (dv === dirParam) a.className = "on";
+    return a;
+  };
+  nav.appendChild(mk("KH", "kh")); nav.appendChild(mk("DMC", "dmc")); nav.appendChild(mk("Low-Poly", "lowpoly")); nav.appendChild(mk("Toy", "toy")); nav.appendChild(mk("All", "all"));
+  const spinA = document.createElement("a");
+  const sp = new URLSearchParams(location.search);
+  if (SPIN) sp.delete("spin"); else sp.set("spin", "1");
+  spinA.href = "?" + sp.toString(); spinA.textContent = SPIN ? "Spin: On" : "Spin: Off";
+  nav.appendChild(spinA);
+  const bustA = document.createElement("a");
+  const sp2 = new URLSearchParams(location.search);
+  if (VIEW === "bust") sp2.delete("view"); else sp2.set("view", "bust");
+  bustA.href = "?" + sp2.toString(); bustA.textContent = VIEW === "bust" ? "Bust: On" : "Bust: Off";
+  nav.appendChild(bustA);
+}
+function buildCaptions() {
+  const host = document.getElementById("caps");
+  if (!showAll) {
+    const d = DIRS[dirParam];
+    const el = document.createElement("div");
+    el.className = "cap single";
+    el.innerHTML = "<h1>" + d.label + "</h1><p>" + d.tag + "</p>";
+    host.appendChild(el);
+    return;
+  }
+  ORDER.forEach((dirKey, i) => {
+    const d = DIRS[dirKey];
+    const el = document.createElement("div");
+    el.className = "cap q";
+    el.style.left = (i % 2) * 50 + "%";
+    el.style.top = (i < 2 ? 50 : 100) + "%";
+    el.style.transform = "translateY(-100%)";
+    el.innerHTML = "<h1>" + d.label + "</h1><p>" + d.tag + "</p>";
+    host.appendChild(el);
+  });
+}
+
+function init() {
+  const canvas = document.getElementById("view");
+  engine = new B.Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true, antialias: true }, true);
+  scene = new B.Scene(engine);
+  scene.skipPointerMovePicking = true;
+  scene.clearColor = C4("#0b0810");
+  scene.fogMode = B.Scene.FOGMODE_EXP2;
+  scene.fogColor = C3("#3a1e3c");
+  scene.fogDensity = 0.012;
+  scene.ambientColor = C3("#3a1830").scale(0.5);
+
+  const hemi = new B.HemisphericLight(nm("hemi"), V3(0, 1, 0), scene);
+  hemi.diffuse = C3("#b07ad8"); hemi.groundColor = C3("#2a1424"); hemi.intensity = 0.5; hemi.specular = B.Color3.Black();
+  const sunDir = V3(-0.5, -0.72, 0.35); sunDir.normalize();
+  const sun = new B.DirectionalLight(nm("sun"), sunDir, scene);
+  sun.position = sunDir.scale(-30);
+  sun.diffuse = C3("#ffb070"); sun.intensity = 1.05; sun.specular = C3("#ffb070").scale(0.4);
+
+  glow = new B.GlowLayer(nm("glow"), scene, { mainTextureSamples: 2, blurKernelSize: 32 });
+  glow.intensity = 0.5;
+
+  const activeDirs = showAll ? ORDER : [dirParam];
+  activeDirs.forEach((dirKey) => {
+    const i = showAll ? ORDER.indexOf(dirKey) : 0;
+    buildStage(i, dirKey);
+    const cam = makeCamera(i, dirKey);
+    cameras[i] = cam;
+    if (showAll) {
+      const col = i % 2, row = i < 2 ? 1 : 0;
+      cam.viewport = new B.Viewport(col * 0.5, row * 0.5, 0.5, 0.5);
+    }
+  });
+  const finalCams = showAll ? ORDER.map((_, i) => cameras[i]) : [cameras[0]];
+  scene.activeCameras = finalCams;
+  scene.activeCamera = finalCams[0];
+
+  pipeline = new B.DefaultRenderingPipeline(nm("pp"), true, scene, finalCams);
+  pipeline.samples = 4;
+  pipeline.fxaaEnabled = true;
+  pipeline.bloomEnabled = true; pipeline.bloomThreshold = 0.82; pipeline.bloomWeight = 0.35; pipeline.bloomKernel = 48; pipeline.bloomScale = 0.5;
+  pipeline.imageProcessingEnabled = true;
+  pipeline.imageProcessing.contrast = 1.2; pipeline.imageProcessing.exposure = 0.92;
+  pipeline.imageProcessing.vignetteEnabled = true; pipeline.imageProcessing.vignetteWeight = 1.8; pipeline.imageProcessing.vignetteColor = C4("#1c0d30", 0);
+
+  buildCaptions();
+  buildNav();
+
+  engine.runRenderLoop(() => {
+    if (SPIN) { const dt = engine.getDeltaTime() / 1000; for (const c of castNodes) c.rotation.y += dt * 0.35; }
+    scene.render();
+  });
+  window.addEventListener("resize", () => engine.resize());
+  document.getElementById("loading").style.display = "none";
+  requestAnimationFrame(() => requestAnimationFrame(() => { window.__artLabReady = true; }));
+}
+init();
+</script>
+</body>
+</html>
+
