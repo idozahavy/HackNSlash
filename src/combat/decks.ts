@@ -10,25 +10,31 @@ import type { DeckView, HitDef, MoveDef, ProjectileDef } from "./types";
  * never used to pick their sounds or combos.
  */
 
-export type SpellId = "fire" | "ice" | "thunder" | "heal" | "gravity";
-/** A spell that can sit in the magic deck (round 8: 5 spells, the deck shows 4 of them). */
+export type SpellId = "fire" | "ice" | "thunder" | "heal" | "gravity" | "aero" | "magnet";
+/** A spell that can sit in the magic deck (round 9: 7 spells, the deck shows 4 of them; a slot can be empty). */
 export type MagicId = SpellId;
+/** One deck slot: a known spell, or empty (round 9: the picker's "None"). */
+export type LoadoutSlot = MagicId | null;
 export type ItemId = "potion" | "ether" | "elixir" | "megaPotion";
 export type DeckName = "magic" | "items";
 
 /** Every spell, in menu order. */
-export const MAGIC_IDS: readonly MagicId[] = ["fire", "ice", "thunder", "heal", "gravity"];
+export const MAGIC_IDS: readonly MagicId[] = ["fire", "ice", "thunder", "heal", "gravity", "aero", "magnet"];
 
 export function isMagicId(v: unknown): v is MagicId {
   return typeof v === "string" && (MAGIC_IDS as readonly string[]).includes(v);
 }
 
-/** A valid magic deck: exactly 4 known spells, no repeats. Returns the copy to store, or an error message. */
-export function validateLoadout(ids: unknown): { ok: true; loadout: MagicId[] } | { ok: false; error: string } {
-  if (!Array.isArray(ids) || ids.length !== 4) return { ok: false, error: "the magic deck holds exactly 4 spells" };
-  if (!ids.every(isMagicId)) return { ok: false, error: `unknown spell in ${JSON.stringify(ids)}; known: ${MAGIC_IDS.join(", ")}` };
-  if (new Set(ids).size !== 4) return { ok: false, error: "a spell can sit in the deck only once" };
-  return { ok: true, loadout: [...ids] };
+/**
+ * A valid magic deck: exactly 4 slots, each a known spell or empty (null), no spell repeated.
+ * Returns the copy to store, or an error message.
+ */
+export function validateLoadout(ids: unknown): { ok: true; loadout: LoadoutSlot[] } | { ok: false; error: string } {
+  if (!Array.isArray(ids) || ids.length !== 4) return { ok: false, error: "the magic deck holds exactly 4 slots" };
+  if (!ids.every((v) => v === null || isMagicId(v))) return { ok: false, error: `unknown spell in ${JSON.stringify(ids)}; known: ${MAGIC_IDS.join(", ")}` };
+  const filled = ids.filter((v): v is MagicId => v !== null);
+  if (new Set(filled).size !== filled.length) return { ok: false, error: "a spell can sit in the deck only once" };
+  return { ok: true, loadout: [...ids] as LoadoutSlot[] };
 }
 
 export const MP = {
@@ -65,7 +71,15 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   ice: { id: "ice", name: "Blizzard", cost: 14, move: deckMove("magic.ice", "Blizzard", "magic.ice", 30, { spawn: { at: 10, kind: "ice" } }) },
   thunder: { id: "thunder", name: "Thunder", cost: 18, move: deckMove("magic.thunder", "Thunder", "magic.thunder", 36, { spawn: { at: 14, kind: "thunder" } }) },
   heal: { id: "heal", name: "Cure", cost: 40, heal: 0.35, move: deckMove("magic.heal", "Cure", "magic.heal", 40, { effect: { at: 18, id: "heal" } }) },
-  gravity: { id: "gravity", name: "Gravity", cost: 20, move: deckMove("magic.gravity", "Gravity", "magic.gravity", 36, { spawn: { at: 14, kind: "gravity" } }) },
+  // Round 9: KH final-Gravity rework (a ball above the hero pulls the arena in, then crushes) is more
+  // powerful than the old single-pulse dome, so the cost went up 20 -> 26 (design/round9/magic.md).
+  gravity: { id: "gravity", name: "Gravity", cost: 26, move: deckMove("magic.gravity", "Gravity", "magic.gravity", 36, { spawn: { at: 14, kind: "gravity" } }) },
+  // Round 9: a wind barrier around the hero for AERO.frames; touching it knocks the attacker back.
+  // Reuses the Thunder cast pose (both arms raised): no new rig animation for a round-9 spell.
+  aero: { id: "aero", name: "Aero", cost: 16, move: deckMove("magic.aero", "Aero", "magic.thunder", 26, { spawn: { at: 10, kind: "aero" } }) },
+  // Round 9: KH2 Magnet -- an orb pulls a group into a slowly spinning clump and ticks small damage.
+  // Reuses the Gravity cast pose (overhead gather, press down): both spells form an orb over the target.
+  magnet: { id: "magnet", name: "Magnet", cost: 24, move: deckMove("magic.magnet", "Magnet", "magic.gravity", 34, { spawn: { at: 14, kind: "magnet" } }) },
 };
 
 export const SPELL_PROJECTILES: readonly ProjectileDef[] = [
@@ -79,12 +93,6 @@ export const SPELL_PROJECTILES: readonly ProjectileDef[] = [
   { kind: "ice", speed: 18, life: 16, radius: 0.6, pierce: true, hit: hit(5, { push: { back: 1.5, up: 0 }, stun: 20, style: 4, freeze: 120 }) },
   /** A bolt dropped from above onto one target (juggles an airborne one: reaches wisps). */
   { kind: "thunder", speed: 45, life: 24, radius: 0.7, hit: hit(18, { reaction: "juggle", push: { back: 0.5, up: 3 }, stun: 30, style: 10, heavy: true }) },
-  /**
-   * Gravity: a crushing dome that sits on the target for `life` frames and hits everything inside once:
-   * 30% of each victim's current HP (at least 5; bosses get a cap later), pins grounded ones ~1 s,
-   * drags airborne ones and hovering wisps to the floor.
-   */
-  { kind: "gravity", speed: 0, life: 24, radius: 3, pierce: true, hit: hit(5, { reaction: "stagger", push: { back: 0, up: 0 }, stun: 60, style: 14, heavy: true, hpPercent: 0.3, drag: true }) },
 ];
 
 export const SPELL_TUNING = {
@@ -95,9 +103,58 @@ export const SPELL_TUNING = {
   thunderBolts: 3,
   thunderRange: 10,
   thunderHeight: 7,
-  /** Gravity: dome centre on the target (lock / auto), else this far ahead of the hero. */
-  gravityAhead: 5,
 } as const;
+
+/**
+ * Gravity (round 9, KH final-Gravity): a ball forms `height` m above the hero and sucks every living
+ * target within `radius` m into a small clump around it over `pullFrames`, holds them `holdFrames`,
+ * then crushes (GRAVITY_HIT: a share of current HP) and drops them. World.stepGravityWell drives it.
+ */
+export const GRAVITY = {
+  radius: 9,
+  height: 3,
+  pullFrames: 30, // ~0.5 s
+  holdFrames: 24, // ~0.4 s
+  clumpRadius: 0.8,
+} as const;
+
+/** Gravity's crush (World.stepGravityWell): a share of the victim's current HP; airborne victims slam down. */
+export const GRAVITY_HIT: HitDef = hit(6, { reaction: "stagger", push: { back: 0, up: 0 }, stun: 60, style: 14, heavy: true, hpPercent: 0.3, drag: true });
+
+/**
+ * Magnet (round 9, KH2 Magnet): an orb appears over the lock / auto target (or `ahead` m in front of
+ * the hero) and pulls every living target within `radius` m into a slowly spinning clump held there for
+ * `holdFrames`, ticking small damage every `tickEvery` frames, so a follow-up Thunder or a sweep can
+ * hit the whole group. World.stepMagnetWell drives it.
+ */
+export const MAGNET = {
+  radius: 7,
+  ahead: 5,
+  height: 1.6,
+  pullFrames: 20, // ~0.33 s
+  holdFrames: 150, // ~2.5 s
+  tickEvery: 20,
+  clumpRadius: 0.7,
+  spinRate: 1.6, // rad/s the clump slots orbit the orb while held
+} as const;
+
+/** Magnet's hold tick (World.stepMagnetWell): small, no push (the well holds the position each frame). */
+export const MAGNET_TICK_HIT: HitDef = hit(4, { reaction: "flinch", push: { back: 0, up: 0 }, stun: 10, style: 3 });
+
+/**
+ * Aero (round 9): a wind barrier around the hero for `frames`; a living target that touches it (within
+ * `radius` m of the hero) is knocked back with small damage, at most once every `tickEvery` frames per
+ * target so steady contact still ticks. A juggled / airborne target, or a light one (imp), is launched
+ * ("blown up") instead of just pushed back. It never blocks the hero's own attacks. World.stepAero drives it.
+ */
+export const AERO = {
+  frames: 360, // ~6 s
+  radius: 1.7, // beyond the hero's own radius
+  tickEvery: 14,
+} as const;
+
+export const AERO_KNOCKBACK_HIT: HitDef = hit(5, { reaction: "knockback", push: { back: 5, up: 1 }, stun: 24, style: 4 });
+export const AERO_LAUNCH_HIT: HitDef = hit(5, { reaction: "launch", push: { back: 3, up: 9 }, stun: 30, style: 6 });
 
 export interface ItemDef {
   id: ItemId;
@@ -120,7 +177,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   megaPotion: { id: "megaPotion", name: "Mega-Potion", start: 2, hp: 0.6, mp: 0, move: itemMove("megaPotion", "Mega-Potion") },
 };
 
-/** Default magic deck (slots 1-4); the loadout can swap in Gravity (World.setSpellLoadout). */
+/** Default magic deck (slots 1-4); World.setSpellLoadout can swap in any of the other 3 spells, or leave a slot empty. */
 export const MAGIC_SLOTS: readonly SpellId[] = ["fire", "ice", "thunder", "heal"];
 export const ITEM_SLOTS: readonly ItemId[] = ["potion", "ether", "elixir", "megaPotion"];
 
@@ -208,10 +265,18 @@ export function freshDeckView(): DeckView {
 }
 
 /** Refreshes the HUD's deck view in place (same objects every step); the magic slots follow the loadout. */
-export function writeDeckView(v: DeckView, open: DeckName | null, mp: MpMeter, bag: ItemBag, loadout: readonly MagicId[] = MAGIC_SLOTS): void {
+export function writeDeckView(v: DeckView, open: DeckName | null, mp: MpMeter, bag: ItemBag, loadout: readonly LoadoutSlot[] = MAGIC_SLOTS): void {
   v.open = open;
   loadout.forEach((id, i) => {
     const s = v.magic[i]!;
+    if (!id) {
+      // empty slot (round 9 picker's "None"): the HUD and the tab show it empty, pressing it does nothing
+      s.id = "";
+      s.name = "";
+      s.cost = 0;
+      s.usable = false;
+      return;
+    }
     const spell = SPELLS[id];
     s.id = id;
     s.name = spell.name;

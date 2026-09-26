@@ -9,6 +9,7 @@ const DEG = Math.PI / 180;
 /** Colours of the spell glow in the casting hand and of the drunk item's vial. */
 export const CAST_COLORS: Record<string, string> = {
   fire: "#ff7a2a", ice: "#8fe6ff", thunder: "#fff27a", heal: "#6dffb0",
+  aero: "#bff6ff", magnet: "#c26bff",
   potion: "#6dffb0", ether: "#6fb8ff", elixir: "#ffd36b", megaPotion: "#ff8ad8",
 };
 

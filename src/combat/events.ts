@@ -1,3 +1,4 @@
+import type { MagicId } from "./decks";
 import type { GunId } from "./guns";
 import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 
@@ -35,7 +36,7 @@ export type GameEvent =
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
   | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3 }
-  | { type: "spell"; actor: number; spell: "fire" | "ice" | "thunder" | "heal" | "gravity"; pos: Vec3 }
+  | { type: "spell"; actor: number; spell: MagicId; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
   | { type: "styleRank"; rank: number; up: boolean }
   | { type: "surge"; on: boolean }
@@ -67,6 +68,12 @@ export type GameEvent =
   /** An enemy hit or shot would have landed during the dodge's invulnerable frames (World.slowMo starts, style bonus). */
   | { type: "perfectDodge"; actor: number; pos: Vec3; attacker: number }
   /** An enemy shot sent back at `target` (its shooter): by a perfect guard (double damage + stagger) or a swing (bat). */
-  | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number };
+  | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number }
+  /** Gravity (round 9): the ball forms at `pos` ("pull", above the hero) and pulls the arena in, then crushes ("crush"). */
+  | { type: "gravityWell"; phase: "pull" | "crush"; pos: Vec3 }
+  /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"). */
+  | { type: "magnetWell"; phase: "pull" | "tick"; pos: Vec3 }
+  /** Aero (round 9): the wind barrier starts around the hero at `pos`. */
+  | { type: "aero"; pos: Vec3 };
 
 export type GameEventType = GameEvent["type"];

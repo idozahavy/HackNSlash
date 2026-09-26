@@ -371,6 +371,34 @@ export const RECIPES: Record<SfxName, Recipe> = {
       noise(v, { at: 0.16, color: "brown", filter: "lowpass", f: 300, a: 0.03, d: 0.8, peak: 0.7 });
     },
   },
+  /** Aero: a wind barrier snaps up around the hero — a fast air whoosh circling into a held whistle. */
+  aero: {
+    jitter: 0.5, wet: 0.15, level: 0.9,
+    play(v) {
+      noise(v, { color: "pink", filter: "bandpass", f: [[0, 400], [0.1, 2600], [0.35, 1400]], q: 1.4, a: 0.02, d: 0.45, peak: 1 });
+      noise(v, { filter: "highpass", f: [[0, 3000], [0.15, 6000]], a: 0.03, d: 0.3, peak: 0.3 });
+      tone(v, { type: "sine", f: [[0, 900], [0.2, 1400], [0.4, 1100]], a: 0.05, d: 0.4, peak: 0.12 });
+    },
+  },
+  /** Magnet: a bright metallic charge-up as the orb forms and the field snaps taut. */
+  magnet: {
+    jitter: 0.5, wet: 0.25, level: 0.85,
+    play(v) {
+      const ring1 = filter(v, "bandpass", 1800, 1.2);
+      tone(v, { type: "sawtooth", f: [[0, 220], [0.22, 620]], a: 0.02, d: 0.24, peak: 0.4, to: ring1 });
+      ring(v, { at: 0.18, f: 1046.5, ratios: BAR.slice(0, 3), d: 0.4, peak: 0.28 });
+      noise(v, { color: "crackle", filter: "highpass", f: 3500, a: 0.02, d: 0.3, peak: 0.4 });
+      noise(v, { at: 0.02, color: "brown", filter: "lowpass", f: 200, a: 0.05, d: 0.3, peak: 0.35 });
+    },
+  },
+  /** Magnet's hold tick: a small, quiet mallet thump, safe to repeat every ~0.3 s for 2.5 s. */
+  magnetTick: {
+    jitter: 0.8, wet: 0.1, level: 0.35, maxVoices: 2,
+    play(v) {
+      tone(v, { type: "triangle", f: [[0, 700], [0.05, 380]], a: 0.001, d: 0.06, peak: 0.6 });
+      noise(v, { filter: "highpass", f: 3000, a: 0.001, d: 0.02, peak: 0.15 });
+    },
+  },
   /** Double jump: higher, airier than jump, with a soft magic pop. */
   airJump: {
     jitter: 0.5, wet: 0.12, level: 1.089,

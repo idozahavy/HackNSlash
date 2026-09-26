@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ABILITIES, AbilitySet, AP_BUDGET, EXPLOSION_MOVE } from "../../src/combat/abilities";
-import { freshDeckView, ItemBag, MAGIC_IDS, MpMeter, SPELL_PROJECTILES, SPELLS, validateLoadout, writeDeckView } from "../../src/combat/decks";
+import { freshDeckView, GRAVITY_HIT, ItemBag, MAGIC_IDS, MpMeter, SPELLS, validateLoadout, writeDeckView } from "../../src/combat/decks";
 import { StickFlick } from "../../src/input/gamepad";
 import { DEFAULT_BINDINGS, PAD, PAD_BINDINGS, WHEEL_BINDINGS } from "../../src/input/bindings";
 import { WheelNotches } from "../../src/input/keyboardMouse";
@@ -33,28 +33,33 @@ describe("abilities with AP (round 8)", () => {
   });
 });
 
-describe("Gravity and the spell loadout (round 8)", () => {
-  it("five spells; Gravity costs 20 MP and drops a 3 m dome dealing 30% of current HP (min 5)", () => {
-    expect(MAGIC_IDS).toEqual(["fire", "ice", "thunder", "heal", "gravity"]);
-    expect(SPELLS.gravity).toMatchObject({ cost: 20, move: { id: "magic.gravity", anim: "magic.gravity", spawn: { kind: "gravity" } } });
-    const dome = SPELL_PROJECTILES.find((p) => p.kind === "gravity")!;
-    expect(dome).toMatchObject({ radius: 3, speed: 0, pierce: true, hit: { hpPercent: 0.3, damage: 5, drag: true, reaction: "stagger" } });
+describe("Gravity and the spell loadout (round 8; picker + null slots + Aero/Magnet round 9)", () => {
+  it("seven spells; Gravity costs 26 MP and its crush deals 30% of current HP (min 6), dragging airborne victims down", () => {
+    expect(MAGIC_IDS).toEqual(["fire", "ice", "thunder", "heal", "gravity", "aero", "magnet"]);
+    expect(SPELLS.gravity).toMatchObject({ cost: 26, move: { id: "magic.gravity", spawn: { kind: "gravity" } } });
+    expect(GRAVITY_HIT).toMatchObject({ hpPercent: 0.3, damage: 6, drag: true, reaction: "stagger" });
+    expect(SPELLS.aero).toMatchObject({ cost: 16, move: { id: "magic.aero", spawn: { kind: "aero" } } });
+    expect(SPELLS.magnet).toMatchObject({ cost: 24, move: { id: "magic.magnet", spawn: { kind: "magnet" } } });
   });
 
-  it("loadout validation: exactly 4, unique, known spells", () => {
+  it("loadout validation: exactly 4 slots, each a known spell or empty (null), no spell repeated", () => {
     expect(validateLoadout(["fire", "ice", "thunder", "gravity"])).toEqual({ ok: true, loadout: ["fire", "ice", "thunder", "gravity"] });
+    expect(validateLoadout(["fire", null, "thunder", null])).toEqual({ ok: true, loadout: ["fire", null, "thunder", null] });
+    expect(validateLoadout([null, null, null, null])).toEqual({ ok: true, loadout: [null, null, null, null] });
     expect(validateLoadout(["fire", "ice", "thunder"]).ok).toBe(false);
     expect(validateLoadout(["fire", "fire", "thunder", "heal"]).ok).toBe(false);
     expect(validateLoadout(["fire", "ice", "thunder", "meteor"]).ok).toBe(false);
     expect(validateLoadout("fire").ok).toBe(false);
   });
 
-  it("the deck view follows the loadout (names, costs, usable)", () => {
+  it("the deck view follows the loadout (names, costs, usable), and an empty slot shows empty and unusable", () => {
     const v = freshDeckView();
     const mp = new MpMeter();
     mp.value = 19;
-    writeDeckView(v, "magic", mp, new ItemBag(), ["gravity", "heal", "fire", "ice"]);
-    expect(v.magic.map((s) => [s.id, s.name, s.cost, s.usable])).toEqual([["gravity", "Gravity", 20, false], ["heal", "Cure", 40, false], ["fire", "Fire", 12, true], ["ice", "Blizzard", 14, true]]);
+    writeDeckView(v, "magic", mp, new ItemBag(), ["gravity", "heal", null, "aero"]);
+    expect(v.magic.map((s) => [s.id, s.name, s.cost, s.usable])).toEqual([
+      ["gravity", "Gravity", 26, false], ["heal", "Cure", 40, false], ["", "", 0, false], ["aero", "Aero", 16, true],
+    ]);
   });
 });
 

@@ -10,10 +10,10 @@ import type { Settings } from "../../core/settings";
 import type { EnemyKind } from "../../combat/types";
 import type { LookName } from "../../view/looks";
 import { ABILITIES, ABILITY_IDS, type AbilityDef } from "../../combat/abilities";
-import { SPELLS, type MagicId } from "../../combat/decks";
+import { SPELLS, type LoadoutSlot } from "../../combat/decks";
 import { spellIcon } from "../spellIcons";
 import { bindingRows, type ChipView } from "./bindingsView";
-import { cycleSpell, equipMessage, spareSpells, type EquipOutcome } from "./loadout";
+import { equipMessage, setSlot, spareSpells, type EquipOutcome } from "./loadout";
 import { SLIDERS, sliderFraction, snapSlider, stepSlider, type SliderSpec } from "./settingsApply";
 
 /** The tab row. */
@@ -41,8 +41,8 @@ export interface MenuHost {
     readonly abilities: { readonly ap: number; readonly apMax: number; readonly equipped: readonly string[] };
     equip(id: string): EquipOutcome;
     unequip(id: string): EquipOutcome;
-    readonly spells: readonly MagicId[];
-    setSpells(ids: MagicId[]): void;
+    readonly spells: readonly LoadoutSlot[];
+    setSpells(ids: LoadoutSlot[]): void;
   };
   sandbox: {
     counts(): Record<EnemyKind, number>;
@@ -122,6 +122,17 @@ export class PauseMenu {
   private spellNote!: HTMLElement;
   private spareLine!: HTMLElement;
   private firstSlot = 0;
+  /** Spell picker popup (round 9): a small listbox beside the activated slot. */
+  private pickerRoot!: HTMLElement;
+  private pickerTitle!: HTMLElement;
+  private pickerList!: HTMLElement;
+  private pickerOptions: { id: LoadoutSlot; el: HTMLElement }[] = [];
+  private pickerIndex = 0;
+  /** -1 = closed, else the slot (0-3) the popup is open for. */
+  private pickerSlot = -1;
+  private pickerFocusEl: HTMLElement | null = null;
+  /** Slot rows built by spellSlotRow, for openSlotPicker (captures / tests: __game.spellPicker). */
+  private readonly slotRows: { row: HTMLElement; val: HTMLElement }[] = [];
   private readonly foot: NavItem[] = [];
   private readonly title: HTMLElement;
   private readonly body: HTMLElement;
@@ -203,6 +214,7 @@ export class PauseMenu {
     // Keys are read at the window (capture) while open, so a click on the scrim cannot strand them.
     window.addEventListener("keydown", (e) => { if (this.isOpen) this.onKey(e); }, true);
     root.addEventListener("pointerdown", (e) => {
+      if (this.pickerSlot >= 0 && !this.pickerRoot.contains(e.target as Node)) this.closePicker(false);
       this.setKeysMode(false);
       if (e.target === root) e.preventDefault(); // a click on the scrim keeps the focus in the menu
       e.stopPropagation(); // menu clicks are not game input (free-mouse mode reads window pointer events)
@@ -210,6 +222,7 @@ export class PauseMenu {
     root.addEventListener("pointermove", (e) => e.stopPropagation());
     root.addEventListener("mousedown", (e) => { if (e.target === root) e.preventDefault(); });
     root.addEventListener("focusin", (e) => this.onFocusIn(e));
+    this.buildPicker();
     parent.appendChild(root);
   }
 
@@ -229,6 +242,7 @@ export class PauseMenu {
     this.keysMode = true;
     this.abilityNote.hidden = true;
     this.spellNote.hidden = true;
+    this.closePicker(false);
     this.syncAll();
     // The first focus of an opening menu lands without the lock-in motion (it only marks moves).
     this.root.classList.add("opening");
@@ -242,6 +256,7 @@ export class PauseMenu {
 
   close(): void {
     this.root.hidden = true;
+    this.closePicker(false);
     this.clearFocusMark();
   }
 
@@ -262,6 +277,20 @@ export class PauseMenu {
     const ay = pad.axes[1] ?? 0;
     const dir = btn[12] || ay < -0.6 ? "up" : btn[13] || ay > 0.6 ? "down" : btn[14] || ax < -0.6 ? "left" : btn[15] || ax > 0.6 ? "right" : "";
     this.padPrev = btn;
+    if (this.pickerSlot >= 0) {
+      // the popup owns the pad while open: up / down move its own list, A picks, B / Start closes it only
+      if (dir && (dir !== this.repeat.dir || now >= this.repeat.next)) {
+        this.repeat.next = now + (dir !== this.repeat.dir ? 350 : 110);
+        this.repeat.dir = dir;
+        if (dir === "up") this.focusPickerOption(this.pickerIndex - 1);
+        else if (dir === "down") this.focusPickerOption(this.pickerIndex + 1);
+      } else if (!dir) {
+        this.repeat.dir = "";
+      }
+      if (edge(0)) this.pickSpell(this.pickerOptions[this.pickerIndex]!.id);
+      if (edge(1) || edge(9)) this.closePicker(true);
+      return;
+    }
     if (dir && (dir !== this.repeat.dir || now >= this.repeat.next)) {
       this.repeat.next = now + (dir !== this.repeat.dir ? 350 : 110);
       this.repeat.dir = dir;
@@ -376,6 +405,15 @@ export class PauseMenu {
       e.preventDefault();
       e.stopPropagation();
     };
+    if (this.pickerSlot >= 0) {
+      // the popup owns keys while open: arrows move its own list, Enter picks, Esc closes it only
+      if (k === "Escape") return handled(), this.closePicker(true);
+      if (k === "ArrowUp") return handled(), this.focusPickerOption(this.pickerIndex - 1);
+      if (k === "ArrowDown") return handled(), this.focusPickerOption(this.pickerIndex + 1);
+      if (k === "Enter" || k === " ") return handled(), this.pickSpell(this.pickerOptions[this.pickerIndex]!.id);
+      if (k === "Tab") return handled();
+      return;
+    }
     if (k === "Escape") {
       // The Esc that released pointer lock can arrive right after the menu opened: ignore it.
       if (!e.repeat && performance.now() - this.openedAt > 250) this.host.resume(false);
@@ -677,43 +715,133 @@ export class PauseMenu {
     this.add("abilities", { el: row, sync, activate: () => set(!on()), adjust: (d) => set(d > 0) });
   }
 
+  /**
+   * A magic deck slot (round 9): activating it (click / Enter / gamepad A) opens a small popup beside
+   * it listing only the spells not already in the deck, plus "None"; picking one replaces just this
+   * slot (the other three never move). "None" empties the slot.
+   */
   private spellSlotRow(slot: number): void {
     const row = el("div", "row focusable slot", this.pages.abilities);
     row.tabIndex = 0;
+    row.setAttribute("aria-haspopup", "listbox");
     const name = el("span", "row-name", row);
     keyChip(String(slot + 1), name);
     name.append(`Slot ${slot + 1}`);
     const ctl = el("div", "ctl", row);
-    const pick = el("div", "pick", ctl);
-    const prev = el("button", "chev", pick, "‹");
-    const val = el("span", "spell", pick);
-    const next = el("button", "chev", pick, "›");
-    for (const b of [prev, next]) {
-      b.type = "button";
-      b.tabIndex = -1;
-    }
-    prev.setAttribute("aria-label", `Previous spell for slot ${slot + 1}`);
-    next.setAttribute("aria-label", `Next spell for slot ${slot + 1}`);
+    const val = el("button", "spell-btn", ctl);
+    val.type = "button";
+    val.tabIndex = -1;
+    val.setAttribute("aria-label", `Change the spell in slot ${slot + 1}`);
+    const valInner = el("span", "spell", val);
     const lo = this.host.loadout;
     const sync = (): void => {
-      const id = lo.spells[slot];
-      val.replaceChildren();
-      if (!id) return;
-      val.insertAdjacentHTML("beforeend", spellIcon(id));
-      el("b", "", val, SPELLS[id].name);
-      el("span", "mp", val, `${SPELLS[id].cost} MP`);
-      val.classList.toggle("gravity", id === "gravity");
+      const id = lo.spells[slot] ?? null;
+      valInner.replaceChildren();
+      valInner.classList.toggle("gravity", id === "gravity");
+      if (!id) {
+        el("b", "", valInner, "Empty");
+        return;
+      }
+      valInner.insertAdjacentHTML("beforeend", spellIcon(id));
+      el("b", "", valInner, SPELLS[id].name);
+      el("span", "mp", valInner, `${SPELLS[id].cost} MP`);
     };
-    const step = (d: number): void => {
-      const c = cycleSpell(lo.spells, slot, d);
-      lo.setSpells(c.loadout);
-      this.note(this.spellNote, c.message);
-      for (const it of this.items.abilities) it.sync?.();
-      this.syncAbilities();
-    };
-    prev.addEventListener("click", () => step(-1));
-    next.addEventListener("click", () => step(1));
-    this.add("abilities", { el: row, sync, adjust: (d) => step(d), activate: () => step(1) });
+    const open = (): void => this.openPicker(slot, row, val);
+    val.addEventListener("click", open);
+    this.slotRows[slot] = { row, val };
+    this.add("abilities", { el: row, sync, activate: open });
+  }
+
+  /** Debug / capture: opens the Abilities tab at the magic deck and opens `slot`'s (0-3) popup. */
+  openSlotPicker(slot: number): void {
+    const s = this.slotRows[slot];
+    if (!s) return;
+    this.open("spells");
+    this.openPicker(slot, s.row, s.val);
+  }
+
+  /* ---------------- spell picker popup (round 9) ---------------- */
+
+  private buildPicker(): void {
+    const pop = el("div", "popup listbox", this.root);
+    pop.hidden = true;
+    pop.setAttribute("role", "listbox");
+    pop.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.pickerTitle = el("div", "popup-title", pop);
+    this.pickerList = el("div", "popup-list", pop);
+    this.pickerRoot = pop;
+  }
+
+  private openPicker(slot: number, focusEl: HTMLElement, posEl: HTMLElement): void {
+    const lo = this.host.loadout;
+    const opts: LoadoutSlot[] = [null, ...spareSpells(lo.spells)];
+    this.pickerSlot = slot;
+    this.pickerFocusEl = focusEl;
+    this.pickerTitle.textContent = `Slot ${slot + 1}`;
+    this.pickerList.replaceChildren();
+    this.pickerOptions = opts.map((id) => {
+      const o = el("div", "popup-opt", this.pickerList);
+      o.setAttribute("role", "option");
+      o.tabIndex = -1;
+      if (id) {
+        o.insertAdjacentHTML("beforeend", spellIcon(id));
+        el("b", "", o, SPELLS[id].name);
+        el("span", "mp", o, `${SPELLS[id].cost} MP`);
+        o.classList.toggle("gravity", id === "gravity");
+      } else {
+        el("b", "", o, "None");
+      }
+      o.addEventListener("pointerenter", () => this.focusPickerOption(this.pickerOptions.findIndex((p) => p.id === id)));
+      o.addEventListener("click", () => this.pickSpell(id));
+      return { id, el: o };
+    });
+    this.positionPicker(posEl);
+    this.pickerRoot.hidden = false;
+    this.focusPickerOption(0);
+  }
+
+  private positionPicker(anchor: HTMLElement): void {
+    const r = anchor.getBoundingClientRect();
+    const root = this.pickerRoot;
+    root.style.left = "0px";
+    root.style.top = "0px";
+    const w = root.offsetWidth || 260;
+    const h = root.offsetHeight || 200;
+    let left = r.right + 10;
+    if (left + w > window.innerWidth - 8) left = r.left - w - 10;
+    if (left < 8) left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - w - 8));
+    let top = r.top;
+    if (top + h > window.innerHeight - 8) top = window.innerHeight - h - 8;
+    if (top < 8) top = 8;
+    root.style.left = `${left}px`;
+    root.style.top = `${top}px`;
+  }
+
+  private focusPickerOption(i: number): void {
+    const n = this.pickerOptions.length;
+    if (n === 0) return;
+    this.pickerIndex = ((i % n) + n) % n;
+    this.pickerOptions.forEach((o, k) => o.el.classList.toggle("is-focus", k === this.pickerIndex));
+    this.pickerOptions[this.pickerIndex]!.el.scrollIntoView({ block: "nearest" });
+  }
+
+  private pickSpell(id: LoadoutSlot): void {
+    const lo = this.host.loadout;
+    const c = setSlot(lo.spells, this.pickerSlot, id);
+    lo.setSpells(c.loadout);
+    this.note(this.spellNote, c.message);
+    for (const it of this.items.abilities) it.sync?.();
+    this.syncAbilities();
+    this.closePicker(true);
+  }
+
+  private closePicker(returnFocus: boolean): void {
+    if (this.pickerSlot < 0) return;
+    this.pickerSlot = -1;
+    this.pickerRoot.hidden = true;
+    const focusEl = this.pickerFocusEl;
+    this.pickerFocusEl = null;
+    if (returnFocus && focusEl) focusEl.focus({ preventScroll: true });
   }
 
   private buildSandbox(): void {

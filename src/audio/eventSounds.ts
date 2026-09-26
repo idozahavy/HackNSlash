@@ -111,6 +111,16 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "deck":
         if (e.open) sfx.play("deckOpen");
         break;
+      case "gravityWell":
+        // the ball forming plays through the "spell" event's cast sound; the crush gets gravity's thud again
+        if (e.phase === "crush") sfx.play("gravity", { pos: e.pos, pitch: -2, gain: 1.2 });
+        break;
+      case "magnetWell":
+        if (e.phase === "tick") sfx.play("magnetTick", { pos: e.pos });
+        break;
+      case "aero":
+        sfx.play("aero", { pos: e.pos });
+        break;
       case "moveStart":
       case "projectileEnd":
       case "spawn":

@@ -1,7 +1,7 @@
 import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
 import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
-import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type MagicId } from "../combat/decks";
+import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type LoadoutSlot } from "../combat/decks";
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
@@ -193,8 +193,8 @@ export class Player {
   freeze = 0;
   /** Air jumps used this airtime (0 or 1); landing resets it. */
   airJumps = 0;
-  /** The 4 spells on the magic deck (slots 1-4), from the 5 known (World.setSpellLoadout). */
-  spellLoadout: MagicId[] = [...MAGIC_SLOTS];
+  /** The 4 magic deck slots (each of the 7 known spells, or empty), from World.setSpellLoadout. */
+  spellLoadout: LoadoutSlot[] = [...MAGIC_SLOTS];
   /** Equipped abilities and AP (World.equipAbility / unequipAbility). */
   readonly abilitySet = new AbilitySet();
   readonly abilities: AbilitiesView = this.abilitySet.view;
@@ -715,7 +715,9 @@ export class Player {
     const pos = this.xyz();
     let move: MoveDef;
     if (s.deck === "magic") {
-      const spell = SPELLS[this.spellLoadout[s.slot]!];
+      const id = this.spellLoadout[s.slot];
+      if (!id) return; // empty slot (round 9 picker's "None"): nothing happens, no MP spent
+      const spell = SPELLS[id];
       if (!this.mp.spend(spell.cost)) {
         ctx.emit({ type: "castFail", reason: "mp", slot: spell.id });
         return;

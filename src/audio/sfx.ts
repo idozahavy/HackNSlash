@@ -9,7 +9,8 @@ export type SfxName =
   | "fire" | "ice" | "thunder" | "heal" | "item" | "jump" | "land"
   | "rankUp" | "rankDown" | "surgeOn" | "surgeOff" | "enemyDeath" | "playerHurt" | "enemyTell"
   | "lockOn" | "lockOff" | "swap" | "deckOpen" | "deckMove" | "confirm" | "deny" | "reactionPrompt"
-  | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion";
+  | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion"
+  | "aero" | "magnet" | "magnetTick";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */

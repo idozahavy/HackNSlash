@@ -142,6 +142,14 @@ export class Game {
     const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body));
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
     registerDebug("menu", (tab: unknown) => game.debugMenu(tab));
+    // Captures / tests: opens the Abilities tab at the magic deck and opens slot 0-3's spell picker popup.
+    registerDebug("spellPicker", (slot: unknown) => {
+      if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot > 3) throw new Error("spellPicker(slot): slot must be an integer 0-3");
+      game.openMenu("spells");
+      game.menu.openSlotPicker(slot);
+      game.loop.advance(0);
+      return { open: game.menu.isOpen, tab: game.menu.currentTab };
+    });
     registerDebug("framePanel", (on: unknown) => {
       if (typeof on !== "boolean") throw new Error("framePanel(on) takes true or false");
       game.framePanel.setEnabled(on);
