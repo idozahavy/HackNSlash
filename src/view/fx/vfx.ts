@@ -143,14 +143,15 @@ export class Vfx {
   }
 
   /** Rising embers (charge glow, shockwave wake). */
-  embers(at: Vector3, color: Color4, count: number, spread: number, rise: number): void {
+  /** @param size mote size multiplier (heal sparkles are bigger than sparks) */
+  embers(at: Vector3, color: Color4, count: number, spread: number, rise: number, size = 1): void {
     const r = this.rng;
     this.c1.copyFrom(color);
     this.c1.a = 0;
     for (let i = 0; i < count; i++) {
       this.p.set(at.x + r.range(-spread, spread), at.y + r.range(-spread, spread) * 0.5, at.z + r.range(-spread, spread));
       this.v.set(r.range(-0.6, 0.6), r.range(0.5, 1) * rise, r.range(-0.6, 0.6));
-      this.sparks.spawn(this.p, this.v, r.range(0.25, 0.5), r.range(0.05, 0.1), 0.05, -1, 1.5, -0.5, color, this.c1);
+      this.sparks.spawn(this.p, this.v, r.range(0.25, 0.5) * (size > 1 ? 1.6 : 1), r.range(0.05, 0.1) * size, 0.05, -1, 1.5, -0.5, color, this.c1);
     }
   }
 

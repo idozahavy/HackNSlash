@@ -35,7 +35,8 @@ export class HeroGear {
   private readonly pistolGlow: StandardMaterial;
   private readonly vial: TransformNode;
   private readonly vialMat: StandardMaterial;
-  private readonly castGlow: Mesh;
+  private readonly castGlow: TransformNode;
+  private readonly castRing: Mesh;
   private readonly castMat: StandardMaterial;
   private readonly castColor = new Color3();
   private swordHome: "hand" | "back" = "hand";
@@ -73,12 +74,14 @@ export class HeroGear {
     this.scabbard.setEnabled(false);
     const fb = {} as Record<"R" | "L", TransformNode>, ft = {} as Record<"R" | "L", TransformNode>, mz = {} as Record<"R" | "L", TransformNode>;
     for (const [side, hand] of [["R", handR], ["L", handL]] as const) {
-      // gauntlet: armoured fist + cuff + a glowing knuckle bar (reads as a big fist at distance)
+      // gauntlet: an angular plated fist (a block with a knuckle ridge, not a ball: round dark shapes
+      // are the imps' and the brute's language), a flared cuff and a glowing knuckle bar
       const g = new TransformNode("gaunt" + side, scene);
       g.parent = hand;
-      make(MeshBuilder.CreateSphere("gFist", { diameter: 0.22, segments: 10 }, scene), g, metal, [0, -0.02, 0.01]).scaling.set(1, 1.1, 1.25);
-      make(MeshBuilder.CreateCylinder("gCuff", { diameterTop: 0.2, diameterBottom: 0.15, height: 0.18, tessellation: 10 }, scene), g, dark, [0, 0.12, 0]);
-      make(MeshBuilder.CreateBox("gKnuckle", { width: 0.2, height: 0.05, depth: 0.06 }, scene), g, this.gauntGlow, [0, -0.1, 0.07], { outline: false, shadow: false });
+      make(MeshBuilder.CreateBox("gFist", { width: 0.19, height: 0.2, depth: 0.22 }, scene), g, metal, [0, -0.03, 0.01]);
+      make(MeshBuilder.CreateBox("gRidge", { width: 0.21, height: 0.07, depth: 0.12 }, scene), g, dark, [0, -0.11, 0.07]);
+      make(MeshBuilder.CreateCylinder("gCuff", { diameterTop: 0.24, diameterBottom: 0.16, height: 0.2, tessellation: 6 }, scene), g, dark, [0, 0.13, 0]);
+      make(MeshBuilder.CreateBox("gKnuckle", { width: 0.2, height: 0.04, depth: 0.05 }, scene), g, this.gauntGlow, [0, -0.15, 0.08], { outline: false, shadow: false });
       g.setEnabled(false);
       this.gaunts.push(g);
       // pistol: grip in the fist, barrel along the forearm line (local -y), sight up (+z)
@@ -112,9 +115,14 @@ export class HeroGear {
     make(MeshBuilder.CreateCylinder("vBody", { diameterTop: 0.05, diameterBottom: 0.09, height: 0.14, tessellation: 10 }, scene), this.vial, this.vialMat, [0, -0.06, 0], { shadow: false });
     make(MeshBuilder.CreateCylinder("vCork", { diameter: 0.035, height: 0.04, tessellation: 8 }, scene), this.vial, dark, [0, -0.15, 0], { shadow: false });
     this.vial.setEnabled(false);
-    // spell glow in the casting (left) hand
+    // spell glow in the casting (left) hand: a small core inside a spinning rune ring (a ring reads
+    // as magic; a plain glowing ball read as a prop or an enemy eye)
     this.castMat = stage.emissive("castGlowM", "#ffffff", 1);
-    this.castGlow = make(MeshBuilder.CreateSphere("castGlow", { diameter: 0.2, segments: 10 }, scene), handL, this.castMat, [0, -0.04, 0.03], { outline: false, shadow: false });
+    this.castGlow = new TransformNode("castGlow", scene);
+    this.castGlow.parent = handL;
+    this.castGlow.position.set(0, -0.06, 0.03);
+    make(MeshBuilder.CreateSphere("castCore", { diameter: 0.1, segments: 8 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
+    this.castRing = make(MeshBuilder.CreateTorus("castRing", { diameter: 0.3, thickness: 0.018, tessellation: 20 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
     this.castGlow.setEnabled(false);
   }
 
@@ -149,9 +157,11 @@ export class HeroGear {
     if (vial) hex(vial).scaleToRef(0.9, this.vialMat.emissiveColor);
     this.castGlow.setEnabled(cast !== null && cast.k > 0.02);
     if (cast) {
-      Color3.FromHexString(cast.color).scaleToRef(0.6 + cast.k * 2, this.castColor);
+      // coloured, not white-hot: the gathered spell keeps its hue
+      Color3.FromHexString(cast.color).scaleToRef(0.5 + cast.k * 1.0, this.castColor);
       this.castMat.emissiveColor.copyFrom(this.castColor);
-      this.castGlow.scaling.setAll(0.4 + cast.k * 1.1 + Math.sin(t * 40) * 0.08 * cast.k);
+      this.castGlow.scaling.setAll(0.5 + cast.k * 0.9 + Math.sin(t * 40) * 0.06 * cast.k);
+      this.castRing.rotation.set(t * 5.1, t * 3.7, t * 2.3);
     }
   }
 

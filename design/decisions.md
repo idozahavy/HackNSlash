@@ -103,6 +103,20 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 | Sandbox rules | **Keep both**: at 0 HP the hero is knocked down and gets up with full HP after ~2 s (no game over); at most 2 enemies attack in melee at once. |
 | Improvised HUD / design choices | **Approved as built** (`design/open-questions.md` sections 2 and 4); raise any that cause problems in playtests. |
 
+## Round 8: KH mobility and flow (2026-09-26)
+
+| Topic | Decision |
+|-------|----------|
+| Explosion finisher | **Equippable ability** (KH2 Explosion: the string finisher becomes a spinning magic burst hitting everything around). |
+| Abilities loadout | **KH ability list with AP cost**: pause-menu Abilities tab, each ability costs AP from a budget (progression hook for later). Explosion is the first ability. |
+| Lock-on switching | **Mouse wheel / right-stick flick** while locked jumps to the next target right / left on screen; RMB still toggles; lock hops to the nearest enemy when the target dies. |
+| Auto-closing | **KH magnetism**: every ground and air combo attack slides the hero into range of the target (locked or auto-aimed) from up to ~7 m; dash thrust stays for long gaps. |
+| Double jump | **KH high jump + double**: higher first jump plus one air jump (parked idea #5, picked up). |
+| Gravity magic | **5th spell + deck loadout**: crushing dome that deals damage as a % of current HP, pins ground enemies briefly, drags wisps to the floor; a pause-menu tab picks which 4 spells sit on Shift + 1-4. |
+| Rush / glide | **Quick Run + Glide**: hold Rush (X, gamepad L3) while moving for a burst dash into a ~1.6x run; hold Jump in the air after the double jump to glide. No invulnerability (dodge / teleport stay parked). |
+| Air guard | **Air guard + brief hang**: guard works in the air (perfect guard too); raising it pauses the fall briefly, then a slow drift down while guarding. |
+| Weapon swap | **Swap anytime, next hit uses it**: Q/R at any moment of an attack; the current swing finishes and the next attack continues the combo with the new weapon from the same combo step. |
+
 ## Pending
 
 - Later: bosses, progression, missions, Drive form, styles, cross-style combos (see `ideas.md` for parked items).

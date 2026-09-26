@@ -64,10 +64,19 @@ export class Feedback {
         const react = e.move.startsWith("react.");
         // Blizzard shards pierce and land several hits at once: frost puffs instead of a ring each
         // (stacked rings read as a bubble over the victim)
-        const ice = e.move === "magic.ice";
-        vfx.hit(e.pos, e.dir, e.heavy, !react && !ice);
+        // spells land in their own colour, without the generic impact rings: frost puffs (ice),
+        // flame (fire), crackling motes (thunder)
+        const ice = e.move === "magic.ice", spell = e.move.startsWith("magic.");
+        vfx.hit(e.pos, e.dir, e.heavy && !spell, !react && !spell);
         if (react) this.reactionStrikeFx(e.pos);
-        if (ice) { this.pos(e.pos); vfx.embers(this.v, this.frost, 8, 0.3, 1.2); }
+        if (spell) {
+          this.pos(e.pos);
+          if (ice) vfx.embers(this.v, this.frost, 8, 0.3, 1.2);
+          else {
+            const col = hex(castColor(this.look, e.move.slice(6)));
+            vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), 18, 0.35, 2.5, 1.6);
+          }
+        }
         let tr = e.heavy ? SHAKE.heavy : SHAKE.light;
         if (e.reaction === "launch") tr += SHAKE.launch;
         if (e.reaction === "slam") tr += SHAKE.slam;
@@ -123,9 +132,13 @@ export class Feedback {
           }
           break;
         }
+        // enemy shot: the flash sits on the drawn gun's muzzle (the sim's shot origin is mid-arm)
         const r = this.enemy(e.actor);
-        if (r instanceof GunnerRig) r.fired();
-        this.muzzleFlash(e.pos, e.dir, false);
+        if (r instanceof GunnerRig) {
+          r.fired();
+          r.muzzle(this.v2);
+          this.muzzleFlash(this.v2, e.dir, false, hex(this.look.enemy.eye));
+        } else this.muzzleFlash(e.pos, e.dir, false);
         break;
       }
       case "weaponSwap": {
@@ -246,8 +259,8 @@ export class Feedback {
     this.towardAttacker(at, attacker);
     this.vfx.hit(at, this.v.negateInPlace(), true, false);
     this.pos(at);
-    this.vfx.flare(this.v, this.white, 1.5, 0.14);
-    this.vfx.flare(this.v, this.slash, 2.2, 0.18);
+    this.vfx.flare(this.v, this.white, 1.1, 0.14);
+    this.vfx.flare(this.v, this.slash, 1.5, 0.18); // big enough to pop, small enough to keep the attacker in view
     this.vfx.ring(this.v, { size: 1.6, life: 0.35, gain: 2.4, core: Color3.White(), edge: this.accent });
     this.vfx.ring(this.v, { size: 2.6, life: 0.5, gain: 1.1, core: Color3.White(), edge: hex(this.look.slash[1]) });
     this.v.set(this.world.player.pos.x, this.world.player.pos.y + 0.05, this.world.player.pos.z);
@@ -290,11 +303,14 @@ export class Feedback {
     this.chroma = 1;
   }
 
-  private muzzleFlash(at: Vec3, dir: Vec3, big: boolean): void {
+  /** @param tint flash colour (default: the hero's gun colour; enemy shots pass the enemy colour) */
+  private muzzleFlash(at: Vec3, dir: Vec3, big: boolean, tint?: Color3): void {
     const k = big ? 1.8 : 1;
     this.v2.set(at.x, at.y, at.z);
     this.vfx.flare(this.v2, this.white, 0.6 * k, 0.06);
-    this.vfx.flare(this.v2, c4(this.look.magic.gun, this.c), 1.1 * k, 0.08);
+    if (tint) this.c.set(tint.r, tint.g, tint.b, 1);
+    else c4(this.look.magic.gun, this.c);
+    this.vfx.flare(this.v2, this.c, 1.1 * k, 0.08);
     // vfx.hit sprays back against its direction: pass the reverse so sparks leave the barrel forward
     this.vfx.hit(at, { x: -dir.x, y: -dir.y, z: -dir.z }, big, false);
     this.camera.addTrauma(SHAKE.shot);

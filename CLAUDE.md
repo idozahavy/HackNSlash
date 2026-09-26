@@ -28,6 +28,7 @@ Read `.claude/skills/design-system/SKILL.md` before any UI work. Tokens: `design
 - `src/combat/`: pure combat rules and data (`types.ts` and `events.ts` are the shared contract; `moves/` holds move data)
 - `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound)
 - `src/core/settings.ts`: validated player settings in localStorage (shake, sparks, hitstop, HUD layout, volume, mouse)
+- `src/hud/`: combat HUD (`hudState.ts` reads the sim, `hud.ts` renders, `presets.ts` for captures), frame-data panel; `src/ui/`: fonts, generated `tokens.css`, area accent, `menus/` (pause menu, settings apply, binding list)
 - `src/debugview/`: hitbox / hurtbox overlay (`__game.hitboxes(true)`), fed by `world.debugShapes()`
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
@@ -75,6 +76,8 @@ Scripted screens bypass the device layer, so `input-check` is the check for anyt
 Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, `cb-launch`, `cb-air`, `cb-plunge`, `cb-thrust`, `cb-throw`, `cb-lunge`, `cb-wave`): `npm run capture -- --screen cb-launch --burst 8 --interval 3`.
 
 Arsenal: Q/R swap blade/gauntlets, Shoot = pistols (hold = charge), hold Shift/Tab + 1-4 = magic/items, F = Trigger Surge, E = reaction command; screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`.
+
+Pause menu: Esc / Start / lost mouse capture (live play only); `__game.menu("controls"|"video"|"audio"|"hud"|"sandbox"|"closed")`, `__game.framePanel(true)`. Menu screens: `tools/screens/menus.json` (`menu-<tab>-<look>`, `frames-combo-<look>`). Enemy/arsenal visual screens: `tools/screens/view-enemies.json`, previews `pv-*` / `lv-*` in `tools/screens/view.json`.
 
 HUD screens: `tools/screens/hud.json` (`hud-<preset>-<look>`, `hud-live`, `hud-rankup`); `__game.hudDemo("full"|"cells"|"deck-magic"|"deck-items"|"reaction"|"low-hp"|"sss"|"empty"|"error"|"live"|"hidden")`. Hitbox overlay screens: `tools/screens/debugview.json` (`dv-*`).
 

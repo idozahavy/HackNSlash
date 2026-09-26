@@ -12,6 +12,8 @@ const SWIRL_FRAMES = 2.6; // frames of spin the tip trail covers
 const SWIRL_STEP = 0.2;
 const TRACER = 1.8; // m of streak behind a bullet
 const BOLT_SEGS = 5;
+const FIRE_TRAIL = 12; // rendered positions kept behind a fireball for its flame tongue
+const FIRE_SEGS = 3;
 const BOLT_DROP = 9; // m of bolt drawn above the falling head
 const BOLT_LINGER = 0.12; // s the full bolt stays lit after it strikes
 
@@ -31,6 +33,9 @@ interface Visual {
   used: boolean;
   /** Thunder: seconds the struck bolt stays lit after its projectile ended. */
   linger?: number;
+  /** Fire: recent positions, newest first (the homing path the flame trail follows). */
+  hist?: Vector3[];
+  histN?: number;
 }
 
 /**
@@ -51,6 +56,7 @@ export class ProjectileViews {
   private readonly orbGlow: Color4;
   private readonly orbCore = new Color4(1, 1, 1, 1);
   private readonly boltBeams = new Map<TransformNode, Beam[]>();
+  private readonly fireTongues = new Map<TransformNode, Beam[]>();
   private readonly fireGlow: Color4;
   private readonly fireCore = new Color4(1, 0.9, 0.6, 1);
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
@@ -192,7 +198,17 @@ export class ProjectileViews {
     sm.alpha = 0.55;
     shell.material = sm;
     node.setEnabled(false);
-    return { kind: "fire", id: -1, node, ribbon: null, beam: null, mats: [], used: false };
+    // flame tongue: a few camera-facing beams chained along the recent path, thinning and dimming
+    const tongue: Beam[] = [];
+    for (let k = 0; k < FIRE_SEGS; k++) {
+      const b = new Beam(this.stage, "fireTongue" + i + "_" + k, hex("#ffd9a0"), hex(this.stage.look.magic.fire));
+      b.mat.setFloat("falloff", 0.7);
+      b.mat.setFloat("gain", 2.4);
+      tongue.push(b);
+    }
+    this.fireTongues.set(node, tongue);
+    const hist = Array.from({ length: FIRE_TRAIL }, () => new Vector3());
+    return { kind: "fire", id: -1, node, ribbon: null, beam: null, mats: [], used: false, hist, histN: 0 };
   }
 
   /** Ice shard: a long crystal pointing along its flight, frost motes behind. */
@@ -249,6 +265,7 @@ export class ProjectileViews {
         if (!v) continue; // more live projectiles than visuals, or a kind without one: skip
         v.id = pr.id;
         v.linger = 0;
+        v.histN = 0;
         this.byId.set(pr.id, v);
       }
       v.used = true;
@@ -271,6 +288,7 @@ export class ProjectileViews {
       v.node.setEnabled(false);
       v.ribbon?.end(0);
       v.beam?.hide();
+      for (const b of this.fireTongues.get(v.node) ?? []) b.hide();
       if (v.kind === "thunder") v.linger = BOLT_LINGER;
     }
     // struck bolts stay lit for a moment, fading (the strike reads as a full sky-to-target bolt)
@@ -338,6 +356,10 @@ export class ProjectileViews {
     this.vfx.flare(this.p, this.orbCore, 0.16 * grow, 0.04);
   }
 
+  /**
+   * Fireball: a bright core in a flickering shell, a flame tongue along its (homing, curving) path and
+   * embers shed behind it.
+   */
   private drawFire(v: Visual, age: number, t: number): void {
     v.node.position.copyFrom(this.p);
     const grow = Math.min(1, age / 4);
@@ -345,6 +367,23 @@ export class ProjectileViews {
     this.vfx.flare(this.p, this.fireHalo, 1.5 * grow, 0.05);
     this.vfx.embers(this.p, this.fireGlow, 3, 0.2, 1.4);
     if (Math.floor(age) % 2 === 0) this.vfx.embers(this.p, this.fireCore, 1, 0.1, 0.6);
+    // path history: a new sample once the ball moved a little
+    const h = v.hist!;
+    let n = v.histN ?? 0;
+    if (n === 0 || Vector3.DistanceSquared(h[0]!, this.p) > 0.0225) {
+      for (let i = Math.min(n, FIRE_TRAIL - 1); i > 0; i--) h[i]!.copyFrom(h[i - 1]!);
+      h[0]!.copyFrom(this.p);
+      n = v.histN = Math.min(FIRE_TRAIL, n + 1);
+    } else h[0]!.copyFrom(this.p);
+    // the tongue: segment k runs from sample k*step to (k+1)*step, each thinner and dimmer
+    const tongue = this.fireTongues.get(v.node)!;
+    const step = Math.floor(FIRE_TRAIL / FIRE_SEGS);
+    for (let k = 0; k < FIRE_SEGS; k++) {
+      const i0 = k * step, i1 = Math.min(n - 1, (k + 1) * step);
+      if (i1 <= i0) { tongue[k]!.hide(); continue; }
+      const f = 1 - k / FIRE_SEGS;
+      tongue[k]!.set(h[i0]!, h[i1]!, (0.5 * f + 0.08) * grow, 1.1 * f, this.vfx.cam);
+    }
   }
 
   private drawIce(v: Visual, pr: ProjectileView, age: number): void {

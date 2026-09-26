@@ -34,6 +34,8 @@ const GUNS_OUT_FRAMES = 36;
 /** Every move the hero can play, for previews (blade, gauntlets, spells, items, reactions). */
 const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
 
+const HEAL_AURA = 0.9; // s of rising sparkles after a heal
+const HEAL_GOLD = hex("#ffd36b");
 const PREVIEW_AIR_LIFT = 1.6; // m: air moves previewed on the ground float at jump height
 const HIST = 32;
 
@@ -97,8 +99,17 @@ export class View {
   private lastEffectF = -1;
   private lastWarpFrame = -1;
   private auraAcc = 0;
+  /** Seconds left of the heal sparkles, and their colours. */
+  private healT = 0;
+  private readonly healC = new Color4(0.43, 1, 0.69, 1);
+  private readonly goldC = new Color4(1, 0.83, 0.42, 1);
   /** Wisp Snare: the target the tether runs to (-1 = none) and the tether itself. */
   private snareTarget = -1;
+  /**
+   * The snare prompt's target (world.reaction) as of the last render. The sim clears the prompt the
+   * step the command fires (reaction moves are invulnerable), so the tether takes it from here.
+   */
+  private promptTarget = -1;
   private tether!: Beam;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
@@ -180,6 +191,7 @@ export class View {
     this.chargeEmbers(dt);
     this.stabFx();
     this.effectFx();
+    this.healAura(dt);
     this.snareFx();
     this.warpFx();
     this.surgeAura(dt);
@@ -192,6 +204,8 @@ export class View {
     // effects run slower for a moment after a perfect guard (the view-only "pop"); chroma and
     // exposure kicks decay in the feedback module
     this.vfx.update(dt * this.feedback.update(dt));
+    const r = this.world.reaction;
+    this.promptTarget = r.command === "snare" && r.target !== null ? r.target : -1;
   }
 
   /** Drawn hero yaw: the sim's, but while knocked down he faces back toward the hit (he fell away from it). */
@@ -373,7 +387,7 @@ export class View {
         this.lastItem = e.item;
         break;
       case "reactionUsed":
-        if (e.command === "snare") this.snareTarget = this.snareTargetId();
+        if (e.command === "snare") this.snareTarget = this.promptTarget;
         this.feedback.onEvent(e);
         break;
       default:
@@ -395,13 +409,22 @@ export class View {
     if (!(prev < at && a.f >= at)) return;
     const id = m.effect!.id, vfx = this.vfx, p = this.heroPos;
     if (id === "heal" || id.startsWith("item.")) {
+      // restoration motif (never the white impact flash): a soft glow, two slow rings at the feet in
+      // the remedy colour and gold, then sparkles spiral up the body for a moment (healAura)
       const col = hex(CAST_COLORS[id === "heal" ? "heal" : this.lastItem] ?? "#6dffb0");
-      const c = this.fxC.set(col.r, col.g, col.b, 1);
-      this.v.set(p.x, p.y + 1.1, p.z);
-      vfx.flare(this.v, c, 2.2, 0.25);
-      vfx.embers(this.v, c, 34, 0.5, 2.6);
+      this.healC.set(col.r, col.g, col.b, 1);
+      this.v.set(p.x, p.y + 1.0, p.z);
+      vfx.flare(this.v, this.fxC.set(col.r * 0.5, col.g * 0.5, col.b * 0.5, 1), 1.6, 0.35);
       this.v.y = p.y + 0.05;
-      vfx.ring(this.v, { size: 2.4, life: 0.6, ground: true, gain: 1.8, edge: col });
+      vfx.ring(this.v, { size: 1.5, life: 0.6, ground: true, gain: 1.3, core: HEAL_GOLD, edge: col });
+      vfx.ring(this.v, { size: 2.3, life: 0.9, ground: true, gain: 0.9, core: col, edge: HEAL_GOLD });
+      // a first swirl of sparkles all the way up the body
+      for (let i = 0; i < 18; i++) {
+        const ang = i * 2.4, h = i / 18;
+        this.v.set(p.x + Math.sin(ang) * 0.5, p.y + 0.1 + h * 1.7, p.z + Math.cos(ang) * 0.5);
+        vfx.embers(this.v, i % 3 === 0 ? this.goldC : this.healC, 1, 0.05, 1.2, 2.4);
+      }
+      this.healT = HEAL_AURA;
     }
     // reaction strikes burst on the victim from their hit event (Feedback), not here at the blade
   }
@@ -428,22 +451,6 @@ export class View {
     if (reach < 1) this.vfx.flare(this.v2, this.slashC, 0.35, 0.04);
   }
 
-  /** The snared wisp: the sim turned the hero to face it, so the hovering enemy nearest his facing in range. */
-  private snareTargetId(): number {
-    const p = this.world.player;
-    let best = -1, bestScore = Infinity;
-    for (const t of this.world.targets) {
-      if (!t.alive || t.kind !== "wisp") continue;
-      const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > REACTIONS.snare.range + 1) continue;
-      const off = Math.abs(wrap(Math.atan2(dx, dz) - p.yaw));
-      const score = off * 4 + d * 0.1;
-      if (score < bestScore) { bestScore = score; best = t.id; }
-    }
-    return best;
-  }
-
   /** The sim warped the hero (reaction commands): afterimage flashes at both ends and a streak between. */
   private warpFx(): void {
     const p = this.world.player;
@@ -458,6 +465,26 @@ export class View {
     }
     this.v.set(p.prevPos.x, p.prevPos.y + 0.05, p.prevPos.z);
     vfx.ring(this.v, { size: 1.4, life: 0.3, ground: true, gain: 1.6 });
+  }
+
+  /** After a heal / item: green and gold sparkles spiral up around the hero, thinning out. */
+  private healAura(dt: number): void {
+    if (this.healT <= 0) return;
+    const k = this.healT / HEAL_AURA;
+    this.healT = Math.max(0, this.healT - dt);
+    const rate = 120 * k;
+    const n = Math.floor(this.time * rate) - Math.floor((this.time - dt) * rate);
+    for (let i = 0; i < n; i++) {
+      const a = this.time * 9 + i * 2.1, h = (this.time * 1.7 + i * 0.29) % 1;
+      const r = 0.45 - h * 0.15;
+      this.v.set(this.heroPos.x + Math.sin(a) * r, this.heroPos.y + 0.1 + h * 1.6, this.heroPos.z + Math.cos(a) * r);
+      // every third mote gold
+      this.vfx.embers(this.v, (Math.floor(this.time * rate) - i) % 3 === 0 ? this.goldC : this.healC, 1, 0.05, 1.1, 2.4);
+    }
+    if (n > 0) {
+      this.v.set(this.heroPos.x, this.heroPos.y + 0.9, this.heroPos.z);
+      this.vfx.flare(this.v, this.fxC.set(this.healC.r * 0.25 * k, this.healC.g * 0.25 * k, this.healC.b * 0.25 * k, 1), 1.8, 0.1);
+    }
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Matrix, MeshBuilder, Quaternion, Vector3, type TransformNode } from "@babylonjs/core";
+import { Color3, Color4, Matrix, MeshBuilder, Quaternion, Vector3, type TransformNode } from "@babylonjs/core";
 import { ENEMY_ATTACKS, dangerFrame } from "../../../combat/moves/enemies";
 import { Beam } from "../../fx/beam";
 import { hex, type Stage } from "../../stage";
@@ -8,13 +8,17 @@ import { K, at, node, paint, part, reach } from "./kit";
 
 const L1 = 0.3, L2 = 0.3;
 const LASER = 22; // m
+const GUN_BODY = "#8a8698";
+const GUN_DARK = "#3a3746";
 
 /**
- * Gunner: lean, hooded, a long pistol in the right hand. Idles with the gun lowered; for a shot it
+ * Gunner: lean, hooded, a long hand cannon in the right hand (a light-grey body with a glowing rail
+ * and muzzle ring, so the gun reads against the dark coat). Idles with the gun lowered; for a shot it
  * raises the arm straight along its `aim` (the sim's aim vector, so the gun points where the bullet
  * will go), steadies it with the left hand and shows a laser sight during the telegraph. The laser
  * wavers while it tracks, then turns solid and bright once the aim locks (the frames a sidestep
- * dodges), and flickers white just before the shot. Recoil kicks the arm up on release.
+ * dodges), and flickers just before the shot. It is drawn in the enemy colour from a glowing dot at
+ * the muzzle (a white line read as the hero's own lock-on). Recoil kicks the arm up on release.
  */
 export class GunnerRig extends EnemyRig {
   private readonly hips: TransformNode;
@@ -40,6 +44,7 @@ export class GunnerRig extends EnemyRig {
   private readonly aimL = new Vector3();
   private readonly a = new Vector3();
   private readonly b = new Vector3();
+  private readonly dot: Color4;
 
   constructor(stage: Stage, env: RigEnv) {
     super(stage, env, "gunner", 0.95, 0.3);
@@ -74,17 +79,22 @@ export class GunnerRig extends EnemyRig {
       ];
       if (gun) {
         // the gun continues the forearm line (local -y), grip in the hand, sight on top (+z)
-        fore.push(paint(at(S.CreateBox("slide", { width: 0.075, height: 0.36, depth: 0.12 }, scene), [0, -L2 - 0.14, 0.05]), "#2a2833"));
-        fore.push(paint(at(S.CreateCylinder("barrel", { diameter: 0.05, height: 0.2, tessellation: 8 }, scene), [0, -L2 - 0.4, 0.07]), "#1a1822"));
-        fore.push(paint(at(S.CreateBox("grip", { width: 0.06, height: 0.06, depth: 0.14 }, scene), [0, -L2 + 0.02, -0.02]), "#2a2833"));
+        fore.push(paint(at(S.CreateBox("slide", { width: 0.13, height: 0.5, depth: 0.19 }, scene), [0, -L2 - 0.2, 0.07]), GUN_BODY));
+        fore.push(paint(at(S.CreateCylinder("barrel", { diameter: 0.1, height: 0.26, tessellation: 10 }, scene), [0, -L2 - 0.56, 0.08]), GUN_DARK));
+        fore.push(paint(at(S.CreateBox("drum", { width: 0.18, height: 0.16, depth: 0.15 }, scene), [0, -L2 - 0.06, 0.06]), GUN_DARK));
+        fore.push(paint(at(S.CreateBox("grip", { width: 0.07, height: 0.07, depth: 0.16 }, scene), [0, -L2 + 0.02, -0.03]), GUN_DARK));
       }
       part(stage, "gunFore", el, fore, this.skin);
       return [sh, el];
     };
     [this.shR, this.elR] = arm(1, true);
     [this.shL, this.elL] = arm(-1, false);
-    part(stage, "gunStrip", this.elR, [at(S.CreateBox("strip", { width: 0.02, height: 0.3, depth: 0.02 }, scene), [0.045, -L2 - 0.15, 0.08])], this.glow, { outline: false, shadow: false });
-    this.muzzleN = node(stage, "gunMuzzle", this.elR, [0, -L2 - 0.52, 0.07]);
+    part(stage, "gunStrip", this.elR, [
+      at(S.CreateBox("rail", { width: 0.035, height: 0.46, depth: 0.035 }, scene), [0, -L2 - 0.2, 0.175]),
+      at(S.CreateBox("railSide", { width: 0.02, height: 0.36, depth: 0.03 }, scene), [0.07, -L2 - 0.22, 0.07]),
+      at(S.CreateTorus("muzzleRing", { diameter: 0.12, thickness: 0.03, tessellation: 12 }, scene), [0, -L2 - 0.69, 0.08]),
+    ], this.glow, { outline: false, shadow: false });
+    this.muzzleN = node(stage, "gunMuzzle", this.elR, [0, -L2 - 0.71, 0.08]);
     const leg = (side: 1 | -1): [TransformNode, TransformNode] => {
       const hip = node(stage, "gunHip", this.hips, [side * 0.1, -0.02, 0]);
       part(stage, "gunThigh", hip, [paint(at(S.CreateCapsule("t", { height: 0.48, radius: 0.07, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark)], this.skin);
@@ -97,7 +107,10 @@ export class GunnerRig extends EnemyRig {
     };
     [this.hipR, this.knR] = leg(1);
     [this.hipL, this.knL] = leg(-1);
-    this.laser = new Beam(stage, "gunLaser", hex("#ffffff"), hex(e.eye));
+    // enemy colour, a lighter core: never the white the hero's lock-on uses
+    const eye = hex(e.eye);
+    this.laser = new Beam(stage, "gunLaser", Color3.Lerp(eye, Color3.White(), 0.3), eye);
+    this.dot = Color4.FromColor3(eye, 1);
     this.chain = [this.root, this.tilt, this.squash, this.facing, this.hips, this.torso];
     aimQuatToRef([0.25, -0.9, 0.3], 0, [1, 0, 0], this.idleQ);
   }
@@ -119,6 +132,12 @@ export class GunnerRig extends EnemyRig {
   /** The shot left the barrel (the view calls this on the gunner's `shot` event). */
   fired(): void {
     this.recoil = 1;
+  }
+
+  /** Muzzle in world space (the shot's flash sits on the drawn gun, not the sim's shot origin). */
+  muzzle(out: Vector3): Vector3 {
+    for (const n of [...this.chain, this.shR, this.elR, this.muzzleN]) n.computeWorldMatrix(true);
+    return out.copyFrom(this.muzzleN.absolutePosition);
   }
 
   protected pose(dt: number, t: number): void {
@@ -177,5 +196,7 @@ export class GunnerRig extends EnemyRig {
     const fade = locked ? (last ? 1.2 + Math.sin(t * 90) * 0.5 : 1) : 0.35 + tell * 0.35 + Math.sin(t * 40) * 0.12;
     this.laser.mat.setFloat("falloff", locked ? 0.35 : 0.9);
     this.laser.set(this.a, this.b, width, fade, this.env.vfx.cam);
+    // the line visibly starts at the gun: a glowing dot on the muzzle
+    this.env.vfx.flare(this.a, this.dot, locked ? 0.32 : 0.2, 0.04);
   }
 }

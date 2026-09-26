@@ -1,4 +1,4 @@
-import { Color4, Mesh, Quaternion, TransformNode, Vector3, VertexBuffer, type StandardMaterial } from "@babylonjs/core";
+import { Color4, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, VertexBuffer, type StandardMaterial } from "@babylonjs/core";
 import { activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { MoveDef } from "../../../combat/types";
 import { hex, type Stage } from "../../stage";
@@ -41,6 +41,34 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   if (o.outline !== false) stage.outline(m);
   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
+  return m;
+}
+
+const UPV = new Vector3(0, 1, 0);
+
+/**
+ * A capsule from `a` to `b` (radius `r`), for limbs baked with a bend (thigh + shin, upper arm +
+ * forearm) that still merge into one mesh.
+ */
+export function bone(stage: Stage, a: V3, b: V3, r: number, color: string): Mesh {
+  const d = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = d.length();
+  const m = paint(MeshBuilder.CreateCapsule("bone", { height: len + r * 2, radius: r, tessellation: 8 }, stage.scene), color);
+  m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  m.rotationQuaternion = new Quaternion();
+  Quaternion.FromUnitVectorsToRef(UPV, d.normalize(), m.rotationQuaternion);
+  return m;
+}
+
+/** A cone from `a` pointing to `b` (claws, spikes, ears). */
+export function spike(stage: Stage, a: V3, b: V3, r: number, color: string, flat = 1): Mesh {
+  const d = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = d.length();
+  const m = paint(MeshBuilder.CreateCylinder("spike", { diameterTop: 0, diameterBottom: r * 2, height: len, tessellation: 6 }, stage.scene), color);
+  m.scaling.set(1, 1, flat);
+  m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  m.rotationQuaternion = new Quaternion();
+  Quaternion.FromUnitVectorsToRef(UPV, d.normalize(), m.rotationQuaternion);
   return m;
 }
 

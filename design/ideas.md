@@ -9,7 +9,7 @@ When one is picked up, it first goes through a decision round (options + recomme
 | 2 | **NieR: Automata style mechanics** | Parked, needs explanation first | User has watched but not played it. Before any work: write a plain explanation of its systems (pod/ranged companion, light/heavy weapon sets, dodge-offset, chip-based build system, bullet-hell projectiles, camera/genre shifts to top-down and side-scroll, hacking minigame) and let the user choose which, if any, to adopt. |
 | 3 | **Colossus bosses** (Shadow of the Colossus style) | Parked | Giant bosses you climb, weak points to find, grip/stamina, each boss a unique puzzle with smart behaviour. |
 | 4 | **Beat-synced damage bonus** | Parked | Attacks landed on the music's beat deal more damage / build style faster. Needs a beat clock tied to the soundtrack, timing window tuning, visual/audio feedback for on-beat hits. |
-| 5 | **Double jump** | Parked | Air mobility; interacts with air combos, enemy-step and jump-cancel. |
+| 5 | **Double jump** | **Picked up (round 8)**: KH high jump + one air jump, plus Glide | Air mobility; interacts with air combos, enemy-step and jump-cancel. |
 | 6 | **Teleport + dodge** | Parked | Dodge for everyone; teleport only on specific styles. Used both in fights and for traversal/running. |
 | 7 | **Trigger Surge per style** | Parked (user said "maybe") | Each style gets its own surge (effects, look, maybe moves). Prepared for: surge effects are a data definition (`SurgeDef`), the sandbox ships one (DT classic). Needs styles first. |
 
