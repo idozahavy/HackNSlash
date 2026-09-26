@@ -15,3 +15,7 @@ design/models/production/renders/*
 design/models/production/concepts/*.png
 design/models/production/__pycache__/
 design/models/production/*.zip
+# model-convert: selftest work files and preview renders next to converted models
+qa/model-convert/
+tools/model-convert/**/__pycache__/
+public/models/*.preview-*.png

@@ -14,7 +14,7 @@ The original 14-model set, approved concept sheets, editable Blender files, actu
 4. Save the file as `public/models/<id>.glb` (exact name, see the table).
 5. `npm run model-check` (must say PASS), then `npm run dev` (or reload the page): the game uses the file automatically, no conversion step. A file that fails the check is refused with one console warning and the built-in primitive model stays; `__game.models()` in the console lists what loaded.
 
-See "What the game does with the file" for how the file is used.
+See "What the game does with the file" for how the file is used. The other route (round 10): generate the model in an image-to-3D tool and convert it, see "From an image-to-3D tool" below.
 
 | id | file | what | triangles (min - max) | materials |
 |---|---|---|---|---|
@@ -74,6 +74,87 @@ Built in `src/view/models/` (loader, checker, re-basing, mesh helpers) and the r
 
 - Iterate in the same chat: point at the preview ("the hair reads as a helmet, make separate spiky locks"), ask for another render round.
 - The same prompt and reference work for a human modeller. In Blender: import the reference `.glb`, keep its empties (not bones), model each part as a child of the right empty with its transforms applied (Ctrl+A, All Transforms), then export glTF Binary with +Y Up, Apply Modifiers, Normals on, no vertex colours, no animation, no skinning, no compression. Name the materials exactly as listed.
+
+## From an image-to-3D tool
+
+Round 10 decision: each model is generated in an image-to-3D tool (Meshy, Tripo, Rodin, Hunyuan3D or similar; your own account) from its approved concept, and `npm run model-convert` turns the tool's one-piece mesh into a contract file. Needs Blender 4.2 or newer (tested with 5.2; found on PATH, in the default install folder, or set `BLENDER` to `blender.exe`).
+
+### 1. Generate
+
+- **Image:** the approved concept, `production/concepts/<id>.png` (on disk, not in git). The character sheets show several views: crop the **front view** (one figure, head to feet, nothing else in the frame; for the hero the second figure). If the tool takes several views (multi-image / multiview modes), give it the front, side and back crops too.
+- **Settings:** GLB output (OBJ with its texture, or FBX, also work); **one object** (no part split); **textures on** (the base colour is all the converter reads; it keeps no texture: every triangle gets one contract material); the highest mesh detail on offer (the converter reduces it to the budget); symmetry on if offered. Characters with arms: a **T-pose or A-pose** option if the tool has one, else the concept's arms-down pose. No rig needed (a rigged file also works: its rest shape is used). Weapons: the weapon alone; the blade's sword and scabbard as two separate generations, the gauntlets one at a time.
+
+### 2. Convert and look
+
+```
+npm run model-convert -- --id hero --in C:\Downloads\hero.glb --preview
+```
+
+About a minute. It prints PASS / FAIL (the same check as `npm run model-check` and the game), the triangles, how it found the front and the scale, how far each limb was straightened, the share of every material and any warnings. Only a PASS file is written to `public/models/<id>.glb` (replacing the current one; the v1 files stay in `production/glb/`); a FAIL leaves the candidate in the work folder it names. `--preview` renders `public/models/<id>.preview-front.png`, `-side`, `-threequarter` and `-parts` (one colour per joint node: where the cuts went). The previews are not in git; delete them before a build if you do not want them in `dist/`. Then `npm run dev`: the game uses the file.
+
+### What it does
+
+1. **Import** in Blender (`.glb .gltf .obj .fbx .ply .stl`; every mesh joined, armatures applied, vertices welded). Each triangle's colour: the base-colour texture at four points (else vertex colours, else the material colour), matched to the nearest contract colour in OKLab (a perceptual colour space).
+2. **Orient, scale, ground.** +Y is up (the glTF convention, or `--up`). The yaw comes from the line through the two feet (standing figures: a gun arm or a shield cannot mislead it) refined by the mirror-symmetry plane; front vs back from where the contract's front colour sits (the eyes; the dummy's target), else from the toes. Soles on the contract's sole height, scale from the eye height (else the top), clamped to the size box, feet centred. Weapons instead are registered onto the approved v1 file (24 axis orientations tried, then ICP with scale), which brings the grip origin and the axes.
+3. **Straighten the limbs.** Each limb link (upper arm, forearm + hand, thigh, shin + foot, the imp's one-piece arms and legs) is measured against a rest-pose template (how completely the surface surrounds it, and how centred) over outward and forward raises, then refined on its own faces; it is rotated rigidly about the contract's shoulder / elbow / hip / knee back into the rest pose (T, A, raised, bent elbows).
+4. **Cut into the contract's rigid parts.** Every triangle is scored against per-joint regions written from the contract text (`tools/model-convert/rules.mjs`: capsules, ellipsoids, boxes, the halo ring), with colour rules (the tails are coat cloth, eyes and the halo by colour, colours that repeat told apart by part); a smoothing pass puts the borders on colour seams and creases; small separate pieces stay whole; planar cuts at the joints (neck, waist, sleeve edges, cuffs, knees, the brief line at the hip). Every opening is closed with a dome that bulges into the neighbouring part, so a turned joint shows no gap (vinyl-toy joints; the imp's legs get flat caps: the game squashes them).
+5. **Budget, materials, file.** Quadric decimation to about 90% of the maximum (never under the minimum; a lighter source is split up to it, with a warning), collapsing colour borders last so thin bands and straps keep their edges; then the texture is read again under every final triangle, which takes the nearest material allowed on its part (eye colours only on the head, the glow seams only on the right forearm...) and the `--colors` rules; a model poking out of the size box by at most 1% is scaled into it; smooth welded normals; the contract's nodes with translations only; the contract check.
+
+### Typical fixes
+
+- **Faces backwards or sideways** in the front preview: `--facing -z` (the axis the model's face looks along in the file: `+z -z +x -x`). **Lying down:** `--up +z` (the file's up axis).
+- **Arms not straightened, or bent the wrong way:** `--pose t`, `a` or `i` narrows the search.
+- **A colour on the wrong material** (the printed shares or the preview show it): a `--colors` map, for example `--colors hero-colors.json`:
+
+```json
+{
+  "palette": { "heroCoat": ["#28386e"], "heroGlow": "#ff5fb0" },
+  "remap": [
+    { "to": "heroEyeWhite", "from": "heroHair", "box": { "min": [-0.1, 1.77, 0.08], "max": [0.1, 1.84, 0.2] } },
+    { "to": "heroGlow", "near": "#e040a0", "within": 0.1, "nodes": ["elR"] }
+  ],
+  "allow": { "heroTrim": ["torso", "hips", "knR", "knL"] }
+}
+```
+
+  `palette`: extra colours that mean a material (the tool's own shade of it). `remap`: applied in order after the cut; faces matching every condition given (`from` material, `nodes`, source colour `near` within an OKLab distance, a `box` in contract space, rest pose) take `to`. `allow`: the only nodes a material may appear on (replaces the rule's list). Unknown keys, materials or nodes are refused with the reason.
+- **Blade and gauntlets** have two root parts: convert each from its own file with `--node sword` / `--node scabbard` (`gauntletR` / `gauntletL`); the other part is kept from the current file.
+
+### Limits (not handled yet)
+
+- **Proportions are not retargeted:** the model is scaled as a whole. A limb much longer or shorter than the contract's stays so; its joints still sit where the contract says (the check passes) but a fist may not be centred on the wrist node. Pick tool results close to the concept.
+- **Only rigid limb rotations:** open hands stay open (no fists), no wrist twist (palms stay as generated), fingers, hair and cloth are not re-posed; a coat flap fused to a raised arm moves with the arm. Straightening is accurate to about 2 degrees (limb shapes are not perfectly straight).
+- **Pose search** covers the hero's arms and legs, the gunner's arms and the imp's arms and legs; the gunner's legs (hidden in its coat skirt), the brute (arms, shield) and the wisp must come in their rest pose. Up must be the file's +Y or given with `--up`.
+- **The brute's shield** is held in the left hand and overlaps it in space: the cut between the shield's grip and the hand (and the leg behind the shield) is the weakest of all models (87% of its triangles on their part in the selftest, every other model 95% or more). Check its parts preview.
+- **Colours:** a texture with strong baked light and shadow may need `palette` entries; features the tool painted in a colour of another material (dark eyes = the suit's colour) need `remap`.
+- **Weapons** register onto their v1 file (`production/glb/`): a design far from it registers badly (a warning); give `--up` / `--facing`.
+- The caps sit inside the neighbouring part; extreme joint angles can still show a seam.
+
+### Selftest
+
+`npm run model-convert -- --selftest` (about 5 min) checks the whole path without a real tool file. From the v1 hero, imp and scythe it makes image-to-3D-like inputs (`tools/model-convert/selftest/make_input.py`): all parts joined into one mesh and split 16-64x (too many triangles), the arms posed into a T- and an A-pose (the A-pose hero also with spread legs), colours baked per texel into one texture (the second imp: vertex colours, OBJ), rotated, scaled and moved. It converts them with the real command and scores them (`selftest/evaluate.py`): contract check PASS, triangles within the budget, at least 95% of the triangles on their original joint and on their original material (each output triangle followed back to the input surface it came from, whose v1 part and material are known), arms back within 5 degrees of the rest pose. `--selftest all` adds the other 11 models (rest pose or an A-posed gunner, one part of the blade and the gauntlets) and a "fused" hero (voxel-remeshed into one connected surface: the hard case). Files in `qa/model-convert/<case>/` (input, output, report, score; previews with `--preview`). The pure-JS parts (command line, colours, rules and plan) are covered by `tests/model-convert.test.ts`.
+
+Last run (2026-09-27, Blender 5.2, `--selftest all`, about 9 min of conversions). joints / colours: the share of output triangles (caps left out) on their original part / material; arms: the worse arm's angle from its v1 rest direction after straightening. Only the brute misses a bar (see Limits).
+
+| case | input | check | triangles | joints | colours | arms |
+|---|---|---|---|---|---|---|
+| hero-t | arms 90 deg, texture 2048, GLB, turned [0,127,0], x0.53 | PASS | 71,988 | 96.5% | 96.6% | 1.3 deg |
+| hero-a | arms 45 deg, legs 8 deg, texture 2048, GLB, turned [0,-90,0], x1.7 | PASS | 71,998 | 97.3% | 96.9% | 1.3 deg |
+| imp-t | arms 90 deg, texture 1024, GLB, turned [0,180,0], x2.4 | PASS | 8,094 | 99.5% | 98.8% | 1.9 deg |
+| imp-a | arms 45 deg, vertex colours, OBJ, turned [0,63,0], x0.8 | PASS | 8,096 | 99.4% | 98.5% | 1.4 deg |
+| scythe | rest, texture 1024, GLB, turned [35,60,110], x0.4 | PASS | 9,000 | 100.0% | 96.1% | - |
+| hero-t-fused | arms 90 deg, texture 2048, GLB, voxel-fused, turned [0,127,0], x0.53 | PASS | 71,986 | 95.7% | 96.3% | 3.1 deg |
+| gunner-a | arms 35 deg, texture 1024, GLB, turned [0,30,0], x1.1 | PASS | 12,596 | 96.6% | 98.5% | 0.9 deg |
+| brute-i | rest, texture 2048, GLB, turned [0,-120,0], x0.7 | PASS | 21,592 | 86.8% | 98.5% | - |
+| wisp-i | rest, texture 1024, GLB, turned [0,45,0], x1.3 | PASS | 8,994 | 97.1% | 97.4% | - |
+| dummy-i | rest, texture 1024, GLB, turned [0,90,0], x0.5 | PASS | 9,000 | 100.0% | 98.1% | - |
+| blade-sword | rest, texture 1024, GLB, sword only, turned [0,0,90], x1.2 | PASS | 9,000 | 100.0% | 98.0% | - |
+| gauntlets-r | rest, texture 1024, GLB, gauntletR only, turned [30,0,0], x2 | PASS | 8,100 | 100.0% | 99.2% | - |
+| whip | rest, texture 1024, GLB, turned [80,10,0], x3 | PASS | 4,500 | 100.0% | 98.2% | - |
+| pistol | rest, texture 1024, GLB, turned [0,90,90], x2 | PASS | 4,500 | 100.0% | 98.8% | - |
+| shotgun | rest, texture 1024, GLB, turned [90,0,30], x0.9 | PASS | 7,200 | 100.0% | 98.7% | - |
+| rocket | rest, texture 1024, GLB, turned [0,0,90], x1.5 | PASS | 7,200 | 100.0% | 98.2% | - |
+| spread | rest, texture 1024, GLB, turned [45,45,0], x0.6 | PASS | 5,400 | 100.0% | 99.5% | - |
 
 ## Changing the contract
 
