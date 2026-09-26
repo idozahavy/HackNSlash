@@ -376,7 +376,7 @@
       ],
       "reference": "design/references/chosen.html M5 (pause / settings + spawn menu)",
       "implementation": "src/ui/menus/pauseMenu.ts, src/ui/menus/menu.css",
-      "anatomy": "An 80% ink scrim (color.scrim, no blur) at z.menu with one size.panel-w panel: kicker + title (the tab), Esc / B hint, LB / RB tab row, a scrolling body of rows, and a footer with Resume (primary), Restore defaults (secondary) and the A / Y / LB RB legend. Rows take the focus (brackets + accent tick); up / down move, left / right change the value, Enter / A activates. Controls holds a read-only binding list (action, keyboard chips, gamepad chips with dot maps); Sandbox holds spawn rows with a count stepper, live counts and a Spawn button. Abilities (round 8): an AP budget meter (skewed accent cells, 'AP 3 / 10'), ability rows with AP cost diamonds and an equip toggle, an inline danger notice when an equip would go over budget; then the magic deck: four slot rows (key chip 1-4), each showing its spell (or 'Empty'); activating a slot (round 9) opens the popup listbox (component M23) beside it, listing only the spells not already in the deck plus None, and picking one replaces just that slot. Spell glyphs draw in currentColor, Gravity in color.gravity.",
+      "anatomy": "An 80% ink scrim (color.scrim, no blur) at z.menu with one size.panel-w panel: kicker + title (the tab), Esc / B hint, LB / RB tab row, a scrolling body of rows, and a footer with Resume (primary), Restore defaults (secondary) and the A / Y / LB RB legend. Rows take the focus (brackets + accent tick); up / down move, left / right change the value, Enter / A activates. Controls holds a read-only binding list (action, keyboard chips, gamepad chips with dot maps); Sandbox holds spawn rows with a count stepper, live counts and a Spawn button. Abilities (round 8): an AP budget meter (skewed accent cells, 'AP 3 / 10'), ability rows with AP cost diamonds and an equip toggle, an inline danger notice when an equip would go over budget; then the magic deck: four slot rows (key chip 1-4), each showing its spell (or 'Empty'); activating a slot (round 9) opens the popup listbox (component M24) beside it, listing only the spells not already in the deck plus None, and picking one replaces just that slot. Spell glyphs draw in currentColor, Gravity in color.gravity.",
       "tokens": {
         "width": "{size.panel-w}",
         "scrim": "{color.scrim}",
@@ -594,7 +594,7 @@
       }
     },
     "popup": {
-      "id": "M23",
+      "id": "M24",
       "name": "Popup listbox",
       "layer": "modal",
       "selectors": [
@@ -605,7 +605,7 @@
       ],
       "reference": "list-row M6 (row shape), key-chip focus; new for the round-9 magic deck picker",
       "implementation": "src/ui/menus/pauseMenu.ts, src/ui/menus/menu.css",
-      "anatomy": "A small floating listbox at z.modal, anchored beside the control that opened it (never centred, never a scrim): color.surface-raised fill, a color.border inset rim and shadow.chip, size.control x 4.5 wide, skewed like a row. A kicker title names what is being picked. Each option is a size.stepper row (icon + name + value, like a magic deck slot) with a border-left tick in color.focus when it has the keyboard / gamepad focus, color.track on hover. Opening it: activate the control it belongs to (click, Enter, gamepad A). Closing it: pick an option, Esc / B (returns focus to the control, no pick), or a pointer down outside it. Used by the magic deck slot rows (Abilities tab): the popup lists only the spells not already in the deck, plus None (empties the slot); picking one replaces just that slot.",
+      "anatomy": "A small floating listbox at z.modal, anchored beside the control that opened it (never centred, never a scrim): color.surface-raised fill, a color.text-muted inset rim (stronger than a row border: it floats over the menu panel and must separate from it) and shadow.chip, size.control x 4.5 wide, skewed like a row. A kicker title names what is being picked. Each option is a size.stepper row (icon + name + value, like a magic deck slot) with a border-left tick in color.focus when it has the keyboard / gamepad focus, color.track on hover. Opening it: activate the control it belongs to (click, Enter, gamepad A). Closing it: pick an option, Esc / B (returns focus to the control, no pick), or a pointer down outside it. Used by the magic deck slot rows (Abilities tab): the popup lists only the spells not already in the deck, plus None (empties the slot); picking one replaces just that slot.",
       "tokens": {
         "width": "{size.control}",
         "z": "{z.modal}",
@@ -621,7 +621,7 @@
               "ui": [
                 {
                   "part": "rim",
-                  "color": "{color.border}",
+                  "color": "{color.text-muted}",
                   "against": "{color.surface-raised}"
                 }
               ]

@@ -77,6 +77,9 @@ export abstract class EnemyRig implements TargetRig {
   protected readonly tmpC = new Color4();
   private readonly missileColor: Color4;
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
+  /** Well hold (caught()): strength for the next frame and the spell's colour. */
+  private caughtK = 0;
+  private readonly caughtC = new Color3();
   /** Altitude cue: a soft dark disc on the floor under the body. */
   private readonly blob: Mesh;
   private frostAcc = 0;
@@ -158,6 +161,16 @@ export abstract class EnemyRig implements TargetRig {
   /** A hit bounced off this enemy's guard (brute shield). */
   onBlocked(_at: Vec3, _broken: boolean): void {}
 
+  /**
+   * Held in a Gravity / Magnet well (round 9, called each frame after update): the next frame tints
+   * the body in the spell's colour and keeps it tumbling, so every victim in the clump reads as its
+   * own helpless body instead of melting into one dark mass.
+   */
+  caught(k: number, color: Color3): void {
+    this.caughtK = k;
+    this.caughtC.copyFrom(color);
+  }
+
   update(dt: number, t: number, alpha: number): void {
     const tg = this.target;
     if (!tg) return;
@@ -196,6 +209,12 @@ export abstract class EnemyRig implements TargetRig {
     this.react.forceLie = a.dead >= 0 ? Math.min(1, a.dead / 0.25) * this.lieOnDeath : 0;
     this.react.update(dt, t, tg.hurt);
     if (this.missileT > 0) this.missileTrail(dt, tg.hurt.airborne);
+    if (this.caughtK > 0) {
+      const c = this.caughtC, k = this.caughtK * 0.45;
+      this.react.tint(c.r * k, c.g * k, c.b * k);
+      this.react.drift(2.2);
+      this.caughtK = 0;
+    }
 
     // Ice slow: a frosty tint on top of the hit flash and frost motes drifting off the body
     if ((a.view.slow ?? 0) > 0 && a.dead < 0) {

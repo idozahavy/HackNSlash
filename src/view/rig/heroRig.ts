@@ -13,6 +13,20 @@ import {
 const easeOut3 = (t: number) => 1 - Math.pow(1 - t, 3);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const DEG = Math.PI / 180;
+const SIDES = ["R", "L"] as const;
+
+/**
+ * How each two-handed gun is held (round 9, HeroRig.gunLayer): torso turn and pitch (degrees; a
+ * side-on rifle stance brings the left shoulder forward so the left hand reaches the gun), where the
+ * right hand grips relative to the right shoulder (m: along the aim, up, along the torso's right),
+ * and the recoil: how far the grip shoves back (m), the muzzle climbs (aim +y) and the torso rocks
+ * back (degrees).
+ */
+const GUN_HOLD: Readonly<Record<Exclude<GunId, "pistols">, { yaw: number; pitch: number; fwd: number; up: number; right: number; kick: number; kickUp: number; kickBack: number }>> = {
+  shotgun: { yaw: 38, pitch: -2, fwd: 0.34, up: -0.12, right: -0.03, kick: 0.12, kickUp: 0.45, kickBack: -7 },
+  rocket: { yaw: 28, pitch: -5, fwd: 0.27, up: -0.12, right: 0.02, kick: 0.1, kickUp: 0.3, kickBack: -9 },
+  spread: { yaw: 16, pitch: 2, fwd: 0.36, up: -0.26, right: -0.12, kick: 0.07, kickUp: 0.3, kickBack: -4 },
+};
 
 /** What the rig acts out this frame, from the fighter's combat state (or a view-only preview). */
 export interface HeroAct {
@@ -141,6 +155,29 @@ export class HeroRig {
   private readonly v = new Vector3();
   private readonly v2 = new Vector3();
   private readonly mInv = new Matrix();
+  // gun layer (round 9): recoil and IK scratch
+  private kick = 0;
+  private kickGun: GunId = "pistols";
+  private kickSide: "R" | "L" = "R";
+  private readonly aimW = new Vector3();
+  private readonly upW = new Vector3();
+  private readonly rightW = new Vector3();
+  private readonly ikG = new Vector3();
+  private readonly ikD = new Vector3();
+  private readonly ikT = new Vector3();
+  private readonly ikS = new Vector3();
+  private readonly ikN = new Vector3();
+  private readonly ikP = new Vector3();
+  private readonly ikU = new Vector3();
+  private readonly ikF = new Vector3();
+  private readonly ikPole = new Vector3();
+  private readonly ax = new Vector3();
+  private readonly ay = new Vector3();
+  private readonly az = new Vector3();
+  private readonly mP = new Matrix();
+  private readonly mPt = new Matrix();
+  private readonly mD = new Matrix();
+  private readonly mL = new Matrix();
   private readonly edgeBase: Color3;
   private readonly edgeHot: Color3;
   private readonly edgeSurge: Color3;
@@ -433,6 +470,7 @@ export class HeroRig {
     const gunWant = act.gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
     this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(act.gunsOut ? 30 : 10) * dt));
     this.snapLayers = false;
+    this.kick = Math.max(0, this.kick - dt * (this.kickGun === "rocket" ? 3.5 : this.kickGun === "shotgun" ? 5 : 9));
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
     const castK = act.cast ? act.cast.k : 0;
     this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
@@ -593,24 +631,112 @@ export class HeroRig {
   }
 
   /**
-   * Arms thrown along the aim (torso space), weight `k` over the pose. Twin pistols: both hands
-   * spread a little so both read from behind. The two-handed guns (shotgun, rocket, spread) bring
-   * the left hand in to grip alongside the right, and the rocket launcher lifts to the shoulder.
+   * Guns out (round 9: a hold per gun), weight `k` over the pose. Twin pistols: both arms straight
+   * along the aim, spread a little so both read from behind, the firing one kicking up. The two-handed
+   * guns turn the torso side-on (a rifle stance) and solve both arms: the right hand at the grip
+   * (shotgun stock and rocket tube to the shoulder, the spread burst at the chest), the barrel along
+   * the aim, the left hand on the gun's support point (pump, front grip); a shot kicks the grip back
+   * and the muzzle up.
    */
   private gunLayer(aim: Vec3, k: number, gun: GunId): void {
     const J = this.j;
+    const hold = gun === "pistols" ? null : GUN_HOLD[gun];
+    const kick = this.kickGun === gun ? this.kick * this.kick : 0;
+    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(((hold?.pitch ?? -6) + kick * (hold?.kickBack ?? -2)) * k, (hold?.yaw ?? 0) * k, 0, this.q));
     for (const n of this.gripChain) n.computeWorldMatrix(true);
-    J.torso.getWorldMatrix().invertToRef(this.mInv);
-    Vector3.TransformNormalFromFloatsToRef(aim.x, aim.y, aim.z, this.mInv, this.v2);
-    this.v2.normalize();
-    const twoHanded = gun !== "pistols";
-    const pitch = gun === "rocket" ? 0.1 : 0; // rocket launcher: shouldered a little higher
-    for (const [sh, el, spread] of [[J.shR, J.elR, twoHanded ? 0.02 : 0.06], [J.shL, J.elL, twoHanded ? 0.02 : -0.06]] as const) {
-      aimQuatToRef([this.v2.x + spread, this.v2.y + 0.04 + pitch, this.v2.z], 0, [0, 0, 1], this.q);
-      Quaternion.SlerpToRef(sh.rotationQuaternion!, this.q, k, sh.rotationQuaternion!);
-      Quaternion.SlerpToRef(el.rotationQuaternion!, this.q2.set(0, 0, 0, 1), k, el.rotationQuaternion!);
+    const A = this.aimW.set(aim.x, aim.y, aim.z).normalize();
+    const U = this.upW.set(0, 1, 0);
+    const R = Vector3.TransformNormalFromFloatsToRef(1, 0, 0, J.torso.getWorldMatrix(), this.rightW).normalize();
+    if (!hold) {
+      for (const side of SIDES) {
+        const sh = side === "R" ? J.shR : J.shL, el = side === "R" ? J.elR : J.elL;
+        const up = this.kickSide === side ? kick * 0.35 : 0;
+        this.ikD.copyFrom(A).addInPlace(this.ikT.copyFrom(R).scaleInPlace(side === "R" ? 0.06 : -0.06));
+        this.ikD.y += 0.04 + up;
+        this.orient(sh, this.ikD, U, k);
+        Quaternion.SlerpToRef(el.rotationQuaternion!, this.q2.set(0, 0, 0, 1), k, el.rotationQuaternion!);
+        el.computeWorldMatrix(true);
+      }
+      Quaternion.SlerpToRef(J.wrR.rotationQuaternion!, this.q2.set(0, 0, 0, 1), k, J.wrR.rotationQuaternion!);
+      return;
     }
-    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef((twoHanded ? -3 : -6) * k, 0, 0, this.q));
+    // right hand at the grip, relative to the right shoulder; the recoil shoves it back along the aim
+    const g = this.ikG.copyFrom(J.shR.absolutePosition);
+    g.addInPlace(this.ikT.copyFrom(A).scaleInPlace(hold.fwd - kick * hold.kick));
+    g.y += hold.up;
+    g.addInPlace(this.ikT.copyFrom(R).scaleInPlace(hold.right));
+    // elbow out and down (a shouldered gun), never through the body
+    this.ikPole.copyFrom(R).scaleInPlace(0.8).addInPlaceFromFloats(0, -1, 0).subtractInPlace(this.ikT.copyFrom(A).scaleInPlace(0.3));
+    this.twoBone(J.shR, J.elR, J.wrR, g, this.ikPole, k);
+    // barrel along the aim, climbing with the recoil
+    this.ikD.copyFrom(A);
+    this.ikD.y += kick * hold.kickUp;
+    this.orient(J.wrR, this.ikD, U, k);
+    // left hand on the support point, elbow hanging under the gun
+    const sup = this.gear.support[gun as Exclude<GunId, "pistols">];
+    sup.computeWorldMatrix(true);
+    this.ikPole.copyFrom(R).scaleInPlace(-0.5).addInPlaceFromFloats(0, -1, 0);
+    this.twoBone(J.shL, J.elL, this.handL, sup.absolutePosition, this.ikPole, k);
+  }
+
+  /**
+   * Two-bone arm IK (world space): turns `sh` and bends `el` (fold toward the shoulder's local +z,
+   * the rig's convention) so `hand` reaches `target`, the elbow bending toward `pole`; weight `k`.
+   */
+  private twoBone(sh: TransformNode, el: TransformNode, hand: TransformNode, target: Vector3, pole: Vector3, k: number): void {
+    sh.computeWorldMatrix(true);
+    const S = this.ikS.copyFrom(sh.absolutePosition);
+    const l1 = Math.abs(el.position.y), l2 = Math.abs(hand.position.y);
+    const n = this.ikN.copyFrom(target).subtractInPlace(S);
+    const len = n.length();
+    if (len < 1e-4) return;
+    n.scaleInPlace(1 / len);
+    const d = Math.min(Math.max(len, Math.abs(l1 - l2) + 0.02), l1 + l2 - 0.002);
+    const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    // bend plane: the pole made perpendicular to the reach line
+    const p = this.ikP.copyFrom(pole).subtractInPlace(this.ikT.copyFrom(n).scaleInPlace(Vector3.Dot(pole, n)));
+    if (p.lengthSquared() < 1e-6) p.set(0, -1, 0);
+    p.normalize();
+    const u = this.ikU.copyFrom(n).scaleInPlace(cosA).addInPlace(this.ikT.copyFrom(p).scaleInPlace(sinA));
+    // forearm: from the elbow to the (reachable) target
+    const f = this.ikF.copyFrom(n).scaleInPlace(d).subtractInPlace(this.ikT.copyFrom(u).scaleInPlace(l1)).normalize();
+    this.orient(sh, u, f, k);
+    const bend = Math.acos(Math.max(-1, Math.min(1, Vector3.Dot(u, f))));
+    Quaternion.SlerpToRef(el.rotationQuaternion!, eulerQuatToRef(-bend / DEG, 0, 0, this.q2), k, el.rotationQuaternion!);
+    el.computeWorldMatrix(true);
+    hand.computeWorldMatrix(true);
+  }
+
+  /**
+   * Turns joint `node` so its local -y points along `down` and its local +z toward `up` (world space;
+   * `up` need not be perpendicular), blended by `k` over its current rotation.
+   */
+  private orient(node: TransformNode, down: Vector3, up: Vector3, k: number): void {
+    (node.parent as TransformNode).getWorldMatrix().getRotationMatrixToRef(this.mP);
+    this.mP.transposeToRef(this.mPt);
+    const y = this.ay.copyFrom(down).normalize().negateInPlace();
+    const z = this.az.copyFrom(up).subtractInPlace(this.ikT.copyFrom(y).scaleInPlace(Vector3.Dot(up, y)));
+    if (z.lengthSquared() < 1e-6) z.set(y.y, -y.x, 0);
+    z.normalize();
+    Vector3.CrossToRef(y, z, this.ax);
+    Matrix.FromXYZAxesToRef(this.ax, y, z, this.mD);
+    this.mD.multiplyToRef(this.mPt, this.mL);
+    Quaternion.FromRotationMatrixToRef(this.mL, this.q);
+    Quaternion.SlerpToRef(node.rotationQuaternion!, this.q, k, node.rotationQuaternion!);
+    node.computeWorldMatrix(true);
+  }
+
+  /** The rocket tube's back end in world space (the launch's backblast). */
+  breech(out: Vector3): Vector3 {
+    return this.gear.breechWorld(out);
+  }
+
+  /** A shot fired (view feedback): the gun kicks back and up; `side` is the pistol that fired. */
+  recoil(gun: GunId, side: "R" | "L" = "R"): void {
+    this.kickGun = gun;
+    this.kickSide = side;
+    this.kick = 1;
   }
 
   /** Muzzle of the current gun in world space (pistols: alternating hands; the rest: one two-handed muzzle). */

@@ -4,6 +4,7 @@ import { Beam } from "./fx/beam";
 import { Ribbon } from "./fx/ribbon";
 import { arcMaterial, arcMesh } from "./fx/shaders";
 import { c4, type Vfx } from "./fx/vfx";
+import { gunColor } from "./rig/heroGear";
 import { hex, type Stage } from "./stage";
 
 const SPIN = 0.34; // thrown blade spin, radians per frame (~3 turns a second: slow enough to see a sword)
@@ -17,7 +18,8 @@ const TRACER_CFG: Record<"bullet" | "pellet" | "spreadShot", { len: number; widt
   pellet: { len: 1.1, width: 0.065, gain: 1.15, falloff: 1.9 },
   spreadShot: { len: 1.35, width: 0.075, gain: 1.1, falloff: 1.7 },
 };
-const ROCKET_SMOKE_STEP = 2; // frames between smoke puffs
+/** Rocket smoke: one puff every this many metres of flight, so the trail is an unbroken column at any speed. */
+const ROCKET_SMOKE_STEP = 0.2;
 const BOLT_SEGS = 5;
 const FIRE_TRAIL = 12; // rendered positions kept behind a fireball for its flame tongue
 const FIRE_SEGS = 3;
@@ -45,8 +47,9 @@ interface Visual {
   /** Fire: recent positions, newest first (the homing path the flame trail follows). */
   hist?: Vector3[];
   histN?: number;
-  /** Rocket: age (frames) the smoke trail last puffed, so puffs land every ROCKET_SMOKE_STEP frames. */
-  smokeAt?: number;
+  /** Rocket: where the smoke trail last puffed (the next puff goes ROCKET_SMOKE_STEP further along); unset = not yet. */
+  smokeFrom?: Vector3;
+  smokeStarted?: boolean;
 }
 
 /**
@@ -72,8 +75,10 @@ export class ProjectileViews {
   private readonly fireCore = new Color4(1, 0.9, 0.6, 1);
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
   private readonly boltGlow: Color4;
-  /** Rocket trail: dim grey smoke puffs. */
-  private readonly smoke = new Color4(0.5, 0.5, 0.52, 1);
+  /** Rocket smoke: a warm dark grey going pale as it thins (alpha-blended puffs in the dust field). */
+  private readonly smoke0 = new Color4(0.2, 0.18, 0.19, 0.8);
+  private readonly smoke1 = new Color4(0.42, 0.39, 0.4, 0);
+  private readonly smokeV = new Vector3();
   private readonly fireHalo: Color4;
   private lastT = -1;
 
@@ -190,7 +195,7 @@ export class ProjectileViews {
     const node = new TransformNode(kind + i, scene);
     node.parent = this.stage.root;
     const cfg = TRACER_CFG[kind];
-    const beam = new Beam(this.stage, kind + "Tracer" + i, Color3.White(), hex(look.magic.gun));
+    const beam = new Beam(this.stage, kind + "Tracer" + i, Color3.White(), hex(gunColor(look, kind === "bullet" ? "pistols" : kind === "pellet" ? "shotgun" : "spread")));
     beam.mat.setFloat("falloff", cfg.falloff);
     beam.mat.setFloat("gain", cfg.gain * 3);
     node.setEnabled(false);
@@ -294,7 +299,7 @@ export class ProjectileViews {
         v.id = pr.id;
         v.linger = 0;
         v.histN = 0;
-        v.smokeAt = 0;
+        v.smokeStarted = false;
         this.byId.set(pr.id, v);
       }
       v.used = true;
@@ -491,20 +496,37 @@ export class ProjectileViews {
     this.vfx.flare(this.p, this.orbCore, 0.3, 0.03);
   }
 
-  /** Rocket: a warm tracer along its flight, puffing smoke behind it every ROCKET_SMOKE_STEP frames. */
+  /**
+   * Rocket: a hot exhaust tracer and flame at its tail, and a column of smoke behind it: one puff every
+   * ROCKET_SMOKE_STEP m of flight (filled in between frames, so it never breaks up into dots), each
+   * drifting up and swelling as it fades. The charged rocket burns bigger and smokes thicker.
+   */
   private drawRocket(v: Visual, age: number): void {
     const big = v.kind === "rocketCharged";
-    const len = Math.min(big ? 1.3 : 0.95, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
-    const l = Math.hypot(this.d.x, this.d.y, this.d.z) || 1;
-    this.base.set(this.p.x - (this.d.x / l) * len, this.p.y - (this.d.y / l) * len, this.p.z - (this.d.z / l) * len);
-    v.beam!.set(this.p, this.base, big ? 0.24 : 0.16, 1, this.vfx.cam);
+    const step = Math.hypot(this.d.x, this.d.y, this.d.z);
+    const len = Math.min(big ? 1.3 : 0.95, (age + 0.5) * step);
+    const l = step || 1;
+    const ux = this.d.x / l, uy = this.d.y / l, uz = this.d.z / l;
+    this.base.set(this.p.x - ux * len, this.p.y - uy * len, this.p.z - uz * len);
+    v.beam!.set(this.p, this.base, big ? 0.26 : 0.18, 1, this.vfx.cam);
     this.vfx.flare(this.p, this.orbCore, big ? 0.7 : 0.45, 0.04);
-    this.vfx.embers(this.p, this.fireCore, 1, 0.08, 0.3);
-    const last = v.smokeAt ?? -100;
-    if (age - last >= ROCKET_SMOKE_STEP) {
-      v.smokeAt = age;
-      this.tip.set(this.p.x - (this.d.x / l) * 0.3, this.p.y - (this.d.y / l) * 0.3 + 0.05, this.p.z - (this.d.z / l) * 0.3);
-      this.vfx.embers(this.tip, this.smoke, big ? 3 : 2, big ? 0.35 : 0.25, -0.6);
+    this.vfx.flare(this.base, this.fireGlow, big ? 0.9 : 0.6, 0.05);
+    this.vfx.embers(this.base, this.fireCore, big ? 2 : 1, 0.06, 0.3);
+    // smoke from the tail, filled in from where the last puff went
+    const from = (v.smokeFrom ??= new Vector3());
+    if (!v.smokeStarted) {
+      from.copyFrom(this.base);
+      v.smokeStarted = true;
     }
+    const dx = this.base.x - from.x, dy = this.base.y - from.y, dz = this.base.z - from.z;
+    const gap = Math.hypot(dx, dy, dz);
+    const n = Math.min(8, Math.floor(gap / ROCKET_SMOKE_STEP));
+    for (let i = 1; i <= n; i++) {
+      const k = (i * ROCKET_SMOKE_STEP) / gap;
+      this.tip.set(from.x + dx * k, from.y + dy * k, from.z + dz * k);
+      this.smokeV.set(this.vfx.rand(-0.35, 0.35) - ux * 1.5, this.vfx.rand(0.25, 0.7), this.vfx.rand(-0.35, 0.35) - uz * 1.5);
+      this.vfx.puff(this.tip, this.smokeV, this.vfx.rand(0.7, 1.1) * (big ? 1.3 : 1), (big ? 0.36 : 0.27) * this.vfx.rand(0.8, 1.2), big ? 3.6 : 3, this.smoke0, this.smoke1);
+    }
+    if (n > 0) from.copyFrom(this.tip);
   }
 }

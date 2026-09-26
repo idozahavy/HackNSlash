@@ -1,12 +1,12 @@
-import { Color4, MeshBuilder, Vector3, type Mesh } from "@babylonjs/core";
+import { Color4, MeshBuilder, Vector3, type Color3, type Mesh } from "@babylonjs/core";
 import type { GameEvent } from "../combat/events";
-import { ITEMS, SPELLS } from "../combat/decks";
-import { GUN_ORDER, GUNS, type GunId } from "../combat/guns";
+import { GRAVITY, ITEMS, MAGNET, SPELLS } from "../combat/decks";
+import { GUN_ORDER, GUNS, ROCKET, type GunId } from "../combat/guns";
 import { BLADE_MOVES } from "../combat/moves/blade";
 import { GAUNTLET_MOVES } from "../combat/moves/gauntlets";
 import { REACTIONS } from "../combat/reactions";
 import { ENEMY_ATTACKS, isEnemyKind } from "../combat/moves/enemies";
-import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon } from "../combat/types";
+import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon, type WellView } from "../combat/types";
 import { STEP } from "../core/loop";
 import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
@@ -18,7 +18,7 @@ import { CameraRig } from "./cameraRig";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
 import { makeBlob, placeBlob } from "./fx/blobShadow";
-import { AeroFx, ExplosionFx, GravityFx, MagnetFx } from "./fx/spellFx";
+import { AeroFx, ExplosionFx, GravityFx, GRAVITY_COLOR, MAGNET_COLOR, MagnetFx } from "./fx/spellFx";
 import { Vfx, c4 } from "./fx/vfx";
 import type { LookName } from "./looks";
 import { MobilityFx } from "./mobility";
@@ -49,9 +49,8 @@ const PREVIEW_AIR_LIFT = 1.6; // m: air moves previewed on the ground float at j
 const previewHit = (from: number, to: number): MoveDef["hits"][number] => ({
   from, to, shape: { kind: "sphere", at: { x: 0, y: 1, z: 0 }, r: 3 }, damage: 0, reaction: "launch", push: { back: 6, up: 6 }, stun: 30, style: 0,
 });
-/** Stand-ins for round-8 moves not in the sim yet, for previewMove only. */
+/** Stand-ins for moves that are not in the hero's move list, for previewMove only. */
 const PREVIEW_PLACEHOLDERS: readonly MoveDef[] = [
-  { id: "magic.gravity", name: "Gravity", weapon: "blade", anim: "magic.gravity", air: false, float: true, frames: 36, cancelFrom: 28, hits: [], spawn: { at: 14, kind: "gravity" } },
   { id: "ability.explosion", name: "Explosion", weapon: "blade", anim: "ability.explosion", air: false, frames: 44, cancelFrom: 36, hits: [previewHit(12, 22)] },
 ];
 const HIST = 32;
@@ -113,7 +112,16 @@ export class View {
   private coreC = new Color4();
   private sparkC = new Color4();
   private surgeC = new Color4();
+  private fireC = new Color4();
+  private blastCore = hex("#ffe0a0");
+  private blastEdge = hex("#ff7a2a");
+  private readonly smokeV = new Vector3();
+  /** Rocket smoke: a warm dark grey that reads on the dusk floor and the neon looks alike. */
+  private readonly smokeC0 = new Color4(0.17, 0.14, 0.15, 0.82);
+  private readonly smokeC1 = new Color4(0.36, 0.32, 0.34, 0);
   private readonly fxC = new Color4();
+  private readonly gravityTint = hex(GRAVITY_COLOR);
+  private readonly magnetTint = hex(MAGNET_COLOR);
   private lastEffectF = -1;
   private lastWarpFrame = -1;
   private auraAcc = 0;
@@ -195,6 +203,8 @@ export class View {
     this.coreC = c4(look.slash[0], 1);
     this.sparkC = c4(look.spark[1], 1);
     this.surgeC = c4(look.magic.surge, 1);
+    this.fireC = c4(look.magic.fire, 1);
+    this.blastEdge = hex(look.magic.fire);
     this.lockRing = this.ring("lockRing", this.stage.look.accent, 1.2, 1.0, 0.11);
     this.softRing = this.ring("softRing", "#ffffff", 0.35, 0.8, 0.04);
     this.hero.snap();
@@ -254,6 +264,7 @@ export class View {
 
     // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
     this.rigs.sync(this.world.targets, dt, this.time, alpha, this.world.frame);
+    this.wellVictims();
     for (const e of events) this.onEvent(e);
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
@@ -269,9 +280,10 @@ export class View {
     this.surgeAura(dt);
     this.mobilityFx(dt, motion);
     this.abilityBeatFx();
-    this.gravityFx.update(dt);
-    this.magnetFx.update(dt);
-    this.aeroFx.update(dt, this.heroPos);
+    const fields = this.world.fields;
+    this.gravityFx.update(dt, fields.gravity, this.rigCenter);
+    this.magnetFx.update(dt, fields.magnet, this.rigCenter);
+    this.aeroFx.update(dt, fields.aeroLeft, this.heroPos);
     this.explosionFx.update(dt, this.vfx.cam);
 
     const lock = this.world.lock;
@@ -364,6 +376,30 @@ export class View {
     this.lastBeatF = a.f;
     if (prev < at && a.f >= at) this.explosionFx.start(this.heroPos);
   }
+
+  /**
+   * Gravity / Magnet victims (round 9): each body in a clump takes the spell's tint (stronger as the
+   * hold goes on) and tumbles, so the clump reads as separate enemies being crushed together.
+   */
+  private wellVictims(): void {
+    const f = this.world.fields;
+    this.tintWell(f.gravity, this.gravityTint, GRAVITY.pullFrames);
+    this.tintWell(f.magnet, this.magnetTint, MAGNET.pullFrames);
+  }
+
+  private tintWell(w: WellView, color: Color3, pullFrames: number): void {
+    if (!w.active) return;
+    const k = w.phase === "pull" ? 0.4 + 0.6 * Math.min(1, w.t / pullFrames) : 1;
+    for (const id of w.ids) this.rigs.get(id)?.caught?.(k, color);
+  }
+
+  /** Drawn body centre of a target (spell fields aim their streaks at it). */
+  private readonly rigCenter = (id: number, out: Vector3): boolean => {
+    const r = this.rigs.get(id);
+    if (!r) return false;
+    r.center(out);
+    return true;
+  };
 
   /** Gravity ball preview (previewFx, no live cast): above the lock target, else 4 m ahead of the hero. */
   private gravityAt(at: { x: number; y: number; z: number } | null): void {
@@ -555,7 +591,11 @@ export class View {
         break;
       }
       case "charge":
-        if (e.actor === PLAYER_ID) this.chargeFx(e.level);
+        // the rocket launcher's full charge glows at its muzzle: the sword is on the back while a gun is out
+        if (e.actor === PLAYER_ID) {
+          if (e.gun) this.gunReadyFx();
+          else this.chargeFx(e.level);
+        }
         break;
       case "projectile": {
         this.v.set(e.pos.x, e.pos.y, e.pos.z);
@@ -597,17 +637,7 @@ export class View {
         } else if (e.kind === "bullet" || e.kind === "pellet" || e.kind === "spreadShot") {
           vfx.embers(this.v, this.sparkC, e.kind === "spreadShot" ? 4 : e.kind === "pellet" ? 2 : 3, 0.15, 2);
         } else if (e.kind === "rocket" || e.kind === "rocketCharged") {
-          // splash detonation: a warm bloom + ring like Fire's burst, bigger and heavier for the charged shot
-          const big = e.kind === "rocketCharged";
-          const c = this.fxC.copyFrom(c4(look.magic.fire, 1));
-          vfx.embers(this.v, c, big ? 55 : 32, big ? 0.75 : 0.55, big ? 5.5 : 4);
-          c.scaleInPlace(0.6);
-          c.a = 1;
-          vfx.flare(this.v, c, big ? 3 : 2.1, big ? 0.28 : 0.2);
-          vfx.flare(this.v, this.coreC, big ? 1.3 : 0.9, 0.1);
-          this.v.y = Math.max(0.05, e.pos.y - 1);
-          vfx.ring(this.v, { size: big ? 3.6 : 2.6, life: big ? 0.5 : 0.4, ground: true, gain: 2.2, core: hex("#ffe0a0"), edge: hex(look.magic.fire) });
-          this.camera.addTrauma(big ? SHAKE.heavy * 1.1 : SHAKE.heavy * 0.8);
+          this.rocketBlast(e.kind === "rocketCharged");
         } else {
           vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
           vfx.embers(this.v, this.sparkC, 10, 0.3, 3);
@@ -615,15 +645,15 @@ export class View {
         }
         break;
       }
+      // Gravity / Magnet / Aero follow the sim's fields every frame (render); events only fire their bursts
       case "gravityWell":
-        if (e.phase === "pull") this.gravityFx.start(e.pos);
+        if (e.phase === "crush") this.gravityFx.crush(e.pos);
         break;
       case "magnetWell":
-        if (e.phase === "pull") this.magnetFx.start(e.pos);
-        else if (e.phase === "tick") this.magnetFx.tick();
+        if (e.phase === "tick") this.magnetFx.tick();
         break;
       case "aero":
-        this.aeroFx.start(this.heroPos);
+        this.aeroFx.burst(e.pos);
         break;
       case "item":
         this.lastItem = e.item;
@@ -786,6 +816,44 @@ export class View {
     this.vfx.ring(this.v, { size: level === 2 ? 3 : 2, life: 0.35, ground: true, gain: level === 2 ? 2.4 : 1.6 });
     this.vfx.embers(this.hero.tipWorld, this.slashC, level === 2 ? 16 : 8, 0.3, 3);
     this.camera.addTrauma(level === 2 ? SHAKE.charge2 : SHAKE.charge1);
+  }
+
+  /**
+   * Rocket splash at `this.v` (the projectileEnd point): a white-hot core, an orange fireball, a ring
+   * across the floor as wide as the splash, sparks thrown out, and a column of dark smoke rolling up
+   * after it. Heavier (bigger, longer, harder shake) for the charged rocket.
+   */
+  private rocketBlast(big: boolean): void {
+    const vfx = this.vfx, at = this.v;
+    const radius = big ? ROCKET.chargedSplashRadius : ROCKET.splashRadius;
+    vfx.flare(at, this.fxC.set(1, 0.97, 0.9, 1), big ? 1.8 : 1.2, 0.07);
+    vfx.flare(at, this.fireC, big ? 3.6 : 2.5, big ? 0.3 : 0.22);
+    vfx.radial(at, big ? 36 : 22, big ? 15 : 11, this.fireC, big ? 6 : 3);
+    vfx.embers(at, this.fireC, big ? 40 : 24, big ? 0.7 : 0.5, big ? 5.5 : 4);
+    // smoke: puffs thrown out of the fireball, then rising slowly and swelling
+    const n = big ? 22 : 14;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + vfx.rand(-0.3, 0.3), sp = vfx.rand(1.2, 3) * (big ? 1.4 : 1);
+      this.v2.set(at.x + Math.sin(a) * 0.3, at.y + vfx.rand(-0.2, 0.4), at.z + Math.cos(a) * 0.3);
+      this.smokeV.set(Math.sin(a) * sp, vfx.rand(0.8, 2.4), Math.cos(a) * sp);
+      vfx.puff(this.v2, this.smokeV, vfx.rand(0.9, 1.5) * (big ? 1.3 : 1), vfx.rand(0.5, 0.8) * (big ? 1.3 : 1), 2.2, this.smokeC0, this.smokeC1);
+    }
+    const y = at.y;
+    at.y = Math.max(0.05, y - 1.2);
+    vfx.ring(at, { size: radius, life: big ? 0.5 : 0.38, ground: true, gain: 2.2, core: this.blastCore, edge: this.blastEdge });
+    if (at.y < 0.3) vfx.dustBurst(at, big ? 22 : 12, radius * 0.7, big ? 6 : 4);
+    at.y = y;
+    this.camera.addTrauma(big ? SHAKE.rocketBlastCharged : SHAKE.rocketBlast);
+  }
+
+  /** Rocket launcher fully charged: a hot flash and a ring at the tube's mouth, sparks shed off it. */
+  private gunReadyFx(): void {
+    const at = this.hero.muzzle(this.world.player.guns.view.gun, "R", this.v);
+    this.vfx.flare(at, this.fxC.set(1, 0.95, 0.85, 1), 1.1, 0.12);
+    this.vfx.flare(at, this.fireC, 2, 0.2);
+    this.vfx.ring(at, { size: 0.6, life: 0.22, gain: 2 });
+    this.vfx.embers(at, this.fireC, 12, 0.2, 2.5);
+    this.camera.addTrauma(SHAKE.charge2);
   }
 
   /** While charged, embers stream off the blade (more at level 2). */

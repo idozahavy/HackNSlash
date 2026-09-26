@@ -131,6 +131,13 @@ export class PauseMenu {
   /** -1 = closed, else the slot (0-3) the popup is open for. */
   private pickerSlot = -1;
   private pickerFocusEl: HTMLElement | null = null;
+  /** The element the popup sits beside (repositioned on scroll / resize while open). */
+  private pickerAnchor: HTMLElement | null = null;
+  /**
+   * Slot whose popup a pointer-down outside it just closed (-1 = none): the click that follows on that
+   * same slot's button must not open it again, so clicking the slot toggles its popup.
+   */
+  private pickerClosedBy = -1;
   /** Slot rows built by spellSlotRow, for openSlotPicker (captures / tests: __game.spellPicker). */
   private readonly slotRows: { row: HTMLElement; val: HTMLElement }[] = [];
   private readonly foot: NavItem[] = [];
@@ -214,7 +221,11 @@ export class PauseMenu {
     // Keys are read at the window (capture) while open, so a click on the scrim cannot strand them.
     window.addEventListener("keydown", (e) => { if (this.isOpen) this.onKey(e); }, true);
     root.addEventListener("pointerdown", (e) => {
-      if (this.pickerSlot >= 0 && !this.pickerRoot.contains(e.target as Node)) this.closePicker(false);
+      this.pickerClosedBy = -1;
+      if (this.pickerSlot >= 0 && !this.pickerRoot.contains(e.target as Node)) {
+        this.pickerClosedBy = this.pickerSlot;
+        this.closePicker(false);
+      }
       this.setKeysMode(false);
       if (e.target === root) e.preventDefault(); // a click on the scrim keeps the focus in the menu
       e.stopPropagation(); // menu clicks are not game input (free-mouse mode reads window pointer events)
@@ -222,6 +233,9 @@ export class PauseMenu {
     root.addEventListener("pointermove", (e) => e.stopPropagation());
     root.addEventListener("mousedown", (e) => { if (e.target === root) e.preventDefault(); });
     root.addEventListener("focusin", (e) => this.onFocusIn(e));
+    // the popup is fixed-position: keep it beside its slot when the page scrolls or the window resizes
+    root.addEventListener("scroll", () => this.repositionPicker(), true);
+    window.addEventListener("resize", () => this.repositionPicker());
     this.buildPicker();
     parent.appendChild(root);
   }
@@ -410,6 +424,8 @@ export class PauseMenu {
       if (k === "Escape") return handled(), this.closePicker(true);
       if (k === "ArrowUp") return handled(), this.focusPickerOption(this.pickerIndex - 1);
       if (k === "ArrowDown") return handled(), this.focusPickerOption(this.pickerIndex + 1);
+      if (k === "Home") return handled(), this.focusPickerOption(0);
+      if (k === "End") return handled(), this.focusPickerOption(this.pickerOptions.length - 1);
       if (k === "Enter" || k === " ") return handled(), this.pickSpell(this.pickerOptions[this.pickerIndex]!.id);
       if (k === "Tab") return handled();
       return;
@@ -747,7 +763,12 @@ export class PauseMenu {
       el("span", "mp", valInner, `${SPELLS[id].cost} MP`);
     };
     const open = (): void => this.openPicker(slot, row, val);
-    val.addEventListener("click", open);
+    // a click on the slot whose popup that very press just closed only closes it (toggle)
+    val.addEventListener("click", () => {
+      if (this.pickerClosedBy === slot) this.pickerClosedBy = -1;
+      else open();
+    });
+    row.setAttribute("aria-expanded", "false");
     this.slotRows[slot] = { row, val };
     this.add("abilities", { el: row, sync, activate: open });
   }
@@ -757,6 +778,9 @@ export class PauseMenu {
     const s = this.slotRows[slot];
     if (!s) return;
     this.open("spells");
+    // the slot row takes the focus first, as it would have to be activated by hand
+    const i = this.nav().findIndex((it) => it.el === s.row);
+    if (i >= 0) this.focusAt(i);
     this.openPicker(slot, s.row, s.val);
   }
 
@@ -765,9 +789,13 @@ export class PauseMenu {
   private buildPicker(): void {
     const pop = el("div", "popup listbox", this.root);
     pop.hidden = true;
+    pop.id = "spellPicker";
+    pop.tabIndex = -1; // holds the focus while open; the options are marked through aria-activedescendant
     pop.setAttribute("role", "listbox");
     pop.addEventListener("pointerdown", (e) => e.stopPropagation());
     this.pickerTitle = el("div", "popup-title", pop);
+    this.pickerTitle.id = "spellPickerTitle";
+    pop.setAttribute("aria-labelledby", this.pickerTitle.id);
     this.pickerList = el("div", "popup-list", pop);
     this.pickerRoot = pop;
   }
@@ -775,13 +803,18 @@ export class PauseMenu {
   private openPicker(slot: number, focusEl: HTMLElement, posEl: HTMLElement): void {
     const lo = this.host.loadout;
     const opts: LoadoutSlot[] = [null, ...spareSpells(lo.spells)];
+    if (this.pickerSlot >= 0) this.closePicker(false);
     this.pickerSlot = slot;
     this.pickerFocusEl = focusEl;
+    this.pickerAnchor = posEl;
+    focusEl.setAttribute("aria-expanded", "true");
+    focusEl.setAttribute("aria-controls", this.pickerRoot.id);
     this.pickerTitle.textContent = `Slot ${slot + 1}`;
     this.pickerList.replaceChildren();
-    this.pickerOptions = opts.map((id) => {
+    this.pickerOptions = opts.map((id, i) => {
       const o = el("div", "popup-opt", this.pickerList);
       o.setAttribute("role", "option");
+      o.id = `spellPickerOpt${i}`;
       o.tabIndex = -1;
       if (id) {
         o.insertAdjacentHTML("beforeend", spellIcon(id));
@@ -791,13 +824,22 @@ export class PauseMenu {
       } else {
         el("b", "", o, "None");
       }
-      o.addEventListener("pointerenter", () => this.focusPickerOption(this.pickerOptions.findIndex((p) => p.id === id)));
+      o.addEventListener("pointerenter", () => this.focusPickerOption(i));
       o.addEventListener("click", () => this.pickSpell(id));
       return { id, el: o };
     });
+    // shown (hidden from view) before it is measured: a hidden popup measures 0 x 0
+    const root = this.pickerRoot;
+    root.style.visibility = "hidden";
+    root.hidden = false;
     this.positionPicker(posEl);
-    this.pickerRoot.hidden = false;
+    root.style.visibility = "";
     this.focusPickerOption(0);
+    root.focus({ preventScroll: true });
+  }
+
+  private repositionPicker(): void {
+    if (this.pickerSlot >= 0 && this.pickerAnchor) this.positionPicker(this.pickerAnchor);
   }
 
   private positionPicker(anchor: HTMLElement): void {
@@ -821,11 +863,17 @@ export class PauseMenu {
     const n = this.pickerOptions.length;
     if (n === 0) return;
     this.pickerIndex = ((i % n) + n) % n;
-    this.pickerOptions.forEach((o, k) => o.el.classList.toggle("is-focus", k === this.pickerIndex));
-    this.pickerOptions[this.pickerIndex]!.el.scrollIntoView({ block: "nearest" });
+    this.pickerOptions.forEach((o, k) => {
+      o.el.classList.toggle("is-focus", k === this.pickerIndex);
+      o.el.setAttribute("aria-selected", k === this.pickerIndex ? "true" : "false");
+    });
+    const cur = this.pickerOptions[this.pickerIndex]!.el;
+    this.pickerRoot.setAttribute("aria-activedescendant", cur.id);
+    cur.scrollIntoView({ block: "nearest" });
   }
 
   private pickSpell(id: LoadoutSlot): void {
+    if (this.pickerSlot < 0) return;
     const lo = this.host.loadout;
     const c = setSlot(lo.spells, this.pickerSlot, id);
     lo.setSpells(c.loadout);
@@ -838,10 +886,16 @@ export class PauseMenu {
   private closePicker(returnFocus: boolean): void {
     if (this.pickerSlot < 0) return;
     this.pickerSlot = -1;
+    // the popup held the focus: hand it back to the slot even when closing by a click elsewhere (that
+    // click then moves it on if it lands on something focusable), never leave it on a hidden element
+    const hadFocus = this.pickerRoot.contains(document.activeElement);
     this.pickerRoot.hidden = true;
+    this.pickerRoot.removeAttribute("aria-activedescendant");
+    this.pickerAnchor = null;
     const focusEl = this.pickerFocusEl;
     this.pickerFocusEl = null;
-    if (returnFocus && focusEl) focusEl.focus({ preventScroll: true });
+    focusEl?.setAttribute("aria-expanded", "false");
+    if ((returnFocus || hadFocus) && focusEl) focusEl.focus({ preventScroll: true });
   }
 
   private buildSandbox(): void {

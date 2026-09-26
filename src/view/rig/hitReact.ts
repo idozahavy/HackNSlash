@@ -115,6 +115,11 @@ export class HitReact {
     this.tumbleV += rate;
   }
 
+  /** Keeps an airborne body tumbling at least `rate` rad/s (held in a Gravity / Magnet well: helpless, turning over). */
+  drift(rate: number): void {
+    if (Math.abs(this.tumbleV) < rate) this.tumbleV = this.tumbleV < 0 ? -rate : rate;
+  }
+
   /** Reads new hits from `hurt` and poses the tilt / squash nodes. */
   update(dt: number, t: number, hurt: HurtView, flashScale = 0.9): void {
     if (hurt.lastHitFrame !== this.seenHit) {

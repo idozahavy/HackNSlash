@@ -20,7 +20,11 @@ import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type R
 import { Readout } from "../combat/readout";
 import { StyleMeter } from "../combat/style";
 import { SURGE_MAX, SurgeMeter } from "../combat/surge";
-import { PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type ReactionView, type Team, type Vec3, type Weapon } from "../combat/types";
+import {
+  PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type ReactionView,
+  type SpellFieldsView, type Team, type Vec3, type WellView, type Weapon,
+} from "../combat/types";
+import { clumpDir, clumpShell, clumpSize } from "../combat/wells";
 import { localToWorld, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
@@ -100,32 +104,41 @@ interface HeroHit {
   weapon?: Weapon;
 }
 
-/** One victim pulled into a well (Gravity / Magnet): its clump slot relative to the well's centre. */
+/** One victim pulled into a well (Gravity / Magnet): where on the clump's shell its centre sits, and where it started. */
 interface WellSlot {
   id: number;
-  ang: number;
-  r: number;
-  y: number;
+  /** Unit direction on the shell (zero for a lone victim: it sits at the centre). */
+  dir: Vec3;
+  /** Height of its centre over its feet (centerOf), so the body, not the feet, sits on the shell. */
+  lift: number;
+  /** Feet position when the pull began. */
+  start: Vec3;
 }
 
-/** Gravity (round 9): pulls its victims into a clump above the hero, holds, then crushes them. */
+/**
+ * Gravity / Magnet well (round 9): the victims are positioned directly on a spinning shell round
+ * `center` (like the gauntlets' held victim), easing in over the pull, then held. Gravity crushes at
+ * the end of the hold; Magnet ticks small damage while it holds and then lets go. `view` is what the
+ * view reads (World.fields).
+ */
 interface Well {
   center: Vec3;
   ids: Set<number>;
   slots: WellSlot[];
-  starts: Map<number, Vec3>;
+  /** Shell radius the victims' centres settle on (m). */
+  shell: number;
   phase: "pull" | "hold";
   t: number;
+  /** Clump spin about the vertical, radians. */
+  spin: number;
   move: MoveDef;
   use: number;
-  /** Magnet only: the clump's slow spin, radians. */
-  spin?: number;
+  /** Magnet: frame (into the hold) of the next damage tick. */
+  nextTick: number;
+  readonly view: WellView;
 }
 
-/** Magnet (round 9): pulls its victims into a slowly spinning clump over the target, ticking small damage. */
-interface MagnetWellState extends Well {
-  nextTick: number;
-}
+const freshWellView = (): WellView => ({ active: false, phase: "pull", t: 0, center: { x: 0, y: 0, z: 0 }, shell: 0, ids: [] });
 
 /**
  * The simulation. Advances in fixed steps from one InputFrame; owns the player, targets (training
@@ -165,10 +178,12 @@ export class World {
   held: { id: number } | null = null;
   /** Thrown enemies still flying as missiles. */
   private readonly thrown: { id: number; left: number; hits: Set<number>; move: MoveDef; use: number }[] = [];
+  /** Round-9 spell fields for the view: the Gravity / Magnet wells and the Aero barrier (same objects every step). */
+  readonly fields: SpellFieldsView = { gravity: freshWellView(), magnet: freshWellView(), aeroLeft: 0 };
   /** Gravity (round 9): the ball above the hero pulling / holding its victims, or null. */
   private gravityWell: Well | null = null;
   /** Magnet (round 9): the orb over the target pulling / holding its victims, or null. */
-  private magnetWell: MagnetWellState | null = null;
+  private magnetWell: Well | null = null;
   /** Aero (round 9): frames left on the wind barrier (0 = off). */
   private aeroLeft = 0;
   /** Aero: sim frame a target was last hit by the barrier (cooldown so steady contact still ticks). */
@@ -228,6 +243,7 @@ export class World {
     this.stepGravityWell();
     this.stepMagnetWell();
     this.stepAero();
+    this.syncFields();
     this.stepEnemies(dt);
     this.stepProjectiles(dt);
     this.stepTargets(dt);
@@ -338,10 +354,10 @@ export class World {
     this.reaction.active = null;
     this.counter = null;
     this.slowMo = 0;
-    this.gravityWell = null;
-    this.magnetWell = null;
+    this.gravityWell = this.magnetWell = null;
     this.aeroLeft = 0;
     this.aeroHitAt.clear();
+    this.syncFields();
     this.resetDummies();
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
@@ -469,7 +485,7 @@ export class World {
     const r = resolveHit(def, h.from, h.fromYaw, t.pos, { damageMul });
     t.hp = Math.max(0, t.hp - r.damage);
     const killed = t.hp <= 0;
-    if (!killed && def.reaction === "grab" && !this.held) {
+    if (!killed && def.reaction === "grab" && !this.held && !this.inWell(t.id)) {
       this.attach(t);
     } else if (e?.mind.armored(def) && !killed) {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
@@ -951,23 +967,19 @@ export class World {
       if (l > 1e-3) dir = { x: (c.x - from.x) / l, y: (c.y - from.y) / l, z: (c.z - from.z) / l };
     }
     const use = ++this.gunUse;
-    const fire = (kind: ProjectileKind, move: MoveDef, d: Vec3) => {
-      const def = GUN_PROJECTILES.find((x) => x.kind === kind)!;
-      this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir: d }), move, "player");
-    };
     switch (gun) {
       case "pistols":
-        fire("bullet", GUN_MOVES.shot, dir);
+        this.fireGun("bullet", GUN_MOVES.shot, use, from, dir);
         break;
       case "shotgun":
-        for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) fire("pellet", GUN_MOVES.shotgun, d);
-        this.shotgunBlast(from);
+        for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) this.fireGun("pellet", GUN_MOVES.shotgun, use, from, d);
+        this.shotgunBlast(from, dir);
         break;
       case "rocket":
-        fire(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, dir);
+        this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, from, dir);
         break;
       case "spread":
-        for (const d of spreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots)) fire("spreadShot", GUN_MOVES.spread, d);
+        for (const d of spreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots)) this.fireGun("spreadShot", GUN_MOVES.spread, use, from, d);
         break;
     }
     const aim = p.guns.view.aim;
@@ -977,13 +989,31 @@ export class World {
     this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir, gun });
   }
 
-  /** Shotgun, point blank: any target within `SHOTGUN.blastRange` of the muzzle also takes a stagger hit. */
-  private shotgunBlast(from: Vec3): void {
+  /** One player gun projectile from the muzzle along `dir`. */
+  private fireGun(kind: ProjectileKind, move: MoveDef, use: number, from: Vec3, dir: Vec3): void {
     const p = this.player;
+    this.addShot(new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir }), move, "player");
+  }
+
+  /**
+   * Shotgun, point blank: any target within `SHOTGUN.blastRange` of the muzzle and inside the blast's
+   * arc round the aim (`SHOTGUN.blastArcDeg`, flat) also takes a stagger hit. Nothing behind the muzzle.
+   */
+  private shotgunBlast(from: Vec3, dir: Vec3): void {
+    const p = this.player;
+    const fl = Math.hypot(dir.x, dir.z) || 1;
+    const fx = dir.x / fl, fz = dir.z / fl;
+    const cosArc = Math.cos((SHOTGUN.blastArcDeg * Math.PI) / 360);
     for (const t of this.targets) {
       if (!t.alive || t.id === this.held?.id) continue;
       const c = centerOf(t);
-      if (Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z) > SHOTGUN.blastRange) continue;
+      const dx = c.x - from.x, dz = c.z - from.z;
+      const d = Math.hypot(dx, c.y - from.y, dz);
+      if (d > SHOTGUN.blastRange) continue;
+      // measured from a little behind the muzzle, so a body pressed against the barrel still counts
+      const bx = dx + fx * 0.6, bz = dz + fz * 0.6;
+      const bl = Math.hypot(bx, bz);
+      if (bl > 1e-4 && (bx * fx + bz * fz) / bl < cosArc) continue;
       this.applyHit({ move: GUN_MOVES.shotgun, use: this.gunUse, def: SHOTGUN.blastHit, from: p.pos, fromYaw: p.yaw, source: c, melee: false, guardFrom: p.pos }, t);
     }
   }
@@ -1120,67 +1150,103 @@ export class World {
     return (this.gravityWell?.ids.has(id) ?? false) || (this.magnetWell?.ids.has(id) ?? false);
   }
 
-  /** Living, ungrabbed targets within `radius` m of `at` (flat distance), in id order. */
-  private nearby(at: Vec3, radius: number): Target[] {
-    return this.targets.filter((t) => t.alive && t.id !== this.held?.id && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
+  /**
+   * Living, ungrabbed enemies within `radius` m of `at` (flat distance) and not in `skip`, in id order.
+   * Training dummies stay put: they are posts in the floor, and a well lifts and tumbles its victims.
+   */
+  private nearby(at: Vec3, radius: number, skip: Well | null): Target[] {
+    return this.targets.filter((t) => t instanceof Enemy && t.alive && t.id !== this.held?.id && !skip?.ids.has(t.id) && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
   }
 
-  /** One clump slot per victim, spread evenly round the well's centre. */
-  private static clumpSlots(cand: readonly Target[], radius: number): WellSlot[] {
+  /**
+   * Captures `cand` into a new well round `center`: bodies reset and lifted (pin()'s convention),
+   * brains interrupted (they give back their attack token and read as helpless), thrown missiles
+   * stopped, and each gets a slot on a shell sized for the crowd (combat/wells.ts).
+   */
+  private makeWell(center: Vec3, cand: readonly Target[], minShell: number, move: MoveDef, use: number, view: WellView): Well {
     const n = cand.length;
-    return cand.map((t, i) => ({ id: t.id, ang: n <= 1 ? 0 : (i / n) * Math.PI * 2, r: n <= 1 ? 0 : radius, y: n <= 1 ? 0 : ((i % 2) - 0.5) * radius * 0.6 }));
+    const slots = cand.map((t, i): WellSlot => {
+      t.body.reset();
+      t.hurt.airborne = true;
+      if (t instanceof Enemy) t.mind.interrupt(this.tokens, MIND.interruptCooldown);
+      const th = this.thrown.findIndex((x) => x.id === t.id);
+      if (th >= 0) this.thrown.splice(th, 1);
+      return { id: t.id, dir: clumpDir(i, n, { x: 0, y: 0, z: 0 }), lift: t.height * 0.55, start: xyz(t.pos) };
+    });
+    const shell = n <= 1 ? 0 : clumpShell(cand.map((t) => clumpSize(t.radius, t.height)), minShell);
+    return { center, ids: new Set(cand.map((t) => t.id)), slots, shell, phase: "pull", t: 0, spin: 0, move, use, nextTick: MAGNET.tickEvery, view };
   }
 
-  private clumpPos(w: Well, s: WellSlot, out: Vec3): void {
-    const ang = s.ang + (w.spin ?? 0);
-    out.x = w.center.x + Math.sin(ang) * s.r;
-    out.y = Math.max(0.05, w.center.y + s.y);
-    out.z = w.center.z + Math.cos(ang) * s.r;
+  /** Feet position of slot `s` on the shell (radius `shell`), turned by the well's spin; never under the floor. */
+  private clumpPos(w: Well, s: WellSlot, shell: number, out: Vec3): void {
+    const c = Math.cos(w.spin), sn = Math.sin(w.spin);
+    const d = s.dir;
+    out.x = w.center.x + (d.x * c + d.z * sn) * shell;
+    out.y = Math.max(0.05, w.center.y + d.y * shell - s.lift);
+    out.z = w.center.z + (-d.x * sn + d.z * c) * shell;
   }
 
-  /** Removes dead / gone victims from a well's bookkeeping before it advances this step. */
+  /** Drops dead / removed victims from a well before it advances this step. */
   private pruneWell(w: Well): void {
     for (const s of w.slots) {
+      if (!w.ids.has(s.id)) continue;
       const t = this.targetById(s.id);
       if (!t || !t.alive) w.ids.delete(s.id);
     }
   }
 
-  /** Eases every live victim's position from its captured start toward its clump slot (pull phase). */
-  private pullWell(w: Well, k: number): void {
+  /**
+   * Places every live victim: eased from its start toward its slot by `k` (0..1 over the pull; 1 =
+   * on the slot), facing the centre (they struggle toward the singularity), on a shell of radius `shell`.
+   */
+  private placeWell(w: Well, k: number, shell: number): void {
     const e = 1 - (1 - k) * (1 - k); // fast start, settles into the clump
     for (const s of w.slots) {
       if (!w.ids.has(s.id)) continue;
       const t = this.targetById(s.id)!;
-      const start = w.starts.get(s.id)!;
-      this.clumpPos(w, s, WELL_SCRATCH);
-      t.pos.set(start.x + (WELL_SCRATCH.x - start.x) * e, start.y + (WELL_SCRATCH.y - start.y) * e, start.z + (WELL_SCRATCH.z - start.z) * e);
+      this.clumpPos(w, s, shell, WELL_SCRATCH);
+      const st = s.start;
+      t.pos.set(st.x + (WELL_SCRATCH.x - st.x) * e, st.y + (WELL_SCRATCH.y - st.y) * e, st.z + (WELL_SCRATCH.z - st.z) * e);
+      if (Math.hypot(w.center.x - t.pos.x, w.center.z - t.pos.z) > 0.05) t.yaw = yawTo(t.pos, w.center);
+      t.hurt.stun = Math.max(t.hurt.stun, 2); // helpless while held (no guard, no reaction commands)
     }
   }
 
-  /** Holds every live victim at its clump slot (hold phase). */
-  private holdWell(w: Well): void {
-    for (const s of w.slots) {
-      if (!w.ids.has(s.id)) continue;
-      const t = this.targetById(s.id)!;
-      this.clumpPos(w, s, WELL_SCRATCH);
-      t.pos.set(WELL_SCRATCH.x, WELL_SCRATCH.y, WELL_SCRATCH.z);
-    }
+  /** Copies a well's state into its view record (or marks it off). */
+  private static writeWellView(v: WellView, w: Well | null, shell: number): void {
+    v.active = w !== null;
+    v.ids.length = 0;
+    if (!w) return;
+    v.phase = w.phase;
+    v.t = w.t;
+    v.center.x = w.center.x;
+    v.center.y = w.center.y;
+    v.center.z = w.center.z;
+    v.shell = shell;
+    for (const s of w.slots) if (w.ids.has(s.id)) v.ids.push(s.id);
   }
 
-  /** Gravity spawn frame: captures every target within GRAVITY.radius of the hero and starts pulling them in. */
+  /** The Aero barrier and any cleared well, for the view (wells write their own view as they step). */
+  private syncFields(): void {
+    if (!this.gravityWell) World.writeWellView(this.fields.gravity, null, 0);
+    if (!this.magnetWell) World.writeWellView(this.fields.magnet, null, 0);
+    this.fields.aeroLeft = this.aeroLeft;
+  }
+
+  /**
+   * Gravity spawn frame: a ball above the hero captures every target within GRAVITY.radius. A re-cast
+   * while the last ball still holds crushes that clump first (the running crush is never lost), and
+   * Gravity takes over a Magnet clump (the Magnet orb lets go of whoever it pulls in).
+   */
   private startGravityWell(move: MoveDef, use: number): void {
+    if (this.gravityWell) this.crushGravityWell(this.gravityWell);
     const p = this.player;
-    const center: Vec3 = { x: p.pos.x, y: p.pos.y + GRAVITY.height, z: p.pos.z };
-    const cand = this.nearby(p.pos, GRAVITY.radius);
-    for (const t of cand) {
-      t.body.reset();
-      t.hurt.airborne = true; // lifted: collider parked, no ground friction (pin()'s convention)
-    }
-    this.gravityWell = {
-      center, ids: new Set(cand.map((t) => t.id)), slots: World.clumpSlots(cand, GRAVITY.clumpRadius),
-      starts: new Map(cand.map((t) => [t.id, xyz(t.pos)])), phase: "pull", t: 0, move, use,
-    };
+    const center = localToWorld(p.pos, p.yaw, { x: 0, y: GRAVITY.height, z: GRAVITY.ahead });
+    const cand = this.nearby(p.pos, GRAVITY.radius, null);
+    const mw = this.magnetWell;
+    if (mw) for (const t of cand) mw.ids.delete(t.id);
+    this.gravityWell = this.makeWell(center, cand, GRAVITY.clumpRadius, move, use, this.fields.gravity);
+    World.writeWellView(this.fields.gravity, this.gravityWell, 0);
     this.emit({ type: "gravityWell", phase: "pull", pos: xyz(center) });
   }
 
@@ -1188,40 +1254,47 @@ export class World {
     const w = this.gravityWell;
     if (!w) return;
     this.pruneWell(w);
+    w.spin += GRAVITY.spinRate / 60;
+    w.t++;
     if (w.phase === "pull") {
-      w.t++;
-      this.pullWell(w, Math.min(1, w.t / GRAVITY.pullFrames));
+      this.placeWell(w, Math.min(1, w.t / GRAVITY.pullFrames), w.shell);
       if (w.t >= GRAVITY.pullFrames) { w.phase = "hold"; w.t = 0; }
+      World.writeWellView(w.view, w, w.shell);
       return;
     }
-    this.holdWell(w);
-    w.t++;
-    if (w.t < GRAVITY.holdFrames) return;
-    // crush: a share of each victim's current HP (GRAVITY_HIT.hpPercent); they are airborne, so it slams them down
+    // hold: the clump squeezes in toward the ball, then the crush lands
+    const k = Math.min(1, w.t / GRAVITY.holdFrames);
+    const shell = w.shell * (1 - (1 - GRAVITY.squeeze) * k * k);
+    this.placeWell(w, 1, shell);
+    World.writeWellView(w.view, w, shell);
+    if (w.t >= GRAVITY.holdFrames) this.crushGravityWell(w);
+  }
+
+  /** The crush: a share of each victim's current HP (GRAVITY_HIT.hpPercent); they are airborne, so it slams them down. */
+  private crushGravityWell(w: Well): void {
+    this.gravityWell = null;
+    World.writeWellView(w.view, null, 0);
     this.emit({ type: "gravityWell", phase: "crush", pos: xyz(w.center) });
     for (const s of w.slots) {
       if (!w.ids.has(s.id)) continue;
       const t = this.targetById(s.id);
       if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: GRAVITY_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
     }
-    this.gravityWell = null;
   }
 
-  /** Magnet spawn frame: an orb over the lock / auto target (else ahead of the hero) starts pulling its own group in. */
+  /**
+   * Magnet spawn frame: an orb over the lock / auto target (else ahead of the hero) starts pulling its
+   * own group in. A re-cast lets the last clump go first; targets held by a Gravity ball stay there.
+   */
   private startMagnetWell(move: MoveDef, use: number): void {
+    if (this.magnetWell) this.releaseMagnetWell(this.magnetWell);
     const p = this.player;
     const target = this.lock.target ?? this.lock.auto;
-    const aim = target && target.alive ? centerOf(target) : localToWorld(p.pos, p.yaw, { x: 0, y: MAGNET.height, z: MAGNET.ahead });
+    const aim = target && target.alive ? target.pos : localToWorld(p.pos, p.yaw, { x: 0, y: 0, z: MAGNET.ahead });
     const center: Vec3 = { x: aim.x, y: MAGNET.height, z: aim.z };
-    const cand = this.nearby(center, MAGNET.radius);
-    for (const t of cand) {
-      t.body.reset();
-      t.hurt.airborne = true;
-    }
-    this.magnetWell = {
-      center, ids: new Set(cand.map((t) => t.id)), slots: World.clumpSlots(cand, MAGNET.clumpRadius),
-      starts: new Map(cand.map((t) => [t.id, xyz(t.pos)])), phase: "pull", t: 0, move, use, spin: 0, nextTick: MAGNET.tickEvery,
-    };
+    const cand = this.nearby(center, MAGNET.radius, this.gravityWell);
+    this.magnetWell = this.makeWell(center, cand, MAGNET.clumpRadius, move, use, this.fields.magnet);
+    World.writeWellView(this.fields.magnet, this.magnetWell, 0);
     this.emit({ type: "magnetWell", phase: "pull", pos: xyz(center) });
   }
 
@@ -1229,15 +1302,16 @@ export class World {
     const w = this.magnetWell;
     if (!w) return;
     this.pruneWell(w);
+    w.spin += MAGNET.spinRate / 60;
+    w.t++;
     if (w.phase === "pull") {
-      w.t++;
-      this.pullWell(w, Math.min(1, w.t / MAGNET.pullFrames));
+      this.placeWell(w, Math.min(1, w.t / MAGNET.pullFrames), w.shell);
       if (w.t >= MAGNET.pullFrames) { w.phase = "hold"; w.t = 0; }
+      World.writeWellView(w.view, w, w.shell);
       return;
     }
-    w.spin = (w.spin ?? 0) + (MAGNET.spinRate / 60);
-    this.holdWell(w);
-    w.t++;
+    this.placeWell(w, 1, w.shell);
+    World.writeWellView(w.view, w, w.shell);
     if (w.t >= w.nextTick) {
       w.nextTick += MAGNET.tickEvery;
       this.emit({ type: "magnetWell", phase: "tick", pos: xyz(w.center) });
@@ -1247,7 +1321,14 @@ export class World {
         if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: MAGNET_TICK_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
       }
     }
-    if (w.t >= MAGNET.holdFrames) this.magnetWell = null; // released: falls from wherever it is (small tick velocity)
+    if (w.t >= MAGNET.holdFrames) this.releaseMagnetWell(w);
+  }
+
+  /** Magnet lets go: the victims fall from wherever they are (fliers catch themselves at their hover height). */
+  private releaseMagnetWell(w: Well): void {
+    this.magnetWell = null;
+    World.writeWellView(w.view, null, 0);
+    this.emit({ type: "magnetWell", phase: "release", pos: xyz(w.center) });
   }
 
   /** Aero spawn frame: the wind barrier starts around the hero. */

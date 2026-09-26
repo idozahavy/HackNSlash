@@ -75,11 +75,9 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   // powerful than the old single-pulse dome, so the cost went up 20 -> 26 (design/round9/magic.md).
   gravity: { id: "gravity", name: "Gravity", cost: 26, move: deckMove("magic.gravity", "Gravity", "magic.gravity", 36, { spawn: { at: 14, kind: "gravity" } }) },
   // Round 9: a wind barrier around the hero for AERO.frames; touching it knocks the attacker back.
-  // Reuses the Thunder cast pose (both arms raised): no new rig animation for a round-9 spell.
-  aero: { id: "aero", name: "Aero", cost: 16, move: deckMove("magic.aero", "Aero", "magic.thunder", 26, { spawn: { at: 10, kind: "aero" } }) },
+  aero: { id: "aero", name: "Aero", cost: 16, move: deckMove("magic.aero", "Aero", "magic.aero", 26, { spawn: { at: 10, kind: "aero" } }) },
   // Round 9: KH2 Magnet -- an orb pulls a group into a slowly spinning clump and ticks small damage.
-  // Reuses the Gravity cast pose (overhead gather, press down): both spells form an orb over the target.
-  magnet: { id: "magnet", name: "Magnet", cost: 24, move: deckMove("magic.magnet", "Magnet", "magic.gravity", 34, { spawn: { at: 14, kind: "magnet" } }) },
+  magnet: { id: "magnet", name: "Magnet", cost: 24, move: deckMove("magic.magnet", "Magnet", "magic.magnet", 34, { spawn: { at: 14, kind: "magnet" } }) },
 };
 
 export const SPELL_PROJECTILES: readonly ProjectileDef[] = [
@@ -106,16 +104,21 @@ export const SPELL_TUNING = {
 } as const;
 
 /**
- * Gravity (round 9, KH final-Gravity): a ball forms `height` m above the hero and sucks every living
- * target within `radius` m into a small clump around it over `pullFrames`, holds them `holdFrames`,
- * then crushes (GRAVITY_HIT: a share of current HP) and drops them. World.stepGravityWell drives it.
+ * Gravity (round 9, KH final-Gravity): a ball forms `height` m above the hero (a little `ahead` of him,
+ * so the chase camera keeps it in frame) and sucks every living target within `radius` m of the hero
+ * into a clump round it over `pullFrames`, holds them `holdFrames` while the clump spins and squeezes
+ * in, then crushes (GRAVITY_HIT: a share of current HP) and drops them. World.stepGravityWell drives it;
+ * the clump's shell grows with the crowd (combat/wells.ts), never under `clumpRadius`.
  */
 export const GRAVITY = {
   radius: 9,
   height: 3,
+  ahead: 1.2,
   pullFrames: 30, // ~0.5 s
   holdFrames: 24, // ~0.4 s
   clumpRadius: 0.8,
+  spinRate: 2.4, // rad/s the clump turns while it pulls and holds
+  squeeze: 0.72, // shell radius at the crush, as a share of the settled one
 } as const;
 
 /** Gravity's crush (World.stepGravityWell): a share of the victim's current HP; airborne victims slam down. */
@@ -135,7 +138,7 @@ export const MAGNET = {
   holdFrames: 150, // ~2.5 s
   tickEvery: 20,
   clumpRadius: 0.7,
-  spinRate: 1.6, // rad/s the clump slots orbit the orb while held
+  spinRate: 1.6, // rad/s the clump turns round the orb
 } as const;
 
 /** Magnet's hold tick (World.stepMagnetWell): small, no push (the well holds the position each frame). */

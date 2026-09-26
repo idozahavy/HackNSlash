@@ -2,6 +2,7 @@ import { Color3, Color4, ColorCurves, MeshBuilder, Vector3, type Mesh, type Stan
 import { Beam } from "./fx/beam";
 import type { GameEvent } from "../combat/events";
 import { ENEMY_ATTACKS } from "../combat/moves/enemies";
+import { SHOTGUN, SPREAD, type GunId } from "../combat/guns";
 import { PLAYER_ID, type Vec3 } from "../combat/types";
 import type { Settings } from "../core/settings";
 import type { World } from "../sim/world";
@@ -12,7 +13,7 @@ import { EnemyRig } from "./rig/enemy/base";
 import { GunnerRig } from "./rig/enemy/gunner";
 import type { HeroRig } from "./rig/heroRig";
 import type { TargetRigs } from "./rig/targetRigs";
-import { castColor } from "./rig/heroGear";
+import { castColor, gunColor } from "./rig/heroGear";
 import { hex, type Stage } from "./stage";
 
 /** Projectile parry (round 8). */
@@ -23,7 +24,7 @@ export const SHAKE = {
   light: 0.16, heavy: 0.5, launch: 0.22, slam: 0.32, kill: 0.3, land: 0.14, plunge: 0.5, charge1: 0.06, charge2: 0.16,
   hurt: 0.3, block: 0.12, perfect: 0.22, guardBreak: 0.45, shieldBlock: 0.08, shieldBreak: 0.4, shot: 0.05, surge: 0.5,
   /** Round 9 guns. */
-  shotgun: 0.22, spread: 0.1, rocket: 0.2, rocketCharged: 0.4,
+  shotgun: 0.24, spread: 0.1, rocket: 0.14, rocketCharged: 0.26, rocketBlast: 0.42, rocketBlastCharged: 0.62,
 };
 
 /**
@@ -43,6 +44,15 @@ export class Feedback {
   private readonly v = new Vector3();
   private readonly v2 = new Vector3();
   private shotSide: "R" | "L" = "L";
+  /** Each gun's accent (round 9, heroGear.gunColor). */
+  private readonly gunTint: Record<GunId, Color3>;
+  private readonly smokeV = new Vector3();
+  private readonly v3 = new Vector3();
+  private readonly smoke0 = new Color4(0.22, 0.2, 0.21, 0.72);
+  private readonly smoke1 = new Color4(0.4, 0.37, 0.38, 0);
+  /** Hits of one move within this render's events (reset in update): the first is full, the rest lighter. */
+  private batchMove = "";
+  private batchN = 0;
   private readonly c = new Color4();
   private readonly white = new Color4(1, 1, 1, 1);
   private readonly slash: Color4;
@@ -62,6 +72,7 @@ export class Feedback {
 
   constructor(private readonly stage: Stage, private readonly world: World, private readonly vfx: Vfx, private readonly camera: CameraRig, private readonly hero: HeroRig, private readonly rigs: TargetRigs, private readonly settings: Settings) {
     const look = (this.look = stage.look);
+    this.gunTint = { pistols: hex(gunColor(look, "pistols")), shotgun: hex(gunColor(look, "shotgun")), rocket: hex(gunColor(look, "rocket")), spread: hex(gunColor(look, "spread")) };
     this.slash = c4(look.slash[1]);
     this.ink = Color4.FromColor3(hex(look.enemy.body).scale(1.8), 1);
     this.inkGlow = c4(look.enemy.eye);
@@ -91,12 +102,19 @@ export class Feedback {
           break;
         }
         const react = e.move.startsWith("react.");
+        // Several hits of one move in the same frame (shotgun pellets, a spread fan, a Magnet tick or
+        // Gravity's crush over a whole clump): each after the first throws fewer sparks and adds little
+        // shake, so the burst reads as many impacts, not one white blob and a camera seizure
+        if (e.move === this.batchMove) this.batchN++;
+        else { this.batchMove = e.move; this.batchN = 0; }
+        const extra = this.batchN > 0;
+        const amount = extra ? 0.35 : 1;
         // Blizzard shards pierce and land several hits at once: frost puffs instead of a ring each
         // (stacked rings read as a bubble over the victim)
         // spells land in their own colour, without the generic impact rings: frost puffs (ice),
         // flame (fire), crackling motes (thunder)
         const ice = e.move === "magic.ice", spell = e.move.startsWith("magic.");
-        vfx.hit(e.pos, e.dir, e.heavy && !spell, !react && !spell);
+        vfx.hit(e.pos, e.dir, e.heavy && !spell, !react && !spell && !extra, amount);
         if (react) this.reactionStrikeFx(e.pos);
         // Gravity presses its victims flat for a moment
         if (e.move === "magic.gravity") this.rigs.get(e.target)?.press();
@@ -105,14 +123,20 @@ export class Feedback {
           if (ice) vfx.embers(this.v, this.frost, 8, 0.3, 1.2);
           else {
             const col = hex(castColor(this.look, e.move.slice(6)));
-            vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), 18, 0.35, 2.5, 1.6);
+            vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), extra ? 6 : 18, 0.35, 2.5, 1.6);
           }
+        }
+        // Gravity's crush and Magnet's ticks shake once from their own effect (spellFx), not per victim
+        if (e.move === "magic.gravity" || e.move === "magic.magnet") {
+          if (e.killed) this.camera.addTrauma(SHAKE.kill * 0.5);
+          if (e.move === "magic.gravity" && !extra) this.chroma = 1;
+          break;
         }
         let tr = e.heavy ? SHAKE.heavy : SHAKE.light;
         if (e.reaction === "launch") tr += SHAKE.launch;
         if (e.reaction === "slam") tr += SHAKE.slam;
         if (e.killed) tr += SHAKE.kill;
-        this.camera.addTrauma(tr);
+        this.camera.addTrauma(extra ? tr * 0.2 : tr);
         if (e.heavy) this.chroma = 1;
         break;
       }
@@ -151,21 +175,7 @@ export class Feedback {
       }
       case "shot": {
         if (e.actor === PLAYER_ID) {
-          const gun = e.gun ?? "pistols";
-          if (gun === "pistols") {
-            // twin pistols alternate hands
-            this.shotSide = this.shotSide === "R" ? "L" : "R";
-            this.hero.muzzle(gun, this.shotSide, this.v);
-            this.muzzleFlash(this.v, e.dir, false);
-            break;
-          }
-          this.hero.muzzle(gun, "R", this.v);
-          const big = gun === "rocket" && e.charged;
-          this.muzzleFlash(this.v, e.dir, gun === "shotgun" || big, gun === "rocket" ? hex(this.look.magic.fire) : undefined);
-          if (gun === "rocket") {
-            this.vfx.ring(this.v, { size: big ? 1.7 : 1.2, life: 0.25, gain: 2.2, core: Color3.White(), edge: hex(this.look.magic.fire) });
-            this.camera.addTrauma(big ? SHAKE.rocketCharged : SHAKE.rocket);
-          } else this.camera.addTrauma(gun === "shotgun" ? SHAKE.shotgun : SHAKE.spread);
+          this.gunShot(e.gun ?? "pistols", e.dir, e.charged);
           break;
         }
         // enemy shot: the flash sits on the drawn gun's muzzle (the sim's shot origin is mid-arm)
@@ -280,6 +290,8 @@ export class Feedback {
 
   /** Decays timers; returns the effect time scale (the perfect-guard pop slows effects briefly). */
   update(dt: number): number {
+    this.batchMove = "";
+    this.batchN = 0;
     // parry flashes: the guard's shield of light pops and fades, the slash line thins out
     if (this.shieldT >= 0) {
       this.shieldT += dt;
@@ -442,6 +454,82 @@ export class Feedback {
   }
 
   /** @param tint flash colour (default: the hero's gun colour; enemy shots pass the enemy colour) */
+  /**
+   * The hero fired (round 9, per gun, in the gun's own accent): the gun kicks in the rig, then
+   * pistols: a flash at the hand that fired (alternating); shotgun: a wide flash and a cone of burning
+   * pellet streaks with a puff of smoke; spread burst: a small flash per barrel fanned across its arc;
+   * rocket: a flash and ring at the mouth, and the backblast (flame and smoke) out of the tube's back
+   * end behind the shoulder, bigger for the charged rocket.
+   */
+  private gunShot(gun: GunId, dir: Vec3, charged: boolean): void {
+    const vfx = this.vfx;
+    const tint = this.gunTint[gun];
+    if (gun === "pistols") {
+      this.shotSide = this.shotSide === "R" ? "L" : "R";
+      this.hero.recoil(gun, this.shotSide);
+      this.hero.muzzle(gun, this.shotSide, this.v);
+      this.muzzleFlash(this.v, dir, false, tint);
+      return;
+    }
+    this.hero.recoil(gun);
+    const at = this.hero.muzzle(gun, "R", this.v);
+    this.c.set(tint.r, tint.g, tint.b, 1);
+    if (gun === "shotgun") {
+      this.muzzleFlash(at, dir, true, tint);
+      vfx.flare(at, this.c, 2.2, 0.1);
+      this.fan(at, dir, SHOTGUN.spreadDeg, SHOTGUN.pellets, 26, 0.12, 0.07);
+      this.puffs(at, dir, 4, 0.35);
+      this.camera.addTrauma(SHAKE.shotgun);
+      return;
+    }
+    if (gun === "spread") {
+      this.fan(at, dir, SPREAD.spreadDeg, SPREAD.shots, 22, 0.1, 0.06);
+      for (let i = 0; i < SPREAD.shots; i++) {
+        const a = ((i / (SPREAD.shots - 1)) * 2 - 1) * ((SPREAD.spreadDeg * Math.PI) / 360) * 0.4;
+        const c = Math.cos(a), sn = Math.sin(a);
+        this.v2.set(at.x + (dir.x * c + dir.z * sn) * 0.12, at.y, at.z + (-dir.x * sn + dir.z * c) * 0.12);
+        vfx.flare(this.v2, this.c, 0.7, 0.06);
+      }
+      this.muzzleFlash(at, dir, false, tint);
+      this.camera.addTrauma(SHAKE.spread);
+      return;
+    }
+    // rocket
+    const big = charged;
+    this.muzzleFlash(at, dir, true, tint);
+    vfx.ring(at, { size: big ? 0.8 : 0.55, life: 0.16, gain: 2.2, core: Color3.White(), edge: tint });
+    this.puffs(at, dir, big ? 5 : 3, 0.3);
+    const back = this.hero.breech(this.v2);
+    vfx.flare(back, this.c, big ? 1.9 : 1.3, 0.12);
+    this.smokeV.set(-dir.x * 7, 0.6, -dir.z * 7);
+    for (let i = 0; i < (big ? 14 : 9); i++) {
+      this.v3.set(this.smokeV.x + vfx.rand(-1.6, 1.6), this.smokeV.y + vfx.rand(-0.4, 1.2), this.smokeV.z + vfx.rand(-1.6, 1.6));
+      vfx.streak(back, this.v3, 0.18, 0.07, 0.05, this.c);
+    }
+    this.puffs(back, this.v3.set(-dir.x, 0, -dir.z), big ? 7 : 5, 0.45);
+    this.camera.addTrauma(big ? SHAKE.rocketCharged : SHAKE.rocket);
+  }
+
+  /** `n` burning streaks fanned evenly over `deg` round `dir` (pellets, the spread fan). */
+  private fan(at: Vector3, dir: Vec3, deg: number, n: number, speed: number, life: number, size: number): void {
+    const total = (deg * Math.PI) / 180;
+    for (let i = 0; i < n; i++) {
+      const a = -total / 2 + (total * i) / Math.max(1, n - 1) + this.vfx.rand(-0.03, 0.03);
+      const c = Math.cos(a), sn = Math.sin(a);
+      this.v3.set((dir.x * c + dir.z * sn) * speed, dir.y * speed + this.vfx.rand(-0.6, 0.6), (-dir.x * sn + dir.z * c) * speed);
+      this.vfx.streak(at, this.v3, life, size, 0.05, this.c);
+    }
+  }
+
+  /** A few smoke puffs thrown out along `dir` (m/s scale `spread`) from `at`: gunsmoke that lingers a beat. */
+  private puffs(at: Vector3, dir: Vec3, n: number, spread: number): void {
+    const vfx = this.vfx;
+    for (let i = 0; i < n; i++) {
+      this.smokeV.set(dir.x * vfx.rand(1, 3) + vfx.rand(-spread, spread), vfx.rand(0.3, 1), dir.z * vfx.rand(1, 3) + vfx.rand(-spread, spread));
+      vfx.puff(at, this.smokeV, vfx.rand(0.5, 0.9), vfx.rand(0.18, 0.3), 2.4, this.smoke0, this.smoke1);
+    }
+  }
+
   private muzzleFlash(at: Vec3, dir: Vec3, big: boolean, tint?: Color3): void {
     const k = big ? 1.8 : 1;
     this.v2.set(at.x, at.y, at.z);
