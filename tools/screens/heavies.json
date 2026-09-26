@@ -1,0 +1,58 @@
+{
+  "hv-blade-hhh": {
+    "look": "plaza", "camera": [0.9, 0.25],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["heavy"] }, { "at": 40, "tap": ["heavy"] }, { "at": 82, "tap": ["heavy"] }],
+    "frames": 94,
+    "after": [{ "call": "setCamera", "args": [1.3, 0.22] }]
+  },
+  "hv-blade-llh": {
+    "look": "plaza", "camera": [1.0, 0.25],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["attack"] }, { "at": 8, "tap": ["attack"] }, { "at": 20, "tap": ["heavy"] }],
+    "frames": 38
+  },
+  "hv-gauntlets-hhh": {
+    "look": "plaza", "camera": [0.9, 0.25],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["swapNext"] }, { "at": 2, "tap": ["heavy"] }, { "at": 42, "tap": ["heavy"] }, { "at": 84, "tap": ["heavy"] }],
+    "frames": 96,
+    "after": [{ "call": "setCamera", "args": [1.3, 0.22] }]
+  },
+  "hv-launch": {
+    "look": "plaza", "camera": [0, 0.1],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["lock"] }, { "at": 2, "move": [0, -1], "press": ["heavy"] }, { "at": 3, "move": [0, 0] }],
+    "frames": 30,
+    "after": [{ "call": "setCamera", "args": [1.1, 0.4] }]
+  },
+  "hv-air": {
+    "look": "plaza", "camera": [0, 0.1],
+    "setup": [{ "call": "placePlayer", "args": [0, 0.3, 0] }],
+    "script": [{ "at": 0, "tap": ["lock"] }, { "at": 2, "move": [0, -1], "press": ["attack"] }, { "at": 3, "move": [0, 0] }, { "at": 22, "release": ["attack"] }, { "at": 40, "tap": ["heavy"] }],
+    "frames": 50,
+    "after": [{ "call": "setCamera", "args": [1.1, 0.15] }]
+  },
+  "hv-burst": {
+    "look": "plaza", "camera": [0.6, 0.25],
+    "setup": [
+      { "call": "placePlayer", "args": [0, 0, 0] },
+      { "call": "spawn", "args": ["imp", 8, 0, 0] },
+      { "call": "giveMeter", "args": [1] }
+    ],
+    "script": [{ "at": 0, "press": ["guard"] }, { "at": 3, "tap": ["heavy"] }],
+    "frames": 8,
+    "after": [{ "call": "setCamera", "args": [0.6, 0.35] }]
+  },
+  "hv-splash": {
+    "look": "plaza", "camera": [0.9, 0.28],
+    "setup": [
+      { "call": "placePlayer", "args": [0, 0.3, 0] },
+      { "call": "setAi", "args": [false] },
+      { "call": "spawn", "args": ["imp", 8, 0, 4] }
+    ],
+    "script": [{ "at": 0, "tap": ["heavy"] }, { "at": 40, "tap": ["heavy"] }, { "at": 82, "tap": ["heavy"] }],
+    "frames": 96,
+    "after": [{ "call": "setCamera", "args": [1.3, 0.3] }]
+  }
+}

@@ -20,6 +20,8 @@ export interface FighterInput {
   grab?: boolean;
   /** Heavy attack pressed this step (round 9); buffered like an attack press. */
   heavyPressed?: boolean;
+  /** Heavy attack held (round 9): drives the heavy launcher's follow-up, mirrors attackHeld / holdFromStart. */
+  heavyHeld?: boolean;
 }
 
 export type FighterEvent =
@@ -100,6 +102,9 @@ export class Fighter {
   private buffer: { at: number; dir: Direction | null; far: boolean; grab: boolean; heavy: boolean } | null = null;
   private heldSincePress = false;
   private holdFromStart = false;
+  /** Round 9: the same tracking as heldSincePress / holdFromStart, but for a heavy press (heavy launcher follow-up). */
+  private heavyHeldSincePress = false;
+  private holdHeavyFromStart = false;
   private last: { id: string; endedAt: number; set: Moveset } | null = null;
   private frameAcc = 0;
 
@@ -140,7 +145,7 @@ export class Fighter {
   }
 
   /** Hitstop: time stands still, but presses are still buffered. */
-  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed">): void {
+  frozenStep(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed" | "heavyHeld">): void {
     this.events.length = 0;
     this.notePress(inp);
   }
@@ -244,17 +249,22 @@ export class Fighter {
     return this.set.weapon !== "blade" || this.bladeOut;
   }
 
-  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed">): void {
+  private notePress(inp: Pick<FighterInput, "attackPressed" | "attackHeld" | "dir" | "far" | "grab" | "heavyPressed" | "heavyHeld">): void {
     if (inp.attackPressed) {
       this.buffer = { at: this.tick, dir: inp.dir, far: inp.far, grab: inp.grab ?? false, heavy: false };
       this.heldSincePress = true;
     } else if (inp.heavyPressed) {
       // a heavy press never grabs or gap-closes; it does not start the attack-hold charge
       this.buffer = { at: this.tick, dir: inp.dir, far: false, grab: false, heavy: true };
+      this.heavyHeldSincePress = true;
     }
     if (!inp.attackHeld) {
       this.heldSincePress = false;
       this.holdFromStart = false;
+    }
+    if (!inp.heavyHeld) {
+      this.heavyHeldSincePress = false;
+      this.holdHeavyFromStart = false;
     }
   }
 
@@ -347,6 +357,7 @@ export class Fighter {
     this.useId++;
     this.tracker.reset();
     this.holdFromStart = byPress && this.heldSincePress;
+    this.holdHeavyFromStart = byPress && this.heavyHeldSincePress;
     this.events.push({ type: "moveStart", move: m });
   }
 
@@ -362,7 +373,8 @@ export class Fighter {
       this.events.push({ type: "spawn", kind: m.spawn.kind, move: m });
       if (this.moveSet.projectiles.get(m.spawn.kind)?.seek?.returns) this.bladeOut = false;
     }
-    if (m.follow && m.follow.at === f && this.holdFromStart && inp.attackHeld && !air) this.events.push({ type: "follow", up: m.follow.up });
+    const following = (this.holdFromStart && inp.attackHeld) || (this.holdHeavyFromStart && inp.heavyHeld);
+    if (m.follow && m.follow.at === f && following && !air) this.events.push({ type: "follow", up: m.follow.up });
     if (m.effect && m.effect.at === f) this.events.push({ type: "effect", id: m.effect.id, move: m });
     if (m.release && m.release.at === f) this.events.push({ type: "release", move: m });
     if (main && m.float && air && this.floatLeft > 0) this.floatLeft--;

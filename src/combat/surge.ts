@@ -62,6 +62,13 @@ export class SurgeMeter {
     return !this.active && this.value >= this.def.minToActivate;
   }
 
+  /** Flat meter cost (round 9: burst escape, 1 bar). Spends and returns true, or refuses and returns false. */
+  spend(amount: number): boolean {
+    if (this.value < amount) return false;
+    this.value -= amount;
+    return true;
+  }
+
   /** 0..10 bars for the HUD. */
   get bars(): number {
     return (this.value / SURGE_MAX) * 10;

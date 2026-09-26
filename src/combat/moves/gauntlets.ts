@@ -45,7 +45,7 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   jab("gauntlets.j5", "Body Blow", 22, punch(6, 9, arc(2, -45, 45, 0.1, 1.6), 8, { push: { back: 2, up: 0 }, stun: 18 })),
   move({
     id: "gauntlets.j6", name: "Rising Knuckle", frames: 36, cancelFrom: 24, motion: [{ from: 2, to: 8, forward: 5 }],
-    hits: [punch(9, 13, arc(2.3, -50, 50, 0.1, 2.6), 16, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 32, heavy: true, style: 18 })],
+    hits: [punch(9, 13, arc(2.3, -50, 50, 0.1, 2.6), 16, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 32, heavy: true, style: 18, splash: { radius: 3.5, stun: 22, push: 3.5 } })],
   }),
   // pause branches
   move({
@@ -71,11 +71,11 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   // charge
   move({
     id: "gauntlets.haymaker", name: "Sunbreaker", frames: 50, cancelFrom: 36, motion: [{ from: 4, to: 12, forward: 5 }],
-    hits: [punch(12, 17, arc(2.4, -35, 35, 0, 2.6), 38, { reaction: "stagger", push: { back: 3, up: 0 }, stun: 60, heavy: true, breaksGuard: true, style: 30 })],
+    hits: [punch(12, 17, arc(2.4, -35, 35, 0, 2.6), 38, { reaction: "stagger", push: { back: 3, up: 0 }, stun: 60, heavy: true, breaksGuard: true, style: 30, splash: { radius: 4, stun: 26, push: 4 } })],
   }),
   move({
     id: "gauntlets.haymaker2", name: "Sunbreaker Max", anim: "gauntlets.haymaker", frames: 58, cancelFrom: 42, motion: [{ from: 4, to: 14, forward: 7 }],
-    hits: [punch(13, 18, arc(2.6, -40, 40, 0, 2.8), 48, { reaction: "knockback", push: { back: 12, up: 4 }, stun: 40, heavy: true, breaksGuard: true, style: 36 })],
+    hits: [punch(13, 18, arc(2.6, -40, 40, 0, 2.8), 48, { reaction: "knockback", push: { back: 12, up: 4 }, stun: 40, heavy: true, breaksGuard: true, style: 36, splash: { radius: 4, stun: 26, push: 4 } })],
   }),
   // grapple
   move({
@@ -125,6 +125,54 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
     hits: [punch(4, 10, ball(1, 0.8, 0.8), 2, { reaction: "grab", push: { back: 0, up: 0 }, stun: 60, style: 5 })],
     release: { at: 20, to: { x: 0, y: -0.6, z: 1 }, hit: punch(0, 1, ball(0, 1, 1), 22, { reaction: "slam", push: { back: 1, up: -20 }, stun: 40, heavy: true, style: 25 }) },
   }),
+  // heavy string (round 9): H H H, ender is a 360 spin punch that knocks everyone back and staggers the crowd
+  move({
+    id: "gauntlets.h1", name: "Dawn Crusher", frames: 34, cancelFrom: 22, motion: [{ from: 0, to: 8, forward: 4 }],
+    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 18, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 26, heavy: true, style: 14 })],
+  }),
+  move({
+    id: "gauntlets.h2", name: "Dusk Crusher", frames: 36, cancelFrom: 24, motion: [{ from: 0, to: 8, forward: 4 }],
+    hits: [punch(8, 12, arc(2.3, -50, 50, 0, 2.6), 20, { reaction: "flinch", push: { back: 2, up: 0 }, stun: 28, heavy: true, style: 16 })],
+  }),
+  move({
+    id: "gauntlets.h3", name: "Solar Maelstrom", frames: 50, cancelFrom: 38,
+    hits: [
+      punch(9, 14, arc(2.7, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, style: 20 }),
+      punch(22, 27, arc(2.9, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
+    ],
+  }),
+  // light / heavy mixes: each a distinct move with its own identity
+  move({
+    id: "gauntlets.hl", name: "Dawn Follow", frames: 28, cancelFrom: 17, motion: [{ from: 0, to: 6, forward: 4 }],
+    hits: [punch(6, 10, arc(2.1, -60, 60), 14, { push: { back: 2, up: 0 }, stun: 22, style: 12 })],
+  }),
+  move({
+    id: "gauntlets.lh", name: "Dusk Cross", frames: 34, cancelFrom: 22, motion: [{ from: 0, to: 7, forward: 4 }],
+    hits: [punch(7, 11, arc(2.4, -80, 80, 0, 2.4), 20, { reaction: "knockback", push: { back: 5, up: 2 }, stun: 30, heavy: true, style: 18 })],
+  }),
+  move({
+    id: "gauntlets.llh", name: "Rising Haymaker", frames: 38, cancelFrom: 24, motion: [{ from: 0, to: 8, forward: 4 }],
+    hits: [punch(8, 12, arc(2.5, -55, 55, 0, 2.8), 24, { reaction: "launch", push: { back: 2, up: 9 }, stun: 38, heavy: true, style: 20 })],
+  }),
+  move({
+    id: "gauntlets.lllh", name: "Horizon Crusher", frames: 44, cancelFrom: 30, motion: [{ from: 0, to: 9, forward: 5 }],
+    hits: [punch(9, 14, arc(2.7, -65, 65, 0, 2.6), 28, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 34, heavy: true, style: 24 })],
+  }),
+  // heavy launcher (lock + away + heavy): bigger than Rising Sun, the hero follows the victim up
+  move({
+    id: "gauntlets.heavyLauncher", name: "Solar Ascension", frames: 42, cancelFrom: 28, follow: { at: 10, up: 17 },
+    hits: [punch(8, 12, arc(2.4, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
+  }),
+  // heavyToward (lock + toward + heavy): a charging heavy straight, bigger than Comet Straight
+  move({
+    id: "gauntlets.heavyToward", name: "Comet Crusher", frames: 44, cancelFrom: 30, trackUntil: 18, motion: [{ from: 3, to: 20, forward: 28, stopOnHit: true }],
+    hits: [punch(4, 22, ball(1.3, 1.2, 0.95), 26, { reaction: "knockback", push: { back: 11, up: 2 }, stun: 34, heavy: true, style: 22 })],
+  }),
+  // air heavy: a two-fisted hammer, bigger than Sky Hammer
+  move({
+    id: "gauntlets.airHeavy", name: "Sky Crusher", air: true, float: true, frames: 34, cancelFrom: 24, motion: [{ from: 0, to: 11, up: 0.3 }, { from: 11, to: 34, gravity: 0.65 }],
+    hits: [punch(9, 14, arc(2.6, -70, 70, -1, 2.4), 24, { reaction: "slam", push: { back: 6, up: -8 }, stun: 34, heavy: true, style: 22 })],
+  }),
 ];
 
 export const GAUNTLET_COMBOS: readonly ComboEdge[] = [
@@ -157,6 +205,20 @@ export const GAUNTLET_COMBOS: readonly ComboEdge[] = [
   { from: "*", on: "toward", to: "gauntlets.diveKick", air: true },
   { from: "*", on: "away", to: "gauntlets.groundPound", air: true },
   { from: "*", on: "side", to: "gauntlets.airGrab", air: true },
+  // heavy string H H H (round 9)
+  { from: null, on: "heavy", to: "gauntlets.h1", air: false },
+  { from: "gauntlets.h1", on: "heavy", to: "gauntlets.h2", air: false },
+  { from: "gauntlets.h2", on: "heavy", to: "gauntlets.h3", air: false },
+  // light / heavy mixes: L H, L L H, L L L H, H L
+  { from: "gauntlets.j1", on: "heavy", to: "gauntlets.lh", air: false },
+  { from: "gauntlets.j2", on: "heavy", to: "gauntlets.llh", air: false },
+  { from: "gauntlets.j3", on: "heavy", to: "gauntlets.lllh", air: false },
+  { from: "gauntlets.h1", on: "attack", to: "gauntlets.hl", air: false },
+  // lock-on heavy commands
+  { from: "*", on: "heavyToward", to: "gauntlets.heavyToward", air: false },
+  { from: "*", on: "heavyAway", to: "gauntlets.heavyLauncher", air: false },
+  // air heavy
+  { from: null, on: "heavy", to: "gauntlets.airHeavy", air: true },
 ];
 
 export const GAUNTLET_PROJECTILES: readonly ProjectileDef[] = [];

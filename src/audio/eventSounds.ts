@@ -114,6 +114,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "castFail":
         sfx.play("deny");
         break;
+      case "burst":
+        sfx.play("burst", { pos: e.pos });
+        break;
       case "throw":
         if (e.thrown) sfx.play("swingHeavy", { pos: e.pos, pitch: -2 });
         break;

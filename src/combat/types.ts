@@ -59,6 +59,12 @@ export interface HitDef {
   hpPercent?: number;
   /** Gravity: airborne / hovering victims are dragged to the floor (slam); grounded ones are pinned in place (stagger, no push). */
   drag?: boolean;
+  /**
+   * Crowd control (round 9): a landed hit staggers every OTHER enemy within `radius` of the victim
+   * (stagger reaction, `stun` frames, pushed `push` m/s away from the victim; no damage, no style). A
+   * shielded brute facing the victim blocks it unless this HitDef also has `breaksGuard`.
+   */
+  splash?: { radius: number; stun: number; push: number };
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */

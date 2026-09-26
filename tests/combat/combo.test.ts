@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { directionCommand, Moveset, type ComboContext } from "../../src/combat/combo";
 import { COMBO_TIMING as T } from "../../src/combat/moves/blade";
-import { BLADE } from "../../src/combat/movesets";
+import { BLADE, GAUNTLETS } from "../../src/combat/movesets";
 
 const ctx = (o: Partial<ComboContext> = {}): ComboContext => ({ air: false, current: null, cancellable: true, last: null, dir: null, far: false, ...o });
 const next = (o: Partial<ComboContext> = {}) => BLADE.resolve(ctx(o))?.move.id ?? null;
@@ -156,5 +156,79 @@ describe("combo graph: heavy presses (round 9 contract)", () => {
     expect(r({ heavy: true, current: cur("x.l2") })).toBe(null); // no heavy edge from l2: nothing (not l-chain)
     expect(r({ heavy: true, dir: "away", current: cur("x.l1") })).toBe("x.hLaunch");
     expect(r({ heavy: true, dir: "toward" })).toBe("x.h1"); // no heavyToward edge: falls through to the neutral heavy
+  });
+});
+
+describe("combo graph: blade heavy string, mixes and heavy commands (round 9)", () => {
+  it("H H H: neutral heavy chains into the 360 ender", () => {
+    expect(next({ heavy: true })).toBe("blade.h1");
+    expect(next({ heavy: true, current: m("blade.h1") })).toBe("blade.h2");
+    expect(next({ heavy: true, current: m("blade.h2") })).toBe("blade.h3");
+  });
+
+  it("light/heavy mixes: L H, L L H, L L L H, H L are each a distinct move", () => {
+    expect(next({ heavy: true, current: m("blade.s1") })).toBe("blade.lh");
+    expect(next({ heavy: true, current: m("blade.s2") })).toBe("blade.llh");
+    expect(next({ heavy: true, current: m("blade.s3") })).toBe("blade.lllh");
+    expect(next({ current: m("blade.h1") })).toBe("blade.hl");
+    // the chain grace window works after a light move has already ended too, not just mid-swing
+    expect(next({ heavy: true, last: { id: "blade.s1", since: T.chainGrace } })).toBe("blade.lh");
+    expect(new Set(["blade.lh", "blade.llh", "blade.lllh", "blade.hl", "blade.h1", "blade.h2", "blade.h3"]).size).toBe(7); // all distinct ids
+  });
+
+  it("lock + toward/away + heavy: a charging strike and a bigger launcher than the light one", () => {
+    expect(next({ heavy: true, dir: "toward" })).toBe("blade.heavyToward");
+    expect(next({ heavy: true, dir: "away" })).toBe("blade.heavyLauncher");
+    expect(m("blade.heavyLauncher").follow!.up).toBeGreaterThan(m("blade.launcher").follow!.up); // bigger than the light launcher
+  });
+
+  it("heavy in the air is a distinct downward move", () => {
+    expect(next({ heavy: true, air: true })).toBe("blade.airHeavy");
+    expect(m("blade.airHeavy").air).toBe(true);
+  });
+
+  it("the 360 ender and the charge / finisher moves carry crowd-control splash", () => {
+    expect(m("blade.h3").hits[1]!.splash).toMatchObject({ radius: 4.5 });
+    expect(m("blade.s4").hits[0]!.splash).toBeDefined();
+    expect(m("blade.sweep").hits[1]!.splash).toBeDefined();
+    expect(m("blade.charge").hits[0]!.splash).toBeDefined();
+    expect(m("blade.heavyLauncher").hits[0]!.splash).toBeDefined();
+  });
+});
+
+describe("combo graph: gauntlets heavy string, mixes and heavy commands (round 9)", () => {
+  const nextG = (o: Partial<ComboContext> = {}) => GAUNTLETS.resolve(ctx(o))?.move.id ?? null;
+  const mg = (id: string) => GAUNTLETS.move(id);
+
+  it("H H H: neutral heavy chains into the 360 ender", () => {
+    expect(nextG({ heavy: true })).toBe("gauntlets.h1");
+    expect(nextG({ heavy: true, current: mg("gauntlets.h1") })).toBe("gauntlets.h2");
+    expect(nextG({ heavy: true, current: mg("gauntlets.h2") })).toBe("gauntlets.h3");
+  });
+
+  it("light/heavy mixes: L H, L L H, L L L H, H L are each a distinct move", () => {
+    expect(nextG({ heavy: true, current: mg("gauntlets.j1") })).toBe("gauntlets.lh");
+    expect(nextG({ heavy: true, current: mg("gauntlets.j2") })).toBe("gauntlets.llh");
+    expect(nextG({ heavy: true, current: mg("gauntlets.j3") })).toBe("gauntlets.lllh");
+    expect(nextG({ current: mg("gauntlets.h1") })).toBe("gauntlets.hl");
+  });
+
+  it("lock + toward/away + heavy: a charging straight and a bigger launcher than Rising Sun", () => {
+    expect(nextG({ heavy: true, dir: "toward" })).toBe("gauntlets.heavyToward");
+    expect(nextG({ heavy: true, dir: "away" })).toBe("gauntlets.heavyLauncher");
+    expect(mg("gauntlets.heavyLauncher").follow!.up).toBeGreaterThan(mg("gauntlets.uppercut").follow!.up);
+  });
+
+  it("heavy in the air is a distinct two-fisted move", () => {
+    expect(nextG({ heavy: true, air: true })).toBe("gauntlets.airHeavy");
+    expect(mg("gauntlets.airHeavy").air).toBe(true);
+  });
+
+  it("the 360 ender, the string finisher and the charge moves carry crowd-control splash", () => {
+    expect(mg("gauntlets.h3").hits[1]!.splash).toMatchObject({ radius: 4.5 });
+    expect(mg("gauntlets.j6").hits[0]!.splash).toBeDefined();
+    expect(mg("gauntlets.haymaker").hits[0]!.splash).toBeDefined();
+    expect(mg("gauntlets.haymaker2").hits[0]!.splash).toBeDefined();
+    expect(mg("gauntlets.heavyLauncher").hits[0]!.splash).toBeDefined();
   });
 });

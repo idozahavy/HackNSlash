@@ -386,7 +386,7 @@ export class Hud {
   private deniedLeft = 0;
   private deniedDeck: DeckName = "magic";
   private deniedSlot = -1;
-  private deniedReason: "mp" | "empty" = "mp";
+  private deniedReason: "mp" | "empty" | "meter" = "mp";
 
   // readout
   private readonly readoutEmpty: Flag;
@@ -968,7 +968,7 @@ export class Hud {
     }
     const denied = this.deniedLeft > 0 && this.deniedDeck === name;
     d.warn.set(denied);
-    d.warnText.str(this.deniedReason === "mp" ? "Not enough MP" : "None left");
+    d.warnText.str(this.deniedReason === "mp" ? "Not enough MP" : this.deniedReason === "meter" ? "Not enough Surge" : "None left");
     for (let i = 0; i < d.slots.length; i++) {
       const v = deck.slots[i]!;
       const e = d.slots[i]!;
