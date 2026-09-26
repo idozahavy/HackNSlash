@@ -5,7 +5,8 @@ import { ITEM_SLOTS, ITEMS, MAGIC_IDS, SPELLS } from "./decks";
 import { ENEMIES, ENEMY_KINDS } from "./moves/enemies";
 import { COMBO_TIMING } from "./moves/blade";
 import { GAUNTLET_TIMING } from "./moves/gauntlets";
-import { BLADE, GAUNTLETS } from "./movesets";
+import { SCYTHE_TIMING } from "./moves/scythe";
+import { BLADE, GAUNTLETS, SCYTHE } from "./movesets";
 import { REACTION_PRIORITY, REACTIONS } from "./reactions";
 import type { HitReaction, MoveDef, Weapon } from "./types";
 
@@ -66,7 +67,7 @@ export interface FrameData {
 }
 
 export interface FrameTable {
-  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "abilities" | "burst" | "enemies";
+  id: "blade" | "gauntlets" | "scythe" | "spells" | "items" | "reactions" | "abilities" | "burst" | "enemies";
   name: string;
   /** Combo windows (chain grace, pause branch window, buffer, charge levels) for weapon tables. */
   timing?: ComboTiming;
@@ -112,6 +113,7 @@ export function frameTables(): FrameTable[] {
   cache = [
     { id: "blade", name: "Blade", timing: COMBO_TIMING, moves: [...BLADE.moves.values()].map(frameData) },
     { id: "gauntlets", name: "Gauntlets", timing: GAUNTLET_TIMING, moves: [...GAUNTLETS.moves.values()].map(frameData) },
+    { id: "scythe", name: "Scythe", timing: SCYTHE_TIMING, moves: [...SCYTHE.moves.values()].map(frameData) },
     { id: "spells", name: "Magic", moves: MAGIC_IDS.map((id) => ({ ...frameData(SPELLS[id].move), cost: SPELLS[id].cost })) },
     { id: "items", name: "Items", moves: ITEM_SLOTS.map((id) => ({ ...frameData(ITEMS[id].move), note: describeItem(id) })) },
     { id: "reactions", name: "Reactions", moves: REACTION_PRIORITY.map((c) => ({ ...frameData(REACTIONS[c].move), note: `invulnerable; strikes the target at frame ${REACTIONS[c].move.effect!.at}` })) },

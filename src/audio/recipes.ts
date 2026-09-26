@@ -512,4 +512,39 @@ export const RECIPES: Record<SfxName, Recipe> = {
       noise(v, { at: 0.03, color: "brown", filter: "lowpass", f: 350, a: 0.02, d: 0.6, peak: 0.5 });
     },
   },
+  /**
+   * Scythe swing (round 9): longer and lower than the sword - a wide airy sweep that builds for most of a
+   * third of a second, a thin singing edge gliding down under it, and a low body of moving air.
+   */
+  reapSwing: {
+    jitter: 1, wet: 0.1, level: 0.95, duck: true,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 220], [0.2, 1900], [0.45, 520]], q: 1.2, a: 0.17, d: 0.3, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 600], [0.2, 3600], [0.45, 1200]], q: 6, a: 0.17, d: 0.24, peak: 0.45 });
+      tone(v, { type: "sine", f: [[0, 2600], [0.4, 1500]], a: 0.12, d: 0.26, peak: 0.07 });
+      noise(v, { color: "brown", filter: "lowpass", f: 260, a: 0.14, d: 0.28, peak: 0.55 });
+    },
+  },
+  /** Scythe hit: a bright slicing transient, a ringing crescent of steel, and a short tearing tail. */
+  reapHit: {
+    jitter: 1, wet: 0.14, level: 0.5, duck: true,
+    play(v) {
+      noise(v, { filter: "highpass", f: 3200, a: 0.0005, d: 0.03, peak: 1 });
+      noise(v, { filter: "bandpass", f: [[0, 5200], [0.1, 1800]], q: 1.4, a: 0.002, d: 0.12, peak: 0.9 });
+      tone(v, { f: [[0, 170], [0.08, 50]], a: 0.001, d: 0.16, peak: 0.8, to: drive(v, 2.5) });
+      ring(v, { at: 0.003, f: 1320, ratios: PLATE.slice(0, 4), d: 0.32, peak: 0.12 });
+      noise(v, { at: 0.02, color: "crackle", filter: "bandpass", f: 3000, q: 0.9, a: 0.01, d: 0.16, peak: 0.6 });
+    },
+  },
+  /** Hook yank: the blade bites (a clank), then the pull - a rattle of metal and a whoosh drawn toward the hero. */
+  hookYank: {
+    jitter: 0.6, wet: 0.12, level: 0.62, maxVoices: 2,
+    play(v) {
+      ring(v, { f: 880, ratios: PLATE.slice(0, 3), d: 0.2, peak: 0.2 });
+      tone(v, { type: "triangle", f: [[0, 240], [0.06, 90]], a: 0.001, d: 0.1, peak: 0.7, to: drive(v, 2) });
+      for (let i = 0; i < 4; i++) ring(v, { at: 0.05 + i * 0.045, f: 1900 + i * 230, ratios: [1, 2.4], d: 0.05, peak: 0.08 });
+      noise(v, { at: 0.03, color: "crackle", filter: "bandpass", f: 2600, q: 1, a: 0.02, d: 0.2, peak: 0.6 });
+      noise(v, { at: 0.02, filter: "bandpass", f: [[0, 2800], [0.25, 500]], q: 1.3, a: 0.03, d: 0.22, peak: 0.8 });
+    },
+  },
 };

@@ -46,9 +46,16 @@ export function resolveHit(def: HitDef, from: Vec3, fromYaw: number, victim: Vec
  */
 export class HitTracker {
   private readonly last = new Map<string, number>();
+  /** Every target this use has hit, any slot (round 9: a splash spares victims the same swing hit directly). */
+  private readonly any = new Set<number>();
 
   reset(): void {
     this.last.clear();
+    this.any.clear();
+  }
+
+  hasHit(target: number): boolean {
+    return this.any.has(target);
   }
 
   canHit(def: HitDef, slot: number, target: number, now: number): boolean {
@@ -59,5 +66,6 @@ export class HitTracker {
 
   record(slot: number, target: number, now: number): void {
     this.last.set(`${slot}|${target}`, now);
+    this.any.add(target);
   }
 }

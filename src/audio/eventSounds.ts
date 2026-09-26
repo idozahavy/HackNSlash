@@ -16,12 +16,17 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "swing":
         // Explosion's burst sounds on its one swing (hit window), so it plays once however many it hits.
         if (e.move === EXPLOSION_MOVE.id) sfx.play("explosion", at(posOf(e.actor)));
+        else if (e.weapon === "scythe") sfx.play("reapSwing", { ...at(posOf(e.actor)), pitch: e.heavy ? -3 : 0, gain: e.heavy ? 1.2 : 1 });
         else sfx.play(e.heavy ? "swingHeavy" : "swing", at(posOf(e.actor)));
         break;
       case "hit": {
         const pos = { pos: e.pos };
         if (e.weapon === "gauntlets") sfx.play("hitBlunt", pos);
-        else sfx.play(e.heavy ? "hitHeavy" : "hit", pos);
+        else if (e.weapon === "scythe") {
+          // a slicing reap; heavy reaps keep the heavy hit's weight underneath
+          sfx.play("reapHit", pos);
+          if (e.heavy) sfx.play("hitHeavy", { pos: e.pos, gain: 0.6 });
+        } else sfx.play(e.heavy ? "hitHeavy" : "hit", pos);
         if (e.reaction === "launch") sfx.play("launch", pos);
         else if (e.reaction === "slam") sfx.play("slam", pos);
         break;
@@ -44,6 +49,7 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "projectile":
         if (e.kind === "bladeThrow") sfx.play("swing", { pos: e.pos, pitch: 3 });
         else if (e.kind === "wave") sfx.play("swingHeavy", { pos: e.pos, pitch: -3 });
+        else if (e.kind === "scytheOrbit") sfx.play("reapSwing", { pos: e.pos, pitch: 3 });
         break;
       case "shot":
         switch (e.gun) {
@@ -135,6 +141,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         break;
       case "aero":
         sfx.play("aero", { pos: e.pos });
+        break;
+      case "hook":
+        sfx.play("hookYank", { pos: e.pos });
         break;
       case "projectileEnd":
         // rocket splash: contact or max range, same sound either way

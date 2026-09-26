@@ -65,6 +65,18 @@ export interface HitDef {
    * shielded brute facing the victim blocks it unless this HitDef also has `breaksGuard`.
    */
   splash?: { radius: number; stun: number; push: number };
+  /**
+   * Scythe hook-and-drag (round 9): a landed hit (not blocked, not a kill) drags the victim along the ground
+   * toward the attacker over `frames` frames, ending `to` m from it with its bearing pulled toward the
+   * attacker's front (the group bunches up in front of the blade). See combat/moves/scythe.ts hookGoal.
+   */
+  hook?: { to: number; frames: number };
+  /**
+   * Sweeping arc (round 9, scythe): instead of the whole arc being live for the whole window, a band of it
+   * travels across [a0, a1] over the active frames, right to left ("rl": a1 -> a0) or left to right ("lr"),
+   * so a wide swing reaches each victim when the blade gets there. See combat/geometry.ts activeShape.
+   */
+  sweep?: "rl" | "lr";
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */
@@ -81,7 +93,7 @@ export interface MotionSeg {
   stopOnHit?: boolean;
 }
 
-export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "pellet" | "rocket" | "rocketCharged" | "spreadShot" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet";
+export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "pellet" | "rocket" | "rocketCharged" | "spreadShot" | "orb" | "fire" | "ice" | "thunder" | "gravity" | "aero" | "magnet" | "scytheOrbit";
 
 export interface ProjectileDef {
   kind: ProjectileKind;
@@ -100,6 +112,11 @@ export interface ProjectileDef {
   pierce?: boolean;
   /** Bursts where it ends (Fire): `hit` lands on every other target within `radius`. */
   burst?: { radius: number; hit: HitDef };
+  /**
+   * Scythe throw (round 9): circles the owner's chest for `frames` frames at `radius` m (growing out, then
+   * shrinking back to be caught), `spin` rad/s, `y` m above / below the chest; `speed` and `life` are unused.
+   */
+  orbit?: { radius: number; spin: number; frames: number; y: number };
 }
 
 export interface MoveDef {
@@ -181,6 +198,8 @@ export interface FighterView {
   chargeLevel: 0 | 1 | 2;
   /** False while the thrown blade is away. */
   bladeOut: boolean;
+  /** False while the thrown scythe orbits the hero (round 9); undefined = in hand. */
+  scytheOut?: boolean;
   /** Trigger Surge active. */
   surge: boolean;
   /** Frames since a plunge touched down (its land hit + landRecovery); undefined / -1 otherwise. `frame` holds still meanwhile. */

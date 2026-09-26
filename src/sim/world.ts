@@ -7,14 +7,15 @@ import {
 } from "../combat/decks";
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
-import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
+import { activeShape, arcScratch, contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
 import { BURST } from "../combat/burst";
 import { GUN_MOVES, GUN_PROJECTILES, GUNS, SHOTGUN, SPREAD, spreadDirs } from "../combat/guns";
-import { resolveHit, type HitResult } from "../combat/hits";
+import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
+import { HOOK, hookGoal } from "../combat/moves/scythe";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
@@ -47,6 +48,10 @@ export const THROW_FRAMES = 60;
 
 /** Scratch for well clump math (Gravity / Magnet): written and read within one step, never held across steps. */
 const WELL_SCRATCH: Vec3 = { x: 0, y: 0, z: 0 };
+/** Scratch for the scythe hook's drag goal (written and read within one call). */
+const HOOK_SCRATCH = { x: 0, z: 0 };
+/** Scratch for a sweeping arc's live band (activeShape), used within one call. */
+const SWEEP_SCRATCH = arcScratch();
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
 /** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
@@ -436,7 +441,7 @@ export class World {
     for (const { def, slot } of f.activeHits()) {
       for (const t of this.targets) {
         if (!t.alive || t.id === this.held?.id || !f.tracker.canHit(def, slot, t.id, f.tick)) continue;
-        if (!shapeHits(def.shape, p.pos, p.yaw, t)) continue;
+        if (!shapeHits(activeShape(def, f.frame, SWEEP_SCRATCH), p.pos, p.yaw, t)) continue;
         f.tracker.record(slot, t.id, f.tick);
         f.connected = true;
         if (this.debugOn) this.dbgConnected.add(PLAYER_ID * 256 + slot);
@@ -478,6 +483,7 @@ export class World {
     } else {
       t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
       t.yaw = Math.atan2(-r.dir.x, -r.dir.z); // turn to face the hit
+      if (def.hook && !killed) this.hookDrag(def.hook, h.from, h.fromYaw, t);
     }
     if (def.freeze && e && !killed) e.freeze(def.freeze);
     if (h.melee) this.player.mp.onMeleeHit();
@@ -490,7 +496,7 @@ export class World {
       reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(h.source, t), dir: r.dir, heavy: r.heavy, killed,
     });
     this.rankChanged(rank);
-    if (def.splash) this.applySplash(def, t.pos, t.id);
+    if (def.splash) this.applySplash(def, t.pos, t.id, h.melee && move === this.player.fighter.move ? this.player.fighter.tracker : null);
     if (this.hitstopFrames > 0 && !killed) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
@@ -515,10 +521,13 @@ export class World {
    * away from `origin`; no damage, no style. A shielded brute facing `origin` blocks it unless the
    * HitDef also breaks guards (mirrors the frontal guard rule in combat/guard.ts).
    */
-  private applySplash(def: HitDef, origin: Vec3, victimId: number): void {
+  private applySplash(def: HitDef, origin: Vec3, victimId: number, spare: HitTracker | null = null): void {
     const s = def.splash!;
     for (const t of this.targets) {
       if (!(t instanceof Enemy) || !t.alive || t.id === victimId || t.id === this.held?.id) continue;
+      // a direct hit this step wins: one wide swing hitting a whole group must not re-stagger (and slow) the
+      // victims it already knocked back when a later victim's splash goes off
+      if (t.hurt.lastHitFrame === this.frame || spare?.hasHit(t.id)) continue;
       const d = Math.hypot(t.pos.x - origin.x, t.pos.z - origin.z);
       if (d > s.radius) continue;
       if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
@@ -531,6 +540,17 @@ export class World {
       t.yaw = Math.atan2(-dir.x, -dir.z);
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
+  }
+
+  /**
+   * Scythe hook-and-drag (round 9): the victim is dragged along the floor to `hook.to` m in front of the
+   * attacker at `from` (bearing bunched toward its facing, see hookGoal), over `hook.frames` steps. Blocked
+   * hits (shield), armored hits and kills never get here.
+   */
+  private hookDrag(hook: NonNullable<HitDef["hook"]>, from: Vec3, fromYaw: number, t: Target): void {
+    if (!hookGoal(from, fromYaw, t.pos, hook.to, HOOK.bunch, HOOK_SCRATCH)) return;
+    t.body.dragTo(HOOK_SCRATCH.x, HOOK_SCRATCH.z, hook.frames);
+    this.emit({ type: "hook", actor: PLAYER_ID, target: t.id, pos: xyz(t.pos), to: { x: HOOK_SCRATCH.x, y: t.pos.y, z: HOOK_SCRATCH.z } });
   }
 
   // ---------------------------------------------------------------- grab, hold, throw
@@ -926,7 +946,8 @@ export class World {
     if (kind === "gravity") return this.startGravityWell(move, use);
     if (kind === "magnet") return this.startMagnetWell(move, use);
     if (kind === "aero") return this.startAero();
-    const def = p.fighter.set.projectiles.get(kind) ?? BLADE.projectiles.get(kind) ?? HERO_SHOTS.get(kind);
+    // the move's own weapon first: a swap between the move's start and its spawn frame must not lose the shot
+    const def = p.fighter.moveSet.projectiles.get(kind) ?? p.fighter.set.projectiles.get(kind) ?? BLADE.projectiles.get(kind) ?? HERO_SHOTS.get(kind);
     if (!def) return;
     if (kind === "ice") {
       const n = SPELL_TUNING.iceShards;
@@ -1083,6 +1104,7 @@ export class World {
       if (shot.done) {
         this.emit({ type: "projectileEnd", id: shot.id, kind: shot.def.kind, pos: xyz(shot.pos) });
         if (shot.def.seek?.returns && shot.owner === PLAYER_ID) player.fighter.catchBlade();
+        if (shot.def.orbit && shot.owner === PLAYER_ID) player.fighter.catchScythe();
         if (shot.def.burst && s.team === "player") this.burst(s);
       }
     }
@@ -1115,7 +1137,7 @@ export class World {
       if (!f.tracker.canHit(def, slot, key, f.tick)) continue;
       const c = s.p.hitCenter();
       const r = s.p.def.radius;
-      if (!shapeHits(def.shape, p.pos, p.yaw, { pos: { x: c.x, y: c.y - r, z: c.z }, radius: r, height: 2 * r })) continue;
+      if (!shapeHits(activeShape(def, f.frame, SWEEP_SCRATCH), p.pos, p.yaw, { pos: { x: c.x, y: c.y - r, z: c.z }, radius: r, height: 2 * r })) continue;
       f.tracker.record(slot, key, f.tick);
       this.reflectShot(s, "attack");
     }
@@ -1374,7 +1396,7 @@ export class World {
     const f = p.fighter;
     if (f.move) {
       const frame = f.landFrame >= 0 ? f.landFrame : f.frame;
-      for (const { def, slot } of f.activeHits()) this.debugHit(PLAYER_ID, f.move.id, frame, def.shape, p.pos, p.yaw, this.dbgConnected.has(PLAYER_ID * 256 + slot));
+      for (const { def, slot } of f.activeHits()) this.debugHit(PLAYER_ID, f.move.id, frame, activeShape(def, frame, SWEEP_SCRATCH), p.pos, p.yaw, this.dbgConnected.has(PLAYER_ID * 256 + slot));
       const fd = findFrameData(f.move.id);
       if (fd) {
         const h = b.hero();
@@ -1479,7 +1501,7 @@ export class World {
       player: {
         pos: v3(p.pos), vel: v3(p.vel), yaw: r(p.yaw), grounded: p.grounded, motion: p.motion,
         state: c.state, move: c.move?.id ?? null, frame: c.frame, land: p.fighter.landFrame, charge: c.charge, chargeLevel: c.chargeLevel,
-        bladeOut: c.bladeOut, floatLeft: p.fighter.floatLeft, hp: p.hp, hpMax: p.hpMax,
+        bladeOut: c.bladeOut, scytheOut: c.scytheOut ?? true, floatLeft: p.fighter.floatLeft, hp: p.hp, hpMax: p.hpMax,
         guard: { up: p.guard.up, held: p.guard.held, lastPerfect: p.guard.lastPerfect, air: p.guard.air ?? false },
         airJumps: p.airJumps, magnet: c.magnet ?? false, spellLoadout: [...p.spellLoadout], dodge: { ...p.dodge },
         abilities: { ap: p.abilities.ap, apMax: p.abilities.apMax, equipped: [...p.abilities.equipped] },

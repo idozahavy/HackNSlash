@@ -57,6 +57,10 @@ export class VictimBody {
   private slamPending = false;
   private downLeft = 0;
   private getUpLeft = 0;
+  /** Scythe hook (round 9): frames left of a kinematic drag toward (dragX, dragZ); 0 = not dragged. */
+  private dragLeft = 0;
+  private dragX = 0;
+  private dragZ = 0;
 
   constructor(readonly pos: Vec3, readonly hurt: HurtView, readonly radius: number) {}
 
@@ -72,6 +76,7 @@ export class VictimBody {
     const { x: hx, y: up, z: hz } = r.push;
     const air = h.airborne || (this.hover > 0 && !h.down);
     this.getUpLeft = 0;
+    this.dragLeft = 0; // a new hit takes over from a hook drag (the hook itself calls dragTo after this)
     if (r.reaction !== "slam") this.slamPending = false;
     this.vel.x = hx;
     this.vel.z = hz;
@@ -137,12 +142,37 @@ export class VictimBody {
     this.sync();
   }
 
+  /**
+   * Scythe hook (round 9): dragged along the floor to (x, z) over `frames` steps, fast at first and settling
+   * in (each step closes 2 / (frames left + 1) of the remaining gap, so it arrives on the last one). Horizontal
+   * velocity is held at zero meanwhile; gravity and the rest of the reaction run as usual. Separation pushes
+   * between steps are kept (each step moves from wherever the body is), so a dragged pile never overlaps.
+   */
+  dragTo(x: number, z: number, frames: number): void {
+    this.dragX = x;
+    this.dragZ = z;
+    this.dragLeft = Math.max(1, Math.floor(frames));
+    this.vel.x = this.vel.z = 0;
+  }
+
+  /** Frames of hook drag left (0 = not being dragged). */
+  get dragging(): number {
+    return this.dragLeft;
+  }
+
   /** Advances one step. Returns landing info when it touched the floor this step. */
   step(dt: number, arenaRadius: number): LandInfo | null {
     const h = this.hurt;
     if (this.freeze > 0) {
       this.freeze--;
       return null;
+    }
+    if (this.dragLeft > 0) {
+      const k = 2 / (this.dragLeft + 1);
+      this.pos.x += (this.dragX - this.pos.x) * k;
+      this.pos.z += (this.dragZ - this.pos.z) * k;
+      this.vel.x = this.vel.z = 0;
+      this.dragLeft--;
     }
     let land: LandInfo | null = null;
     if (h.airborne) {
@@ -203,7 +233,7 @@ export class VictimBody {
   /** Back to standing still (respawn, debug reset). */
   reset(): void {
     this.vel.x = this.vel.y = this.vel.z = 0;
-    this.freeze = this.hang = this.downLeft = this.getUpLeft = 0;
+    this.freeze = this.hang = this.downLeft = this.getUpLeft = this.dragLeft = 0;
     this.juggled = this.slamPending = false;
     const h = this.hurt;
     h.reaction = null;

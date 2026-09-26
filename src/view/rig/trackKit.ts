@@ -44,7 +44,7 @@ export interface TrackDef {
   /** Trail during active windows (default true). */
   trail?: boolean;
   /** What leaves the trail: the blade (default) or a fist (gauntlets), and which arm. */
-  trailFrom?: "blade" | "fistR" | "fistL";
+  trailFrom?: "blade" | "fistR" | "fistL" | "scythe";
   stabs?: StabDef;
 }
 

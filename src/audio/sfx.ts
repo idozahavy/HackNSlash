@@ -12,7 +12,9 @@ export type SfxName =
   | "heartbeat" | "gravity" | "airJump" | "rush" | "dodge" | "perfectDodge" | "reflect" | "lockSwitch" | "explosion" | "burst"
   | "aero" | "magnet" | "magnetTick"
   /** Round 9 guns: shotgun boom, rocket launch whoosh + splash detonation, spread burst. */
-  | "shotgunBlast" | "rocketLaunch" | "rocketExplosion" | "spreadBurst";
+  | "shotgunBlast" | "rocketLaunch" | "rocketExplosion" | "spreadBurst"
+  /** Round 9 scythe: the long reaping whoosh, the slicing hit, the hook yank. */
+  | "reapSwing" | "reapHit" | "hookYank";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */

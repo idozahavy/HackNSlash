@@ -1,4 +1,4 @@
-import type { HitShape, Vec3 } from "./types";
+import type { HitDef, HitShape, Vec3 } from "./types";
 import { localToWorld } from "./vec";
 
 /** Vertical hurt capsule standing on `pos` (feet). */
@@ -35,6 +35,37 @@ export function arcHits(shape: Extract<HitShape, { kind: "arc" }>, origin: Vec3,
     if (ang + wrap + half >= shape.a0 && ang + wrap - half <= shape.a1) return true;
   }
   return false;
+}
+
+type Arc = Extract<HitShape, { kind: "arc" }>;
+
+/**
+ * The part of a hit shape that is live at `frame` (frames from the move start). Plain shapes are live whole;
+ * a sweeping arc (`def.sweep`) is a band ~2.2 frame-steps wide whose leading edge travels from one end of
+ * [a0, a1] to the other over [from, to), so every angle is covered by at least two consecutive frames (a
+ * Surge step skipping one still catches everything). Writes into `scratch` (no allocation) and returns it.
+ */
+export function activeShape(def: HitDef, frame: number, scratch: Arc): HitShape {
+  const s = def.shape;
+  if (!def.sweep || s.kind !== "arc" || def.to - def.from < 2) return s;
+  // the band's centre travels end to end over the window's first..last frame; half-width 1.1 steps
+  const steps = def.to - def.from - 1;
+  const range = s.a1 - s.a0;
+  const half = Math.min(range, (1.1 * range) / steps);
+  const k = Math.min(1, Math.max(0, (frame - def.from) / steps));
+  const c = def.sweep === "rl" ? s.a1 - range * k : s.a0 + range * k;
+  scratch.rMin = s.rMin;
+  scratch.rMax = s.rMax;
+  scratch.y0 = s.y0;
+  scratch.y1 = s.y1;
+  scratch.a0 = Math.max(s.a0, c - half);
+  scratch.a1 = Math.min(s.a1, c + half);
+  return scratch;
+}
+
+/** A reusable arc for activeShape. */
+export function arcScratch(): Arc {
+  return { kind: "arc", rMin: 0, rMax: 0, a0: 0, a1: 0, y0: 0, y1: 0 };
 }
 
 /** World-space ball vs capsule. */

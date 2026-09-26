@@ -77,6 +77,8 @@ export type GameEvent =
   /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"). */
   | { type: "magnetWell"; phase: "pull" | "tick"; pos: Vec3 }
   /** Aero (round 9): the wind barrier starts around the hero at `pos`. */
-  | { type: "aero"; pos: Vec3 };
+  | { type: "aero"; pos: Vec3 }
+  /** Scythe hook (round 9): `target` is being dragged from `pos` to `to` (the hook-and-drag yank). */
+  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 };
 
 export type GameEventType = GameEvent["type"];

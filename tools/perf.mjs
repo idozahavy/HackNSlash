@@ -85,6 +85,8 @@ const sizeM = /^(\d{3,4})x(\d{3,4})$/.exec(args.size ?? "1920x1080") ?? fail(`ba
 const viewport = { width: Number(sizeM[1]), height: Number(sizeM[2]) };
 const cpuThrottle = num(args["cpu-throttle"] ?? "1", 1, 20, "--cpu-throttle"); // CDP main-thread slowdown (a weaker CPU)
 const dpr = num(args.dpr ?? "1", 0.5, 3, "--dpr"); // devicePixelRatio: the engine adapts to it (4K at 1920x1080 --dpr 2)
+const weapon = args.weapon ?? null; // melee weapon in hand for the scenario (default: the blade)
+if (weapon !== null && !/^[a-z]{1,16}$/.test(weapon)) fail("--weapon must be a melee weapon id (blade, gauntlets, scythe ...)");
 const look = args.look ?? "plaza";
 if (!/^[a-z]{1,16}$/.test(look)) fail("--look must be a look name (plaza, neon, golden, eclipse)");
 const gpuMode = args.gpu ?? "hw";
@@ -311,6 +313,7 @@ async function scenarioOnce(browser, base, name, ablate) {
   await page.keyboard.press("z"); // a user gesture (unbound key): the game unlocks its AudioContext, as for a player
   await page.evaluate(() => window.__game.setCamera(0, 0.3));
   for (const [call, a] of sc.setup) await page.evaluate(({ call, a }) => window.__game[call](...a), { call, a });
+  if (weapon) await page.evaluate((w) => window.__game.weapon(w), weapon);
   await applyAblations(page, ablate);
   const abS = abList.length * abRounds * 2 * (abWindowS + 0.5);
   const scriptFrames = Math.ceil((warmupS + windowS + abS + 20) * 60);
