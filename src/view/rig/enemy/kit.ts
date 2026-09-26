@@ -1,15 +1,19 @@
-import { Color4, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, VertexBuffer, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, Vector4, VertexBuffer, type AbstractMesh, type InstancedMesh, type StandardMaterial } from "@babylonjs/core";
 import { activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { MoveDef } from "../../../combat/types";
 import { hex, type Stage } from "../../stage";
 import { aimQuatToRef, type V3 } from "../poses";
+import { FLASH_BUFFER, InstanceFlashPlugin } from "./instanceFlash";
 
 /**
  * Building blocks for the primitive enemy rigs.
  *
  * Draw calls: every part of one rig node shares one mesh. Pieces are baked with a vertex colour and
- * merged, and each rig has ONE lit vertex-colour material (plus an emissive one for eyes / glow), so a
- * limb with claws or a torso with pauldrons is a single draw instead of one per primitive.
+ * merged, so a limb with claws or a torso with pauldrons is a single mesh instead of one per primitive.
+ * Skin parts are instanced across rigs (perf PERF-007): per look, the first rig of a kind keeps its merged
+ * part meshes as hidden sources, every rig (the first included) draws instances of them with the kind's ONE
+ * shared skin material, so 18 imps are one draw per part instead of 18. Each instance carries its rig's hit
+ * flash / tint (InstanceFlashPlugin). Eyes and other glowing parts keep a per-rig material (telegraphs).
  */
 
 /** Paints every vertex of `m` (a fresh MeshBuilder mesh, not parented) with one colour. */
@@ -27,11 +31,72 @@ export interface PartOpts {
   shadow?: boolean;
 }
 
+/** The rig being built (EnemyRig's constructor opens it; its subclass then calls part()). */
+interface RigBuild {
+  stage: Stage;
+  kind: string;
+  skin: StandardMaterial;
+  /** Skin parts built so far: the n-th part() call of a kind is always the same geometry. */
+  index: number;
+  parts: InstancedMesh[];
+}
+let building: RigBuild | null = null;
+/** Per look (stage.root): the kind's shared skin and its part sources (key "kind:n"). */
+const perLook = new WeakMap<TransformNode, { skins: Map<string, StandardMaterial>; sources: Map<string, Mesh>; proto: TransformNode }>();
+
+function lookData(stage: Stage) {
+  let d = perLook.get(stage.root);
+  if (!d) {
+    const proto = new TransformNode("enemyPartSources", stage.scene);
+    proto.parent = stage.root;
+    proto.setEnabled(false); // sources never draw themselves; their instances do
+    perLook.set(stage.root, (d = { skins: new Map(), sources: new Map(), proto }));
+  }
+  return d;
+}
+
+/**
+ * The kind's lit vertex-colour skin for the current look, shared by all its rigs: white emissive through a
+ * rim fresnel (edge = `rim`, centre black), no glow halo. Per-rig flash / tint arrive per instance.
+ */
+export function sharedSkin(stage: Stage, kind: string, rim: Color3): StandardMaterial {
+  const d = lookData(stage);
+  let m = d.skins.get(kind);
+  if (!m) {
+    m = stage.mat(kind + "Skin", "#ffffff", { spec: 0.15 });
+    m.metadata = { noGlow: true };
+    const f = m.emissiveFresnelParameters!;
+    f.leftColor.copyFrom(rim);
+    f.rightColor.set(0, 0, 0);
+    f.power = 0.7;
+    f.bias = 0;
+    m.emissiveColor.set(1, 1, 1);
+    new InstanceFlashPlugin(m);
+    d.skins.set(kind, m);
+  }
+  return m;
+}
+
+/** Opens a rig's build: its skin parts are collected into the returned list (to drive their flash). */
+export function beginRig(stage: Stage, kind: string, skin: StandardMaterial): InstancedMesh[] {
+  const parts: InstancedMesh[] = [];
+  building = { stage, kind, skin, index: 0, parts };
+  return parts;
+}
+
+/** Writes a rig's hit flash (k) and tint into each of its instanced skin parts. */
+export function setFlash(parts: readonly InstancedMesh[], k: number, r: number, g: number, b: number): void {
+  for (const p of parts) (p.instancedBuffers[FLASH_BUFFER] as Vector4).set(k, r, g, b);
+}
+
 /**
  * Merges pieces (positioned in `parent`'s local space, unparented) into one mesh under `parent`.
- * Pieces must all have vertex colours (`paint`) or none.
+ * Pieces must all have vertex colours (`paint`) or none. Parts in the building rig's shared skin become
+ * instances of that part's source (see the note at the top).
  */
-export function part(stage: Stage, name: string, parent: TransformNode, pieces: Mesh[], mat: StandardMaterial, o: PartOpts = {}): Mesh {
+export function part(stage: Stage, name: string, parent: TransformNode, pieces: Mesh[], mat: StandardMaterial, o: PartOpts = {}): AbstractMesh {
+  const b = building;
+  if (b && b.stage === stage && mat === b.skin) return instancedPart(b, name, parent, pieces, o);
   const m = pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
   m.name = name;
   m.parent = parent;
@@ -42,6 +107,37 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
   return m;
+}
+
+function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces: Mesh[], o: PartOpts): InstancedMesh {
+  const d = lookData(b.stage);
+  const key = `${b.kind}:${b.index++}`;
+  let src = d.sources.get(key);
+  if (!src) {
+    src = pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
+    src.name = name + "Src";
+    src.parent = d.proto;
+    src.material = b.skin;
+    src.isPickable = false;
+    src.registerInstancedBuffer(FLASH_BUFFER, 4);
+    src.instancedBuffers[FLASH_BUFFER] = new Vector4(0, 0, 0, 0);
+    if (o.outline !== false) b.stage.outline(src);
+    b.stage.noGlow(src); // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
+    d.sources.set(key, src);
+  } else {
+    for (const p of pieces) p.dispose(); // same geometry as the source: the rig only needs the instance
+  }
+  const inst = src.createInstance(name);
+  inst.parent = parent;
+  inst.position.copyFrom(src.position);
+  if (src.rotationQuaternion) inst.rotationQuaternion = src.rotationQuaternion.clone();
+  else inst.rotation.copyFrom(src.rotation);
+  inst.scaling.copyFrom(src.scaling);
+  inst.isPickable = false;
+  inst.instancedBuffers[FLASH_BUFFER] = new Vector4(0, 0, 0, 0); // its own vec4 (createInstance shares the source's)
+  if (o.shadow !== false) b.stage.caster(inst);
+  b.parts.push(inst);
+  return inst;
 }
 
 const UPV = new Vector3(0, 1, 0);

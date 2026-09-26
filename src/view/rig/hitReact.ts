@@ -26,6 +26,11 @@ const KICK: Record<HitReaction, { recoil: number; tumble: number }> = {
 export class HitReact {
   seenHit = -1;
   flash = 0;
+  /** This frame's flash level (update) and flat tint (tint), for rigs that apply them per instance. */
+  flashK = 0;
+  tintR = 0;
+  tintG = 0;
+  tintB = 0;
   private squashK = 0;
   /** Gravity: 0..1 weight pressing the body flat, easing off. */
   private pressK = 0;
@@ -74,6 +79,9 @@ export class HitReact {
 
   /** Adds a flat tint to the body (Ice slow) on top of this frame's flash. */
   tint(r: number, g: number, b: number): void {
+    this.tintR += r;
+    this.tintG += g;
+    this.tintB += b;
     for (const m of this.mats) {
       if (this.rim) m.emissiveFresnelParameters?.rightColor.addInPlaceFromFloats(r, g, b);
       else m.emissiveColor.addInPlaceFromFloats(r, g, b);
@@ -158,6 +166,8 @@ export class HitReact {
     const pk = this.pressK > 0.5 ? 1 : this.pressK * 2; // held flat, then springs back
     this.squash.scaling.set(1 + s * 0.12 + pk * 0.16, (1 - s * 0.1) * (1 - pk * 0.32), 1 + s * 0.12 + pk * 0.16);
     const k = this.flash > 0.01 ? this.flash * this.flash * flashScale : 0;
+    this.flashK = k;
+    this.tintR = this.tintG = this.tintB = 0;
     const rim = this.rim;
     for (const mat of this.mats) {
       if (!rim) mat.emissiveColor.set(k, k * 0.95, k * 0.9);

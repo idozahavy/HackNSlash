@@ -1,4 +1,4 @@
-import { Color3, Color4, TransformNode, Vector3, type Mesh, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, TransformNode, Vector3, type InstancedMesh, type Mesh, type StandardMaterial } from "@babylonjs/core";
 import { ENEMY_ATTACKS, activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { EnemyKind, EnemyView, HitReaction, MoveDef, Vec3 } from "../../../combat/types";
 import type { Target } from "../../../sim/actors";
@@ -8,7 +8,7 @@ import { makeBlob, placeBlob } from "../../fx/blobShadow";
 import { hex, type Stage } from "../../stage";
 import type { TargetRig } from "../dummyRig";
 import { HitReact } from "../hitReact";
-import { approach, movePhase } from "./kit";
+import { approach, beginRig, movePhase, setFlash, sharedSkin } from "./kit";
 
 /** What enemy rigs may do to the world around them: effects and camera shake only. */
 export interface RigEnv {
@@ -47,8 +47,10 @@ export abstract class EnemyRig implements TargetRig {
   protected readonly tilt: TransformNode;
   protected readonly squash: TransformNode;
   protected readonly facing: TransformNode;
-  /** Lit vertex-colour material for every body part of this rig (hit flash drives its emissive). */
+  /** The kind's shared lit vertex-colour material (parts built with it are instances; see kit.part). */
   protected readonly skin: StandardMaterial;
+  /** This rig's instanced skin parts: the hit flash and tint are written into them every frame. */
+  private readonly skinParts: InstancedMesh[];
   /** Emissive eyes / glow parts; telegraphs brighten it. */
   protected readonly glow: StandardMaterial;
   protected readonly react: HitReact;
@@ -90,12 +92,14 @@ export abstract class EnemyRig implements TargetRig {
     this.squash.parent = this.tilt;
     this.facing = new TransformNode(kind + "Facing", scene);
     this.facing.parent = this.squash;
-    this.skin = stage.mat(kind + "Skin", "#ffffff", { spec: 0.15 });
-    this.skin.metadata = { noGlow: true };
+    // Twilight rim light on the silhouette: dark ink bodies must still read against the dusk floor
+    const rim = hex(this.look.rim.color).scale(0.7);
+    this.skin = sharedSkin(stage, kind, rim);
+    this.skinParts = beginRig(stage, kind, this.skin);
     this.glowBase = hex(this.look.enemy.eye).scale(this.look.enemy.eyeGlow);
     this.glow = stage.emissive(kind + "Glow", this.look.enemy.eye, this.look.enemy.eyeGlow);
-    // Twilight rim light on the silhouette: dark ink bodies must still read against the dusk floor
-    this.react = new HitReact(this.tilt, this.squash, center, lieLift, [this.skin], hex(this.look.rim.color).scale(0.7));
+    // flash / tint go per instance (setFlash below), not into the shared material
+    this.react = new HitReact(this.tilt, this.squash, center, lieLift, [], rim);
     this.pvView = { kind, state: "idle", move: null, frame: 0, tell: 0, guarding: false, aim: { x: 0, y: 0, z: 1 } };
     this.missileColor = Color4.FromColor3(hex(this.look.slash[1]), 1);
     this.act = { view: this.pvView, f: 0, p: -1, tell: -1, speed: 0, dead: -1 };
@@ -204,6 +208,9 @@ export abstract class EnemyRig implements TargetRig {
         this.env.vfx.embers(this.tmp, this.frost, n, 0.35, 0.5);
       }
     }
+
+    const re = this.react;
+    setFlash(this.skinParts, re.flashK, re.tintR, re.tintG, re.tintB);
 
     // telegraph: the eyes flare up as the strike approaches, with a flicker in the last frames
     this.tellKick = Math.max(0, this.tellKick - dt * 4);

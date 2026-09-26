@@ -1,4 +1,4 @@
-import { Color4, MeshBuilder, Vector3, type Mesh, type StandardMaterial, type TransformNode } from "@babylonjs/core";
+import { Color4, MeshBuilder, Vector3, type AbstractMesh, type StandardMaterial, type TransformNode } from "@babylonjs/core";
 import { hex, type Stage } from "../../stage";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, node, paint, part } from "./kit";
@@ -14,11 +14,11 @@ const TAIL = [0.34, 0.25, 0.17];
 export class WispRig extends EnemyRig {
   private readonly float: TransformNode;
   private readonly core: TransformNode;
-  private readonly halo: Mesh;
+  private readonly halo: AbstractMesh;
   private readonly tail: TransformNode[] = [];
   private readonly handR: TransformNode;
   private readonly handL: TransformNode;
-  private readonly orb: Mesh;
+  private readonly orb: AbstractMesh;
   private readonly orbMat: StandardMaterial;
   private readonly eyeNode: TransformNode;
   private spin = 0;
