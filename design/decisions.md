@@ -139,7 +139,7 @@ Source: `playtest-1.md` (the user's first hands-on session).
 | Free-roam scene | **Open field + ruins first** (rolling terrain, ruined walls and pillars, long sightlines, room for crowds). Twilight town district and Gothic castle are todo (`ideas.md`). |
 | Free-roam enemies | **Encounter zones + spawn menu**: entering a marked area starts a wave (KH ambush); the sandbox spawn menu works anywhere. |
 | Wall jumps / hangs | **Built with the free-roam scene**: kick-jump off walls, grab a ledge, hang, climb up. |
-| Model art | Mockups of better model art first (several directions); the user picks before any art work. |
+| Model art | Mockups of better model art first (several directions); the user picks before any art work. **Update:** the 3D art-lab pass looked awful to the user; art directions start as **simple 2D SVG drawings**, and 3D follows only after a 2D direction is approved. |
 
 Bugs from the playtest (fixed without a decision): lock-on halo drawn over the hero; the arm relaxing during a pause-branch wait so the next move snaps out of a rest pose.
 

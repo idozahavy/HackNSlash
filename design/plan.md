@@ -29,7 +29,7 @@ Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`pl
 8. **Guns + grapple**: shotgun, rocket launcher (hold charges), spread burst; sky toss, giant swing, human shield / bowling, air piledriver + ground slam, aimed throws.
 9. **Whip + scythe**: big crowd-control sets with heavy strings.
 10. **Free roam**: open field + ruins scene, encounter zones, wall kick-jump, ledge grab / hang / climb.
-11. **Art direction**: `mockups/art-lab.html` (4 directions); the user picks before any model work.
+11. **Art direction**: 2D SVG concept sheets first (`concepts/art-directions.html`, 4 directions); 3D only after the user approves one (the 3D `mockups/art-lab.html` pass was rejected).
 
 Work split (parallel agents, one owner per folder): combat rules + sim (`src/combat`, `src/sim`), view (`src/view`), audio (`src/audio`), HUD (`src/hud`, after the scheme). The lead owns contracts (`src/combat/types.ts`, `src/combat/events.ts`), wiring (`src/game.ts`, `src/main.ts`), tools and docs.
 
