@@ -4,12 +4,12 @@ export const M = {
   skin: { c: "#fbe0cc", ln: "#8c4a46" },
   blush: "#f5a3a0",
   hair: { c: "#eeebf6", ln: "#51447a" },
-  brow: "#8d7fae",
-  coat: { c: "#35497f", ln: "#0f1329", dk: 1 },
-  coatHi: "#4a62a3",
+  brow: "#6e5f94",
+  coat: { c: "#3b5192", ln: "#0f1329", dk: 1 },
+  coatHi: "#5a74b8",
   lining: { c: "#d92a40", ln: "#470a1a" },
   shirt: { c: "#2d2b3b", ln: "#0c0b12", dk: 1 },
-  pants: { c: "#3d3c52", ln: "#100f19", dk: 1 },
+  pants: { c: "#45445e", ln: "#100f19", dk: 1 },
   boot: { c: "#5c1f2e", ln: "#1b0710", dk: 1 },
   sole: { c: "#ece5de", ln: "#5c4c58" },
   glove: { c: "#2b2433", ln: "#0b080f", dk: 1 },
@@ -28,7 +28,7 @@ export const M = {
 };
 
 export const PALETTE = [
-  ["#35497f", "Nightfall Cobalt", "coat shell: cool against every warm dusk arena"],
+  ["#3b5192", "Nightfall Cobalt", "coat shell: cool against every warm dusk arena"],
   ["#d92a40", "Ember Red", "coat lining, sword wrap: the DMC red, shown in motion"],
   ["#eeebf6", "Moonlit Silver", "hair: the brightest value on the body, catches the rim light"],
   ["#f0bf5c", "Dusk Brass", "buckles, rings, emblem"],

@@ -27,7 +27,7 @@ const hx = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const toHex = (c) => "#" + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
 export const mul = (a, b) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => (v * B[i]) / 255)); };
 export const mix = (a, b, t) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
-export const shade = (c, dk) => mul(c, dk ? "#8d78b6" : SHADE_TINT);
+export const shade = (c, dk) => mul(c, dk ? "#7462a6" : SHADE_TINT);
 export const deep = (c, dk) => mul(shade(c, dk), DEEP_TINT);
 
 // ---------------------------------------------------------------- geometry
@@ -109,7 +109,7 @@ export const G = (t, ...kids) => `<g${t ? ` transform="${t}"` : ""}>${kids.join(
  * D * soft before thresholding. Rim: the same trick toward the dusk sun with depth `rimD`.
  * `gloss` adds the vinyl banana highlight: a band inset from the lit edge, trimmed at both ends.
  */
-export function toonFilter(id, D, { gloss = false, rim = 1, rimD, soft = 0.3, shadow = 1, deepD = 0, tintHex = SHADE_TINT } = {}) {
+export function toonFilter(id, D, { gloss = false, rim = 0, rimD, soft = 0.3, shadow = 1, deepD = 0, tintHex = SHADE_TINT } = {}) {
   const [lx, ly] = LIGHT, [sx, sy] = SUN;
   const t = hx(tintHex).map((v) => (v / 255).toFixed(3));
   const dp = hx(DEEP_TINT).map((v) => (v / 255).toFixed(3));
@@ -156,7 +156,7 @@ ${tint(rc, "rmc", "rm", rim)}<feBlend in="rmc" in2="${last}" mode="screen" resul
 }
 
 export const SIZES = { xs: 3, s: 6, m: 10, l: 16, xl: 24, xxl: 36 };
-export const DARK_TINT = "#8d78b6"; // dark materials need a stronger multiply to read
+export const DARK_TINT = "#7462a6"; // dark materials need a stronger multiply to read
 export function filters() {
   let out = "";
   for (const [k, D] of Object.entries(SIZES)) {
@@ -210,8 +210,9 @@ export function part(d, mat, o = {}) {
 }
 
 /** Outer contour for a whole figure: dilated alpha, heavier toward the shadow side. */
-export function contourFilter(id, w, color = "#140e1c") {
+export function contourFilter(id, w, color = "#140e1c", rimW = w * 1.5) {
   const ox = r1(-LIGHT[0] * w * 0.9), oy = r1(-LIGHT[1] * w * 0.9);
+  const rc = hx(RIM).map((v) => (v / 255).toFixed(3));
   return `<filter id="${id}" filterUnits="userSpaceOnUse" x="-3000" y="-3000" width="6000" height="6000" color-interpolation-filters="sRGB">
 <feMorphology in="SourceAlpha" operator="dilate" radius="${w}" result="d1"/>
 <feOffset in="d1" dx="${ox}" dy="${oy}" result="d2"/>
@@ -219,6 +220,12 @@ export function contourFilter(id, w, color = "#140e1c") {
 <feGaussianBlur in="d3" stdDeviation="0.5" result="d4"/>
 <feComponentTransfer in="d4" result="d5"><feFuncA type="linear" slope="3" intercept="-1"/></feComponentTransfer>
 <feFlood flood-color="${color}"/><feComposite in2="d5" operator="in" result="ink"/>
-<feMerge><feMergeNode in="ink"/><feMergeNode in="SourceGraphic"/></feMerge>
+<feOffset in="SourceAlpha" dx="${r1(-SUN[0] * rimW)}" dy="${r1(-SUN[1] * rimW)}" result="r0"/>
+<feGaussianBlur in="r0" stdDeviation="${r1(rimW * 0.3)}" result="r1"/>
+<feComponentTransfer in="r1" result="r2"><feFuncA type="linear" slope="3" intercept="-1"/></feComponentTransfer>
+<feComposite in="SourceAlpha" in2="r2" operator="out" result="r3"/>
+<feColorMatrix in="r3" type="matrix" values="0 0 0 0 ${rc[0]} 0 0 0 0 ${rc[1]} 0 0 0 0 ${rc[2]} 0 0 0 0.95 0" result="r4"/>
+<feBlend in="r4" in2="SourceGraphic" mode="screen" result="lit"/>
+<feMerge><feMergeNode in="ink"/><feMergeNode in="lit"/></feMerge>
 </filter>`;
 }

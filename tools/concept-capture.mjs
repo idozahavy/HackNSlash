@@ -5,6 +5,8 @@
  *
  *   node tools/concept-capture.mjs                      # overview + one png per sheet at 1440, full page at 820 and 1440
  *   node tools/concept-capture.mjs --zoom "#cast-kh" --frac 0,0,0.3,0.6 --scale 3 --out zoom-kh-face
+ *   node tools/concept-capture.mjs --page hero          # design/concepts/hero.html -> hero-full-*.png + one png per section
+ *   node tools/concept-capture.mjs --page hero --zoom "#splash svg" --frac 0.3,0,0.3,0.3 --out hero-face
  *
  * --frac x,y,w,h is a region of the element as fractions of its box. Writes qa/captures/concept-*.png
  * and prints JSON: files, page width vs scroll width per viewport (horizontal scroll check), errors.
@@ -17,7 +19,13 @@ import { parseArgs, root } from "./lib/harness.mjs";
 
 const args = parseArgs(process.argv.slice(2), (m) => { console.error(m); process.exit(2); });
 const outDir = path.join(root, "qa", "captures");
-const url = pathToFileURL(path.join(root, "design", "concepts", "art-directions.html")).href;
+const PAGES = {
+  "art-directions": { file: "art-directions.html", prefix: "concept", sections: ["overview", "kh", "dmc", "lowpoly", "toy"] },
+  hero: { file: "hero.html", prefix: "hero", sections: ["splash", "turnaround", "heads", "details", "palette"] },
+};
+const pg = PAGES[args.page ?? "art-directions"];
+if (!pg) { console.error(`unknown --page ${args.page}`); process.exit(2); }
+const url = pathToFileURL(path.join(root, "design", "concepts", pg.file)).href;
 await mkdir(outDir, { recursive: true });
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -43,7 +51,7 @@ try {
     const box = await page.locator(args.zoom).first().boundingBox();
     if (!box) throw new Error(`no element ${args.zoom}`);
     const [fx, fy, fw, fh] = (args.frac ?? "0,0,1,1").split(",").map(Number);
-    await shot(page, args.out ?? "concept-zoom", {
+    await shot(page, args.out ?? `${pg.prefix}-zoom`, {
       fullPage: true,
       clip: { x: box.x + fx * box.width, y: box.y + fy * box.height, width: fw * box.width, height: fh * box.height },
     });
@@ -53,11 +61,12 @@ try {
       report.viewports.push(await page.evaluate((w) => ({
         width: w, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth,
       }), width));
-      await shot(page, `concept-full-${width}`, { fullPage: true });
+      await shot(page, `${pg.prefix}-full-${width}`, { fullPage: true });
       if (width === 1440) {
-        for (const id of ["overview", "kh", "dmc", "lowpoly", "toy"]) {
-          await page.locator(`#${id}`).screenshot({ path: path.join(outDir, `concept-${id}.png`) });
-          report.files.push(`qa/captures/concept-${id}.png`);
+        for (const id of pg.sections) {
+          if (!(await page.locator(`#${id}`).count())) continue;
+          await page.locator(`#${id}`).screenshot({ path: path.join(outDir, `${pg.prefix}-${id}.png`) });
+          report.files.push(`qa/captures/${pg.prefix}-${id}.png`);
         }
       }
       await page.close();
