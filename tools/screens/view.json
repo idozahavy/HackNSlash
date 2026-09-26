@@ -146,5 +146,6 @@
   "lv-magnet": {"look":"plaza","camera":[1.4,0.15],"setup":[{"call":"placePlayer","args":[0,-1.2,0]}],"script":[{"at":0,"tap":["attack"]}],"frames":4},
   "lv-perfect-dodge": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[0,-6,0]},{"call":"spawn","args":["imp",1,0,-4.5]}],"script":[{"at":51,"move":[0,1]},{"at":52,"tap":["rush"]},{"at":55,"move":[0,0]}],"frames":58},
   "r8-reflect-guard": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[0,-5,0]}],"script":[],"frames":10,"after":[{"call":"previewHero","args":["guard",0]},{"call":"previewFx","args":["reflectGuard"]}]},
-  "r8-reflect-slash": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[0,-5,0]}],"script":[],"frames":10,"after":[{"call":"previewMove","args":["blade.s1",7]},{"call":"previewFx","args":["reflectSlash"]}]}
+  "r8-reflect-slash": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[0,-5,0]}],"script":[],"frames":10,"after":[{"call":"previewMove","args":["blade.s1",7]},{"call":"previewFx","args":["reflectSlash"]}]},
+  "lv-gravity-mid": {"look":"plaza","camera":[0.9,0.25],"setup":[{"call":"placePlayer","args":[0,-8,0]},{"call":"spawn","args":["brute",1,0,-4]},{"call":"spawn","args":["wisp",1,1.2,-4]},{"call":"setAi","args":[false]},{"call":"setSpells","args":[["fire","ice","thunder","gravity"]]}],"script":[{"at":0,"tap":["lock"]},{"at":2,"press":["magicDeck"]},{"at":4,"tap":["slot4"]},{"at":6,"release":["magicDeck"]}],"frames":21}
 }

@@ -17,6 +17,7 @@ import { buildArena } from "./arena";
 import { CameraRig } from "./cameraRig";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
+import { makeBlob, placeBlob } from "./fx/blobShadow";
 import { ExplosionFx, GravityFx } from "./fx/spellFx";
 import { Vfx, c4 } from "./fx/vfx";
 import type { LookName } from "./looks";
@@ -146,6 +147,13 @@ export class View {
   private readonly dodgeDir = new Vector3(0, 0, 1);
   private dodgeFrame = -1;
   private motionPreview: MotionPreview | null = null;
+  private heroBlob!: Mesh;
+  /** Magnetism slide: where it started, the streak drawn from there, and its fade after the slide. */
+  private magnetLine!: Beam;
+  private readonly magnetFrom = new Vector3();
+  private readonly magnetTo = new Vector3();
+  private wasMagnet = false;
+  private magnetFade = 0;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
     this.camera = new CameraRig(stage.camera, settings);
@@ -169,6 +177,10 @@ export class View {
     const shake = (a: number) => this.camera.addTrauma(a);
     this.gravityFx = new GravityFx(this.stage, this.vfx, shake);
     this.explosionFx = new ExplosionFx(this.stage, this.vfx, shake);
+    this.heroBlob = makeBlob(this.stage, "heroBlob");
+    this.magnetLine = new Beam(this.stage, "magnetLine", hex("#ffffff"), hex(this.stage.look.slash[1]));
+    this.magnetLine.mat.setFloat("falloff", 0.9);
+    this.magnetLine.mat.setFloat("gain", 2.4);
     this.lockStreak = new Beam(this.stage, "lockStreak", hex("#ffffff"), hex(this.stage.look.accent));
     this.lockStreak.mat.setFloat("falloff", 1.2);
     this.lockStreak.mat.setFloat("gain", 2.4);
@@ -241,6 +253,7 @@ export class View {
     const rootAt = pv ? this.previewRoot : this.liveRoot;
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
     this.projectiles.update(pv ? this.previewProjectiles() : this.world.projectiles, alpha, this.time);
+    placeBlob(this.heroBlob, this.heroPos.x, this.heroPos.z, this.heroPos.y, 0.7);
     this.chargeEmbers(dt);
     this.stabFx();
     this.effectFx();
@@ -279,15 +292,27 @@ export class View {
     if (motion === "dodge" && this.lastMotion !== "dodge" && this.dodgeFrame !== this.world.frame) this.dodgeFx(vel.x, vel.z);
     if (motion === "dodge") this.mobility.dodgeTrail(dt, this.heroPos, mp ? this.v.set(this.dodgeDir.x * 14, 0, this.dodgeDir.z * 14) : vel);
     else if (motion === "rush") this.mobility.rushTrail(dt, this.heroPos, vel);
-    else if (motion === "glide") this.mobility.glideTrail(dt, vel);
-    // air guard: the hang is marked once when the guard goes up in the air
+    else if (motion === "glide") this.mobility.glideTrail(dt, this.heroPos, vel);
+    // air guard: a ring round the hero when it goes up in the air, then air streaming up past him
+    // while he hangs and drifts down
     const airGuard = mp === "airGuard" || (p.guard.air === true && p.guard.up);
     if (airGuard && !this.wasAirGuard) this.mobility.airGuard(this.heroPos);
+    if (airGuard) this.mobility.airGuardDrift(dt, this.heroPos);
     this.wasAirGuard = airGuard;
-    // KH magnetism: the swing slides the hero into reach; smear it (dashes keep their own trail)
+    // KH magnetism: the swing slides the hero into reach; a streak line from where the slide began
+    // to the hero, afterimages along it (dashes keep their own trail)
     const c = p.combat;
     const magnet = mp === "magnet" || (c.magnet === true && !!c.move && !DASH_MOVES.has(c.move.id));
-    if (magnet) this.mobility.smear(dt, this.heroPos, vel, 1);
+    if (magnet && !this.wasMagnet) this.magnetFrom.set(this.heroPos.x, this.heroPos.y + 1.0, this.heroPos.z);
+    if (magnet) {
+      this.mobility.smear(dt, this.heroPos, vel, 1);
+      this.magnetTo.set(this.heroPos.x, this.heroPos.y + 1.0, this.heroPos.z);
+      this.magnetFade = 1;
+    } else this.magnetFade = Math.max(0, this.magnetFade - dt / 0.18);
+    this.wasMagnet = magnet;
+    if (this.magnetFade > 0 && Vector3.DistanceSquared(this.magnetFrom, this.magnetTo) > 0.04) {
+      this.magnetLine.set(this.magnetFrom, this.magnetTo, 0.26 * this.magnetFade + 0.04, 1.3 * this.magnetFade, this.vfx.cam);
+    } else this.magnetLine.hide();
   }
 
   private airJumpFx(): void {
@@ -555,6 +580,10 @@ export class View {
           this.camera.addTrauma(SHAKE.heavy * 0.7);
         } else if (e.kind === "bullet" || e.kind === "bulletCharged") {
           vfx.embers(this.v, this.sparkC, e.kind === "bullet" ? 3 : 10, 0.15, 2);
+        } else if (e.kind === "gravity") {
+          // the singularity collapses: a violet blink and ink sucked into the point
+          vfx.flare(this.v, this.fxC.set(0.45, 0.28, 0.9, 1), 1.1, 0.12);
+          vfx.embers(this.v, this.fxC.set(0.3, 0.15, 0.6, 1), 14, 0.6, -1.5);
         } else {
           vfx.ring(this.v, { size: 1.5, life: 0.22, ground: e.kind === "wave" });
           vfx.embers(this.v, this.sparkC, 10, 0.3, 3);

@@ -1,0 +1,62 @@
+import { Color3, Mesh, StandardMaterial, VertexData } from "@babylonjs/core";
+import type { Stage } from "../stage";
+
+const mats = new WeakMap<Stage, StandardMaterial>();
+const SEG = 20;
+
+/**
+ * Blob shadow: a soft dark disc on the floor under a body, smaller and fainter the higher the body
+ * is (the classic action-game altitude cue: airborne states would otherwise read as standing).
+ * The softness is vertex alpha (dark centre, a mid ring, a clear rim), so no texture is needed.
+ * One mesh per body, one shared material per look.
+ */
+export function makeBlob(stage: Stage, name: string): Mesh {
+  let mat = mats.get(stage);
+  if (!mat) {
+    mat = new StandardMaterial("blobM", stage.scene);
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.emissiveColor = Color3.Black();
+    mat.disableLighting = true;
+    mat.alpha = 0.85;
+    mat.backFaceCulling = false;
+    mats.set(stage, mat);
+  }
+  const pos: number[] = [0, 0, 0], col: number[] = [0, 0, 0, 1], idx: number[] = [];
+  for (const [r, a] of [[0.6, 0.85], [1, 0]] as const) {
+    for (let i = 0; i < SEG; i++) {
+      const t = (i / SEG) * Math.PI * 2;
+      pos.push(Math.cos(t) * r, 0, Math.sin(t) * r);
+      col.push(0, 0, 0, a);
+    }
+  }
+  for (let i = 0; i < SEG; i++) {
+    const a = 1 + i, b = 1 + ((i + 1) % SEG), c = 1 + SEG + i, d = 1 + SEG + ((i + 1) % SEG);
+    idx.push(0, b, a, a, b, d, a, d, c);
+  }
+  const vd = new VertexData();
+  vd.positions = pos;
+  vd.colors = col;
+  vd.normals = pos.map((_, i) => (i % 3 === 1 ? 1 : 0)); // straight up (the material expects normals)
+  vd.indices = idx;
+  const m = new Mesh(name, stage.scene);
+  vd.applyToMesh(m, false);
+  m.hasVertexAlpha = true;
+  m.material = mat;
+  m.parent = stage.root;
+  m.isPickable = false;
+  stage.noGlow(m);
+  return m;
+}
+
+/**
+ * Puts a blob under (x, z) for a body `height` m above the floor, `radius` m wide on the ground.
+ * @param fade extra 0..1 visibility (dying bodies fade their shadow with them)
+ */
+export function placeBlob(m: Mesh, x: number, z: number, height: number, radius: number, fade = 1): void {
+  const k = Math.max(0, 1 - Math.max(0, height) / 8);
+  m.position.set(x, 0.03, z);
+  m.scaling.setAll(radius * (0.6 + 0.4 * k));
+  m.visibility = (0.5 + 0.5 * k) * fade;
+  m.setEnabled(fade > 0.01);
+}

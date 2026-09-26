@@ -1,4 +1,5 @@
-import { Color3, Color4, ColorCurves, Vector3 } from "@babylonjs/core";
+import { Color3, Color4, ColorCurves, MeshBuilder, Vector3, type Mesh, type StandardMaterial } from "@babylonjs/core";
+import { Beam } from "./fx/beam";
 import type { GameEvent } from "../combat/events";
 import { ENEMY_ATTACKS } from "../combat/moves/enemies";
 import { PLAYER_ID, type Vec3 } from "../combat/types";
@@ -49,6 +50,13 @@ export class Feedback {
   private readonly inkGlow: Color4;
   private readonly straw = new Color4(0.8, 0.66, 0.42, 1);
   private readonly accent: Color3;
+  private readonly shield: Mesh;
+  private readonly shieldMat: StandardMaterial;
+  private shieldT = -1;
+  private readonly slashLine: Beam;
+  private readonly lineA = new Vector3();
+  private readonly lineB = new Vector3();
+  private lineT = -1;
 
   constructor(private readonly stage: Stage, private readonly world: World, private readonly vfx: Vfx, private readonly camera: CameraRig, private readonly hero: HeroRig, private readonly rigs: TargetRigs, private readonly settings: Settings) {
     const look = (this.look = stage.look);
@@ -56,6 +64,19 @@ export class Feedback {
     this.ink = Color4.FromColor3(hex(look.enemy.body).scale(1.8), 1);
     this.inkGlow = c4(look.enemy.eye);
     this.accent = hex(look.accent);
+    // guard parry: a hexagonal shield of light (the accent colour) facing the shot
+    this.shield = MeshBuilder.CreateDisc("parryShield", { radius: 0.8, tessellation: 6 }, stage.scene);
+    this.shield.parent = stage.root;
+    this.shield.isPickable = false;
+    this.shieldMat = stage.emissive("parryShieldM", look.accent, 1.1);
+    this.shieldMat.backFaceCulling = false;
+    this.shieldMat.alpha = 0.8;
+    this.shield.material = this.shieldMat;
+    stage.noGlow(this.shield);
+    this.shield.setEnabled(false);
+    this.slashLine = new Beam(stage, "parryLine", Color3.White(), Color3.White());
+    this.slashLine.mat.setFloat("falloff", 0.05);
+    this.slashLine.mat.setFloat("gain", 3);
   }
 
   onEvent(e: GameEvent): void {
@@ -252,6 +273,22 @@ export class Feedback {
 
   /** Decays timers; returns the effect time scale (the perfect-guard pop slows effects briefly). */
   update(dt: number): number {
+    // parry flashes: the guard's shield of light pops and fades, the slash line thins out
+    if (this.shieldT >= 0) {
+      this.shieldT += dt;
+      const k = this.shieldT / 0.24;
+      if (k >= 1) { this.shieldT = -1; this.shield.setEnabled(false); }
+      else {
+        this.shield.scaling.setAll(0.7 + 0.45 * (1 - (1 - k) * (1 - k)));
+        this.shieldMat.alpha = 0.85 * (1 - k);
+      }
+    }
+    if (this.lineT >= 0) {
+      this.lineT += dt;
+      const k = this.lineT / 0.14;
+      if (k >= 1) { this.lineT = -1; this.slashLine.hide(); }
+      else this.slashLine.set(this.lineA, this.lineB, 0.07 * (1 - k) + 0.015, 2 * (1 - k), this.vfx.cam);
+    }
     this.chroma = Math.max(0, this.chroma - dt * 7);
     this.pop = Math.max(0, this.pop - dt / 0.35);
     const ip = this.stage.pipeline.imageProcessing;
@@ -349,10 +386,15 @@ export class Feedback {
     this.dirFrom(p, e.pos); // this.v = hero -> contact, flat
     if (e.by === "guard") {
       vfx.hit(e.pos, this.v2.set(-this.v.x, 0, -this.v.z), true, false);
+      // a shield of light in the accent colour stands between the hero and the shot
+      this.shield.position.set(p.x + this.v.x * 0.75, e.pos.y, p.z + this.v.z * 0.75);
+      this.v2.set(this.shield.position.x + this.v.x, this.shield.position.y, this.shield.position.z + this.v.z);
+      this.shield.lookAt(this.v2);
+      this.shieldT = 0;
+      this.shield.setEnabled(true);
       this.pos(e.pos);
-      vfx.flare(this.v, this.white, 1.1, 0.12);
-      vfx.flare(this.v, this.slash, 1.7, 0.16);
-      vfx.ring(this.v, { size: 1.0, life: 0.22, gain: 2.4, core: Color3.White(), edge: this.accent });
+      vfx.flare(this.v, this.white, 0.5, 0.08);
+      vfx.flare(this.v, this.slash, 0.8, 0.12);
       this.v.set(p.x, p.y + 0.05, p.z);
       vfx.ring(this.v, { size: 1.8, life: 0.35, ground: true, gain: 1.6, core: Color3.White(), edge: this.accent });
       this.hero.perfectFlash();
@@ -360,19 +402,22 @@ export class Feedback {
       this.camera.addTrauma(SHAKE.perfect * 0.8);
       this.chroma = Math.max(this.chroma, 0.6);
     } else {
-      // the tink: a small white glint and streaks flying both ways along the blade
+      // the tink: a thin white slash line through the contact along the swing, a pin-point glint
       this.pos(e.pos);
-      vfx.flare(this.v, this.white, 0.6, 0.06);
-      vfx.flare(this.v, this.slash, 0.9, 0.1);
-      const b = this.hero.baseWorld, t = this.hero.tipWorld;
-      this.v2.set(t.x - b.x, t.y - b.y, t.z - b.z);
-      const l = this.v2.length() || 1;
-      for (let i = 0; i < 8; i++) {
-        const s = (i % 2 ? 1 : -1) * (9 + i * 1.5) / l;
-        this.v2.set((t.x - b.x) * s, (t.y - b.y) * s, (t.z - b.z) * s);
-        vfx.streak(this.v, this.v2, 0.14, 0.06, 0.05, this.white);
+      vfx.flare(this.v, this.white, 0.45, 0.06);
+      const tv = this.hero.tipVel;
+      if (tv.lengthSquared() > 1) this.v2.copyFrom(tv).normalize();
+      else this.v2.copyFrom(this.hero.tipWorld).subtractInPlace(this.hero.baseWorld).normalize();
+      this.lineA.copyFrom(this.v).subtractInPlace(this.v2.scale(1.1));
+      this.lineB.copyFrom(this.v).addInPlace(this.v2.scale(1.1));
+      this.lineT = 0;
+      // a few needle streaks shooting both ways along the line (v2 is still the unit swing direction)
+      const ux = this.v2.x, uy = this.v2.y, uz = this.v2.z;
+      for (let i = 0; i < 6; i++) {
+        const s = (i % 2 ? 1 : -1) * (10 + i * 2);
+        this.v2.set(ux * s, uy * s, uz * s);
+        vfx.streak(this.v, this.v2, 0.1, 0.03, 0.04, this.white);
       }
-      vfx.hit(e.pos, { x: -this.v2.x, y: 0, z: -this.v2.z }, false, false);
       this.camera.addTrauma(SHAKE.light);
     }
   }

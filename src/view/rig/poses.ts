@@ -72,8 +72,9 @@ export const POSES = {
   land: { torso: [30, 0, 0], head: [-20, 0, 0], shR: { d: [0.6, -0.6, 0.3] }, elR: [-30], shL: { d: [-0.6, -0.6, 0.2] }, elL: [-30], hipR: { d: [0.2, -0.7, 0.6] }, knR: [90], hipL: { d: [-0.2, -0.8, 0.3] }, knL: [80], crouch: 0.45 },
   // air jump: a tight tuck (knees to the chest, arms in) the flip layer spins the whole body around
   airJump: { torso: [30, 0, 0], head: [-10, 0, 0], shR: { d: [0.3, -0.6, 0.7], r: -20 }, elR: [-80], shL: { d: [-0.3, -0.6, 0.7] }, elL: [-90], hipR: { d: [0.12, -0.2, 1] }, knR: [140], hipL: { d: [-0.12, -0.25, 1] }, knL: [140], crouch: 0 },
-  // glide (KH): body tipped nearly flat, arms spread wide like wings, legs trailing together
-  glide: { torso: [8, 0, 0], head: [-40, 0, 0], shR: { d: [1, 0.05, -0.15], r: -10 }, elR: [-8], shL: { d: [-1, 0.05, -0.15] }, elL: [-8], hipR: { d: [0.06, -1, -0.25] }, knR: [12], hipL: { d: [-0.06, -1, -0.3] }, knL: [18], tip: 48, crouch: 0 },
+  // glide (KH, wingsuit): body leaned ~40 degrees into the flight, arms swept back and out like wings,
+  // legs trailing together (the sword is stowed on the back meanwhile)
+  glide: { torso: [4, 0, 0], head: [-38, 0, 0], shR: { d: [0.66, -0.5, -0.56], r: -10 }, elR: [-4], shL: { d: [-0.66, -0.5, -0.56] }, elL: [-4], hipR: { d: [0.05, -1, -0.22] }, knR: [10], hipL: { d: [-0.05, -1, -0.26] }, knL: [16], tip: 38, crouch: 0 },
   // dodge roll: a tight ball (the roll layer turns it along the roll direction)
   dodge: { torso: [50, 0, 0], head: [-10, 0, 0], shR: { d: [0.3, -0.5, 0.75], r: -20 }, elR: [-90], shL: { d: [-0.3, -0.5, 0.75] }, elL: [-100], hipR: { d: [0.14, -0.1, 1] }, knR: [150], hipL: { d: [-0.14, -0.15, 1] }, knL: [150], crouch: 1 },
   // quick run: a hard forward lean, both arms swept back (the legs cycle from the run layer)

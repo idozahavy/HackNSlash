@@ -110,6 +110,8 @@ export class HeroRig {
   private shimmer = 0;
   private shimmerK = 0;
   readonly ghost: HeroGhost;
+  /** World velocity of the blade tip (m/s), from the last two frames. */
+  readonly tipVel = new Vector3();
   /** Glide weight 0..1 (coat spread, wing-tip wobble). */
   private glideK = 0;
   private glow = 0.25;
@@ -366,9 +368,10 @@ export class HeroRig {
     else if (act.state === "hurt") sampleHurt("flinch", 0, T);
     else copyPose(POSE_QUATS[this.pose], T);
     // a ground move carried into the air (launcher follow jump) tucks its legs
-    // air guard tucks them the same way (the hang reads as a held crouch, not a standing guard in mid-air)
-    this.airLegs = lerp(this.airLegs, (m && !m.air && airborne) || (act.state === "guard" && airborne) ? 1 : 0, 1 - Math.exp(-14 * dt));
-    if (this.airLegs > 0.01) for (const jn of LEGS) Quaternion.SlerpToRef(T[jn], POSE_QUATS.jump[jn], this.airLegs, T[jn]);
+    // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
+    const guardAir = act.state === "guard" && airborne;
+    this.airLegs = lerp(this.airLegs, (m && !m.air && airborne) || guardAir ? 1 : 0, 1 - Math.exp(-14 * dt));
+    if (this.airLegs > 0.01) for (const jn of LEGS) Quaternion.SlerpToRef(T[jn], (guardAir ? POSE_QUATS.airJump : POSE_QUATS.jump)[jn], this.airLegs, T[jn]);
 
     // 3. blend from the snapshot
     if (this.blending) {
@@ -407,7 +410,7 @@ export class HeroRig {
     this.snapLayers = false;
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK);
     const castK = act.cast ? act.cast.k : 0;
-    this.gear.update(t, act.weapon, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null);
+    this.gear.update(t, act.weapon, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
     if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
     // a blocked hit shoves the guard back toward the body, then it springs out again
     this.kickBack = Math.max(0, this.kickBack - dt * 6);
@@ -460,6 +463,8 @@ export class HeroRig {
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
 
     for (const n of this.chain) n.computeWorldMatrix(true);
+    // blade tip velocity (the swing direction: slash-parry streaks run along it)
+    if (dt > 0) this.tipVel.copyFrom(this.bladeTip.absolutePosition).subtractInPlace(this.tipWorld).scaleInPlace(1 / dt);
     this.tipWorld.copyFrom(this.bladeTip.absolutePosition);
     this.baseWorld.copyFrom(this.bladeBase.absolutePosition);
   }

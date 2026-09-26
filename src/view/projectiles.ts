@@ -1,4 +1,4 @@
-import { Color3, Color4, Mesh, MeshBuilder, TransformNode, Vector3, type Material, type ShaderMaterial, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, FresnelParameters, Mesh, MeshBuilder, TransformNode, Vector3, type Material, type ShaderMaterial, type StandardMaterial } from "@babylonjs/core";
 import type { ProjectileKind, ProjectileView } from "../combat/types";
 import { Beam } from "./fx/beam";
 import { Ribbon } from "./fx/ribbon";
@@ -59,6 +59,8 @@ export class ProjectileViews {
   private readonly orbCore = new Color4(1, 1, 1, 1);
   private readonly boltBeams = new Map<TransformNode, Beam[]>();
   private readonly fireTongues = new Map<TransformNode, Beam[]>();
+  private readonly gravGlow = new Color4(0.62, 0.42, 1, 1);
+  private readonly gravInk = new Color4(0.22, 0.1, 0.45, 1);
   private readonly fireGlow: Color4;
   private readonly fireCore = new Color4(1, 0.9, 0.6, 1);
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
@@ -76,6 +78,7 @@ export class ProjectileViews {
     for (let i = 0; i < 3; i++) this.pool.push(this.buildFire(i));
     for (let i = 0; i < 10; i++) this.pool.push(this.buildIce(i));
     for (let i = 0; i < 4; i++) this.pool.push(this.buildBolt(i));
+    for (let i = 0; i < 2; i++) this.pool.push(this.buildGravity(i));
     const look = stage.look;
     this.ember = c4(look.slash[1], 1);
     this.waveSpark = c4(look.spark[1], 1);
@@ -228,6 +231,51 @@ export class ProjectileViews {
     return { kind: "ice", id: -1, node, ribbon: null, beam: null, mats: [], used: false };
   }
 
+  /**
+   * Gravity: a small dark singularity hanging over the target while the spell lives, a violet rim
+   * around a near-black core, pulling streaks of violet and ink inward. The dome (GravityFx) drops
+   * around it on the first frame.
+   */
+  private buildGravity(i: number): Visual {
+    const { scene } = this.stage;
+    const node = new TransformNode("gravityOrb" + i, scene);
+    node.parent = this.stage.root;
+    const core = MeshBuilder.CreateSphere("gravCore", { diameter: 0.7, segments: 14 }, scene);
+    core.parent = node;
+    core.isPickable = false;
+    const cm = this.stage.emissive("gravCoreM" + i, "#0c0620", 1);
+    cm.emissiveFresnelParameters = new FresnelParameters();
+    cm.emissiveFresnelParameters.leftColor = hex("#9b6bff").scale(1.3);
+    cm.emissiveFresnelParameters.rightColor = new Color3(0.02, 0.01, 0.05);
+    cm.emissiveFresnelParameters.power = 3;
+    cm.emissiveFresnelParameters.bias = 0;
+    core.material = cm;
+    this.stage.noGlow(core);
+    const halo = MeshBuilder.CreateTorus("gravHalo", { diameter: 1.1, thickness: 0.035, tessellation: 28 }, scene);
+    halo.parent = node;
+    halo.isPickable = false;
+    halo.material = this.stage.emissive("gravHaloM" + i, "#5a2ee0", 1);
+    this.stage.noGlow(halo);
+    node.setEnabled(false);
+    return { kind: "gravity", id: -1, node, ribbon: null, beam: null, mats: [], used: false };
+  }
+
+  private drawGravity(v: Visual, age: number, t: number): void {
+    v.node.position.copyFrom(this.p);
+    const grow = Math.min(1, age / 3);
+    v.node.scaling.setAll(grow * (1 + Math.sin(t * 22) * 0.05));
+    const halo = v.node.getChildren()[1] as Mesh;
+    halo.rotation.set(1.2 + Math.sin(t * 3) * 0.3, t * 4, 0);
+    // pull: streaks start on a shell around the orb and rush into it
+    for (let i = 0; i < 4; i++) {
+      const a = this.vfx.rand(0, Math.PI * 2), u = this.vfx.rand(-0.6, 0.9), r = this.vfx.rand(1.4, 2.4);
+      const c = Math.sqrt(1 - u * u);
+      this.base.set(this.p.x + Math.cos(a) * c * r, this.p.y + u * r, this.p.z + Math.sin(a) * c * r);
+      this.tip.set((this.p.x - this.base.x) * 3.2, (this.p.y - this.base.y) * 3.2, (this.p.z - this.base.z) * 3.2);
+      this.vfx.streak(this.base, this.tip, 0.28, 0.05, 0.06, i % 2 ? this.gravInk : this.gravGlow);
+    }
+  }
+
   /** Thunder: a jagged bolt from the sky down to the falling strike point (a few beam segments). */
   private buildBolt(i: number): Visual {
     const { scene, look } = this.stage;
@@ -283,6 +331,7 @@ export class ProjectileViews {
       else if (v.kind === "fire") this.drawFire(v, age, t);
       else if (v.kind === "ice") this.drawIce(v, pr, age);
       else if (v.kind === "thunder") this.drawBolt(v, pr.id, t, 1);
+      else if (v.kind === "gravity") this.drawGravity(v, age, t);
       else this.drawBullet(v, age, refl);
       v.node.setEnabled(true);
     }

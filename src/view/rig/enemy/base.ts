@@ -1,9 +1,10 @@
-import { Color3, Color4, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, TransformNode, Vector3, type Mesh, type StandardMaterial } from "@babylonjs/core";
 import { ENEMY_ATTACKS, activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { EnemyKind, EnemyView, HitReaction, MoveDef, Vec3 } from "../../../combat/types";
 import type { Target } from "../../../sim/actors";
 import type { Vfx } from "../../fx/vfx";
 import type { Look } from "../../looks";
+import { makeBlob, placeBlob } from "../../fx/blobShadow";
 import { hex, type Stage } from "../../stage";
 import type { TargetRig } from "../dummyRig";
 import { HitReact } from "../hitReact";
@@ -31,6 +32,8 @@ export interface Act {
 }
 
 const DISSOLVE_AT = 0.45; // s after death the body starts to come apart
+/** Blob shadow radius on the floor per kind (m). */
+const BLOB: Record<EnemyKind, number> = { imp: 0.5, wisp: 0.55, brute: 1.1, gunner: 0.5 };
 const DISSOLVE_FOR = 0.75;
 
 /**
@@ -72,6 +75,8 @@ export abstract class EnemyRig implements TargetRig {
   protected readonly tmpC = new Color4();
   private readonly missileColor: Color4;
   private readonly frost = new Color4(0.75, 0.95, 1, 1);
+  /** Altitude cue: a soft dark disc on the floor under the body. */
+  private readonly blob: Mesh;
   private frostAcc = 0;
 
   constructor(protected readonly stage: Stage, protected readonly env: RigEnv, readonly kind: EnemyKind, center: number, lieLift: number) {
@@ -94,6 +99,8 @@ export abstract class EnemyRig implements TargetRig {
     this.pvView = { kind, state: "idle", move: null, frame: 0, tell: 0, guarding: false, aim: { x: 0, y: 0, z: 1 } };
     this.missileColor = Color4.FromColor3(hex(this.look.slash[1]), 1);
     this.act = { view: this.pvView, f: 0, p: -1, tell: -1, speed: 0, dead: -1 };
+    this.blob = makeBlob(stage, kind + "Blob");
+    this.blob.setEnabled(false);
   }
 
   bind(target: Target): void {
@@ -113,6 +120,7 @@ export abstract class EnemyRig implements TargetRig {
 
   unbind(): void {
     this.preview = null;
+    this.blob.setEnabled(false);
     this.reset();
   }
 
@@ -209,13 +217,17 @@ export abstract class EnemyRig implements TargetRig {
     // spawn-in pop and the death dissolve share the facing scale
     this.spawnT = Math.min(1, this.spawnT + dt / 0.35);
     let s = backOut(this.spawnT);
+    let fade = 1;
     if (a.dead >= DISSOLVE_AT) {
       const d = Math.min(1, (a.dead - DISSOLVE_AT) / DISSOLVE_FOR);
       s *= 1 - d * d;
+      fade = 1 - d;
       if (d < 1) this.dissolveMotes(dt);
       if (d >= 1) this.root.setEnabled(false);
     }
     this.facing.scaling.setAll(Math.max(0.001, s));
+    const r = this.root.position;
+    placeBlob(this.blob, r.x, r.z, r.y, BLOB[this.kind], fade * Math.min(1, this.spawnT * 2));
   }
 
   /** Smoothed approach toward a pose value; jumps straight there on a snap frame. */

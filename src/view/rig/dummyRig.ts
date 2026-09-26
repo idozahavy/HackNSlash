@@ -1,6 +1,7 @@
-import { MeshBuilder, TransformNode, Vector3, type AbstractMesh } from "@babylonjs/core";
+import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Mesh } from "@babylonjs/core";
 import type { HitReaction, Vec3 } from "../../combat/types";
 import type { Target } from "../../sim/actors";
+import { makeBlob, placeBlob } from "../fx/blobShadow";
 import type { Stage } from "../stage";
 import { HitReact } from "./hitReact";
 
@@ -33,6 +34,8 @@ export class DummyRig implements TargetRig {
   private readonly tilt: TransformNode;
   private readonly facing: TransformNode;
   private readonly react: HitReact;
+  /** Altitude cue: a soft dark disc on the floor (a launched dummy leaves it behind, shrinking). */
+  private readonly blob: Mesh;
   target: Target | null = null;
   stamp = 0;
 
@@ -40,6 +43,8 @@ export class DummyRig implements TargetRig {
     const { scene, look } = stage;
     const root = (this.root = new TransformNode("dummy", scene));
     root.parent = stage.root;
+    this.blob = makeBlob(stage, "dummyBlob");
+    this.blob.setEnabled(false);
     this.tilt = new TransformNode("dummyTilt", scene);
     this.tilt.parent = root;
     this.facing = new TransformNode("dummyFacing", scene);
@@ -72,6 +77,10 @@ export class DummyRig implements TargetRig {
     this.root.setEnabled(true);
   }
 
+  unbind(): void {
+    this.blob.setEnabled(false);
+  }
+
   kick(dir: Vec3, reaction: HitReaction, heavy: boolean): void {
     this.react.kick(dir, reaction, heavy);
   }
@@ -89,6 +98,7 @@ export class DummyRig implements TargetRig {
     const tg = this.target;
     if (!tg) return;
     this.root.setEnabled(tg.alive);
+    this.blob.setEnabled(tg.alive);
     if (!tg.alive) {
       this.react.reset(tg.hurt.lastHitFrame); // a respawned dummy starts upright and still
       return;
@@ -96,5 +106,7 @@ export class DummyRig implements TargetRig {
     Vector3.LerpToRef(tg.prevPos, tg.pos, alpha, this.root.position);
     this.facing.rotation.y = tg.yaw;
     this.react.update(dt, t, tg.hurt);
+    const r = this.root.position;
+    placeBlob(this.blob, r.x, r.z, r.y, 0.5);
   }
 }

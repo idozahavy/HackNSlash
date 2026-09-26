@@ -4,15 +4,17 @@ import { hex, type Stage } from "../stage";
 import { Beam } from "./beam";
 import type { Vfx } from "./vfx";
 
-const GRAVITY_TIME = 0.9; // s the dome lives
-const CRUSH_AT = 0.3; // s: the dome slams down (ground crack, shake)
+const GRAVITY_TIME = 0.8; // s the dome lives
+const DROP = 0.1; // s: the dome falls onto the target and hits the floor (the sim's hits land now)
+const CRUSH = 0.24; // s: squashed flat under its own weight
 const RINGS = 3;
 
 /**
- * Gravity: a dark violet dome drops over the target area and crushes flat. The dome is alpha-blended
- * (it darkens what is inside; additive light could not read as "heavy") with a glowing violet rim;
- * three rings fall inward from its top, and at the crush a crack ring and dust burst out along the
- * floor while dark motes rain down. One dome at a time (a re-cast restarts it).
+ * Gravity: a dark violet dome drops out of the air onto the target area, hits the floor as the
+ * spell lands and crushes flat. The dome is alpha-blended (it darkens what is inside; additive light
+ * could not read as "heavy") with a violet rim; three deep-violet rings fall inward from above, and at
+ * the impact a crack ring and dust race out along the floor while dark motes rain down. Nothing in it
+ * is white: the Explosion finisher owns the bright pillar. One dome at a time (a re-cast restarts it).
  */
 export class GravityFx {
   private readonly root: TransformNode;
@@ -52,9 +54,10 @@ export class GravityFx {
       const r = MeshBuilder.CreateTorus("gravityRing" + i, { diameter: 2, thickness: 0.05, tessellation: 40 }, scene);
       r.parent = this.root;
       r.isPickable = false;
-      const rm = stage.emissive("gravityRingM" + i, GRAVITY_COLOR, 1.4);
-      rm.alpha = 0.9;
+      const rm = stage.emissive("gravityRingM" + i, GRAVITY_DEEP, 0.9);
+      rm.alpha = 0.75;
       r.material = rm;
+      stage.noGlow(r); // bloomed, the rings turned into a white bar seen edge-on
       this.rings.push(r);
       this.ringMats.push(rm);
     }
@@ -80,28 +83,29 @@ export class GravityFx {
       this.root.setEnabled(false);
       return;
     }
-    // dome: pops in, then crushes flat under its own weight, then fades
-    const grow = Math.min(1, t / 0.1);
-    const crush = t < 0.12 ? 0 : Math.min(1, (t - 0.12) / (CRUSH_AT - 0.12));
-    const heavy = crush * crush * crush;
-    const fade = t < 0.6 ? 1 : 1 - (t - 0.6) / (GRAVITY_TIME - 0.6);
-    this.dome.scaling.set(R * (0.3 + 0.7 * grow) * (1 - 0.06 * heavy), R * (0.3 + 0.7 * grow) * (0.95 - 0.6 * heavy), R * (0.3 + 0.7 * grow) * (1 - 0.06 * heavy));
-    this.domeMat.alpha = (0.3 + 0.25 * heavy) * fade;
-    // rings fall inward from the top of the dome to the floor, staggered
+    // dome: falls from above (accelerating), lands, then crushes flat and fades
+    const fall = Math.min(1, t / DROP);
+    const crush = t < DROP ? 0 : Math.min(1, (t - DROP) / (CRUSH - DROP));
+    const heavy = 1 - (1 - crush) * (1 - crush);
+    const fade = t < 0.45 ? 1 : 1 - (t - 0.45) / (GRAVITY_TIME - 0.45);
+    this.dome.position.y = R * 0.9 * (1 - fall * fall);
+    this.dome.scaling.set(R * (1 + 0.05 * heavy), R * (0.95 - 0.6 * heavy), R * (1 + 0.05 * heavy));
+    this.domeMat.alpha = (0.38 + 0.2 * heavy) * fade;
+    // rings fall inward from above the dome to the floor, staggered, landing with it
     for (let i = 0; i < RINGS; i++) {
-      const k = Math.min(1, Math.max(0, (t - i * 0.07) / (CRUSH_AT + 0.05)));
+      const k = Math.min(1, Math.max(0, (t - i * 0.035) / (DROP + 0.06)));
       const ring = this.rings[i]!;
       ring.setEnabled(k > 0 && k < 1);
       const e = k * k;
-      ring.position.y = R * 0.9 * (1 - e) + 0.05;
-      ring.scaling.setAll(R * (0.95 - 0.55 * e));
-      this.ringMats[i]!.alpha = 0.9 * (1 - k * 0.6);
+      ring.position.y = R * 1.7 * (1 - e) + 0.05;
+      ring.scaling.setAll(R * (0.9 - 0.5 * e));
+      this.ringMats[i]!.alpha = 0.75 * (1 - k * 0.5);
     }
-    if (!this.crushed && t >= CRUSH_AT) {
+    if (!this.crushed && t >= DROP) {
       this.crushed = true;
       // the crack: a hard ring racing out across the floor, dust, dark motes raining in
       this.v.set(this.at.x, 0.05, this.at.z);
-      this.vfx.ring(this.v, { size: R * 1.1, life: 0.45, ground: true, gain: 2.2, core: Color3.White(), edge: hex(GRAVITY_COLOR) });
+      this.vfx.ring(this.v, { size: R * 1.1, life: 0.45, ground: true, gain: 2, core: hex(GRAVITY_COLOR), edge: hex(GRAVITY_DEEP) });
       this.vfx.ring(this.v, { size: R * 0.55, life: 0.3, ground: true, gain: 1.6, edge: hex(GRAVITY_COLOR) });
       this.vfx.dustBurst(this.v, 20, R * 0.8, 4);
       this.v.y = 2.2;
@@ -115,6 +119,7 @@ export class GravityFx {
 
 /** Gravity's colour in every look (a dark, cold violet reads as "weight" against the warm dusk). */
 export const GRAVITY_COLOR = "#9b6bff";
+const GRAVITY_DEEP = "#5a2ee0";
 
 const EXPLOSION_TIME = 0.45;
 

@@ -135,13 +135,14 @@ export class HeroGear {
    * @param bladeOut false while the thrown sword is away
    * @param vial item colour while drinking, else null
    * @param cast spell colour and strength 0..1 while casting, else null
+   * @param stow sword on the back even with the blade equipped (gliding: the arms are wings)
    */
-  update(t: number, weapon: Weapon, gunsOut: boolean, gunCharge: number, bladeOut: boolean, vial: string | null, cast: { color: string; k: number } | null): void {
+  update(t: number, weapon: Weapon, gunsOut: boolean, gunCharge: number, bladeOut: boolean, vial: string | null, cast: { color: string; k: number } | null, stow = false): void {
     const gauntlets = weapon === "gauntlets";
     for (const g of this.gaunts) g.setEnabled(gauntlets && !gunsOut);
     for (const p of this.pistols) p.setEnabled(gunsOut);
     // the sword lives in the right hand only when the blade is the weapon and the pistols are away
-    const home = weapon === "blade" && !gunsOut ? "hand" : "back";
+    const home = weapon === "blade" && !gunsOut && !stow ? "hand" : "back";
     if (home !== this.swordHome) {
       this.swordHome = home;
       this.sword.parent = home === "hand" ? this.handR : this.back;
