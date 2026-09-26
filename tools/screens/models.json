@@ -20,5 +20,8 @@
   "md-gunner": {"look":"plaza","models":"fixtures","camera":[0.95,0.22],"script":[],"frames":30,"setup":[{"call":"placePlayer","args":[0,-6,0]},{"call":"spawn","args":["gunner",1,0,-3.2]},{"call":"setAi","args":[false]}]},
   "md-gunner-aim": {"look":"plaza","models":"fixtures","camera":[0.95,0.22],"script":[],"frames":30,"setup":[{"call":"placePlayer","args":[0,-6,0]},{"call":"spawn","args":["gunner",1,0,-3.2]},{"call":"setAi","args":[false]}],"after":[{"call":"previewEnemy","args":["gunner","gunner.shot",40]}]},
   "md-crowd": {"look":"plaza","models":"fixtures","camera":[0,0.45],"script":[],"frames":90,"setup":[{"call":"placePlayer","args":[0,-8,0]},{"call":"spawn","args":["imp",8,0,-1]},{"call":"spawn","args":["wisp",2,-3,1]},{"call":"spawn","args":["brute",2,3,1]},{"call":"spawn","args":["gunner",2,0,4]}]},
-  "md-dummy": {"look":"plaza","models":"fixtures","camera":[2.6,0.2],"script":[],"frames":30,"setup":[{"call":"placePlayer","args":[1.2,0.2,0]},{"call":"setCameraDistance","args":[4.2]}]}
+  "md-dummy": {"look":"plaza","models":"fixtures","camera":[2.6,0.2],"script":[],"frames":30,"setup":[{"call":"placePlayer","args":[1.2,0.2,0]},{"call":"setCameraDistance","args":[4.2]}]},
+  "md-live-hero": {"look":"plaza","models":"on","camera":[2.8,0.16],"setup":[{"call":"placePlayer","args":[0,-3,0]},{"call":"setCameraDistance","args":[3]}],"script":[],"frames":40},
+  "md-live-imp": {"look":"plaza","models":"on","camera":[0.95,0.22],"script":[],"frames":30,"setup":[{"call":"placePlayer","args":[0,-6,0]},{"call":"spawn","args":["imp",1,0,-3.6]},{"call":"setAi","args":[false]}]},
+  "md-live-scythe": {"look":"plaza","models":"on","camera":[1.1,0.25],"setup":[{"call":"placePlayer","args":[0,0.3,0]},{"call":"weapon","args":["scythe"]}],"script":[{"at":0,"tap":["attack"]},{"at":10,"tap":["attack"]}],"frames":24}
 }
