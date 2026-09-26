@@ -27,6 +27,8 @@
  *   fx       crowd + Trigger Surge + Fire / Blizzard / Thunder casts between blade strings
  *   crowd30  18 imps + 4 wisps + 4 brutes + 4 gunners, same combo loop (scaling)
  *   crowd60  36 imps + 8 wisps + 8 brutes + 8 gunners: the MAX_ENEMIES cap (scaling)
+ *   field       field scene idle (terrain, ruins, props), no enemies
+ *   fieldcrowd  field encounter zone: its wave + 25 more (crowd30 mix) on the slopes, same combo loop
  * Crowd scenarios keep their count: once a second, enemies the hero killed are replaced at the scenario's
  * spawn spots (a wave; __game.spawn draws one extra frame, so ~1 frame in 60 renders twice); fx also
  * refills the Surge meter once a second so the Trigger Surge stays on.
@@ -107,6 +109,9 @@ const CROWD30 = [["imp", 18, 0, -1], ["wisp", 4, 3, 1], ["brute", 4, -3, 1], ["g
 /** The game's cap (MAX_ENEMIES = 60 alive): imps come in two spawn calls (MAX_SPAWN = 30 per call). */
 const CROWD60 = [["imp", 18, 0, -1], ["imp", 18, -5, -3], ["wisp", 8, 3, 1], ["brute", 8, -3, 1], ["gunner", 8, 4, -3]];
 
+/** fieldcrowd: the crowd30 mix spread round the towerfoot zone (30, -26); the zone adds its own wave on entry. */
+const FIELD_CROWD = [["imp", 16, 30, -23], ["wisp", 3, 33, -25], ["brute", 3, 27, -25], ["gunner", 3, 31, -21]];
+
 /** Top-up targets per kind (a kind spawned in two calls counts once, with the sum, at its first spot). */
 function mergeKeep(list) {
   const out = [];
@@ -143,6 +148,7 @@ const SCENARIOS = {
   fx: { desc: "crowd + Trigger Surge + Fire/Blizzard/Thunder between blade strings", setup: [PLACE, ...spawns(CROWD), ["giveMeter", [10]]], keep: CROWD, meter: true, script: (n) => combo(n, { surge: true, spells: true }) },
   crowd30: { desc: "18 imps + 4 wisps + 4 brutes + 4 gunners, AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
   crowd30whip: { desc: "crowd30 with the whip equipped (round 9): whip-string loop", setup: [PLACE, ["setWeapon", ["whip"]], ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
+  fieldcrowd: { desc: "field scene: an encounter zone (towerfoot) with 30 enemies on its slopes (the zone's wave + a crowd30 mix), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [30, -30.5, 0]], ...spawns(FIELD_CROWD)], keep: FIELD_CROWD, script: (n) => combo(n) },
   crowd60: { desc: "36 imps + 8 wisps + 8 brutes + 8 gunners (the MAX_ENEMIES cap), AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD60)], keep: mergeKeep(CROWD60), script: (n) => combo(n) },
 };
 for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn`);

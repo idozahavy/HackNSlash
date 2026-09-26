@@ -37,10 +37,11 @@ import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
 import { buildFieldColliders } from "./fieldColliders";
+import { FieldGround, FLAT_GROUND, type Ground } from "./ground";
 import { LockOn } from "./lockon";
 import { DODGE, Player } from "./player";
 import { FIELD_BOUNDS, FIELD_SPAWN_X, FIELD_SPAWN_Z, heightAt } from "./terrain";
-import { ZoneSystem } from "./zones";
+import { ZoneSystem, type ZoneHost } from "./zones";
 
 /** Which scene the world runs: the round training arena, or the field's free-roam terrain (round 9). */
 export type SceneKind = "arena" | "field";
@@ -74,6 +75,8 @@ const SHIELD_FRONT = 75;
 const SHIELD_STYLE = 8;
 /** Scratch for the held victim's attacker-local carry position (written and read inside pin()). */
 const PIN_LOCAL: Vec3 = { x: 0, y: 0, z: 0 };
+/** Scratch point for floor / solid queries (spawn spots, warp targets, zone clamps). */
+const SPOT: Vec3 = { x: 0, y: 0, z: 0 };
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
 /** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
@@ -205,6 +208,14 @@ export class World {
   readonly bounds: number;
   /** Encounter zones (field only; empty zones list is harmless on the arena, but nothing reaches them there). */
   readonly zones: ZoneSystem;
+  /**
+   * The floor API (sim/ground.ts): flat y = 0 on the arena; the field's terrain plus the ruins' solids.
+   * Every body that is not the hero's character controller (enemies, dummies, wells, holds, projectiles)
+   * and the view's shadows / rings ask it instead of assuming y = 0.
+   */
+  readonly ground: Ground;
+  /** What the zone system may do to the world (built once: stepZones runs every field step). */
+  private readonly zoneHost: ZoneHost;
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -261,11 +272,17 @@ export class World {
     this.sceneKind = opts.scene === "field" ? "field" : "arena";
     this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
     this.zones = new ZoneSystem();
+    this.ground = this.sceneKind === "field" ? new FieldGround() : FLAT_GROUND;
+    this.zoneHost = {
+      rng: this.rng,
+      spawn: (kind, count, near) => this.spawn(kind, count, near),
+      isAlive: (id) => this.targetById(id)?.alive ?? false,
+    };
     scene.enablePhysics(new Vector3(0, -30, 0), new HavokPlugin(false, havok));
     if (this.sceneKind === "field") {
       buildFieldColliders(scene);
       const spawn = new Vector3(FIELD_SPAWN_X, this.groundY(FIELD_SPAWN_X, FIELD_SPAWN_Z), FIELD_SPAWN_Z);
-      this.player = new Player(scene, spawn, Math.PI, (x, z) => this.groundY(x, z));
+      this.player = new Player(scene, spawn, Math.PI, this.ground);
       // no fixed training dummies in the field: it is free-roam, not the sandbox arena
     } else {
       buildArenaColliders(scene);
@@ -274,9 +291,14 @@ export class World {
     }
   }
 
-  /** Local ground height at (x, z): 0 on the flat arena, the field's rolling terrain otherwise. */
+  /** Base terrain height at (x, z): 0 on the flat arena, the field's rolling terrain otherwise (no ruin tops). */
   groundY(x: number, z: number): number {
     return this.sceneKind === "field" ? heightAt(x, z) : 0;
+  }
+
+  /** The floor under (x, z) for something at height `y` (terrain, or a ruin / tower top it is on); see Ground.floorAt. */
+  floorAt(x: number, z: number, y?: number): number {
+    return this.ground.floorAt(x, z, y);
   }
 
   step(input: InputFrame, dt: number): void {
@@ -430,7 +452,7 @@ export class World {
     this.pulls.length = 0;
     this.syncFields();
     this.resetDummies();
-    this.zones.reset();
+    this.zones.reset(this.player.pos.x, this.player.pos.z);
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
     this.surge.reset();
@@ -470,7 +492,12 @@ export class World {
       const a = a0 + (i / n) * Math.PI * 2;
       const at = { x: c.x + Math.sin(a) * ring, z: c.z + Math.cos(a) * ring };
       clampInto(at, this.bounds - st.radius - 0.5);
-      const pos = new Vector3(at.x, this.groundY(at.x, at.z) + st.hover, at.z);
+      // never inside a ruin wall / pillar / the tower (field): pushed out to open ground beside it
+      SPOT.x = at.x;
+      SPOT.y = this.groundY(at.x, at.z);
+      SPOT.z = at.z;
+      this.ground.pushOut(SPOT, st.radius + 0.1, st.height);
+      const pos = new Vector3(SPOT.x, this.groundY(SPOT.x, SPOT.z) + st.hover, SPOT.z);
       const cooldown = MIND.spawnCooldown + Math.floor(this.rng.next() * MIND.spawnJitter);
       const e = new Enemy(this.nextId++, st, pos, yawTo(pos, p.pos), this.scene, cooldown);
       this.enemies.push(e);
@@ -483,6 +510,7 @@ export class World {
 
   /** Sandbox: remove every enemy and enemy projectile at once (no death events). */
   clearEnemies(): void {
+    this.zones.abort(); // a running wave whose enemies vanish goes back to idle (not "cleared")
     for (const e of this.enemies) {
       if (this.held?.id === e.id) this.held = null;
       e.dispose();
@@ -511,17 +539,22 @@ export class World {
    */
   private stepZones(): void {
     const p = this.player;
-    const before = this.zones.zones.map((z) => z.state);
-    this.zones.step({ rng: this.rng, spawn: (kind, count, near) => this.spawn(kind, count, near), isAlive: (id) => this.targetById(id)?.alive ?? false }, p.pos.x, p.pos.z);
-    for (let i = 0; i < this.zones.zones.length; i++) {
-      const z = this.zones.zones[i]!;
-      if (z.state === before[i]) continue;
-      if (z.state === "active") this.emit({ type: "zone", id: z.def.id, state: "active", pos: { x: z.def.x, y: 0, z: z.def.z } });
-      else if (z.state === "cleared") this.emit({ type: "zone", id: z.def.id, state: "cleared", pos: { x: z.def.x, y: 0, z: z.def.z } });
-    }
-    const at = { x: p.pos.x, z: p.pos.z };
-    if (this.zones.clampInto(at)) p.nudgeXZ(at.x, at.z);
+    this.zones.step(this.zoneHost, p.pos.x, p.pos.z);
+    this.emitZoneChanges();
+    SPOT.x = p.pos.x;
+    SPOT.z = p.pos.z;
+    if (this.zones.clampInto(SPOT)) p.nudgeXZ(SPOT.x, SPOT.z);
   }
+
+  /** Zone lifecycle events for the view / audio (active, cleared; an aborted wave says "idle"). */
+  private emitZoneChanges(): void {
+    for (const z of this.zones.changed) {
+      if (z.state === "idle") continue; // aborted by a sandbox clear / reset: nothing to announce
+      this.emit({ type: "zone", id: z.def.id, state: z.state, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
+    }
+    this.zones.changed.length = 0;
+  }
+
 
   enemyById(id: number): Enemy | null {
     return this.enemies.find((e) => e.id === id) ?? null;
@@ -558,7 +591,7 @@ export class World {
     this.noteSplashUse(move, h.use, t.id);
     const e = t instanceof Enemy ? t : null;
     const gravity = h.def.hpPercent !== undefined || h.def.drag === true;
-    const def = gravity ? gravityHit(h.def, t, e) : h.def;
+    const def = gravity ? gravityHit(h.def, t, e, this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y)) : h.def;
     // Gravity's damage is a share of the victim's HP: the Surge multiplier does not apply to it
     const damageMul = this.surge.active && !gravity ? this.surge.def.damageMul : 1;
     if (e?.guarding && !h.def.drag) {
@@ -769,7 +802,7 @@ export class World {
     const m = p.fighter.move;
     if (m?.holds && m.carry && m.carry.length > 0) carryAt(m.carry, p.fighter.frame, l);
     const at = localToWorld(p.pos, p.yaw, l);
-    t.pos.set(at.x, Math.max(0, at.y), at.z);
+    t.pos.set(at.x, Math.max(this.ground.floorAt(at.x, at.z, at.y), at.y), at.z);
     t.body.vel.x = t.body.vel.y = t.body.vel.z = 0;
     const hv = t.hurt;
     hv.reaction = "grab";
@@ -805,7 +838,7 @@ export class World {
 
   private freeFromHold(t: Target): void {
     t.body.reset();
-    if (t.pos.y > 0.05) t.hurt.airborne = true;
+    if (t.pos.y > this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y) + 0.05) t.hurt.airborne = true;
   }
 
   /** A holding move's release frame: throw / suplex / air slam the held victim. */
@@ -829,11 +862,11 @@ export class World {
     }
     if (rel.to) {
       const at = localToWorld(p.pos, p.yaw, rel.to);
-      t.pos.set(at.x, Math.max(0, at.y), at.z);
+      t.pos.set(at.x, Math.max(this.ground.floorAt(at.x, at.z, at.y), at.y), at.z);
     } else if (rel.thrown) {
       // no set release point: keep its height and reach, swung round to the (maybe new) facing
       const at = localToWorld(p.pos, p.yaw, { x: 0, y: t.pos.y - p.pos.y, z: Math.max(0.8, flatDist(p.pos, t.pos)) });
-      t.pos.set(at.x, Math.max(0, at.y), at.z);
+      t.pos.set(at.x, Math.max(this.ground.floorAt(at.x, at.z, at.y), at.y), at.z);
     }
     this.freeFromHold(t);
     move.hits.forEach((_, slot) => f.tracker.record(slot, t.id, f.tick)); // its shockwave spares the victim
@@ -1006,7 +1039,12 @@ export class World {
       const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
       const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
       clampInto(at, this.bounds - 1);
-      p.warp(at.x, at.z, Math.atan2(t.pos.x - at.x, t.pos.z - at.z));
+      // not into a wall beside the target (field), and on the floor there, not at the hero's old height
+      SPOT.x = at.x;
+      SPOT.y = p.pos.y;
+      SPOT.z = at.z;
+      this.ground.pushOut(SPOT, p.radius, p.height);
+      p.warp(SPOT.x, SPOT.z, Math.atan2(t.pos.x - SPOT.x, t.pos.z - SPOT.z));
     } else {
       p.yaw = yawTo(p.pos, t.pos);
     }
@@ -1380,6 +1418,8 @@ export class World {
     const player = this.player;
     const world = {
       arenaRadius: this.bounds,
+      floorAt: (x: number, z: number, y: number) => this.ground.floorAt(x, z, y),
+      blocked: (x: number, y: number, z: number) => this.ground.blocked(x, y, z),
       ownerCenter: (owner: number) => (owner === PLAYER_ID ? { x: player.pos.x, y: player.pos.y + 1.1, z: player.pos.z } : null),
       targetCenter: (id: number) => {
         const t = this.targetById(id);
@@ -1521,13 +1561,14 @@ export class World {
     return { center, ids: new Set(cand.map((t) => t.id)), slots, shell, phase: "pull", t: 0, spin: 0, move, use, nextTick: MAGNET.tickEvery, view };
   }
 
-  /** Feet position of slot `s` on the shell (radius `shell`), turned by the well's spin; never under the floor. */
+  /** Feet position of slot `s` on the shell (radius `shell`), turned by the well's spin; never under the floor (a slope on the field). */
   private clumpPos(w: Well, s: WellSlot, shell: number, out: Vec3): void {
     const c = Math.cos(w.spin), sn = Math.sin(w.spin);
     const d = s.dir;
     out.x = w.center.x + (d.x * c + d.z * sn) * shell;
-    out.y = Math.max(0.05, w.center.y + d.y * shell - s.lift);
     out.z = w.center.z + (-d.x * sn + d.z * c) * shell;
+    const y = w.center.y + d.y * shell - s.lift;
+    out.y = Math.max(this.ground.floorAt(out.x, out.z, y) + 0.05, y);
   }
 
   /** Drops dead / removed victims from a well before it advances this step. */
@@ -1635,7 +1676,8 @@ export class World {
     const p = this.player;
     const target = this.lock.target ?? this.lock.auto;
     const aim = target && target.alive ? target.pos : localToWorld(p.pos, p.yaw, { x: 0, y: 0, z: MAGNET.ahead });
-    const center: Vec3 = { x: aim.x, y: MAGNET.height, z: aim.z };
+    // MAGNET.height over the floor under the orb (over world y = 0 it was buried inside a hill on the field)
+    const center: Vec3 = { x: aim.x, y: this.ground.floorAt(aim.x, aim.z, aim.y) + MAGNET.height, z: aim.z };
     const cand = this.nearby(center, MAGNET.radius, this.gravityWell);
     this.magnetWell = this.makeWell(center, cand, MAGNET.clumpRadius, move, use, this.fields.magnet);
     World.writeWellView(this.fields.magnet, this.magnetWell, 0);
@@ -1711,7 +1753,7 @@ export class World {
       if (t.id === this.held?.id || this.inWell(t.id)) continue; // pinned in the hero's grip, or a well
       if (!t.alive) {
         if (t.enemy) {
-          t.body.step(dt, this.bounds, this.groundY(t.pos.x, t.pos.z)); // a corpse still falls
+          t.body.step(dt, this.bounds, this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y)); // a corpse still falls
           continue;
         }
         if (t.respawnIn > 0 && --t.respawnIn === 0) {
@@ -1720,7 +1762,7 @@ export class World {
         }
         continue;
       }
-      const land = t.body.step(dt, this.bounds, this.groundY(t.pos.x, t.pos.z));
+      const land = t.body.step(dt, this.bounds, this.ground.floorAt(t.pos.x, t.pos.z, t.pos.y));
       if (land) this.emit({ type: "land", actor: t.id, pos: xyz(t.pos), hard: land.hard });
     }
     this.stepThrown(dt);
@@ -1761,7 +1803,20 @@ export class World {
       const p = this.player;
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
-    for (const t of ts) if (t.alive && !skip(t.id)) t.body.keepInside(this.bounds);
+    for (const t of ts) {
+      if (!t.alive || skip(t.id)) continue;
+      t.body.keepInside(this.bounds);
+      // field: out of the ruins' walls and pillars (enemies are not Havok bodies: nothing else stops them)
+      this.ground.pushOut(t.pos, t.radius, t.height, t.body.vel);
+    }
+    // an active zone's wave stays inside its barrier, like the hero (a knocked-away gunner could not be reached)
+    const zone = this.zones.active();
+    if (zone) {
+      for (const id of zone.enemyIds) {
+        const t = this.enemyById(id);
+        if (t && t.alive && !skip(id) && this.zones.clampInto(t.pos, t.radius)) this.ground.pushOut(t.pos, t.radius, t.height, t.body.vel);
+      }
+    }
   }
 
   /** Fills the hitbox view's buffers from the current state (end of a step). */
@@ -1931,10 +1986,10 @@ function centerOf(t: Target): Vec3 {
  * hovering victims are slammed to the floor, grounded ones pinned where they stand (stagger, no push).
  * Magic from above: shields do not stop it.
  */
-function gravityHit(def: HitDef, t: Target, e: Enemy | null): HitDef {
+function gravityHit(def: HitDef, t: Target, e: Enemy | null, floorY: number): HitDef {
   const damage = Math.max(def.damage, Math.round(t.hp * (def.hpPercent ?? 0)));
   if (!def.drag) return { ...def, damage };
-  const inAir = t.hurt.airborne || t.pos.y > 0.3 || (e !== null && e.stats.hover > 0 && !t.hurt.down);
+  const inAir = t.hurt.airborne || t.pos.y - floorY > 0.3 || (e !== null && e.stats.hover > 0 && !t.hurt.down);
   return inAir
     ? { ...def, damage, reaction: "slam", push: { back: 0, up: -20 } }
     : { ...def, damage, push: { back: 0, up: 0 } };

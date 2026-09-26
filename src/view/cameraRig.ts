@@ -1,6 +1,7 @@
 import { Vector3, type Scene, type UniversalCamera } from "@babylonjs/core";
 import type { Settings } from "../core/settings";
 import { angleDiff } from "../sim/player";
+import type { Ground } from "../sim/ground";
 import { castRay } from "../sim/wallSense";
 
 const PITCH_MIN = -0.25;
@@ -44,7 +45,13 @@ export class CameraRig {
   private obstructDist = 6.4;
   private readonly dir = new Vector3();
 
-  constructor(private readonly camera: UniversalCamera, private readonly settings: Pick<Settings, "shake">, private readonly scene: Scene | null = null) {}
+  constructor(
+    private readonly camera: UniversalCamera,
+    private readonly settings: Pick<Settings, "shake">,
+    private readonly scene: Scene | null = null,
+    /** The floor under the camera (field terrain): it never dips below it, like the arena's y = 0.4 floor. */
+    private readonly ground: Pick<Ground, "terrainAt"> | null = null,
+  ) {}
 
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -102,7 +109,7 @@ export class CameraRig {
     }
     const d = Math.min(full, this.obstructDist);
     this.pos.set(this.pivot.x + this.dir.x * d, this.pivot.y + this.dir.y * d, this.pivot.z + this.dir.z * d);
-    this.pos.y = Math.max(this.pos.y, 0.4);
+    this.pos.y = Math.max(this.pos.y, (this.ground?.terrainAt(this.pos.x, this.pos.z) ?? 0) + 0.4);
 
     const tr = this.shake;
     const n = (f: number, o: number) => Math.sin(t * f + o) * 0.6 + Math.sin(t * f * 2.3 + o * 1.7) * 0.4;

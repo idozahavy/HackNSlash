@@ -4,7 +4,7 @@ import { Rng } from "../core/rng";
 
 type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 
-function canvasTexture(name: string, w: number, h: number, draw: Draw, scene: Scene, opts: { mips?: boolean; alpha?: boolean; clamp?: boolean } = {}): DynamicTexture {
+export function canvasTexture(name: string, w: number, h: number, draw: Draw, scene: Scene, opts: { mips?: boolean; alpha?: boolean; clamp?: boolean } = {}): DynamicTexture {
   const t = new DynamicTexture(name, { width: w, height: h }, scene, opts.mips ?? true);
   const g = t.getContext() as unknown as CanvasRenderingContext2D;
   draw(g, w, h);

@@ -5,6 +5,7 @@ import { VictimBody } from "../combat/reaction";
 import { freshHurtView, type EnemyKind, type EnemyView, type Vec3 } from "../combat/types";
 import { angleDiff, forwardOf, localToWorld, yawTo } from "../combat/vec";
 import type { Target } from "./actors";
+import { BODY_LAYER } from "./wallSense";
 
 /** Dead enemies stay this long (state "dead", not hittable) so the view can play a death, then they are removed. */
 export const CORPSE_FRAMES = 90;
@@ -61,6 +62,7 @@ export class Enemy implements Target {
     this.collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
     const half = Math.max(0, this.height / 2 - this.radius);
     this.collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
+    this.collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
     this.collider.disablePreStep = false;
     this.syncCollider();
   }

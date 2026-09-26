@@ -39,6 +39,11 @@ export function heightAt(x: number, z: number): number {
   return Math.max(-2.6, hills(x, z) + riverbed(x, z));
 }
 
+/** How deep the dry riverbed cuts at (x, z) (0 away from it, up to ~2.4 m on its line): the view tints the bed by it. */
+export function riverbedDepth(x: number, z: number): number {
+  return -riverbed(x, z);
+}
+
 export interface WallSeg {
   /** Center in world x/z; base y comes from heightAt at build time. */
   x: number;
@@ -66,18 +71,30 @@ export interface StepDef {
   depth: number;
 }
 
+/** A box on the tower, relative to the tower's centre and base: `u` / `v` are x / z offsets (m). */
+export interface TowerBlock {
+  /** What it is on the climb (the view dresses each kind differently). */
+  kind: "shelf" | "shell";
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  /** Bottom and top above the tower's base (m). */
+  y0: number;
+  y1: number;
+}
+
 export interface TowerDef {
   x: number;
   z: number;
   /** Half-width of the square shaft. */
   half: number;
   height: number;
-  /** Ledge collars every this many metres, starting at this height. */
-  ledgeEvery: number;
-  ledgeFirst: number;
-  /** How far a collar sticks out past the shaft face (m): a ledge to grab. */
-  ledgeOut: number;
-  ledgeThick: number;
+  /** The roof slab: overhang past the shaft (m) and thickness (its top is height + thick / 2). */
+  topOver: number;
+  topThick: number;
+  /** The climbing route's boxes (shelves to grab, the broken outer shell that forms the kick chimney). */
+  blocks: TowerBlock[];
 }
 
 /**
@@ -123,8 +140,27 @@ export const STAIRS: StepDef[] = Array.from({ length: 9 }, (_, i) => ({
   depth: 0.9,
 }));
 
-/** One ruined tower (~18 m), climbable by wall kicks between kicks and ledge grabs up the collars. */
-export const TOWER: TowerDef = { x: 42, z: -30, half: 3, height: 18, ledgeEvery: 3.1, ledgeFirst: 3.4, ledgeOut: 0.55, ledgeThick: 0.35 };
+/** The rampart's wall walk: a slab along the top of RUIN_WALLS[`wall`], wider than the wall itself. */
+export const WALL_WALK = { wall: 9, width: 1.5, thick: 0.3 };
+
+/**
+ * One ruined tower (~18 m) with a climbing route that uses every wall move (Opus pass, round 9):
+ *   1. ground -> the east shelf (top 3.6 m): jump + ledge grab + climb;
+ *   2. east shelf -> the south landing (top 9.6 m, 6 m up): from the shelf's south end, jump + double jump
+ *      straight up and grab the landing's edge that overhangs past the shaft's corner;
+ *   3. the landing is the floor of a 2.6 m chimney between the shaft and a broken piece of the outer
+ *      shell (up to 17 m): wall kicks back and forth, then grab the shell's broken top;
+ *   4. a short leap across from the shell top reaches the roof slab's edge (top 18.2 m): grab + climb.
+ * No block sits straight above another one's standing room, so every jump has a clear arc.
+ */
+export const TOWER: TowerDef = {
+  x: 42, z: -30, half: 3, height: 18, topOver: 0.3, topThick: 0.4,
+  blocks: [
+    { kind: "shelf", u0: 3, u1: 4.5, v0: -2.9, v1: 0.8, y0: 3.0, y1: 3.6 },
+    { kind: "shelf", u0: -2.8, u1: 4.5, v0: -6.4, v1: -3, y0: 8.9, y1: 9.6 },
+    { kind: "shell", u0: -2.8, u1: 3, v0: -6.4, v1: -5.6, y0: 9.6, y1: 17 },
+  ],
+};
 
 export interface ZoneDef {
   id: string;

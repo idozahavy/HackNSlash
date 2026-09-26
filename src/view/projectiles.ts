@@ -419,7 +419,7 @@ export class ProjectileViews {
   }
 
   private drawWave(v: Visual, pr: ProjectileView, age: number, t: number): void {
-    v.node.position.set(this.p.x, 0, this.p.z);
+    v.node.position.set(this.p.x, this.p.y, this.p.z); // the wave rides the floor (sim: Projectile ground waves)
     v.node.rotation.y = pr.yaw;
     const grow = Math.min(1, age / 5);
     const pulse = 1 + Math.sin(t * 40) * 0.06;
@@ -427,9 +427,9 @@ export class ProjectileViews {
     const fade = Math.min(1, age / 3);
     for (const m of v.mats) m.setFloat("fade", fade);
     // wake: dust behind, sparks off the leading edge
-    this.base.set(this.p.x, 0.05, this.p.z);
+    this.base.set(this.p.x, this.p.y + 0.05, this.p.z);
     this.vfx.dustBurst(this.base, 1, 0.6, 1.5);
-    this.tip.set(this.p.x + Math.sin(pr.yaw) * 0.8, 0.3, this.p.z + Math.cos(pr.yaw) * 0.8);
+    this.tip.set(this.p.x + Math.sin(pr.yaw) * 0.8, this.p.y + 0.3, this.p.z + Math.cos(pr.yaw) * 0.8);
     this.vfx.embers(this.tip, this.waveSpark, 2, 0.7, 2.5);
   }
 
@@ -505,9 +505,10 @@ export class ProjectileViews {
     const beams = this.boltBeams.get(v.node)!;
     // floor mark: grows and brightens as the head comes down, gone once it struck
     const mark = v.node.getChildren()[0] as Mesh;
-    const near = 1 - Math.min(1, Math.max(0, this.p.y / BOLT_DROP));
+    const floor = this.vfx.floorY(this.p.x, this.p.z, this.p.y);
+    const near = 1 - Math.min(1, Math.max(0, (this.p.y - floor) / BOLT_DROP));
     mark.setEnabled(k >= 1);
-    mark.position.y = 0.04 - this.p.y;
+    mark.position.y = floor + 0.04 - this.p.y; // on the floor under the bolt, not at world y = 0
     mark.scaling.setAll(0.45 + near * 0.55 + Math.sin(t * 40) * 0.04);
     (mark.material as StandardMaterial).alpha = 0.15 + near * 0.35;
     // from high above the strike point down to the falling head, zig-zagging; the pattern is

@@ -1,6 +1,7 @@
-import { Color3, Color4, FresnelParameters, MeshBuilder, TransformNode, Vector3, type Mesh, type ShaderMaterial, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Color4, FresnelParameters, MeshBuilder, Quaternion, TransformNode, Vector3, type Mesh, type ShaderMaterial, type StandardMaterial } from "@babylonjs/core";
 import { AERO, GRAVITY, MAGNET } from "../../combat/decks";
 import type { Vec3, WellView } from "../../combat/types";
+import { layOnGround } from "../groundFx";
 import { hex, type Stage } from "../stage";
 import { Beam } from "./beam";
 import { arcMaterial, arcMesh } from "./shaders";
@@ -27,6 +28,8 @@ export const AERO_COLOR = "#c8fbff";
 const AERO_EDGE = "#6fe3ff";
 
 const smoothOut = (k: number) => 1 - (1 - k) * (1 - k);
+/** A disc mesh is built in the xy plane: this lays it flat (normal up) before layOnGround tilts it to a slope. */
+const FLAT = Quaternion.RotationAxis(new Vector3(1, 0, 0), Math.PI / 2);
 
 /** A view-only stand-in for a sim well (previewFx), advanced by render time. */
 class PreviewWell {
@@ -101,7 +104,7 @@ export class GravityFx {
   private readonly core = new Color4(0.75, 0.55, 1, 1);
   private streakAcc = 0;
 
-  constructor(stage: Stage, private readonly vfx: Vfx, private readonly shake: (amount: number) => void) {
+  constructor(private readonly stage: Stage, private readonly vfx: Vfx, private readonly shake: (amount: number) => void) {
     const { scene } = stage;
     this.col = hex(GRAVITY_COLOR);
     this.deep = hex(GRAVITY_DEEP);
@@ -145,7 +148,7 @@ export class GravityFx {
     this.pool = MeshBuilder.CreateDisc("gravityPool", { radius: 1, tessellation: 40 }, scene);
     this.pool.parent = stage.root;
     this.pool.isPickable = false;
-    this.pool.rotation.x = Math.PI / 2;
+    this.pool.rotationQuaternion = FLAT.clone();
     this.poolMat = stage.emissive("gravityPoolM", "#07030f", 1);
     this.poolMat.alpha = 0;
     this.poolMat.disableDepthWrite = true;
@@ -169,11 +172,13 @@ export class GravityFx {
     vfx.flare(this.at, this.white, 1.4, 0.08);
     vfx.flare(this.at, this.violet, 3.2, 0.22);
     vfx.embers(this.at, this.ink, 30, 0.9, -5);
-    this.v.set(at.x, 0.05, at.z);
-    vfx.ring(this.v, { size: 5.2, life: 0.5, ground: true, gain: 2.2, core: this.col, edge: this.deep });
-    vfx.ring(this.v, { size: 2.6, life: 0.3, ground: true, gain: 1.8, edge: this.col });
+    // the shock goes out across the floor under the ball (the field's slope / a ruin top, not world y = 0)
+    this.v.set(at.x, at.y, at.z);
+    vfx.ring(this.v, { size: 5.2, life: 0.5, ground: true, floor: true, gain: 2.2, core: this.col, edge: this.deep });
+    vfx.ring(this.v, { size: 2.6, life: 0.3, ground: true, floor: true, gain: 1.8, edge: this.col });
+    this.v.y = vfx.floorY(at.x, at.z, at.y);
     vfx.dustBurst(this.v, 26, 2.8, 5);
-    this.v.y = 0.3;
+    this.v.y += 0.3;
     vfx.embers(this.v, this.violet, 18, 2, 1.5);
     this.shake(0.5);
   }
@@ -245,7 +250,8 @@ export class GravityFx {
     this.disc.scaling.set(ds, 0.06, ds);
     this.discMat.alpha = 0.35 * this.grow;
     // the pool under the clump: as wide as the clump, darkening through the hold
-    this.pool.position.set(this.at.x, 0.03, this.at.z);
+    // on the floor under the ball, tilted to a slope (at world y = 0 it was buried in a hill)
+    layOnGround(this.pool, this.stage.ground, this.at.x, this.at.y, this.at.z, 0.03, FLAT);
     this.pool.scaling.setAll(Math.max(0.3, f.shell + 1.1) * this.grow);
     this.poolMat.alpha = (0.45 + hk * 0.3) * this.grow;
     // streaks: from every victim into the ball (the pull made visible), and a few out of empty air

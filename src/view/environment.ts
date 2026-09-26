@@ -58,15 +58,21 @@ export function buildSky(stage: Stage): void {
   }
 }
 
-/** Rain (neon) or ember (eclipse) weather, centred a little ahead of the hero's usual spot. */
-export function buildWeather(stage: Stage, kind: "rain" | "embers", center: { x: number; z: number } = { x: 0, z: 2 }): void {
+/**
+ * Rain (neon) or ember (eclipse) weather, centred a little ahead of the hero's usual spot. `follow`
+ * (the free-roam field, Opus pass): the volume is centred on where the camera looks and rides with it
+ * over the terrain, instead of hanging over one spot of a 200 m map; it stays smaller than the orbit
+ * distance so the camera is always outside it (a drop passing the lens is a screen-wide streak, which
+ * is what the wide field shots showed), and the drops fall from above the local ground.
+ */
+export function buildWeather(stage: Stage, kind: "rain" | "embers", center: { x: number; z: number } = { x: 0, z: 2 }, follow = false): void {
   const ps = new ParticleSystem(kind, kind === "rain" ? 3000 : 500, stage.scene);
   ps.particleTexture = stage.dot;
   if (kind === "rain") {
     ps.emitter = new Vector3(center.x, 16, center.z);
     // keep drops out of the camera's lap, where one streak would fill the screen
-    ps.minEmitBox = new Vector3(-18, 0, -5);
-    ps.maxEmitBox = new Vector3(18, 0, 22);
+    ps.minEmitBox = follow ? new Vector3(-9, 0, -9) : new Vector3(-18, 0, -5);
+    ps.maxEmitBox = follow ? new Vector3(9, 0, 9) : new Vector3(18, 0, 22);
     ps.direction1 = new Vector3(-0.35, -1, 0.15);
     ps.direction2 = new Vector3(-0.25, -1, 0.25);
     ps.minEmitPower = 20; ps.maxEmitPower = 24;
@@ -77,6 +83,13 @@ export function buildWeather(stage: Stage, kind: "rain" | "embers", center: { x:
     ps.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED;
     ps.color1 = hex4("#d8e8ff", 0.5); ps.color2 = hex4("#a8c4ff", 0.35); ps.colorDead = hex4("#a8c4ff", 0);
     ps.preWarmCycles = 60;
+    if (follow) {
+      // wide field shots: finer, fainter streaks (the plaza's drops were sized for a 6 m orbit)
+      ps.minSize = 0.03; ps.maxSize = 0.045;
+      ps.minScaleY = 7; ps.maxScaleY = 10;
+      ps.emitRate = 3200;
+      ps.color1 = hex4("#d8e8ff", 0.32); ps.color2 = hex4("#a8c4ff", 0.22);
+    }
   } else {
     ps.emitter = new Vector3(center.x, 0.2, center.z);
     ps.minEmitBox = new Vector3(-16, 0, -12);
@@ -92,5 +105,14 @@ export function buildWeather(stage: Stage, kind: "rain" | "embers", center: { x:
   }
   ps.blendMode = ParticleSystem.BLENDMODE_ADD;
   ps.start();
+  if (follow) {
+    const at = ps.emitter as Vector3;
+    const rise = kind === "rain" ? 14 : -1.2;
+    const obs = stage.scene.onBeforeRenderObservable.add(() => {
+      const t = stage.camera.getTarget();
+      at.set(t.x, t.y + rise, t.z);
+    });
+    stage.root.onDisposeObservable.add(() => stage.scene.onBeforeRenderObservable.remove(obs));
+  }
   stage.root.onDisposeObservable.add(() => ps.dispose());
 }

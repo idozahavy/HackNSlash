@@ -3,6 +3,7 @@ import {
   ImageProcessingConfiguration, Scene, ShadowGenerator, StandardMaterial, TransformNode, UniversalCamera, Vector3,
   type AbstractMesh, type Material,
 } from "@babylonjs/core";
+import { FLAT_GROUND, type Ground } from "../sim/ground";
 import { LOOKS, type Look, type LookName } from "./looks";
 import { dotTexture } from "./textures";
 
@@ -28,6 +29,11 @@ export class Stage {
   lookName: LookName = "plaza";
   /** Root for everything that depends on the current look; rebuilt on look change. */
   root: TransformNode;
+  /**
+   * The world's floor API (sim/ground.ts, read-only here): shadows, ground rings and decals ask it where
+   * the floor is instead of assuming y = 0. The View sets it from the world; flat until then.
+   */
+  ground: Ground = FLAT_GROUND;
 
   constructor(readonly engine: Engine) {
     const scene = (this.scene = new Scene(engine));

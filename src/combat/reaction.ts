@@ -25,6 +25,8 @@ export const VICTIM = {
   hardLand: 9,
   /** Fliers float back up to their hover height at this speed after a knockdown (m/s). */
   riseSpeed: 3,
+  /** A standing body follows the floor down steps up to this high; a bigger drop is a fall (m). */
+  stepDown: 0.6,
 };
 
 export interface LandInfo {
@@ -36,7 +38,8 @@ export interface LandInfo {
 /**
  * A hit victim's body: velocity, airborne / knocked-down state, get-up, hitstop freeze. Moves `pos`
  * in place (the sim passes its own position vector) and writes the HurtView the renderer reads.
- * The floor is y = 0 and the arena is a circle around the origin.
+ * The floor height under the body comes in each step (y = 0 on the arena, the field's terrain and
+ * ruin tops via sim/ground.ts); the bound is a circle around the origin.
  *
  * Fliers (wisp) set `hover`: that height is their "ground". A hovering victim counts as airborne for hit
  * reactions (air hits juggle it, launchers pop it higher); a juggled one falls to the real floor, lies
@@ -225,7 +228,17 @@ export class VictimBody {
       } else if (this.getUpLeft > 0) {
         this.getUpLeft--;
       }
-      if (this.hover > 0 && !h.down && this.pos.y < floorY + this.hover) this.pos.y = Math.min(floorY + this.hover, this.pos.y + VICTIM.riseSpeed * dt);
+      if (this.hover > 0 && !h.down) {
+        // a flier drifts to its hover height over the local floor: back up after a knockdown, and up or
+        // down with the terrain as it moves over hills
+        const d = floorY + this.hover - this.pos.y;
+        const max = VICTIM.riseSpeed * dt;
+        this.pos.y += Math.max(-max, Math.min(max, d));
+      } else if (this.pos.y - floorY > VICTIM.stepDown) {
+        h.airborne = true; // walked or slid off a ledge (a wall top, the riverbank): falls, lands on its feet
+      } else {
+        this.pos.y = floorY; // walking / sliding / lying on sloped ground follows it (Opus pass: it used to keep its old height)
+      }
     }
     if (h.stun > 0) h.stun--;
     if (!h.airborne && !h.down && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;
