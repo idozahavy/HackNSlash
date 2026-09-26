@@ -26,7 +26,7 @@ const LONG = { surgeOn: 4, heal: 4 };
 /** Loudest-50 ms bands (dBFS). Impacts are the reference; UI sits clearly under them. */
 const BANDS = {
   impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotCharged", "slam", "playerHurt", "launch"], lo: -15, hi: -8 },
-  ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny"], lo: -30, hi: -19 },
+  ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny", "heartbeat"], lo: -30, hi: -19 },
 };
 const UI_GAP_DB = 5;
 /** A single sound should pass the master dynamics nearly untouched; squashed transients lose their punch. */

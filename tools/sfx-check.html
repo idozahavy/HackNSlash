@@ -167,6 +167,28 @@
         const far = await render("hit", { pos: { x: 0, y: 0, z: 30 } }, null, 1);
         const drop = 20 * Math.log10(far.loud / near.loud);
         check("30 m is well down on 3 m (-18 dB before compression)", drop < -10 && drop > -24, `${drop.toFixed(1)} dB`);
+
+        // Low-HP loop: one voice at most, and every beat of a 0.9 s loop lands at the same level.
+        const hb = new Sfx(newCtx(3), 1);
+        const hbErrors = [];
+        const live = [];
+        const beats = [];
+        at(hb.graph.ctx, 0, () => { hb.play("heartbeat"); }, hbErrors);
+        at(hb.graph.ctx, 0.1, () => { hb.play("heartbeat"); live.push(hb.live.filter((l) => l.name === "heartbeat").length); }, hbErrors);
+        for (const t of [0.9, 1.8]) at(hb.graph.ctx, t, () => { hb.play("heartbeat"); }, hbErrors);
+        const loop = await hb.graph.ctx.startRendering();
+        if (hbErrors.length) throw hbErrors[0];
+        check("heartbeat keeps a single voice", live[0] === 1, `${live[0]} live after a retrigger`);
+        for (const t of [0.9, 1.8]) beats.push(analyse(sliceBuffer(loop, WARMUP + t, 0.85), false, 0).peak);
+        const spread = Math.abs(20 * Math.log10(beats[0] / beats[1]));
+        check("heartbeat loop at 0.9 s: beats match", spread < 1.5, `${spread.toFixed(2)} dB apart`);
+        return out;
+      }
+
+      function sliceBuffer(buf, from, seconds) {
+        const sr = buf.sampleRate, s = Math.round(from * sr), n = Math.round(seconds * sr);
+        const out = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr });
+        for (let c = 0; c < 2; c++) out.copyToChannel(buf.getChannelData(c).subarray(s, s + n), c);
         return out;
       }
 

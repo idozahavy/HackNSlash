@@ -13,6 +13,8 @@ export interface Recipe {
   level: number;
   /** A retrigger ducks older copies of the same sound so fast repeats stay punchy instead of smearing. */
   duck?: boolean;
+  /** Overlapping copies allowed before the oldest is stolen (default 3). */
+  maxVoices?: number;
   play(v: Voice, rank: number): void;
 }
 
@@ -341,6 +343,20 @@ export const RECIPES: Record<SfxName, Recipe> = {
         fm(v, { at: i * 0.04, f: 1174.7 * semi(n), ratio: 2, index: 0.6, a: 0.003, d: 0.45, peak: 0.3 });
       });
       noise(v, { filter: "highpass", f: [[0, 3000], [0.2, 8000]], a: 0.04, d: 0.25, peak: 0.12 });
+    },
+  },
+  /**
+   * Low-HP loop, replayed every ~0.9 s: soft "lub-dub" thumps. Slow attacks and no noise keep it from
+   * ticking; a lowpassed triangle adds ~150 Hz body so it still reads on laptop speakers. Dry, one voice.
+   */
+  heartbeat: {
+    jitter: 0.2, wet: 0, level: 0.225, maxVoices: 1,
+    play(v) {
+      const body = filter(v, "lowpass", 320, 0.7);
+      tone(v, { f: [[0, 82], [0.09, 52]], a: 0.008, d: 0.15, peak: 1 });
+      tone(v, { type: "triangle", f: [[0, 150], [0.09, 95]], a: 0.008, d: 0.1, peak: 0.35, to: body });
+      tone(v, { at: 0.2, f: [[0, 92], [0.08, 60]], a: 0.008, d: 0.13, peak: 0.7 });
+      tone(v, { at: 0.2, type: "triangle", f: [[0, 170], [0.08, 110]], a: 0.008, d: 0.09, peak: 0.25, to: body });
     },
   },
 };

@@ -8,7 +8,8 @@ export type SfxName =
   | "guard" | "perfectGuard" | "guardBreak" | "shot" | "shotCharged" | "chargeReady"
   | "fire" | "ice" | "thunder" | "heal" | "item" | "jump" | "land"
   | "rankUp" | "rankDown" | "surgeOn" | "surgeOff" | "enemyDeath" | "playerHurt" | "enemyTell"
-  | "lockOn" | "lockOff" | "swap" | "deckOpen" | "deckMove" | "confirm" | "deny" | "reactionPrompt";
+  | "lockOn" | "lockOff" | "swap" | "deckOpen" | "deckMove" | "confirm" | "deny" | "reactionPrompt"
+  | "heartbeat";
 
 export interface PlayOpts {
   /** World position; omitted = centred UI sound with no distance falloff. */
@@ -194,7 +195,8 @@ export class Sfx {
     for (const l of this.live) if (l.v.end > now) this.live[n++] = l;
     this.live.length = n;
     const count = (only: SfxName | null): number => this.live.reduce((c, l) => c + (only === null || l.name === only ? 1 : 0), 0);
-    while (count(name) >= MAX_PER_NAME) this.steal(this.live.findIndex((l) => l.name === name), t);
+    const cap = RECIPES[name].maxVoices ?? MAX_PER_NAME;
+    while (count(name) >= cap) this.steal(this.live.findIndex((l) => l.name === name), t);
     while (this.live.length >= MAX_VOICES) this.steal(0, t);
   }
 
