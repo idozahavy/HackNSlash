@@ -15,6 +15,7 @@ import { resolveHit, type HitResult } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
+import { PULL_ANCHORED } from "../combat/moves/whip";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile } from "../combat/projectiles";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
@@ -128,6 +129,16 @@ interface MagnetWellState extends Well {
   nextTick: number;
 }
 
+/** Whip (round 9): one victim being dragged along the lash (HitDef.pull), eased from `from` to `to` over `frames`. The view reads it. */
+export interface WhipPull {
+  readonly id: number;
+  readonly from: { x: number; z: number };
+  readonly to: { x: number; z: number };
+  /** Frames dragged so far. */
+  t: number;
+  readonly frames: number;
+}
+
 /**
  * The simulation. Advances in fixed steps from one InputFrame; owns the player, targets (training
  * dummies and enemies), lock-on, projectiles, the combat meters and the Havok world. Knows nothing
@@ -170,6 +181,8 @@ export class World {
   private gravityWell: Well | null = null;
   /** Magnet (round 9): the orb over the target pulling / holding its victims, or null. */
   private magnetWell: MagnetWellState | null = null;
+  /** Whip (round 9): victims being dragged by the lash (the view keeps the whip taut to them). */
+  readonly pulls: WhipPull[] = [];
   /** Aero (round 9): frames left on the wind barrier (0 = off). */
   private aeroLeft = 0;
   /** Aero: sim frame a target was last hit by the barrier (cooldown so steady contact still ticks). */
@@ -226,6 +239,7 @@ export class World {
       burst: () => this.surge.spend(BURST.cost),
     });
     this.playerHits();
+    this.stepPulls();
     this.stepHeld();
     this.stepGravityWell();
     this.stepMagnetWell();
@@ -344,6 +358,7 @@ export class World {
     this.magnetWell = null;
     this.aeroLeft = 0;
     this.aeroHitAt.clear();
+    this.pulls.length = 0;
     this.resetDummies();
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
@@ -434,6 +449,7 @@ export class World {
     const m = f.move;
     if (!m || p.freeze > 0) return;
     for (const { def, slot } of f.activeHits()) {
+      if (def.reel && p.reelTarget !== null) continue; // a whip latch holds its frame while reeling: it hooks one target only
       for (const t of this.targets) {
         if (!t.alive || t.id === this.held?.id || !f.tracker.canHit(def, slot, t.id, f.tick)) continue;
         if (!shapeHits(def.shape, p.pos, p.yaw, t)) continue;
@@ -461,6 +477,7 @@ export class World {
         t.body.vel.x += r.push.x;
         t.body.vel.z += r.push.z;
         this.emit({ type: "guard", defender: t.id, attacker: PLAYER_ID, perfect: false, pos: contactPoint(h.source, t) });
+        if (h.melee && (def.reel || (def.pull && PULL_ANCHORED.has(t.kind)))) this.lash(def, t, true); // a blocked lash still hooks the shield: the hero is reeled in
         return;
       }
       if (outcome === "break") {
@@ -471,9 +488,10 @@ export class World {
     const r = resolveHit(def, h.from, h.fromYaw, t.pos, { damageMul });
     t.hp = Math.max(0, t.hp - r.damage);
     const killed = t.hp <= 0;
+    const armored = e?.mind.armored(def) === true && !killed;
     if (!killed && def.reaction === "grab" && !this.held) {
       this.attach(t);
-    } else if (e?.mind.armored(def) && !killed) {
+    } else if (armored) {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
     } else {
       t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
@@ -491,6 +509,7 @@ export class World {
     });
     this.rankChanged(rank);
     if (def.splash) this.applySplash(def, t.pos, t.id);
+    if ((def.pull || def.reel) && h.melee && !killed) this.lash(def, t, armored);
     if (this.hitstopFrames > 0 && !killed) {
       // The attacker already moved this step; the victim has not. +1 keeps it still on the impact step
       // too, so both resume on the same step.
@@ -530,6 +549,64 @@ export class World {
       t.body.applyHit(r, this.frame);
       t.yaw = Math.atan2(-dir.x, -dir.z);
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
+    }
+  }
+
+  // ---------------------------------------------------------------- whip: pulls and reels
+
+  /**
+   * Whip (round 9): a landed `pull` drags the victim to a point in front of the hero (a group pile when it
+   * has `spread`); a `reel`, or a pull on a heavy kind (PULL_ANCHORED), reels the hero to the victim instead.
+   * An armored victim (brute mid-attack) shrugs a pull off; a held or well-caught one stays where it is.
+   */
+  private lash(def: HitDef, t: Target, armored: boolean): void {
+    const p = this.player;
+    if (t.id === this.held?.id || this.inWell(t.id)) return;
+    if (def.reel || (def.pull && PULL_ANCHORED.has(t.kind))) {
+      if (p.reelTarget !== null) return;
+      const r = def.reel ?? { frames: def.pull!.frames + 10, gap: 0.5 };
+      p.startReel(t, r.frames, r.gap);
+      this.emit({ type: "lash", kind: "reel", actor: PLAYER_ID, target: t.id, pos: xyz(t.pos) });
+      return;
+    }
+    const pull = def.pull;
+    if (!pull || armored) return;
+    const fw = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
+    const point = { x: p.pos.x + fw.x * pull.to, z: p.pos.z + fw.z * pull.to };
+    clampInto(point, ARENA_RADIUS - 1);
+    const to = { x: point.x, z: point.z };
+    const spread = pull.spread ?? 0;
+    if (spread > 0) {
+      // a pile: each victim stops `spread` m short of the point, on the side it came from
+      const dx = t.pos.x - point.x;
+      const dz = t.pos.z - point.z;
+      const l = Math.hypot(dx, dz);
+      if (l <= spread) { to.x = t.pos.x; to.z = t.pos.z; } // already in the pile
+      else { to.x = point.x + (dx / l) * spread; to.z = point.z + (dz / l) * spread; }
+    }
+    const i = this.pulls.findIndex((q) => q.id === t.id);
+    if (i >= 0) this.pulls.splice(i, 1);
+    this.pulls.push({ id: t.id, from: { x: t.pos.x, z: t.pos.z }, to, t: 0, frames: Math.max(1, pull.frames) });
+    this.emit({ type: "lash", kind: "pull", actor: PLAYER_ID, target: t.id, pos: xyz(t.pos) });
+  }
+
+  /** Drags every pulled victim along its eased path (fast start, settling at the end); the body keeps its own height. */
+  private stepPulls(): void {
+    for (let i = this.pulls.length - 1; i >= 0; i--) {
+      const q = this.pulls[i]!;
+      const t = this.targetById(q.id);
+      if (!t || !t.alive || t.id === this.held?.id || this.inWell(t.id)) {
+        this.pulls.splice(i, 1);
+        continue;
+      }
+      if (t.body.freeze > 0) continue; // hitstop: the drag waits with the body
+      q.t++;
+      const k = Math.min(1, q.t / q.frames);
+      const e = 1 - (1 - k) * (1 - k);
+      t.pos.x = q.from.x + (q.to.x - q.from.x) * e;
+      t.pos.z = q.from.z + (q.to.z - q.from.z) * e;
+      t.body.vel.x = t.body.vel.z = 0;
+      if (q.t >= q.frames) this.pulls.splice(i, 1);
     }
   }
 
@@ -1503,6 +1580,8 @@ export class World {
       counter: this.counter ? { ...this.counter } : null,
       reaction: { command: this.reaction.command, target: this.reaction.target, active: this.reaction.active ? { ...this.reaction.active } : null },
       held: this.held?.id ?? null,
+      pulls: this.pulls.map((q) => q.id),
+      reel: this.player.reelTarget,
       projectiles: this.shots.map((s) => ({ id: s.p.id, kind: s.p.def.kind, owner: s.p.owner, pos: v3(s.p.pos), phase: s.p.phase, age: s.p.age })),
       style: { rank: this.style.rank, name: this.style.name, points: r(this.style.points) },
       surge: r(this.surge.value),

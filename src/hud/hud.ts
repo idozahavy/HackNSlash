@@ -39,6 +39,8 @@ const ICONS: Record<string, string> = {
   blade: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-9 9M20 4l-1 4-8 8M20 4l-4 1-8 8M6 14l4 4M4 20l3-3"/></svg>',
   gauntlets: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V6a2 2 0 0 1 4 0v4M10 9V5a2 2 0 0 1 4 0v5M14 9.5V6a2 2 0 0 1 4 0v7c0 4-3 7-7 7s-6-2-6-5v-3a2 2 0 0 1 3-1"/></svg>',
   guns: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15l2 2v2H9l-1 5H5l1-5H3z"/></svg>',
+  /** Whip (round 9): a handle and a lash curling into a loop. */
+  whip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l4-4M7 17c1.5-3 5-4 8-2.5s2.5 5.5-.5 5.5-3.5-4 0-7 6-4.5 6.5-9"/></svg>',
 };
 
 /** Gun icons (round 9): pistols reuses the weapon hex's gun silhouette. */

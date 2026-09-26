@@ -65,6 +65,15 @@ export interface HitDef {
    * shielded brute facing the victim blocks it unless this HitDef also has `breaksGuard`.
    */
   splash?: { radius: number; stun: number; push: number };
+  /**
+   * Whip (round 9): a landed hit drags the victim over `frames` frames to the point `to` m in front of the
+   * attacker (fixed when the hit lands). `spread` > 0 stops each victim that far short of the point, on its
+   * own side (a group pile instead of a stack). Heavy kinds (PULL_ANCHORED) are not dragged: the attacker
+   * is reeled to them instead (DMC4 Snatch / Hell Hound).
+   */
+  pull?: { to: number; frames: number; spread?: number };
+  /** Whip (round 9): a landed hit reels the attacker to the victim (at most `frames` frames, stopping `gap` m from its body); the move holds its frame meanwhile. */
+  reel?: { frames: number; gap: number };
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */

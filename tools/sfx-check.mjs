@@ -25,7 +25,7 @@ const KNEE_DB = 20 * Math.log10(0.85);
 const LONG = { surgeOn: 4, heal: 4 };
 /** Loudest-50 ms bands (dBFS). Impacts are the reference; UI sits clearly under them. */
 const BANDS = {
-  impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotgunBlast", "rocketLaunch", "rocketExplosion", "spreadBurst", "slam", "playerHurt", "launch", "explosion", "gravity"], lo: -15, hi: -8 },
+  impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotgunBlast", "rocketLaunch", "rocketExplosion", "spreadBurst", "slam", "playerHurt", "launch", "explosion", "gravity", "whipHit"], lo: -15, hi: -8 },
   ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny", "heartbeat", "lockSwitch"], lo: -30, hi: -19 },
 };
 const UI_GAP_DB = 5;

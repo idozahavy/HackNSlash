@@ -5,6 +5,7 @@ import { Ribbon } from "../fx/ribbon";
 import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
 import { HeroGhost } from "./heroGhost";
+import { WhipRig } from "./whipRig";
 import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
@@ -44,6 +45,8 @@ export interface HeroAct {
   cast: { color: string; k: number } | null;
   /** Pause-branch window after a string move (FighterView.ready): hold a coiled stance leaning into `to`. */
   ready: FighterView["ready"];
+  /** Whip (round 9): centre of the victim the lash has caught (pull / reel), world, render-interpolated; the whip draws taut to it. */
+  lash?: Vector3 | null;
 }
 
 /** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
@@ -64,6 +67,9 @@ const TRAIL_STEP = 0.125; // frames between trail samples (fast spins turn ~8 de
 const TRAIL_MAX = 60;
 const TRAIL_FOLLOW = 2; // frames past a window's end that still extend the trail
 const TRAIL_FADE = 6; // frames for the finished trail to fade
+/** Whip trail: history in frames (the tip covers a wide arc fast), and where along the lash the band starts (0 = handle, 1 = tip). */
+const WHIP_TRAIL_HIST = 3.5;
+const WHIP_TRAIL_BASE = 0.8;
 
 /**
  * The hero built from primitives: long coat, swept hair, sword in the right hand.
@@ -86,6 +92,8 @@ export class HeroRig {
   private edgeMat!: StandardMaterial;
   private readonly trail: Ribbon;
   private gear!: HeroGear;
+  /** The whip (round 9): handle in the right fist, the lash bent along its move's curve. */
+  whip!: WhipRig;
   private handL!: TransformNode;
   private gunK = 0;
   private surgeK = 0;
@@ -141,6 +149,8 @@ export class HeroRig {
   private readonly v = new Vector3();
   private readonly v2 = new Vector3();
   private readonly mInv = new Matrix();
+  private readonly wA = new Vector3();
+  private readonly wB = new Vector3();
   private readonly edgeBase: Color3;
   private readonly edgeHot: Color3;
   private readonly edgeSurge: Color3;
@@ -242,6 +252,7 @@ export class HeroRig {
     // on the hurt flash), but it hides glow behind it: drawn black into the glow layer
     for (const m of heroMeshes) stage.glowOccluder(m);
     this.gear = new HeroGear(stage, J.torso, J.wrR, this.handL, this.sword);
+    this.whip = new WhipRig(stage, J.wrR);
     this.chain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.sword, this.bladeBase, this.bladeTip];
     this.gripChain = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, J.shL];
     this.chainR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.gear.fistBase.R, this.gear.fistTip.R];
@@ -493,6 +504,39 @@ export class HeroRig {
     if (dt > 0) this.tipVel.copyFrom(this.bladeTip.absolutePosition).subtractInPlace(this.tipWorld).scaleInPlace(1 / dt);
     this.tipWorld.copyFrom(this.bladeTip.absolutePosition);
     this.baseWorld.copyFrom(this.bladeBase.absolutePosition);
+    // the whip last: it needs the final hand pose; its trail samples the lash curve, not the arm chain
+    this.whip.update(dt, t, act.weapon === "whip" && !act.gunsOut, m && act.landF < 0 ? m : null, act.f, act.state, act.chargeLevel, this.root.position, yaw, act.lash ?? null);
+    if (m && act.landF < 0 && trackFor(m)?.trailFrom === "whip") this.whipTrail(m, act, yaw, rootAt);
+  }
+
+  /** Whip trail: a band along the last stretch of the lash, re-sampled at earlier move frames like the blade's. */
+  private whipTrail(m: MoveDef, act: HeroAct, yaw: number, rootAt: RootHistory): void {
+    const wins = this.whip.visible && !this.whip.anchored ? trailWindows(m) : [];
+    let win: [number, number] | undefined;
+    for (const w of wins) if (act.f >= w[0]) win = w;
+    if (!win) {
+      this.trail.end(0);
+      return;
+    }
+    const end = win[1] + TRAIL_FOLLOW;
+    const head = Math.min(act.f, end);
+    const fade = act.f <= end ? 1 : 1 - (act.f - end) / TRAIL_FADE;
+    if (fade <= 0) {
+      this.trail.end(0);
+      return;
+    }
+    const tail = Math.max(win[0], head - (TRAIL_HIST[m.id] ?? WHIP_TRAIL_HIST));
+    const n = Math.min(TRAIL_MAX, Math.floor((head - tail) / TRAIL_STEP) + 1);
+    this.v2.copyFrom(this.root.position);
+    this.trail.begin();
+    for (let i = 0; i < n; i++) {
+      const sf = head - i * TRAIL_STEP;
+      rootAt(act.f - sf, this.v);
+      this.whip.pointAt(m, sf, WHIP_TRAIL_BASE, this.v, this.v2, yaw, this.wA);
+      this.whip.pointAt(m, sf, 1, this.v, this.v2, yaw, this.wB);
+      this.trail.push(this.wA, this.wB);
+    }
+    this.trail.end(fade);
   }
 
   private beginBlend(prev: string, next: string, m: MoveDef | null): void {
@@ -639,6 +683,7 @@ export class HeroRig {
    */
   private updateTrail(act: HeroAct, yaw: number, rootAt: RootHistory): void {
     const m = act.move;
+    if (m && act.landF < 0 && trackFor(m)?.trailFrom === "whip") return; // the whip's trail follows its lash (whipTrail)
     const tr0 = m && act.landF < 0 ? trackFor(m) : undefined;
     // a blade trail needs the sword in hand; fists always leave theirs
     const fist = tr0?.trailFrom === "fistR" ? "R" : tr0?.trailFrom === "fistL" ? "L" : null;

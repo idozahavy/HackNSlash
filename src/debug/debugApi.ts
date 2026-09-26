@@ -2,6 +2,7 @@ import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs
 import { ABILITY_IDS } from "../combat/abilities";
 import { findFrameData, frameTables } from "../combat/framedata";
 import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
+import { MELEE } from "../combat/movesets";
 import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
 import { ARENA_RADIUS } from "../sim/arenaColliders";
@@ -226,6 +227,13 @@ export function installDebugApi(game: Game): void {
       return game.world.snapshot();
     },
     /** Teleport the hero (feet on the floor) for deterministic setups: x, z inside the arena, yaw in radians. */
+    /** Melee weapon in hand (blade / gauntlets / whip ...), as a Q swap would (the running move plays on). */
+    setWeapon(w: unknown) {
+      const set = MELEE.find((m) => m.weapon === w);
+      if (!set) throw new Error(`setWeapon: one of ${MELEE.map((m) => m.weapon).join(", ")}`);
+      game.world.player.fighter.swap(set);
+      return { weapon: set.weapon };
+    },
     placePlayer(x: unknown, z: unknown, yaw: unknown = 0) {
       if (typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number" || ![x, z, yaw].every(Number.isFinite)) throw new Error("placePlayer(x, z, yaw?) takes finite numbers");
       if (Math.hypot(x, z) > ARENA_RADIUS - 1) throw new Error(`position must be within ${ARENA_RADIUS - 1} m of the arena center`);

@@ -139,6 +139,7 @@ const SCENARIOS = {
   crowd: { desc: "8 imps + 2 wisps + 2 brutes + 2 gunners, AI on, hero looping a 4-hit blade string", setup: [PLACE, ...spawns(CROWD)], keep: CROWD, script: (n) => combo(n) },
   fx: { desc: "crowd + Trigger Surge + Fire/Blizzard/Thunder between blade strings", setup: [PLACE, ...spawns(CROWD), ["giveMeter", [10]]], keep: CROWD, meter: true, script: (n) => combo(n, { surge: true, spells: true }) },
   crowd30: { desc: "18 imps + 4 wisps + 4 brutes + 4 gunners, AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
+  crowd30whip: { desc: "crowd30 with the whip equipped (round 9): whip-string loop", setup: [PLACE, ["setWeapon", ["whip"]], ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
   crowd60: { desc: "36 imps + 8 wisps + 8 brutes + 8 gunners (the MAX_ENEMIES cap), AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD60)], keep: mergeKeep(CROWD60), script: (n) => combo(n) },
 };
 for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn`);
