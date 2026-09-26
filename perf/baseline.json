@@ -1,157 +1,524 @@
 {
-  "date": "2026-09-26T08:55:00",
+  "date": "2026-09-26T10:30:00",
   "regression_threshold_pct": 10,
   "machine": "AMD Ryzen 5 5600X, NVIDIA GeForce RTX 5060 Ti (ANGLE D3D11, Edge 153 headless), Windows 10; 1920x1080 @1x, look plaza, seed 1, production build",
-  "conditions": "frame metrics: median of the runs taken on a quiet machine (system CPU 4-8 %, tools/perf.mjs records it per run and drops runs above 15 %)",
+  "conditions": "frame metrics: median of 3 runs on a quiet machine (system CPU 5-10 %), HEAD 933103c (Round 8 + PERF-001); tools/perf.mjs records the system CPU per run and drops runs above 15 %",
   "metrics": [
     {
       "id": "runtime_floor_node",
       "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Exe node -Arguments '-e 0' -Runs 5 -TimeoutSec 60 -MemIntervalMs 0 -Json",
-      "unit": "ms", "runs": [42.8, 39.7, 40.4, 40.3, 41.6], "median": 40.4,
+      "unit": "ms",
+      "runs": [
+        42.8,
+        39.7,
+        40.4,
+        40.3,
+        41.6
+      ],
+      "median": 40.4,
       "note": "floor for the Node-side benches; the browser floor is the empty scenario"
     },
     {
       "id": "frame_cpu_p95_empty",
       "command": "node tools/perf.mjs --scenario empty --runs 3 --print cpu.p95",
-      "unit": "ms", "runs": [2.79, 3.6], "median": 3.195, "budget": "<= 16.7",
-      "note": "CPU time of the whole rAF tick (sim + view + HUD + scene.render)"
+      "unit": "ms",
+      "runs": [
+        3.53,
+        3.655,
+        3.61
+      ],
+      "median": 3.61,
+      "budget": "<= 16.7",
+      "note": "CPU time of the whole rAF tick (sim + view + HUD + scene.render). PERF-001 trade: +0.2 ms p95 (pooled rigs are walked by Babylon's per-frame mesh loops)"
     },
     {
       "id": "frame_gpu_p95_empty",
       "command": "node tools/perf.mjs --scenario empty --runs 3 --print gpu.p95",
-      "unit": "ms", "runs": [4.898, 4.827], "median": 4.862, "budget": "<= 16.7",
+      "unit": "ms",
+      "runs": [
+        5.14,
+        4.8,
+        5.135
+      ],
+      "median": 5.135,
+      "budget": "<= 16.7",
       "note": "EXT_disjoint_timer_query, sampled"
     },
     {
       "id": "frame_cpu_p95_crowd",
       "command": "node tools/perf.mjs --scenario crowd --runs 3 --print cpu.p95",
-      "unit": "ms", "runs": [6.325, 6.1, 6.32], "median": 6.32, "budget": "<= 16.7",
-      "note": "14 enemies, AI on, blade-string loop"
+      "unit": "ms",
+      "runs": [
+        6.785,
+        6.87,
+        6.69
+      ],
+      "median": 6.785,
+      "budget": "<= 16.7",
+      "note": "14 enemies, AI on, blade-string loop. PERF-001 trade: +0.3 ms p95 vs 6.44 without the prewarm"
     },
     {
       "id": "frame_gpu_p95_crowd",
       "command": "node tools/perf.mjs --scenario crowd --runs 3 --print gpu.p95",
-      "unit": "ms", "runs": [6.418, 6.311, 6.271], "median": 6.311, "budget": "<= 16.7"
+      "unit": "ms",
+      "runs": [
+        6.788,
+        6.471,
+        6.028
+      ],
+      "median": 6.471,
+      "budget": "<= 16.7"
     },
     {
       "id": "frame_cpu_p95_fx",
       "command": "node tools/perf.mjs --scenario fx --runs 3 --print cpu.p95",
-      "unit": "ms", "runs": [6.58, 7.155, 6.85], "median": 6.85, "budget": "<= 16.7",
-      "note": "crowd + Trigger Surge + Fire/Blizzard/Thunder + blade strings"
+      "unit": "ms",
+      "runs": [
+        7.795,
+        8.025,
+        7.19
+      ],
+      "median": 7.795,
+      "budget": "<= 16.7",
+      "note": "crowd + Trigger Surge + Fire/Blizzard/Thunder + blade strings (Round 8 tree)"
     },
     {
       "id": "frame_gpu_p95_fx",
       "command": "node tools/perf.mjs --scenario fx --runs 3 --print gpu.p95",
-      "unit": "ms", "runs": [6.541, 6.828, 7.004], "median": 6.828, "budget": "<= 16.7"
+      "unit": "ms",
+      "runs": [
+        7.278,
+        7.286,
+        6.96
+      ],
+      "median": 7.278,
+      "budget": "<= 16.7"
     },
     {
       "id": "frame_cpu_p95_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --runs 3 --print cpu.p95",
-      "unit": "ms", "runs": [8.235], "median": 8.235,
-      "note": "scaling probe (30 enemies), not budgeted; one quiet run, the other two ran under load"
+      "unit": "ms",
+      "runs": [
+        9.47,
+        9.54,
+        9.785
+      ],
+      "median": 9.54,
+      "note": "scaling probe (30 enemies), not budgeted"
     },
     {
       "id": "frame_gpu_p95_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --runs 3 --print gpu.p95",
-      "unit": "ms", "runs": [7.222], "median": 7.222, "note": "scaling probe"
+      "unit": "ms",
+      "runs": [
+        7.543,
+        7.666,
+        8.071
+      ],
+      "median": 7.666,
+      "note": "scaling probe"
     },
     {
       "id": "frame_cpu_p95_crowd60",
       "command": "node tools/perf.mjs --scenario crowd60 --runs 3 --print cpu.p95",
-      "unit": "ms", "runs": [14.945], "median": 14.945,
+      "unit": "ms",
+      "runs": [
+        14.945
+      ],
+      "median": 14.945,
       "note": "the MAX_ENEMIES cap (60), not budgeted; one near-quiet run (system CPU 15.4 %); p50 11.7, p99 17.9"
     },
     {
       "id": "frame_gpu_p95_crowd60",
       "command": "node tools/perf.mjs --scenario crowd60 --runs 3 --print gpu.p95",
-      "unit": "ms", "runs": [10.748], "median": 10.748, "note": "scaling probe"
+      "unit": "ms",
+      "runs": [
+        10.748
+      ],
+      "median": 10.748,
+      "note": "scaling probe"
     },
     {
       "id": "spawn_wave_cold",
       "command": "node tools/perf.mjs --scenario spawn --runs 3 --print spawn.coldWaveMs",
-      "unit": "ms", "runs": [239.3, 227.6, 164.1], "median": 227.6,
-      "note": "main-thread block of spawning 8 imps + 2 brutes + 2 gunners + 2 wisps with empty rig pools (PERF-001); measured under load (system CPU 34-95 %): re-measure quiet before a fix"
+      "unit": "ms",
+      "runs": [
+        39.3,
+        39,
+        52.4
+      ],
+      "median": 39.3,
+      "note": "main-thread block of spawning 8 imps + 2 brutes + 2 gunners + 2 wisps on a fresh page; PERF-001 (933103c): 159.9 -> 39.3 ms, 0 shader links mid-fight"
     },
     {
       "id": "spawn_wave_pooled",
       "command": "node tools/perf.mjs --scenario spawn --runs 3 --print spawn.pooledWaveMs",
-      "unit": "ms", "runs": [44, 41.5, 25.3], "median": 41.5,
-      "note": "same wave with pooled rigs (includes the 4 frames the spawn calls draw); loaded"
+      "unit": "ms",
+      "runs": [
+        21.2,
+        24.9,
+        29.4
+      ],
+      "median": 24.9,
+      "note": "same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw)"
     },
     {
       "id": "draws_p50_empty",
       "command": "node tools/perf.mjs --scenario empty --print draws.p50",
-      "unit": "draw calls", "runs": [335, 335], "median": 335
+      "unit": "draw calls",
+      "runs": [
+        339,
+        339,
+        339
+      ],
+      "median": 339
     },
     {
       "id": "draws_p50_crowd",
       "command": "node tools/perf.mjs --scenario crowd --print draws.p50",
-      "unit": "draw calls", "runs": [704, 702, 704], "median": 704
+      "unit": "draw calls",
+      "runs": [
+        692,
+        692,
+        692
+      ],
+      "median": 692
     },
     {
       "id": "draws_p50_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --print draws.p50",
-      "unit": "draw calls", "runs": [1121], "median": 1121
+      "unit": "draw calls",
+      "runs": [
+        1162,
+        1147,
+        1147
+      ],
+      "median": 1147
     },
     {
       "id": "heap_max_crowd30",
       "command": "node tools/perf.mjs --scenario crowd30 --print heap.maxMB",
-      "unit": "MB", "runs": [114.774], "median": 114.774, "note": "JS heap (performance.memory, precise)"
+      "unit": "MB",
+      "runs": [
+        104.027,
+        103.764,
+        103.814
+      ],
+      "median": 103.814,
+      "note": "JS heap (performance.memory, precise)"
     },
     {
       "id": "sim_step_p95_0",
       "command": "node bench/sim-step.mjs --enemies 0 --print p95",
-      "unit": "ms", "runs": [0.157], "median": 0.157
+      "unit": "ms",
+      "runs": [
+        0.157
+      ],
+      "median": 0.157
     },
     {
       "id": "sim_step_p95_16",
       "command": "node bench/sim-step.mjs --enemies 16 --print p95",
-      "unit": "ms", "runs": [0.2064], "median": 0.2064
+      "unit": "ms",
+      "runs": [
+        0.2064
+      ],
+      "median": 0.2064
     },
     {
       "id": "sim_step_p95_30",
       "command": "node bench/sim-step.mjs --enemies 30 --print p95",
-      "unit": "ms", "runs": [0.2226], "median": 0.2226, "budget": "<= 2",
+      "unit": "ms",
+      "runs": [
+        0.2226
+      ],
+      "median": 0.2226,
+      "budget": "<= 2",
       "note": "1800 timed steps, each timed alone; Node 24, NullEngine + Havok"
     },
     {
       "id": "startup_cold",
       "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.cold.readyMs",
-      "unit": "ms", "runs": [1048, 989, 1045], "median": 1045, "budget": "<= 30000",
-      "note": "fresh browser (empty HTTP, code and GPU program caches), local preview server, navigation to __game.ready"
+      "unit": "ms",
+      "runs": [
+        1224,
+        1147,
+        1177
+      ],
+      "median": 1177,
+      "budget": "<= 30000",
+      "note": "fresh browser, local preview server, navigation to __game.ready. PERF-001 trade: +216 ms (prewarmed rigs built and compiled at load)"
     },
     {
       "id": "startup_warm",
       "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.warm.readyMs",
-      "unit": "ms", "runs": [596, 574, 581], "median": 581, "budget": "<= 10000"
+      "unit": "ms",
+      "runs": [
+        803,
+        754,
+        803
+      ],
+      "median": 803,
+      "budget": "<= 10000",
+      "note": "PERF-001 trade: +202 ms"
+    },
+    {
+      "id": "startup_heap",
+      "command": "node tools/perf.mjs --scenario startup --runs 3 --print startup.cold.heapMB",
+      "unit": "MB",
+      "runs": [
+        61,
+        61,
+        61
+      ],
+      "median": 61,
+      "note": "JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs)"
     },
     {
       "id": "build",
       "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Command 'npm run build' -Runs 3 -TimeoutSec 300 -Json",
-      "unit": "ms", "runs": [3845.3, 3643, 3613.4], "median": 3643, "peak_mb": 1640.8,
+      "unit": "ms",
+      "runs": [
+        3845.3,
+        3643,
+        3613.4
+      ],
+      "median": 3643,
+      "peak_mb": 1640.8,
       "note": "tsc --noEmit + vite build (writes dist/)"
     },
     {
       "id": "test_suite",
       "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Command 'npm test' -Runs 3 -TimeoutSec 300 -Json",
-      "unit": "ms", "runs": [5202.8], "median": 5202.8, "peak_mb": 1929.5,
+      "unit": "ms",
+      "runs": [
+        5202.8
+      ],
+      "median": 5202.8,
+      "peak_mb": 1929.5,
       "note": "one run (machine under load from parallel captures)"
     },
     {
       "id": "bundle_js",
       "command": "node bench/bundle.mjs --print total",
-      "unit": "KB", "median": 7374, "note": "reads prof/perf-dist (npm run perf builds it); intentional tradeoff, see baseline.md"
+      "unit": "KB",
+      "median": 7374,
+      "note": "reads prof/perf-dist (npm run perf builds it); intentional tradeoff, see baseline.md"
     },
     {
       "id": "bundle_js_gzip",
       "command": "node tools/perf.mjs --scenario build --print build.sizes.js.gzip",
-      "unit": "bytes", "median": 1710086
+      "unit": "bytes",
+      "median": 1710086
     },
     {
       "id": "havok_wasm",
       "command": "node tools/perf.mjs --scenario build --print build.sizes.wasm.raw",
-      "unit": "bytes", "median": 2094563
+      "unit": "bytes",
+      "median": 2094563
     }
   ],
-  "history": []
+  "history": [
+    {
+      "date": "2026-09-26T08:55:00",
+      "tag": "audit baseline (686da17 tree), replaced by PERF-001",
+      "values": {
+        "frame_cpu_p95_empty": {
+          "median": 3.195,
+          "runs": [
+            2.79,
+            3.6
+          ]
+        },
+        "frame_gpu_p95_empty": {
+          "median": 4.862,
+          "runs": [
+            4.898,
+            4.827
+          ]
+        },
+        "frame_cpu_p95_crowd": {
+          "median": 6.32,
+          "runs": [
+            6.325,
+            6.1,
+            6.32
+          ]
+        },
+        "frame_gpu_p95_crowd": {
+          "median": 6.311,
+          "runs": [
+            6.418,
+            6.311,
+            6.271
+          ]
+        },
+        "frame_cpu_p95_fx": {
+          "median": 6.85,
+          "runs": [
+            6.58,
+            7.155,
+            6.85
+          ]
+        },
+        "frame_gpu_p95_fx": {
+          "median": 6.828,
+          "runs": [
+            6.541,
+            6.828,
+            7.004
+          ]
+        },
+        "frame_cpu_p95_crowd30": {
+          "median": 8.235,
+          "runs": [
+            8.235
+          ]
+        },
+        "frame_gpu_p95_crowd30": {
+          "median": 7.222,
+          "runs": [
+            7.222
+          ]
+        },
+        "draws_p50_empty": {
+          "median": 335,
+          "runs": [
+            335,
+            335
+          ]
+        },
+        "draws_p50_crowd": {
+          "median": 704,
+          "runs": [
+            704,
+            702,
+            704
+          ]
+        },
+        "draws_p50_crowd30": {
+          "median": 1121,
+          "runs": [
+            1121
+          ]
+        },
+        "heap_max_crowd30": {
+          "median": 114.774,
+          "runs": [
+            114.774
+          ]
+        },
+        "spawn_wave_cold": {
+          "median": 227.6,
+          "runs": [
+            239.3,
+            227.6,
+            164.1
+          ]
+        },
+        "spawn_wave_pooled": {
+          "median": 41.5,
+          "runs": [
+            44,
+            41.5,
+            25.3
+          ]
+        },
+        "startup_cold": {
+          "median": 1045,
+          "runs": [
+            1048,
+            989,
+            1045
+          ]
+        },
+        "startup_warm": {
+          "median": 581,
+          "runs": [
+            596,
+            574,
+            581
+          ]
+        }
+      }
+    },
+    {
+      "date": "2026-09-26T10:20:00",
+      "tag": "PERF-001 before: HEAD 585f9fc (Round 8) without the prewarm, quiet machine",
+      "values": {
+        "frame_cpu_p95_empty": {
+          "median": 3.38,
+          "runs": [
+            3.35,
+            3.38,
+            3.395
+          ]
+        },
+        "frame_gpu_p95_empty": {
+          "median": 4.756,
+          "runs": [
+            4.712,
+            4.756,
+            4.935
+          ]
+        },
+        "frame_cpu_p95_crowd": {
+          "median": 6.44,
+          "runs": [
+            6.365,
+            6.57,
+            6.44
+          ]
+        },
+        "frame_gpu_p95_crowd": {
+          "median": 6.169,
+          "runs": [
+            6.169,
+            6.258,
+            6.066
+          ]
+        },
+        "spawn_wave_cold": {
+          "median": 159.9,
+          "runs": [
+            159,
+            159.9,
+            180.8
+          ]
+        },
+        "spawn_wave_pooled": {
+          "median": 23.3,
+          "runs": [
+            23.3,
+            22.8,
+            24.5
+          ]
+        },
+        "startup_cold": {
+          "median": 961,
+          "runs": [
+            961,
+            970,
+            953
+          ]
+        },
+        "startup_warm": {
+          "median": 601,
+          "runs": [
+            601,
+            602,
+            577
+          ]
+        },
+        "startup_heap": {
+          "median": 46,
+          "runs": [
+            46,
+            46,
+            46
+          ]
+        }
+      }
+    }
+  ]
 }

@@ -32,26 +32,27 @@ Runtime floor: `node -e 0` 40 ms (Node-side benches); the browser floor is the `
 
 | ID | Location | Impact | Effort | Confidence | Risk | Evidence | Status |
 |---|---|---|---|---|---|---|---|
-| PERF-001 | src/view/rig/targetRigs.ts:45 | High: 164-239 ms main-thread freeze per fresh 14-enemy wave | S | High | Safe | M | reported |
+| PERF-001 | src/view/rig/targetRigs.ts:45 | High: 164-239 ms main-thread freeze per fresh 14-enemy wave | S | High | Safe | M | fixed (933103c): 159.9 -> 39.3 ms |
 | PERF-002 | src/view/stage.ts:138 | Medium: outlines are 33% of draws, -0.4 ms CPU / -0.55 ms GPU at 30 enemies | S | High | Careful (look) | M | reported |
 | PERF-003 | src/view/stage.ts:49 | Medium: glow pass 8% of CPU, -126 draws, -0.7 ms GPU | S | Medium | Careful (look) | M | reported |
-| PERF-004 | src/view/stage.ts:66 | Medium: post ~1/3 of GPU; DPR 2 needs 1.7x GPU; no render-scale option | S | Medium | Careful (setting) | M | reported |
+| PERF-004 | src/view/stage.ts:66 | Medium: post ~1/3 of GPU; no render-scale option (DPR 2 re-measured quiet: +12 % GPU, not 1.7x) | S | Medium | Careful (setting) | M | reported |
 | PERF-005 | src/view/rig/enemy/kit.ts:40 | Medium: shadow pass 11% of CPU, -98 draws, -0.57 ms CPU | M | Medium | Careful (look) | M | reported |
 | PERF-007 | src/view/rig/enemy/kit.ts:34 | High on weak CPUs / 60 enemies: +0.15 ms CPU, +26 draws per enemy | L | Medium | Risky | M | reported |
-| PERF-006 | src/view/stage.ts:66 | Low: preserveDrawingBuffer + context antialias | S | Low | Safe | S | reported |
+| PERF-006 | src/view/stage.ts:66 | Low: preserveDrawingBuffer + context antialias | S | Low | Safe | M | rejected - no measurable gain (< 3 %) |
 | PERF-008 | src/view/rig/heroRig.ts:532 | Low: blade trail re-samples the move per point (3.5% CPU in fx) | M | Medium | Careful | M | reported |
 | PERF-009 | src/audio/sfx.ts:131 | Low: per-sound node graphs, audio p95 0.3-0.7 ms | M | Low | Careful | M | reported |
 
 ## 4. Findings
 
 Each finding's location, problem, evidence, Repro command, impact, effort, confidence, fix and risk are written in full in `perf/state.md` (same IDs). Short form:
-- **PERF-001**: `TargetRigs.prewarm` exists but is never called, so the first wave of each enemy kind builds every rig (merge meshes, materials) inside the frame that shows it. Fix: prewarm the pools behind the loading screen and render one warm-up frame. Repro: `npm run perf -- --scenario spawn --runs 3`.
+- **PERF-001** (fixed, 933103c): `TargetRigs.prewarm` existed but was never called, so the first wave of each enemy kind built every rig (merge meshes, materials) inside the frame that shows it. Fix applied: `View.setLook` prewarms `RIG_PREWARM` rigs per kind (12 imps, 4 wisps, 4 brutes, 4 gunners); their materials compile in `scene.whenReadyAsync()` at startup. Before -> after (`npm run perf -- --scenario spawn --runs 3`, quiet): fresh-page wave 159.9 -> 39.3 ms, shader programs linked mid-fight 2 -> 0. Trade: startup +0.2 s (cold 0.96 -> 1.18 s, warm 0.60 -> 0.80 s), heap at ready +15 MB, idle CPU +0.1-0.2 ms per frame (Babylon walks the disabled pooled meshes). Guard: `tests/view-rigpool.test.ts`.
 - **PERF-002**: Babylon's outline renderer adds two draws per outlined mesh (82 in the empty plaza, 6-11 per enemy). Fix: (a) no outlines on the distant background buildings; (b) later, one screen-space edge post-process. Repro: `npm run perf -- --scenario crowd30 --ab outline --ab-rounds 3`.
 - **PERF-003**: the glow layer re-renders every non-excluded mesh at 2x MSAA with a 40-tap blur. Fix: an include-only list of emissive meshes (or lower glow resolution). Repro: `--ab glow`.
-- **PERF-004**: the engine adapts to devicePixelRatio and runs the full post chain at native resolution. Fix: a render-scale / quality setting with a capped DPR by default. Repro: `npm run perf -- --scenario crowd,fx --dpr 2`.
+- **PERF-004**: the engine adapts to devicePixelRatio and runs the full post chain at native resolution. Fix: a render-scale / quality setting with a capped DPR by default. Repro: `npm run perf -- --scenario crowd,fx --dpr 2`. Correction (quiet re-measure during the fix round): at DPR 2 crowd GPU p50 is 5.9 ms vs 5.3 ms at DPR 1 (+12 %), not the 1.7x measured under load; the impact rests on weaker GPUs, which this machine cannot measure.
 - **PERF-005**: every rig part casts a shadow (227 casters at 30 enemies). Fix: 1-3 caster parts per rig. Repro: `--ab shadows`.
 - **PERF-007**: each enemy is ~8.5 meshes with its own ~3 materials, so nothing instances. Fix (structural): shared geometry + one material per kind, instanced parts. Do 001-005 first and re-measure `crowd60`.
-- **PERF-006, 008, 009**: low impact; see `perf/state.md`.
+- **PERF-006**: rejected after measurement. Forcing `preserveDrawingBuffer: false` and `antialias: false` on the WebGL context (the exact change the fix would make for players, injected by init script so the page and tool path stay identical) gave no gain above noise on a quiet machine: crowd CPU p50 5.9 -> 5.4 ms but p95 7.5 -> 7.2 ms and GPU p95 6.83 -> 6.81 ms; fx unchanged (CPU p95 7.9 -> 7.8, GPU p95 7.0 -> 7.2); at DPR 2 GPU p50 5.93 -> 6.04 ms. Under the 10 % bar, so no product change. Repro: `npm run perf -- --scenario crowd,fx --ablate pdb+ctxaa --runs 3` (add `--dpr 2`).
+- **PERF-008, 009**: low impact; see `perf/state.md`.
 
 ## 5. Top 5 quick wins
 

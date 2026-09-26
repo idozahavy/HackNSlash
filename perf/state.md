@@ -59,7 +59,16 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
 - Fix: call `rigs.prewarm(kind, n)` for each kind in `View.setLook` behind the loading screen (n = the
   expected peak alive per kind), then render one warm-up frame with the pooled rigs enabled off-screen so
   their materials and buffers are ready. Measure the startup cost it adds (budget: warm <= 10 s).
-- Status: reported.
+- Status: **fixed in 933103c** (rollback: revert that commit). Applied: `View.setLook` calls
+  `TargetRigs.prewarmAll()` with `RIG_PREWARM` = 12 imps / 4 wisps / 4 brutes / 4 gunners; no warm-up frame
+  was needed (`scene.whenReadyAsync()` at startup already readies disabled meshes' materials).
+  Before -> after, same command, quiet machine, HEAD 585f9fc -> 933103c: fresh-page wave 159.9 ms
+  [159, 159.9, 180.8] -> 39.3 ms [39.3, 39, 52.4] (-75 %); pooled wave 23.3 -> 24.9 ms; shader programs linked
+  mid-fight 2 -> 0. Startup: cold 961 -> 1177 ms (+216), warm 601 -> 803 ms (+202; budget 10 s), heap at ready
+  46 -> 61 MB. Idle frame cost (control run without the prewarm, same tree): empty CPU p50 2.67 -> 2.86 ms,
+  p95 3.38 -> 3.61; crowd CPU p50 5.19 -> 5.31, p95 6.44 -> 6.79 (Babylon's per-frame loops walk the ~250
+  disabled pooled meshes; shadow caster list 76 -> 200). Tests: lint clean, 286 + 3 new tests pass
+  (`tests/view-rigpool.test.ts`, red without the fix), input-check 8/8 PASS.
 
 ### PERF-002 - The outline pass draws every outlined mesh twice more (1 draw becomes 3)
 - Location: src/view/stage.ts:138 (`outline`); callers src/view/rig/enemy/kit.ts:41, heroRig.ts:149/271-278,
@@ -107,7 +116,8 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
   quality setting is a user decision).
 - Fix: a "render scale" / quality option (engine.setHardwareScalingLevel, capped DPR by default, e.g. 1.5),
   optionally dropping FXAA while the pipeline runs 4x MSAA.
-- Status: reported.
+- Status: reported. Correction (quiet re-measure in the fix round): at DPR 2 crowd GPU p50 is 5.9 ms vs 5.3 ms
+  at DPR 1 (+12 %), not 1.7x as measured under load; the impact rests on weaker GPUs (not measurable here).
 
 ### PERF-005 - Every rig part casts a shadow: the shadow map redraws ~76 + 4-11 per enemy meshes each frame
 - Location: src/view/rig/enemy/kit.ts:40 (`part` -> `stage.caster` unless shadow: false), heroRig.ts:148/265,
@@ -135,7 +145,12 @@ under load (used only for relative comparisons; draw-call counts are exact eithe
 - Impact: Low (on this GPU). Effort: S. Confidence: Low. Risk: Safe if captures turn it on
   (tools launch with `paused=1`).
 - Fix: preserveDrawingBuffer only for tool runs; antialias false when the pipeline is on.
-- Status: reported.
+- Status: **rejected - no measurable gain** (fix round, 2026-09-26; no product code changed). Measured the
+  exact player-side change (both attributes forced off by init script, same page and tool path) on a quiet
+  machine, 3 runs each: crowd CPU p50 5.9 -> 5.36 ms, p95 7.5 -> 7.19, GPU p50 5.30 -> 5.10, p95 6.83 -> 6.81;
+  fx (clean runs) CPU p95 7.9 -> 7.8, GPU p95 7.0 -> 7.2; crowd at DPR 2: GPU p50 5.93 -> 6.04, CPU p95
+  6.84 -> 6.68. All under 10 % and inside run-to-run noise, so per "Applying a fix" step 5 it is not applied.
+  Repro: `npm run perf -- --scenario crowd,fx --ablate pdb+ctxaa --runs 3` (and `--scenario crowd --dpr 2`).
 
 ### PERF-007 - Per-enemy draw and scene-graph cost is structural (8.5 meshes, 14 nodes, 3 materials each)
 - Location: src/view/rig/enemy/kit.ts:34 (`part`: one merged mesh per rig node), base.ts, imp.ts, brute.ts,
@@ -228,7 +243,11 @@ the spawn freezes outright.
 ## Fix decision (2026-09-26)
 User answer: **all Safe fixes** -> PERF-001 (prewarm rig pools) and PERF-006 (context attributes). PERF-002..005 and 007..009 stay reported (look changes / structural need a separate decision).
 
+## Fix round results (2026-09-26)
+- PERF-001: fixed, 933103c. PERF-006: rejected (no measurable gain). Baseline rebaselined (perf/baseline.json
+  history entries tagged PERF-001; frame metrics now at the Round 8 + PERF-001 tree).
+
 ## Resume point
-Report done. Next: the single fix question (lead). Before applying any fix, re-run the affected baseline
-metrics on a quiet machine (no parallel SwiftShader captures) - several A/B magnitudes above were taken
-under load and should be re-measured as the "before" of each fix.
+Approved fixes done (PERF-001 fixed, PERF-006 rejected). Remaining findings stay reported until the user
+decides on them. Next run: `/perf-fix check` re-runs perf/baseline.json; re-measure any A/B magnitude taken
+under load before using it as the "before" of a fix.

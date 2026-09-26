@@ -7,6 +7,7 @@
  *   npm run perf -- --scenario crowd,fx --runs 3   median of 3 fresh pages per scenario
  *   npm run perf -- --scenario crowd --runs 3 --print cpu.p95      one bare number (perf/baseline.json metrics)
  *   npm run perf -- --scenario fx --ablate post,glow,shadows,outline,pdb,msaa,hud   one extra run per switch
+ *        (join switches with + to turn several off in the same run: --ablate pdb+ctxaa)
  *   npm run perf -- --scenario crowd30 --ab post,glow,shadows,outline,msaa,hud --ab-rounds 3
  *        same page, alternating 3 s windows switch-on / switch-off per round (cleanest deltas; not pdb)
  *   npm run perf -- --scenario crowd --profile     CDP CPU profile -> prof/perf/crowd.cpuprofile + phase split
@@ -160,7 +161,7 @@ const ABLATIONS = {
 };
 /** Mesh names built by src/view/arena.ts (static for the whole look; the clock hand turns, so it is left out). */
 const STATIC_NAMES = ["house", "roof", "window", "neon", "pole", "bulb", "clock", "clockCap", "clockFace", "floor", "rim", "stars", "sunDisc", "corona", "blackSun"];
-for (const a of [...ablations, ...abList]) if (!ABLATIONS[a]) fail(`unknown --ablate "${a}". Known: ${Object.keys(ABLATIONS).join(", ")}`);
+for (const a of [...ablations.flatMap((x) => x.split("+")), ...abList]) if (!ABLATIONS[a]) fail(`unknown --ablate "${a}". Known: ${Object.keys(ABLATIONS).join(", ")}`);
 
 // ---------------------------------------------------------------- main
 
@@ -191,7 +192,7 @@ try {
     result.scenarios[name] = await scenarioRuns(server.base, name, []);
     await writeFile(path.join(OUT, "last.json"), JSON.stringify(result, null, 1)); // partial results survive a timeout
     for (const a of ablations) {
-      result.ablations[`${name}-no-${a}`] = await scenarioRuns(server.base, name, [a]);
+      result.ablations[`${name}-no-${a}`] = await scenarioRuns(server.base, name, a.split("+")); // "pdb+ctxaa": both in one run
       await writeFile(path.join(OUT, "last.json"), JSON.stringify(result, null, 1));
     }
   }
@@ -534,8 +535,8 @@ async function startupRuns(base) {
   }
   const med = (sel) => median(list.map(sel));
   return {
-    cold: { readyMs: med((r) => r.cold.readyMs) },
-    warm: { readyMs: med((r) => r.warm.readyMs) },
+    cold: { readyMs: med((r) => r.cold.readyMs), heapMB: med((r) => r.cold.heapMB) },
+    warm: { readyMs: med((r) => r.warm.readyMs), heapMB: med((r) => r.warm.heapMB) },
     runs: list,
   };
 }
