@@ -16,9 +16,10 @@
       "file": "hero.glb",
       "kind": "character",
       "title": "Hero (player character)",
-      "maxTriangles": 24000,
+      "minTriangles": 32000,
+      "maxTriangles": 80000,
       "maxMaterials": 16,
-      "bounds": { "minY": [-0.06, 0.0], "maxY": [1.95, 2.12], "halfWidthX": 0.62, "halfDepthZ": 0.45 },
+      "bounds": { "minY": [-0.06, 0], "maxY": [1.95, 2.12], "halfWidthX": 0.62, "halfDepthZ": 0.45 },
       "design": [
         "A 17-year-old swordsman: DMC swagger + designer vinyl-toy finish + anime (Fullmetal Alchemist 3D) face. Confident, cool, readable at a distance.",
         "Silhouette: spiky swept silver hair with ONE long lock whose tip is ember red; tall stiff coat collar; a fitted cobalt tailcoat that ends at the waist in front and splits into two long tails at the back; a brass harness strap across the chest with a small brass emblem plate (a crescent with a fang notch) over the heart.",
@@ -69,9 +70,10 @@
       "file": "imp.glb",
       "kind": "enemy",
       "title": "Imp (small swarm demon)",
-      "maxTriangles": 2500,
+      "minTriangles": 3600,
+      "maxTriangles": 9000,
       "maxMaterials": 4,
-      "bounds": { "minY": [0.0, 0.06], "maxY": [1.0, 1.25], "halfWidthX": 0.45, "halfDepthZ": 0.7 },
+      "bounds": { "minY": [0, 0.06], "maxY": [1, 1.25], "halfWidthX": 0.45, "halfDepthZ": 0.7 },
       "design": [
         "A small, fast, hunched demon that attacks in swarms (up to 36 on screen at once), about 1.1 m tall to the horn tips.",
         "Designer-vinyl-toy demon: a big head with a wide grinning mouth, pointed ears, two curved horns, two short spines on the back, skinny bent arms ending in three long claws, digitigrade bent legs with clawed feet, a thin whip tail. Menacing but toyetic; readable silhouette at small size.",
@@ -86,8 +88,8 @@
         { "name": "impEyes", "parent": "impBody", "t": [0, 0.54, 0.24], "holds": "ONLY the two eyes (material glow), sitting on the face surface." },
         { "name": "impArmR", "parent": "impBody", "t": [-0.2, 0.3, 0.04], "holds": "RIGHT arm as one rigid bent piece hanging down: elbow at local (-0.03, -0.25, -0.02), wrist at (-0.02, -0.50, 0.10), a hand with 3 long claws below the wrist." },
         { "name": "impArmL", "parent": "impBody", "t": [0.2, 0.3, 0.04], "holds": "LEFT arm (mirror): elbow at (0.03, -0.25, -0.02), wrist at (0.02, -0.50, 0.10), 3 claws." },
-        { "name": "impLegR", "parent": "impPelvis", "t": [-0.12, 0, 0], "holds": "RIGHT leg as one rigid bent piece: knee at local (-0.03, -0.21, 0.10), ankle at (-0.02, -0.40, -0.04), clawed foot with its sole at local y -0.415. The game squashes this node along Y, so the whole leg must be below the node." },
-        { "name": "impLegL", "parent": "impPelvis", "t": [0.12, 0, 0], "holds": "LEFT leg (mirror): knee (0.03, -0.21, 0.10), ankle (0.02, -0.40, -0.04), sole at local y -0.415." },
+        { "name": "impLegR", "parent": "impPelvis", "t": [-0.12, 0, 0], "holds": "RIGHT leg as one rigid bent piece: knee at local (-0.03, -0.21, 0.10), ankle at (-0.02, -0.40, -0.04), clawed foot with its sole flat at local y -0.447 (on the ground). The game squashes this node along Y, so the whole leg must be below the node." },
+        { "name": "impLegL", "parent": "impPelvis", "t": [0.12, 0, 0], "holds": "LEFT leg (mirror): knee (0.03, -0.21, 0.10), ankle (0.02, -0.40, -0.04), sole at local y -0.447." },
         { "name": "impTail", "parent": "impPelvis", "t": [0, 0.04, -0.12], "holds": "Thin tail, about 0.5 long, pointing back (-Z) and slightly down, with a spade tip (horn). Rigid; the game swings the node." }
       ],
       "materials": [
@@ -102,7 +104,8 @@
       "file": "wisp.glb",
       "kind": "enemy",
       "title": "Wisp (floating caster)",
-      "maxTriangles": 2500,
+      "minTriangles": 4000,
+      "maxTriangles": 10000,
       "maxMaterials": 6,
       "bounds": { "minY": [-0.35, 0.3], "maxY": [0.75, 1.1], "halfWidthX": 0.75, "halfDepthZ": 0.9 },
       "design": [
@@ -137,9 +140,10 @@
       "file": "brute.glb",
       "kind": "enemy",
       "title": "Shield Brute (heavy tank)",
-      "maxTriangles": 7000,
+      "minTriangles": 9600,
+      "maxTriangles": 24000,
       "maxMaterials": 4,
-      "bounds": { "minY": [0.0, 0.05], "maxY": [2.35, 2.62], "halfWidthX": 1.5, "halfDepthZ": 0.95 },
+      "bounds": { "minY": [0, 0.05], "maxY": [2.35, 2.62], "halfWidthX": 1.5, "halfDepthZ": 0.95 },
       "design": [
         "A huge armoured tank demon, about 2.5 m tall: a massive hunched chest and hump, a small head set low and forward in the hump with glowing eyes and two tusks, a gigantic right fist, and a left arm that grips a tall tower shield.",
         "The shield is a character piece: about 1.13 wide x 1.8 tall, heavy riveted plates, a big glowing eye emblem in the middle. The player can rip it off (Shield Crash), so it is its own node.",
@@ -171,9 +175,10 @@
       "file": "gunner.glb",
       "kind": "enemy",
       "title": "Gunner (ranged demon soldier)",
-      "maxTriangles": 5000,
+      "minTriangles": 5600,
+      "maxTriangles": 14000,
       "maxMaterials": 4,
-      "bounds": { "minY": [0.0, 0.05], "maxY": [1.8, 2.0], "halfWidthX": 0.6, "halfDepthZ": 0.6 },
+      "bounds": { "minY": [-0.06, 0.05], "maxY": [1.8, 2], "halfWidthX": 0.6, "halfDepthZ": 0.6 },
       "design": [
         "A lean ranged demon soldier, about 1.9 m tall: a long split coat skirt, a high collar, a smooth helmet-head with a single glowing visor slit, and a RIGHT forearm that IS a long gun (the barrel continues the forearm).",
         "Vinyl-toy soldier: clean armour panels, a glowing rail strip along the gun, chunky boots; body zone = coat, dark zone = armour/under-suit, horn zone = trim and gun details."
@@ -190,9 +195,9 @@
         { "name": "gunShL", "parent": "gunTorso", "t": [0.22, 0.56, 0], "holds": "LEFT upper arm, straight down 0.30." },
         { "name": "gunElL", "parent": "gunShL", "t": [0, -0.3, 0], "holds": "LEFT forearm and an open hand at local y -0.30." },
         { "name": "gunHipR", "parent": "gunHips", "t": [-0.1, -0.02, 0], "holds": "RIGHT thigh, straight down 0.45." },
-        { "name": "gunKneeR", "parent": "gunHipR", "t": [0, -0.45, 0], "holds": "RIGHT shin and boot, one rigid piece, sole flat at local y -0.46." },
+        { "name": "gunKneeR", "parent": "gunHipR", "t": [0, -0.45, 0], "holds": "RIGHT shin and boot, one rigid piece, sole flat at local y -0.51 (world y -0.03 with straight legs; in game the knees are slightly bent)." },
         { "name": "gunHipL", "parent": "gunHips", "t": [0.1, -0.02, 0], "holds": "LEFT thigh, straight down 0.45." },
-        { "name": "gunKneeL", "parent": "gunHipL", "t": [0, -0.45, 0], "holds": "LEFT shin and boot, sole at local y -0.46." }
+        { "name": "gunKneeL", "parent": "gunHipL", "t": [0, -0.45, 0], "holds": "LEFT shin and boot, sole flat at local y -0.51." }
       ],
       "materials": [
         { "name": "body", "color": "#3a2250", "finish": "satin", "use": "coat (repainted per look)" },
@@ -206,9 +211,10 @@
       "file": "dummy.glb",
       "kind": "prop",
       "title": "Training dummy",
-      "maxTriangles": 2500,
+      "minTriangles": 4000,
+      "maxTriangles": 10000,
       "maxMaterials": 4,
-      "bounds": { "minY": [0.0, 0.02], "maxY": [1.9, 2.0], "halfWidthX": 0.65, "halfDepthZ": 0.4 },
+      "bounds": { "minY": [0, 0.02], "maxY": [1.9, 2], "halfWidthX": 0.65, "halfDepthZ": 0.4 },
       "design": [
         "A sturdy wooden training dummy: a post on a round base, a straw-stuffed body bound with rope, a cross-bar for arms, a round straw head, a coloured sash at the waist, and a painted target disc on the chest facing +Z.",
         "Vinyl-toy prop: chunky, rounded, clean."
@@ -229,7 +235,8 @@
       "file": "blade.glb",
       "kind": "weapon",
       "title": "Blade: Dusk Fang greatsword + scabbard",
-      "maxTriangles": 3500,
+      "minTriangles": 4000,
+      "maxTriangles": 10000,
       "maxMaterials": 5,
       "bounds": { "minY": [-1.52, -1.36], "maxY": [0.1, 0.22], "halfWidthX": 0.24, "halfDepthZ": 0.12 },
       "design": [
@@ -257,7 +264,8 @@
       "file": "gauntlets.glb",
       "kind": "weapon",
       "title": "Gauntlets (pair)",
-      "maxTriangles": 3000,
+      "minTriangles": 3600,
+      "maxTriangles": 9000,
       "maxMaterials": 4,
       "bounds": { "minY": [-0.24, -0.12], "maxY": [0.18, 0.3], "halfWidthX": 0.16, "halfDepthZ": 0.2 },
       "design": [
@@ -280,7 +288,8 @@
       "file": "whip.glb",
       "kind": "weapon",
       "title": "Whip handle",
-      "maxTriangles": 1200,
+      "minTriangles": 2000,
+      "maxTriangles": 5000,
       "maxMaterials": 4,
       "bounds": { "minY": [-0.36, -0.26], "maxY": [0.1, 0.2], "halfWidthX": 0.08, "halfDepthZ": 0.08 },
       "design": [
@@ -303,9 +312,10 @@
       "file": "scythe.glb",
       "kind": "weapon",
       "title": "Scythe",
-      "maxTriangles": 3500,
+      "minTriangles": 4000,
+      "maxTriangles": 10000,
       "maxMaterials": 5,
-      "bounds": { "minY": [-2.0, -1.84], "maxY": [0.44, 0.52], "halfWidthX": 1.12, "halfDepthZ": 0.1 },
+      "bounds": { "minY": [-2, -1.84], "maxY": [0.44, 0.52], "halfWidthX": 1.12, "halfDepthZ": 0.1 },
       "design": [
         "A two-handed war scythe: a long dark shaft wrapped in two leather grip bands, a brass butt cap, a heavy head collar, and a huge crescent blade with a glowing cutting edge on its inner (concave) curve. Elegant, dangerous, anime-stylised."
       ],
@@ -329,7 +339,8 @@
       "file": "pistol.glb",
       "kind": "weapon",
       "title": "Pistol (used in both hands)",
-      "maxTriangles": 1500,
+      "minTriangles": 2000,
+      "maxTriangles": 5000,
       "maxMaterials": 4,
       "bounds": { "minY": [-0.4, -0.33], "maxY": [0.03, 0.12], "halfWidthX": 0.06, "halfDepthZ": 0.14 },
       "design": [
@@ -352,7 +363,8 @@
       "file": "shotgun.glb",
       "kind": "weapon",
       "title": "Shotgun",
-      "maxTriangles": 2500,
+      "minTriangles": 3200,
+      "maxTriangles": 8000,
       "maxMaterials": 5,
       "bounds": { "minY": [-0.8, -0.7], "maxY": [0.32, 0.45], "halfWidthX": 0.07, "halfDepthZ": 0.25 },
       "design": [
@@ -376,7 +388,8 @@
       "file": "rocket.glb",
       "kind": "weapon",
       "title": "Rocket launcher",
-      "maxTriangles": 2500,
+      "minTriangles": 3200,
+      "maxTriangles": 8000,
       "maxMaterials": 5,
       "bounds": { "minY": [-0.9, -0.78], "maxY": [0.44, 0.55], "halfWidthX": 0.14, "halfDepthZ": 0.35 },
       "design": [
@@ -402,7 +415,8 @@
       "file": "spread.glb",
       "kind": "weapon",
       "title": "Spread burst gun",
-      "maxTriangles": 2000,
+      "minTriangles": 2400,
+      "maxTriangles": 6000,
       "maxMaterials": 4,
       "bounds": { "minY": [-0.5, -0.4], "maxY": [0.03, 0.15], "halfWidthX": 0.14, "halfDepthZ": 0.22 },
       "design": [

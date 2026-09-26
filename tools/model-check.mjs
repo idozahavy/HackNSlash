@@ -45,7 +45,11 @@ for (const { model, file } of targets) {
     continue;
   }
   const { failures, stats } = checkModel(readFileSync(file), model, contract.tolerance.position);
-  report.push({ id: model.id, file: path.relative(root, file), status: failures.length ? "fail" : "pass", failures, stats });
+  // the quality floor warns (the prompts' self-check fails on it); the game still loads the file
+  const warnings = model.minTriangles && stats.triangles < model.minTriangles
+    ? [`${stats.triangles} triangles, under the quality floor ${model.minTriangles}: loads fine, but the next delivery should be denser`]
+    : [];
+  report.push({ id: model.id, file: path.relative(root, file), status: failures.length ? "fail" : "pass", failures, warnings, stats });
 }
 
 if (json) {
@@ -57,6 +61,7 @@ if (json) {
     const box = `x ${s.min[0].toFixed(2)}..${s.max[0].toFixed(2)} y ${s.min[1].toFixed(2)}..${s.max[1].toFixed(2)} z ${s.min[2].toFixed(2)}..${s.max[2].toFixed(2)}`;
     console.log(`${r.status === "pass" ? "PASS " : "FAIL "} ${r.id.padEnd(10)} ${r.file}  ${s.triangles} tris, ${s.materials} materials, ${box}`);
     for (const f of r.failures) console.log(`        - ${f}`);
+    for (const w of r.warnings) console.log(`        ~ warning: ${w}`);
   }
 }
 process.exit(report.some((r) => r.status === "fail") ? 1 : 0);

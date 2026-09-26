@@ -5,6 +5,8 @@ export interface ContractModel {
   file: string;
   kind: "character" | "enemy" | "prop" | "weapon";
   title: string;
+  /** Quality floor for new deliveries (the prompts' self-check fails under it); the game does not enforce it. */
+  minTriangles?: number;
   maxTriangles: number;
   maxMaterials: number;
   bounds: { minY: [number, number]; maxY: [number, number]; halfWidthX: number; halfDepthZ: number };

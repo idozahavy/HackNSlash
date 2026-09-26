@@ -46,6 +46,15 @@ budgeted set. Not violated: CPU p95 3.46 ms, GPU p95 4.65 ms -- both close to th
 sigils cost less than the plaza's houses + lamps + weather). Measured on a machine busy with other
 parallel work the whole session (4 of 6 attempts CONTENDED, kept the 2 clean runs); re-run on a quiet
 machine for a tighter number, but both clean runs sit at ~20-28% of the 16.7 ms budget.
+Round 10 (external 3D models, `public/models/*.glb` via the drop-in loader): `crowd30` / `crowd60` p95,
+CPU / GPU ms, same session, background load 10-15% (clean runs):
+primitives (`--models off`) 10.32 / 7.85 and 14.41 / 9.39; ChatGPT v1 models (`--models on`, 48k
+triangles for the 14 files) 10.16 / 8.00 and 14.39 / 9.77; the same models at 4x triangles
+(`npm run model-densify -- --dir public/models <out> 1`, swapped in with raised limits) 9.46 / 7.67 and
+13.92 / 9.69; at 16x (about 3 M triangles on screen with 60 enemies) 9.65 / 8.44 and 15.23 / 9.52.
+Triangles are not the cost on this GPU (per-mesh CPU work is); the contract's `maxTriangles` sit at the
+4x level to leave headroom for weaker GPUs (`design/models/README.md`). Re-measure the same way before
+raising them.
 
 ## Intentional tradeoffs (never reported as findings)
 

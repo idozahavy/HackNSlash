@@ -33,8 +33,8 @@ You are a senior 3D character artist and a technical artist. Build a game-ready 
 | `impEyes` | `impBody` | (0, 0.54, 0.24) | (0, 1.01, 0.24) | ONLY the two eyes (material glow), sitting on the face surface. |
 | `impArmR` | `impBody` | (-0.2, 0.3, 0.04) | (-0.2, 0.77, 0.04) | RIGHT arm as one rigid bent piece hanging down: elbow at local (-0.03, -0.25, -0.02), wrist at (-0.02, -0.50, 0.10), a hand with 3 long claws below the wrist. |
 | `impArmL` | `impBody` | (0.2, 0.3, 0.04) | (0.2, 0.77, 0.04) | LEFT arm (mirror): elbow at (0.03, -0.25, -0.02), wrist at (0.02, -0.50, 0.10), 3 claws. |
-| `impLegR` | `impPelvis` | (-0.12, 0, 0) | (-0.12, 0.45, 0) | RIGHT leg as one rigid bent piece: knee at local (-0.03, -0.21, 0.10), ankle at (-0.02, -0.40, -0.04), clawed foot with its sole at local y -0.415. The game squashes this node along Y, so the whole leg must be below the node. |
-| `impLegL` | `impPelvis` | (0.12, 0, 0) | (0.12, 0.45, 0) | LEFT leg (mirror): knee (0.03, -0.21, 0.10), ankle (0.02, -0.40, -0.04), sole at local y -0.415. |
+| `impLegR` | `impPelvis` | (-0.12, 0, 0) | (-0.12, 0.45, 0) | RIGHT leg as one rigid bent piece: knee at local (-0.03, -0.21, 0.10), ankle at (-0.02, -0.40, -0.04), clawed foot with its sole flat at local y -0.447 (on the ground). The game squashes this node along Y, so the whole leg must be below the node. |
+| `impLegL` | `impPelvis` | (0.12, 0, 0) | (0.12, 0.45, 0) | LEFT leg (mirror): knee (0.03, -0.21, 0.10), ankle (0.02, -0.40, -0.04), sole at local y -0.447. |
 | `impTail` | `impPelvis` | (0, 0.04, -0.12) | (0, 0.49, -0.12) | Thin tail, about 0.5 long, pointing back (-Z) and slightly down, with a spade tip (horn). Rigid; the game swings the node. |
 
 
@@ -48,13 +48,14 @@ You are a senior 3D character artist and a technical artist. Build a game-ready 
 | `horn` | `#4de8ff` | gloss (metallic 0, roughness 0.22) | horns, spines, tail tip (repainted per look) |
 | `glow` | `#ff3d9a` | glow (metallic 0, roughness 0.5, emissiveFactor = the colour) | eyes only (the game drives the glow) |
 
-6. **Geometry quality:** closed (watertight) shells with outward-facing normals and SMOOTH shading (shared vertices, welded normals): the game draws its ink outline by pushing vertices out along the normals, so split normals tear the outline. Round or bevel every edge (vinyl-toy look) instead of hard edges. No part thinner than 1 cm, except face details (eyes, highlights, lash lines, brows, mouth), which are thin closed slabs 1 to 2 mm thick lying on the face surface. No duplicate faces, no z-fighting coplanar overlaps. Parts may overlap at the joints (that is how joints are hidden). Every primitive has POSITION (with accessor min/max), NORMAL and indices, and mode TRIANGLES.
-7. **Budget:** at most **2,500 triangles** in total and at most **4 materials**. Spend triangles where the silhouette and the face need them.
+6. **Geometry quality:** HIGH-POLYGON and SMOOTH. No visible facets anywhere, even full-screen at 1080p: subdivide organic forms (heads, faces, hair locks, hands, torsos, creature bodies, cloth) with 2 to 3 levels of Catmull-Clark (or an equivalent smooth subdivision) over a clean base mesh, and give hard-surface parts (armour, buckles, weapons) rounded bevels with 2 to 4 segments. Closed (watertight) shells with outward-facing normals and smooth shading (shared vertices, welded normals): the game draws its ink outline by pushing vertices out along the normals, so split normals tear the outline. Round or bevel every edge (vinyl-toy look) instead of hard edges. No part thinner than 1 cm, except face details (eyes, highlights, lash lines, brows, mouth), which are thin closed slabs 1 to 2 mm thick lying on the face surface. No duplicate faces, no z-fighting coplanar overlaps. Parts may overlap at the joints (that is how joints are hidden). Every primitive has POSITION (with accessor min/max), NORMAL and indices, and mode TRIANGLES.
+7. **Triangle budget:** between **3,600 and 9,000 triangles** in total; aim for 70 to 100% of the maximum (this game wants dense, smooth, high-polygon models; under the minimum fails). At most **4 materials**. Spend the triangles on the silhouette, the face, hands and hair; do not pad the count with hidden geometry.
 8. **Size check:** the lowest point is between y 0 and 0.06, the highest between y 1 and 1.25, everything within x ±0.45 and z ±0.7.
 
 ## How to build it
 - Use your Python tool. First parse the attached reference `.glb` (read its JSON chunk: node names, parents, translations). It already has every required node in the right place, each with a small grey box child named `*__placeholder`. Keep the nodes, delete the placeholders and the `placeholder` material, and build the real meshes under the right nodes.
-- Model with shapes you can make look good: lathed and swept profiles, lofts between cross-sections, subdivided and smoothed primitives, and metaball / marching-cubes blobs (then decimate) for organic forms. Avoid raw boxes and plain cylinders except where the design really is a box or a tube.
+- Model with shapes you can make look good: lathed and swept profiles, lofts between cross-sections, subdivided and smoothed primitives, and metaball / marching-cubes blobs for organic forms. Avoid raw boxes and plain cylinders except where the design really is a box or a tube.
+- Work like a subdivision modeller: build a clean, fairly low-poly base mesh per part (good edge flow, quads where you can), then subdivide and smooth it up into the triangle budget (Catmull-Clark or loop subdivision, plus Taubin / Laplacian smoothing that keeps the volume), and recompute smooth vertex normals. If Blender is available to you, use its Subdivision Surface and Bevel modifiers and apply them before export.
 - Export with trimesh or pygltflib if you have them; otherwise write the GLB bytes yourself (12-byte header, JSON chunk, BIN chunk, 4-byte alignment).
 - Render previews (front, side, three-quarter; same scale; e.g. with matplotlib) and critique them like an art director before delivering: fix anything lumpy, blocky, off-model, intersecting wrongly or unreadable. Do at least two improve-and-render rounds.
 
@@ -62,7 +63,7 @@ You are a senior 3D character artist and a technical artist. Build a game-ready 
 ```python
 import json, struct
 PATH = "imp.glb"
-EXP = json.loads(r'''{"file":"imp.glb","roots":["imp"],"nodes":{"imp":[null,[0,0,0]],"impHop":["imp",[0,0,0]],"impPelvis":["impHop",[0,0.45,0]],"impBody":["impPelvis",[0,0.02,0]],"impEyes":["impBody",[0,0.54,0.24]],"impArmR":["impBody",[-0.2,0.3,0.04]],"impArmL":["impBody",[0.2,0.3,0.04]],"impLegR":["impPelvis",[-0.12,0,0]],"impLegL":["impPelvis",[0.12,0,0]],"impTail":["impPelvis",[0,0.04,-0.12]]},"noMesh":["imp","impHop"],"anchors":[],"materials":["body","dark","horn","glow"],"maxTriangles":2500,"maxMaterials":4,"bounds":{"minY":[0,0.06],"maxY":[1,1.25],"halfWidthX":0.45,"halfDepthZ":0.7},"front":"glow"}''')
+EXP = json.loads(r'''{"file":"imp.glb","roots":["imp"],"nodes":{"imp":[null,[0,0,0]],"impHop":["imp",[0,0,0]],"impPelvis":["impHop",[0,0.45,0]],"impBody":["impPelvis",[0,0.02,0]],"impEyes":["impBody",[0,0.54,0.24]],"impArmR":["impBody",[-0.2,0.3,0.04]],"impArmL":["impBody",[0.2,0.3,0.04]],"impLegR":["impPelvis",[-0.12,0,0]],"impLegL":["impPelvis",[0.12,0,0]],"impTail":["impPelvis",[0,0.04,-0.12]]},"noMesh":["imp","impHop"],"anchors":[],"materials":["body","dark","horn","glow"],"minTriangles":3600,"maxTriangles":9000,"maxMaterials":4,"bounds":{"minY":[0,0.06],"maxY":[1,1.25],"halfWidthX":0.45,"halfDepthZ":0.7},"front":"glow"}''')
 d = open(PATH, "rb").read()
 bad = []
 def need(ok, msg):
@@ -128,6 +129,7 @@ for i, n in enumerate(nodes):
         if EXP["front"] and "material" in p and mats[p["material"]] == EXP["front"]:
             front.append((pa["min"][2] + pa["max"][2]) / 2 + w[2])
 need(tris <= EXP["maxTriangles"], "%d triangles, limit %d" % (tris, EXP["maxTriangles"]))
+need(tris >= EXP["minTriangles"], "%d triangles, below the minimum %d: the model is too low-poly (subdivide and smooth it)" % (tris, EXP["minTriangles"]))
 b = EXP["bounds"]
 need(b["minY"][0] <= lo[1] <= b["minY"][1], "lowest point y = %.3f, expected between %s" % (lo[1], b["minY"]))
 need(b["maxY"][0] <= hi[1] <= b["maxY"][1], "highest point y = %.3f, expected between %s" % (hi[1], b["maxY"]))

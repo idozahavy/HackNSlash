@@ -55,6 +55,7 @@ function expected(model) {
     noMesh: model.nodes.filter(isNothing).map((n) => n.name),
     anchors: model.nodes.filter((n) => isAnchor(model, n)).map((n) => n.name),
     materials: model.materials.map((m) => m.name),
+    minTriangles: model.minTriangles ?? 0,
     maxTriangles: model.maxTriangles,
     maxMaterials: model.maxMaterials,
     bounds: model.bounds,
@@ -131,6 +132,7 @@ for i, n in enumerate(nodes):
         if EXP["front"] and "material" in p and mats[p["material"]] == EXP["front"]:
             front.append((pa["min"][2] + pa["max"][2]) / 2 + w[2])
 need(tris <= EXP["maxTriangles"], "%d triangles, limit %d" % (tris, EXP["maxTriangles"]))
+need(tris >= EXP["minTriangles"], "%d triangles, below the minimum %d: the model is too low-poly (subdivide and smooth it)" % (tris, EXP["minTriangles"]))
 b = EXP["bounds"]
 need(b["minY"][0] <= lo[1] <= b["minY"][1], "lowest point y = %.3f, expected between %s" % (lo[1], b["minY"]))
 need(b["maxY"][0] <= hi[1] <= b["maxY"][1], "highest point y = %.3f, expected between %s" % (hi[1], b["maxY"]))
@@ -199,13 +201,14 @@ ${empties.length ? `   Anchor nodes (${empties.join(", ")}) stay EMPTY: no mesh,
 
 ${materialTable(model)}
 
-6. **Geometry quality:** closed (watertight) shells with outward-facing normals and SMOOTH shading (shared vertices, welded normals): the game draws its ink outline by pushing vertices out along the normals, so split normals tear the outline. Round or bevel every edge (vinyl-toy look) instead of hard edges. No part thinner than 1 cm, except face details (eyes, highlights, lash lines, brows, mouth), which are thin closed slabs 1 to 2 mm thick lying on the face surface. No duplicate faces, no z-fighting coplanar overlaps. Parts may overlap at the joints (that is how joints are hidden). Every primitive has POSITION (with accessor min/max), NORMAL and indices, and mode TRIANGLES.
-7. **Budget:** at most **${model.maxTriangles.toLocaleString("en-US")} triangles** in total and at most **${model.maxMaterials} materials**. Spend triangles where the silhouette and the face need them.
+6. **Geometry quality:** HIGH-POLYGON and SMOOTH. No visible facets anywhere, even full-screen at 1080p: subdivide organic forms (heads, faces, hair locks, hands, torsos, creature bodies, cloth) with 2 to 3 levels of Catmull-Clark (or an equivalent smooth subdivision) over a clean base mesh, and give hard-surface parts (armour, buckles, weapons) rounded bevels with 2 to 4 segments. Closed (watertight) shells with outward-facing normals and smooth shading (shared vertices, welded normals): the game draws its ink outline by pushing vertices out along the normals, so split normals tear the outline. Round or bevel every edge (vinyl-toy look) instead of hard edges. No part thinner than 1 cm, except face details (eyes, highlights, lash lines, brows, mouth), which are thin closed slabs 1 to 2 mm thick lying on the face surface. No duplicate faces, no z-fighting coplanar overlaps. Parts may overlap at the joints (that is how joints are hidden). Every primitive has POSITION (with accessor min/max), NORMAL and indices, and mode TRIANGLES.
+7. **Triangle budget:** between **${(model.minTriangles ?? 0).toLocaleString("en-US")} and ${model.maxTriangles.toLocaleString("en-US")} triangles** in total; aim for 70 to 100% of the maximum (this game wants dense, smooth, high-polygon models; under the minimum fails). At most **${model.maxMaterials} materials**. Spend the triangles on the silhouette, the face, hands and hair; do not pad the count with hidden geometry.
 8. **Size check:** the lowest point is between y ${b.minY[0]} and ${b.minY[1]}, the highest between y ${b.maxY[0]} and ${b.maxY[1]}, everything within x ±${b.halfWidthX} and z ±${b.halfDepthZ}.
 
 ## How to build it
 - Use your Python tool. First parse the attached reference \`.glb\` (read its JSON chunk: node names, parents, translations). It already has every required node in the right place, each with a small grey box child named \`*__placeholder\`. Keep the nodes, delete the placeholders and the \`placeholder\` material, and build the real meshes under the right nodes.
-- Model with shapes you can make look good: lathed and swept profiles, lofts between cross-sections, subdivided and smoothed primitives, and metaball / marching-cubes blobs (then decimate) for organic forms. Avoid raw boxes and plain cylinders except where the design really is a box or a tube.
+- Model with shapes you can make look good: lathed and swept profiles, lofts between cross-sections, subdivided and smoothed primitives, and metaball / marching-cubes blobs for organic forms. Avoid raw boxes and plain cylinders except where the design really is a box or a tube.
+- Work like a subdivision modeller: build a clean, fairly low-poly base mesh per part (good edge flow, quads where you can), then subdivide and smooth it up into the triangle budget (Catmull-Clark or loop subdivision, plus Taubin / Laplacian smoothing that keeps the volume), and recompute smooth vertex normals. If Blender is available to you, use its Subdivision Surface and Bevel modifiers and apply them before export.
 - Export with trimesh or pygltflib if you have them; otherwise write the GLB bytes yourself (12-byte header, JSON chunk, BIN chunk, 4-byte alignment).
 - Render previews (front, side, three-quarter; same scale; e.g. with matplotlib) and critique them like an art director before delivering: fix anything lumpy, blocky, off-model, intersecting wrongly or unreadable. Do at least two improve-and-render rounds.
 

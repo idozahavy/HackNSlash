@@ -17,7 +17,8 @@
     "sfx-check": "node tools/sfx-check.mjs",
     "model-check": "node tools/model-check.mjs",
     "model-prompts": "node design/models/build-prompts.mjs",
-    "model-fixtures": "node tools/model-fixtures.mjs"
+    "model-fixtures": "node tools/model-fixtures.mjs",
+    "model-densify": "node tools/model-densify.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.28.0",

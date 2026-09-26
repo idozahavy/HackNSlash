@@ -129,6 +129,10 @@ describe("model contract checker (npm run model-check)", () => {
       expect(names.size, m.id).toBe(m.nodes.length);
       for (const n of m.nodes) if (n.parent) expect(names.has(n.parent), `${m.id}.${n.name}`).toBe(true);
       expect(m.materials.length, m.id).toBeLessThanOrEqual(m.maxMaterials);
+      // round 10: a quality floor under every budget (prompts fail under it; the game's check ignores it,
+      // which the "spec-compliant file passes" case below proves with a 24-triangle model)
+      expect(m.minTriangles ?? 0, m.id).toBeGreaterThan(0);
+      expect(m.minTriangles!, m.id).toBeLessThan(m.maxTriangles);
     }
   });
 

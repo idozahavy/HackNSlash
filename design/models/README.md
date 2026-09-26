@@ -16,22 +16,24 @@ The original 14-model set, approved concept sheets, editable Blender files, actu
 
 See "What the game does with the file" for how the file is used.
 
-| id | file | what | triangle budget | materials |
+| id | file | what | triangles (min - max) | materials |
 |---|---|---|---|---|
-| hero | `hero.glb` | player character | 24,000 | 15 named |
-| imp | `imp.glb` | small swarm demon (36 on screen) | 2,500 | body, dark, horn, glow |
-| wisp | `wisp.glb` | floating caster | 2,500 | body, dark, horn, mask, halo, glow |
-| brute | `brute.glb` | shield brute (shield is its own node) | 7,000 | body, dark, horn, glow |
-| gunner | `gunner.glb` | ranged soldier, gun-arm | 5,000 | body, dark, horn, glow |
-| dummy | `dummy.glb` | training dummy | 2,500 | wood, straw, sash, target |
-| blade | `blade.glb` | Dusk Fang greatsword + scabbard | 3,500 | metal, darkMetal, leather, trim, glow |
-| gauntlets | `gauntlets.glb` | pair | 3,000 | darkMetal, leather, trim, glow |
-| whip | `whip.glb` | handle only (the lash is drawn by the game) | 1,200 | leather, darkMetal, trim, glow |
-| scythe | `scythe.glb` | two-handed scythe | 3,500 | metal, darkMetal, wood, trim, glow |
-| pistol | `pistol.glb` | one pistol, used in both hands | 1,500 | darkMetal, metal, leather, glow |
-| shotgun | `shotgun.glb` | pump shotgun | 2,500 | darkMetal, wood, trim, glow |
-| rocket | `rocket.glb` | shoulder launcher | 2,500 | darkMetal, metal, accent, trim, glow |
-| spread | `spread.glb` | three-barrel spread gun | 2,000 | darkMetal, metal, leather, glow |
+| hero | `hero.glb` | player character | 32,000 - 80,000 | 15 named |
+| imp | `imp.glb` | small swarm demon (36 on screen) | 3,600 - 9,000 | body, dark, horn, glow |
+| wisp | `wisp.glb` | floating caster | 4,000 - 10,000 | body, dark, horn, mask, halo, glow |
+| brute | `brute.glb` | shield brute (shield is its own node) | 9,600 - 24,000 | body, dark, horn, glow |
+| gunner | `gunner.glb` | ranged soldier, gun-arm | 5,600 - 14,000 | body, dark, horn, glow |
+| dummy | `dummy.glb` | training dummy | 4,000 - 10,000 | wood, straw, sash, target |
+| blade | `blade.glb` | Dusk Fang greatsword + scabbard | 4,000 - 10,000 | metal, darkMetal, leather, trim, glow |
+| gauntlets | `gauntlets.glb` | pair | 3,600 - 9,000 | darkMetal, leather, trim, glow |
+| whip | `whip.glb` | handle only (the lash is drawn by the game) | 2,000 - 5,000 | leather, darkMetal, trim, glow |
+| scythe | `scythe.glb` | two-handed scythe | 4,000 - 10,000 | metal, darkMetal, wood, trim, glow |
+| pistol | `pistol.glb` | one pistol, used in both hands | 2,000 - 5,000 | darkMetal, metal, leather, glow |
+| shotgun | `shotgun.glb` | pump shotgun | 3,200 - 8,000 | darkMetal, wood, trim, glow |
+| rocket | `rocket.glb` | shoulder launcher | 3,200 - 8,000 | darkMetal, metal, accent, trim, glow |
+| spread | `spread.glb` | three-barrel spread gun | 2,400 - 6,000 | darkMetal, metal, leather, glow |
+
+**Triangle budgets (round 10, user: higher-polygon models):** measured with `npm run model-densify` + `npm run perf -- --scenario crowd30,crowd60`: the v1 models at 4x their triangles cost nothing measurable, at 16x (about 3 M triangles with 60 enemies) within noise on the dev GPU. The maxima sit at the 4x level to leave headroom for weaker GPUs; the minimum (40% of the maximum) is a quality floor: the prompts' self-check fails under it, `npm run model-check` only warns, the game loads the file either way.
 
 Environment art (arena, field ruins, trees) stays procedural for now.
 
