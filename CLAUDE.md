@@ -59,7 +59,7 @@ npm run capture -- --screen run --burst 8 --interval 3   # frame burst (motion)
 npm run capture -- --screen lock --size 1920x1080
 ```
 
-Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core (SwiftShader WebGL, so it is slow: ~15 s per screen).
+Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core on the real GPU (ANGLE / D3D11; `BROWSER_GPU=swiftshader` for the CPU software path). Browser tools (capture, input-check, sfx-check) take a machine-wide lock: one headless Edge at a time, parallel runs wait.
 Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
 ```
 npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, G lock-on (RMB = heavy, must not lock), look while a button is held, chords, WASD
@@ -88,6 +88,8 @@ Enemy screens live in `tools/screens/enemies.json` (`en-imps`, `en-wisp`, `en-br
 Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.spawn("imp"|"wisp"|"brute"|"gunner", 1-30, x?, z?)`, `__game.clearEnemies()`, `__game.setAi(false)`, `__game.hitboxes(true)`, `__game.frameData("blade.s1")`, `__game.setTimeScale(0.25)`, `__game.setHitstop(frames)`, `__game.enemyCounts()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
 
 Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
+
+Art-direction sheets (2D SVG): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
 
 ## How to profile
 
