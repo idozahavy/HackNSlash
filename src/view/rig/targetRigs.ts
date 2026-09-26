@@ -72,10 +72,17 @@ export class TargetRigs {
   prewarm(kind: EnemyKind, n: number): void {
     const list = this.poolFor(kind);
     while (list.length < n) {
-      const r = BUILD[kind](this.stage, this.env);
+      const r = this.build(kind);
       r.root.setEnabled(false);
       list.push(r);
     }
+  }
+
+  /** A new rig of a kind, lit by the look's character light (enemies: the enemy exposure; dummies: props). */
+  private build(kind: EnemyKind | "dummy"): TargetRig {
+    const r = kind === "dummy" ? new DummyRig(this.stage) : BUILD[kind](this.stage, this.env);
+    this.stage.chars.tag(r.root, kind === "dummy" ? "prop" : "enemy");
+    return r;
   }
 
   /** prewarm() every enemy kind to its RIG_PREWARM count. */
@@ -90,7 +97,7 @@ export class TargetRigs {
 
   private acquire(tg: Target): TargetRig {
     const kind = tg.enemy?.kind ?? "dummy";
-    const r = this.poolFor(kind).pop() ?? (tg.enemy ? BUILD[tg.enemy.kind](this.stage, this.env) : new DummyRig(this.stage));
+    const r = this.poolFor(kind).pop() ?? this.build(tg.enemy?.kind ?? "dummy");
     r.bind(tg);
     return r;
   }

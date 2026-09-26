@@ -158,6 +158,8 @@ export class WhipRig {
     this.popper.parent = stage.root;
     this.popper.isPickable = false;
     this.popper.material = stage.emissive("whipPopperM", look.slash[1], 1.2);
+    // the lash hangs from the stage root, outside the hero: the character light by hand (the handle comes with him)
+    stage.chars.tag(m, "hero");
     this.setVisible(false);
   }
 

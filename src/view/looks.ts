@@ -26,7 +26,33 @@ export interface Look {
   plazaLight: number;
   weather: "none" | "rain" | "embers";
   hero: { coat: string; body: string; skin: string; hair: string; blade: string; glow: string; trim: string; coatLength: number };
-  heroLight: { color: string; intensity: number };
+  /**
+   * Character light (round 10 decision, src/view/charLight.ts): the hero and his weapons, enemies and training
+   * dummies are lit by these three lights only (never the world's hemi / sun or the arena's lamps), scaled per group
+   * and held under the bloom threshold, so the models' designed colours hold in every look and from every side.
+   * Measured per material with `npm run charlight-check`.
+   */
+  character: {
+    /** Ambient (a hemispheric light: sky from above, ground from below): the floor of the shade side. */
+    hemi: { sky: string; ground: string; intensity: number };
+    /** Camera-side key: lights whatever side of a character the camera sees (from up and left of the view). */
+    key: { color: string; intensity: number };
+    /** The world sun's direction at a character strength: the lit / shade side of the body. */
+    sun: { color: string; intensity: number };
+    /** Lit colour multiplier per group: the hero + weapons, enemy skins (dark palettes), props (dummies). */
+    exposure: { hero: number; enemy: number; prop: number };
+    /** Per group, 0..~0.3: dark lit colours rise more than bright ones (luminance^-lift, hue kept). */
+    lift: { hero: number; enemy: number; prop: number };
+    /**
+     * Saturation kept in the lit colour, 0..1 (bright colours keep more): the look's ACES tone map and contrast
+     * saturate mid tones (the cobalt coat came out royal blue), this hands the post chain less so the result matches.
+     */
+    saturation: number;
+    /** Enemy rim fresnel: the look's rim colour times this. */
+    rim: number;
+    /** Lit colours stay under this share of the look's bloom threshold (a soft shoulder): no character halos. */
+    bloomGuard: number;
+  };
   enemy: { body: string; dark: string; eye: string; horn: string; eyeGlow: number };
   slash: [string, string];
   spark: [string, string, string];
@@ -55,7 +81,16 @@ const plaza: Look = {
   plazaLight: 18,
   weather: "none",
   hero: { coat: "#1f1a2e", body: "#2b2140", skin: "#f2cfb8", hair: "#bdb6c9", blade: "#e8ecf8", glow: "#ff3d9a", trim: "#ff8a3d", coatLength: 0.7 },
-  heroLight: { color: "#ffc08a", intensity: 3.5 },
+  character: {
+    hemi: { sky: "#e4dcf0", ground: "#403844", intensity: 0.6 },
+    key: { color: "#f6f4ff", intensity: 1.45 },
+    sun: { color: "#ffe6cc", intensity: 0.45 },
+    exposure: { hero: 0.95, enemy: 1.2, prop: 0.95 },
+    lift: { hero: 0.1, enemy: 0.25, prop: 0.1 },
+    saturation: 0.6,
+    rim: 0.7,
+    bloomGuard: 0.95,
+  },
   enemy: { body: "#3a2250", dark: "#1a0c26", eye: "#ff3d9a", horn: "#4de8ff", eyeGlow: 1.2 },
   slash: ["#ffffff", "#ff3d9a"],
   spark: ["#ffffff", "#ffd36b", "#ff3d9a"],
@@ -83,7 +118,16 @@ export const LOOKS: Record<LookName, Look> = {
     neonLights: [["#ff3d9a", [-7, 2.5, 9]], ["#4de8ff", [8, 2.5, 6]], ["#ff3d9a", [3, 2.5, -9]]],
     weather: "rain",
     hero: { ...plaza.hero, coat: "#14121e", trim: "#4de8ff" },
-    heroLight: { color: "#9ad8ff", intensity: 5.5 },
+    character: {
+      hemi: { sky: "#c4ccff", ground: "#201c34", intensity: 0.6 },
+      key: { color: "#eef4ff", intensity: 1.45 },
+      sun: { color: "#ffb4dc", intensity: 0.45 },
+      exposure: { hero: 0.95, enemy: 1.2, prop: 0.95 },
+      lift: { hero: 0.1, enemy: 0.25, prop: 0.1 },
+      saturation: 0.55,
+      rim: 0.7,
+      bloomGuard: 0.95,
+    },
     post: { contrast: 1.35, exposure: 1.05, bloomThreshold: 0.5, bloomWeight: 0.8, vignette: 2.6, vignetteColor: "#05060f", grain: 10 },
   },
   golden: {
@@ -102,7 +146,16 @@ export const LOOKS: Record<LookName, Look> = {
     windowGlow: 0.35,
     plazaLight: 6,
     hero: { ...plaza.hero, coat: "#2a2440", trim: "#ffb347" },
-    heroLight: { color: "#fff0dc", intensity: 2.5 },
+    character: {
+      hemi: { sky: "#fff0dc", ground: "#5a4448", intensity: 0.6 },
+      key: { color: "#fffaf0", intensity: 1.4 },
+      sun: { color: "#ffe4c0", intensity: 0.5 },
+      exposure: { hero: 0.95, enemy: 1.2, prop: 0.95 },
+      lift: { hero: 0.1, enemy: 0.25, prop: 0.1 },
+      saturation: 0.65,
+      rim: 0.7,
+      bloomGuard: 0.95,
+    },
     slash: ["#ffffff", "#ffb347"],
     spark: ["#ffffff", "#ffe08a", "#ff8a3d"],
     magic: { ...plaza.magic, surge: "#ffb347", thunder: "#fff27a" },
@@ -124,7 +177,17 @@ export const LOOKS: Record<LookName, Look> = {
     windowGlow: 0.8,
     weather: "embers",
     hero: { ...plaza.hero, coat: "#1a1016", trim: "#ff2a4a", glow: "#ff2a4a" },
-    heroLight: { color: "#ffb8c0", intensity: 5 },
+    character: {
+      hemi: { sky: "#f0d4e0", ground: "#301c24", intensity: 0.6 },
+      key: { color: "#fff0f2", intensity: 1.45 },
+      sun: { color: "#ffa8b0", intensity: 0.4 },
+      // the eclipse enemy body (#2a1020) is half as bright as the other looks' (#3a2250): twice the lift to read
+      exposure: { hero: 0.95, enemy: 2, prop: 0.95 },
+      lift: { hero: 0.1, enemy: 0.25, prop: 0.1 },
+      saturation: 0.55,
+      rim: 0.7,
+      bloomGuard: 0.95,
+    },
     enemy: { ...plaza.enemy, body: "#2a1020", eye: "#ffd0a0", horn: "#ff2a4a" },
     slash: ["#ffffff", "#ff2a4a"],
     spark: ["#ffffff", "#ffb070", "#ff2a4a"],

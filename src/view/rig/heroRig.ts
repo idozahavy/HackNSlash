@@ -1,4 +1,4 @@
-import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
@@ -240,14 +240,7 @@ export class HeroRig {
     hips.parent = this.root;
     hips.position.y = 0.98;
     hips.rotationQuaternion = Quaternion.Identity();
-    // soft key light that only lights the hero, so the player character always reads first
-    // (lighting the floor too made a bright hot spot around the feet)
-    const key = new PointLight("heroKey", new Vector3(0.6, 2.6, -1.8), scene);
-    key.parent = this.root;
-    key.diffuse = hex(look.heroLight.color);
-    key.intensity = look.heroLight.intensity;
-    key.range = 6;
-    key.specular = hex("#000000");
+    // his light is the look's character light (charLight.ts, tagged at the end): no hero-only key any more
     const heroMeshes: AbstractMesh[] = [];
     // hero.glb (design/models/README.md) replaces the primitive body; the nodes below stay the game's own either way
     const hm = stage.models.get("hero");
@@ -325,9 +318,6 @@ export class HeroRig {
         panel.rotation.y = want - Math.atan2(Math.cos(c), -Math.sin(c));
       }
     }
-    // Assign after building: Babylon treats an empty include list as "light everything" and
-    // only resyncs the list's meshes on later pushes, which left the floor lit.
-    key.includedOnlyMeshes = heroMeshes;
     // the body never glows on its own (the glow layer blooms raw emissive and would paint the whole body red
     // on the hurt flash), but it hides glow behind it: drawn black into the glow layer
     for (const m of heroMeshes) stage.glowOccluder(m);
@@ -366,6 +356,8 @@ export class HeroRig {
       f.power = 0.35;
       f.bias = 0;
     }
+    // body, weapons, scabbard: the look's character light and the hero exposure
+    stage.chars.tag(this.root, "hero");
   }
 
   /** Red rim flash when the hero takes damage (0..1, scaled by the hit). */

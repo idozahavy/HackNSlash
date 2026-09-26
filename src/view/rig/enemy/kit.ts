@@ -72,6 +72,7 @@ export function sharedSkin(stage: Stage, kind: string, rim: Color3): StandardMat
     f.bias = 0;
     m.emissiveColor.set(1, 1, 1);
     new InstanceFlashPlugin(m);
+    stage.chars.shade(m, "enemy"); // the look's enemy exposure lifts the dark palette past its own colour
     d.skins.set(kind, m);
   }
   return m;
@@ -134,6 +135,7 @@ function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces:
     src.instancedBuffers[FLASH_BUFFER] = new Vector4(0, 0, 0, 0);
     if (o.outline !== false) b.stage.outline(src);
     b.stage.noGlow(src); // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
+    b.stage.chars.mark(src); // instances take their lights from the source: the character light, not the arena's
     d.sources.set(key, src);
   } else if (typeof pieces !== "function") {
     for (const p of pieces) p.dispose(); // same geometry as the source: the rig only needs the instance
