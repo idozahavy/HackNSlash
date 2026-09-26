@@ -149,6 +149,7 @@ export class ProjectileViews {
       mk(MeshBuilder.CreateBox("tEdgeB", { width: 0.022, height: 1.0, depth: 0.05 }, scene), edge, [-0.078, -0.68, 0], false);
     }
     const ribbon = new Ribbon(this.stage, "thrownTrail" + i, Math.ceil(SWIRL_FRAMES / SWIRL_STEP) + 1, hex(look.slash[0]), hex(look.slash[1]), 1.6);
+    this.stage.chars.tag(node, "hero"); // the hero's sword in flight: lit like the one in his hand
     node.setEnabled(false);
     return { kind: "bladeThrow", id: -1, node, ribbon, beam: null, mats: [], used: false };
   }
@@ -169,6 +170,7 @@ export class ProjectileViews {
     sc.root.rotation.x = -Math.PI / 2;
     sc.root.position.z = -SCYTHE_SPIN_CENTER;
     const ribbon = new Ribbon(this.stage, "thrownScytheTrail" + i, Math.ceil(SCYTHE_SWIRL / SWIRL_STEP) + 1, hex(look.slash[0]), hex(look.slash[1]), 2);
+    this.stage.chars.tag(node, "hero");
     node.setEnabled(false);
     return { kind: "scytheOrbit", id: -1, node, ribbon, beam: null, mats: [], used: false };
   }

@@ -3,6 +3,10 @@ import { MaterialPluginBase, type AbstractMesh, type Material, type MaterialDefi
 /** Per-instance vec4 each instanced enemy part carries: x = hit flash, yzw = flat tint (Ice slow). */
 export const FLASH_BUFFER = "flash";
 
+/** The emissive fresnel line of Babylon's default.fragment the plugin replaces ("!" = a regex injection point). */
+export const FRESNEL_RE =
+  "!emissiveColor\\s*\\*=\\s*emissiveLeftColor\\.rgb\\s*\\*\\s*\\(1\\.0\\s*-\\s*emissiveFresnelTerm\\)\\s*\\+\\s*emissiveFresnelTerm\\s*\\*\\s*emissiveRightColor\\.rgb\\s*;";
+
 /**
  * Hit flash and tint per instance for the shared enemy skin (perf PERF-007: enemies of a kind draw their
  * parts as instances of one mesh set with one material, so the flash can no longer live in a per-rig
@@ -40,10 +44,16 @@ export class InstanceFlashPlugin extends MaterialPluginBase {
     }
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: "#ifdef FLASHINST\nvarying vec4 vFlash;\n#endif",
-      // the fresnel mix of Babylon's standard fragment shader, with the instance's flash and tint added
-      "!emissiveColor\\s*\\*=\\s*emissiveLeftColor\\.rgb\\s*\\*\\s*\\(1\\.0\\s*-\\s*emissiveFresnelTerm\\)\\s*\\+\\s*emissiveFresnelTerm\\s*\\*\\s*emissiveRightColor\\.rgb\\s*;":
+      // The fresnel mix of Babylon's standard fragment shader, with the instance's flash and tint added. The flash
+      // part is kept apart in flashEmit: the character light (charLight.ts) holds the rim under the bloom guard
+      // but adds hits and tints after it; without that plugin it simply joins the emission again.
+      [FRESNEL_RE]:
         "\n#ifdef FLASHINST\n" +
-        "emissiveColor*=(emissiveLeftColor.rgb+vec3(vFlash.x))*(1.0-emissiveFresnelTerm)+emissiveFresnelTerm*(emissiveRightColor.rgb+vFlash.x*vec3(1.0,0.95,0.9)+vFlash.yzw);\n" +
+        "vec3 flashEmit=emissiveColor*(vec3(vFlash.x)*(1.0-emissiveFresnelTerm)+emissiveFresnelTerm*(vFlash.x*vec3(1.0,0.95,0.9)+vFlash.yzw));\n" +
+        "emissiveColor*=emissiveLeftColor.rgb*(1.0-emissiveFresnelTerm)+emissiveFresnelTerm*emissiveRightColor.rgb;\n" +
+        "#ifndef CHARLIGHT\n" +
+        "emissiveColor+=flashEmit;\n" +
+        "#endif\n" +
         "#else\n" +
         "emissiveColor*=emissiveLeftColor.rgb*(1.0-emissiveFresnelTerm)+emissiveFresnelTerm*emissiveRightColor.rgb;\n" +
         "#endif\n",

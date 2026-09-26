@@ -55,6 +55,11 @@ triangles for the 14 files) 10.16 / 8.00 and 14.39 / 9.77; the same models at 4x
 Triangles are not the cost on this GPU (per-mesh CPU work is); the contract's `maxTriangles` sit at the
 4x level to leave headroom for weaker GPUs (`design/models/README.md`). Re-measure the same way before
 raising them.
+Round 10 per-look character light (`src/view/charLight.ts`: characters' own hemi / sun / camera key instead of
+the world hemi + sun + arena lamp + hero key, plus a few ALU in the character shader): `--scenario
+crowd30,crowd60,empty --runs 3`, same session, busy machine (system CPU 10-14%, CONTENDED runs retried), CPU / GPU
+p95 ms before -> after: crowd30 12.00 / 8.38 -> 10.85 / 8.22, crowd60 16.05 / 9.18 -> 16.60 / 9.32, empty 5.58 / 5.54
+-> 4.98 / 5.25; draw calls unchanged (626-629 / 742 / 400). Within noise; `baseline.json` not re-measured.
 
 ## Intentional tradeoffs (never reported as findings)
 

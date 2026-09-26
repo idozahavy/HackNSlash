@@ -4,6 +4,7 @@ import {
   type AbstractMesh, type Material,
 } from "@babylonjs/core";
 import { FLAT_GROUND, type Ground } from "../sim/ground";
+import { CharacterLight } from "./charLight";
 import { LOOKS, type Look, type LookName } from "./looks";
 import { NO_MODELS, type ModelSet } from "./models/modelSet";
 import { dotTexture } from "./textures";
@@ -41,6 +42,11 @@ export class Stage {
    * rig on the built-in primitives.
    */
   models: ModelSet = NO_MODELS;
+  /**
+   * Per-look character light (charLight.ts): characters take only their own hemi, sun and camera-side key, never
+   * the world hemi / sun or the arena's lamps. Rigs call `chars.tag(root, group)` once built.
+   */
+  readonly chars: CharacterLight;
 
   constructor(readonly engine: Engine) {
     const scene = (this.scene = new Scene(engine));
@@ -83,6 +89,7 @@ export class Stage {
     p.grainEnabled = true;
     this.dot = dotTexture(scene);
     this.root = new TransformNode("lookRoot", scene);
+    this.chars = new CharacterLight(this);
   }
 
   static create(canvas: HTMLCanvasElement): Stage {
@@ -113,6 +120,7 @@ export class Stage {
     this.sun.diffuse = hex(look.sun.color);
     this.sun.intensity = look.sun.intensity;
     this.sun.specular = hex(look.sun.color).scale(0.6);
+    this.chars.applyLook();
     const ip = this.pipeline.imageProcessing;
     ip.toneMappingEnabled = true;
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;

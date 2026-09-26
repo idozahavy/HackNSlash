@@ -96,7 +96,7 @@ export abstract class EnemyRig implements TargetRig {
     this.facing = new TransformNode(kind + "Facing", scene);
     this.facing.parent = this.squash;
     // Twilight rim light on the silhouette: dark ink bodies must still read against the dusk floor
-    const rim = hex(this.look.rim.color).scale(0.7);
+    const rim = hex(this.look.rim.color).scale(this.look.character.rim);
     this.skin = sharedSkin(stage, kind, rim);
     this.skinParts = beginRig(stage, kind, this.skin);
     this.glowBase = hex(this.look.enemy.eye).scale(this.look.enemy.eyeGlow);

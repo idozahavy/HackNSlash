@@ -8,12 +8,18 @@ import { mirrorPart, type ModelData, type ModelMaterial, type ModelPart, type V3
  * look root owns it), from the ModelData arrays that live outside any scene.
  */
 
+/** Which file material each vertex range of a merged vertex-coloured mesh came from (tools: tools/charlight-check.mjs). */
+export interface PartRanges {
+  parts: { material: string; v0: number; v1: number }[];
+}
+
 /** One mesh from parts already in game space: one draw. `color` paints a vertex colour per part (enemy skins). */
 export function meshFromParts(scene: Scene, name: string, parts: readonly ModelPart[], color?: (p: ModelPart) => V3): Mesh {
   let nv = 0, ni = 0;
   for (const p of parts) { nv += p.positions.length; ni += p.indices.length; }
   const positions = new Float32Array(nv), normals = new Float32Array(nv), indices = new Uint32Array(ni);
   const colors = color ? new Float32Array((nv / 3) * 4) : null;
+  const ranges: PartRanges = { parts: [] };
   let vo = 0, io = 0;
   for (const p of parts) {
     positions.set(p.positions, vo);
@@ -23,6 +29,7 @@ export function meshFromParts(scene: Scene, name: string, parts: readonly ModelP
     if (colors && color) {
       const c = color(p);
       for (let v = base; v < base + p.positions.length / 3; v++) colors.set([c[0], c[1], c[2], 1], v * 4);
+      ranges.parts.push({ material: p.material, v0: base, v1: base + p.positions.length / 3 });
     }
     vo += p.positions.length;
     io += p.indices.length;
@@ -35,6 +42,7 @@ export function meshFromParts(scene: Scene, name: string, parts: readonly ModelP
   const m = new Mesh(name, scene);
   vd.applyToMesh(m, false);
   m.isPickable = false;
+  if (colors) m.metadata = ranges;
   return m;
 }
 
