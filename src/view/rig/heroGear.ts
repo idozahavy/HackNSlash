@@ -1,5 +1,6 @@
 import { Color3, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
 import type { Weapon } from "../../combat/types";
+import { GRAVITY_COLOR } from "../fx/spellFx";
 import type { Look } from "../looks";
 import { hex, type Stage } from "../stage";
 
@@ -15,6 +16,7 @@ export const CAST_COLORS: Record<string, string> = {
 export function castColor(look: Look, id: string): string {
   if (id === "fire") return look.magic.fire;
   if (id === "thunder") return look.magic.thunder;
+  if (id === "gravity") return GRAVITY_COLOR;
   return CAST_COLORS[id] ?? "#ffffff";
 }
 

@@ -1,4 +1,4 @@
-import type { Direction, Moveset } from "./combo";
+import { continuation, type Direction, type Moveset } from "./combo";
 import { HitTracker } from "./hits";
 import type { FighterView, HitDef, MoveDef, ProjectileKind } from "./types";
 
@@ -69,6 +69,12 @@ export interface ActiveHit {
 export class Fighter {
   /** Moves of the weapon in hand. */
   set: Moveset;
+  /** The moveset the current move came from (it plays on after a mid-move swap). */
+  moveSet: Moveset;
+  /** KH magnetism: frames the current move holds its frame while the body slides into reach (the sim sets and clears it). */
+  stall = 0;
+  /** Ability hook: may replace a move chosen by a press (Explosion replaces the ground-string finisher). */
+  substitute: ((m: MoveDef) => MoveDef) | null = null;
   move: MoveDef | null = null;
   frame = 0;
   /** Frames since a plunge landed (-1 = not in a landing phase). */
@@ -92,11 +98,12 @@ export class Fighter {
   private buffer: { at: number; dir: Direction | null; far: boolean; grab: boolean } | null = null;
   private heldSincePress = false;
   private holdFromStart = false;
-  private last: { id: string; endedAt: number } | null = null;
+  private last: { id: string; endedAt: number; set: Moveset } | null = null;
   private frameAcc = 0;
 
   constructor(set: Moveset, readonly view: FighterView) {
     this.set = set;
+    this.moveSet = set;
     this.floatLeft = set.timing.floatBudget;
     this.writeView();
   }
@@ -198,14 +205,12 @@ export class Fighter {
   }
 
   /**
-   * Weapon swap: allowed in neutral (also mid-air or in the charge stance) and from a move's cancel
-   * frame (swap-cancel). A buffered press then resolves with the new weapon, so its opener chains.
+   * Weapon swap at any moment (round 8): the current move plays on; the next attack press continues the
+   * combo with the new weapon from the same string step (see `continuation`), other commands act as from
+   * neutral. A charge stance is dropped.
    */
   swap(set: Moveset): boolean {
     if (set === this.set) return false;
-    const m = this.move;
-    if (m && (this.landFrame >= 0 || this.frame < m.cancelFrom)) return false;
-    if (m) this.endMove(false);
     this.stopCharge();
     this.set = set;
     this.writeView();
@@ -256,6 +261,10 @@ export class Fighter {
         if (++this.landFrame >= (m.landRecovery ?? 0)) this.endMove(false);
         return [];
       }
+      if (this.stall > 0) {
+        this.stall--;
+        return [];
+      }
       this.frameAcc += this.speed;
       const n = Math.max(1, Math.floor(this.frameAcc));
       this.frameAcc -= n;
@@ -301,11 +310,22 @@ export class Fighter {
       if (!m) this.buffer = null;
       return;
     }
-    const last = !m && this.last ? { id: this.last.id, since: this.tick - this.last.endedAt } : null;
-    const r = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far, grab: b.grab });
-    if (r) {
+    let next: MoveDef | null;
+    // After a swap the previous move (running, or just ended within the chain grace) belongs to the
+    // other weapon: a plain attack continues its string with the new weapon, anything else is neutral.
+    const recent = this.last && this.tick - this.last.endedAt <= this.set.timing.chainGrace ? this.last : null;
+    const prev = m ? { id: m.id, set: this.moveSet } : recent;
+    if (prev && prev.set !== this.set) {
+      const plain = !b.dir && !b.far && !b.grab;
+      next = (plain ? continuation(prev.id, prev.set, this.set, air) : null)
+        ?? this.set.resolve({ air, current: null, cancellable: true, last: null, dir: b.dir, far: b.far, grab: b.grab })?.move ?? null;
+    } else {
+      const last = !m && this.last ? { id: this.last.id, since: this.tick - this.last.endedAt } : null;
+      next = this.set.resolve({ air, current: m, cancellable, last, dir: b.dir, far: b.far, grab: b.grab })?.move ?? null;
+    }
+    if (next) {
       this.buffer = null;
-      this.start(r.move, true);
+      this.start(this.substitute?.(next) ?? next, true);
     } else if (!m) {
       this.buffer = null; // neutral and nothing applies: the press is spent
     }
@@ -313,6 +333,8 @@ export class Fighter {
 
   private start(m: MoveDef, byPress: boolean): void {
     this.move = m;
+    this.moveSet = this.set;
+    this.stall = 0;
     this.frame = 0;
     this.frameAcc = 0;
     this.landFrame = -1;
@@ -333,7 +355,7 @@ export class Fighter {
     for (const h of m.hits) if (h.from === f) this.events.push({ type: "swing", move: m, heavy: h.heavy ?? false });
     if (m.spawn && m.spawn.at === f) {
       this.events.push({ type: "spawn", kind: m.spawn.kind, move: m });
-      if (this.set.projectiles.get(m.spawn.kind)?.seek?.returns) this.bladeOut = false;
+      if (this.moveSet.projectiles.get(m.spawn.kind)?.seek?.returns) this.bladeOut = false;
     }
     if (m.follow && m.follow.at === f && this.holdFromStart && inp.attackHeld && !air) this.events.push({ type: "follow", up: m.follow.up });
     if (m.effect && m.effect.at === f) this.events.push({ type: "effect", id: m.effect.id, move: m });
@@ -343,14 +365,19 @@ export class Fighter {
 
   /** A move ran to its end: chain to its `next` move, else maybe into the charge stance. */
   private finish(m: MoveDef, toCharge: boolean): void {
-    const next = m.next ? (this.set.moves.get(m.next) ?? null) : null;
+    const next = m.next ? (this.moveSet.moves.get(m.next) ?? null) : null;
+    const set = this.set;
+    if (next) this.set = this.moveSet; // a chained follow-up (hold -> throw) stays with its own weapon
     this.endMove(next ? false : toCharge);
-    if (next) this.start(next, false);
+    if (next) {
+      this.start(next, false);
+      this.set = set;
+    }
   }
 
   private endMove(toCharge: boolean): void {
     const m = this.move;
-    if (m) this.last = { id: m.id, endedAt: this.tick };
+    if (m) this.last = { id: m.id, endedAt: this.tick, set: this.moveSet };
     this.move = null;
     this.frame = 0;
     this.landFrame = -1;

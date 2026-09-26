@@ -36,7 +36,7 @@ function sparkle(v: Voice, at: number, span: number, count: number, lo: number, 
 
 export const RECIPES: Record<SfxName, Recipe> = {
   swing: {
-    jitter: 1, wet: 0.06, level: 1.872, duck: true,
+    jitter: 1, wet: 0.06, level: 1.873, duck: true,
     play(v) {
       noise(v, { filter: "bandpass", f: [[0, 650], [0.07, 3200], [0.2, 1300]], q: 1.3, a: 0.06, d: 0.14, peak: 1 });
       noise(v, { filter: "bandpass", f: [[0, 1100], [0.07, 4200], [0.2, 2100]], q: 6, a: 0.06, d: 0.1, peak: 0.6 });
@@ -44,7 +44,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   swingHeavy: {
-    jitter: 1, wet: 0.08, level: 1.008, duck: true,
+    jitter: 1, wet: 0.08, level: 0.996, duck: true,
     play(v) {
       noise(v, { filter: "bandpass", f: [[0, 260], [0.15, 1500], [0.42, 480]], q: 1.1, a: 0.12, d: 0.3, peak: 1 });
       noise(v, { filter: "bandpass", f: [[0, 520], [0.15, 3000], [0.42, 1000]], q: 5, a: 0.12, d: 0.24, peak: 0.6 });
@@ -53,7 +53,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   hit: {
-    jitter: 1, wet: 0.1, level: 0.562, duck: true,
+    jitter: 1, wet: 0.1, level: 0.544, duck: true,
     play(v) {
       noise(v, { filter: "highpass", f: 2500, a: 0.0005, d: 0.025, peak: 1 });
       noise(v, { filter: "bandpass", f: [[0, 4200], [0.08, 1600]], q: 1.2, a: 0.002, d: 0.09, peak: 1 });
@@ -62,7 +62,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   hitHeavy: {
-    jitter: 1, wet: 0.14, level: 0.424, duck: true,
+    jitter: 1, wet: 0.14, level: 0.422, duck: true,
     play(v) {
       noise(v, { filter: "highpass", f: 1800, a: 0.0005, d: 0.04, peak: 1 });
       noise(v, { filter: "bandpass", f: [[0, 3000], [0.12, 900]], q: 1, a: 0.002, d: 0.14, peak: 0.8 });
@@ -90,7 +90,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   slam: {
-    jitter: 1, wet: 0.2, level: 0.35, duck: true,
+    jitter: 1, wet: 0.2, level: 0.356, duck: true,
     play(v) {
       tone(v, { f: [[0, 95], [0.3, 32]], a: 0.002, d: 0.8, peak: 1 });
       tone(v, { f: [[0, 190], [0.15, 60]], a: 0.001, d: 0.25, peak: 0.6, to: drive(v, 4) });
@@ -100,7 +100,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   guard: {
-    jitter: 1, wet: 0.14, level: 0.717, duck: true,
+    jitter: 1, wet: 0.14, level: 0.718, duck: true,
     play(v) {
       noise(v, { filter: "highpass", f: 3000, a: 0.001, d: 0.02, peak: 0.25 });
       ring(v, { f: 620, ratios: PLATE, d: 0.45, peak: 0.5 });
@@ -108,7 +108,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   perfectGuard: {
-    jitter: 0.2, wet: 0.3, level: 0.97,
+    jitter: 0.2, wet: 0.3, level: 0.985,
     play(v) {
       tone(v, { f: [[0, 250], [0.05, 120]], a: 0.001, d: 0.08, peak: 0.35 });
       noise(v, { filter: "highpass", f: [[0, 3000], [0.15, 7000]], a: 0.01, d: 0.3, peak: 0.25 });
@@ -118,7 +118,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   guardBreak: {
-    jitter: 1, wet: 0.16, level: 0.425,
+    jitter: 1, wet: 0.16, level: 0.421,
     play(v) {
       const crunch = drive(v, 5, filter(v, "bandpass", 1400, 0.7));
       noise(v, { color: "crackle", a: 0.001, d: 0.25, peak: 1, to: crunch });
@@ -128,7 +128,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   shot: {
-    jitter: 1, wet: 0.1, level: 0.558, duck: true,
+    jitter: 1, wet: 0.1, level: 0.555, duck: true,
     play(v) {
       noise(v, { filter: "highpass", f: 1500, a: 0.0003, d: 0.035, peak: 1 });
       noise(v, { filter: "bandpass", f: 900, q: 1, a: 0.0005, d: 0.06, peak: 0.8 });
@@ -136,7 +136,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   shotCharged: {
-    jitter: 1, wet: 0.2, level: 0.405,
+    jitter: 1, wet: 0.2, level: 0.413,
     play(v) {
       noise(v, { filter: "highpass", f: 1000, a: 0.0005, d: 0.08, peak: 1 });
       tone(v, { f: [[0, 180], [0.15, 38]], a: 0.001, d: 0.4, peak: 1, to: drive(v, 2.5) });
@@ -162,7 +162,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   ice: {
-    jitter: 1, wet: 0.22, level: 1.621,
+    jitter: 1, wet: 0.22, level: 1.628,
     play(v) {
       noise(v, { filter: "highpass", f: 3500, a: 0.001, d: 0.06, peak: 0.3 });
       noise(v, { color: "crackle", filter: "highpass", f: 4000, a: 0.001, d: 0.25, peak: 0.6 });
@@ -171,7 +171,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   thunder: {
-    jitter: 1, wet: 0.2, level: 1.024,
+    jitter: 1, wet: 0.2, level: 1.022,
     play(v) {
       const zap = drive(v, 4, filter(v, "bandpass", 2200, 0.8, amp(v, 0.45)));
       tone(v, { type: "sawtooth", f: [[0, 1400], [0.12, 180]], a: 0.001, d: 0.14, peak: 0.5, to: zap });
@@ -200,20 +200,20 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   jump: {
-    jitter: 1, wet: 0.04, level: 1.447,
+    jitter: 1, wet: 0.04, level: 1.45,
     play(v) {
       noise(v, { color: "pink", filter: "bandpass", f: [[0, 500], [0.12, 1600]], q: 0.9, a: 0.04, d: 0.1, peak: 0.6 });
     },
   },
   land: {
-    jitter: 1, wet: 0.04, level: 0.419,
+    jitter: 1, wet: 0.04, level: 0.421,
     play(v) {
       tone(v, { f: [[0, 120], [0.06, 50]], a: 0.002, d: 0.12, peak: 0.7 });
       noise(v, { color: "pink", filter: "lowpass", f: 700, a: 0.002, d: 0.08, peak: 0.5 });
     },
   },
   rankUp: {
-    jitter: 0, wet: 0.3, level: 0.94,
+    jitter: 0, wet: 0.3, level: 0.942,
     play(v, rank) {
       const base = 740 * semi(RANK_STEPS[rank - 1] ?? 0);
       const notes = rank >= 5 ? [0, 4, 7, 12] : [0, 4, 7];
@@ -225,7 +225,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   rankDown: {
-    jitter: 0, wet: 0.15, level: 0.488,
+    jitter: 0, wet: 0.15, level: 0.491,
     play(v) {
       const soft = filter(v, "lowpass", 1500, 0.7);
       tone(v, { type: "triangle", f: [[0, 740], [0.25, 494]], a: 0.01, d: 0.35, peak: 0.5, to: soft });
@@ -233,7 +233,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   surgeOn: {
-    jitter: 0.5, wet: 0.3, level: 0.285,
+    jitter: 0.5, wet: 0.3, level: 0.305,
     play(v) {
       const sweep = filter(v, "lowpass", [[0, 150], [0.7, 3500], [1.4, 1200]], 6);
       const grit = drive(v, 3, sweep);
@@ -246,7 +246,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   surgeOff: {
-    jitter: 0.5, wet: 0.2, level: 0.686,
+    jitter: 0.5, wet: 0.2, level: 0.692,
     play(v) {
       const sweep = filter(v, "lowpass", [[0, 3000], [0.8, 180]], 3);
       tone(v, { type: "sawtooth", f: [[0, 110], [0.8, 45]], a: 0.02, h: 0.1, d: 0.8, peak: 0.35, to: sweep });
@@ -255,7 +255,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   enemyDeath: {
-    jitter: 1, wet: 0.3, level: 1.117,
+    jitter: 1, wet: 0.3, level: 1.115,
     play(v) {
       tone(v, { f: [[0, 120], [0.1, 50]], a: 0.001, d: 0.12, peak: 0.5 });
       noise(v, { filter: "bandpass", f: [[0, 5000], [0.9, 900]], q: 3, a: 0.05, d: 0.8, peak: 0.6 });
@@ -264,7 +264,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   playerHurt: {
-    jitter: 1, wet: 0.1, level: 0.511,
+    jitter: 1, wet: 0.1, level: 0.508,
     play(v) {
       noise(v, { filter: "lowpass", f: 900, a: 0.001, d: 0.1, peak: 0.9 });
       tone(v, { f: [[0, 140], [0.12, 55]], a: 0.001, d: 0.2, peak: 0.9, to: drive(v, 2) });
@@ -274,7 +274,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   enemyTell: {
-    jitter: 0.3, wet: 0.15, level: 1.184,
+    jitter: 0.3, wet: 0.15, level: 1.177,
     play(v) {
       noise(v, { filter: "highpass", f: 6000, a: 0.001, d: 0.05, peak: 0.2 });
       fm(v, { f: 1976, ratio: 1.5, index: 0.9, a: 0.002, d: 0.3, peak: 0.5 });
@@ -282,21 +282,21 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   lockOn: {
-    jitter: 0, wet: 0, level: 0.57,
+    jitter: 0, wet: 0, level: 0.576,
     play(v) {
       tone(v, { f: 1318.5, a: 0.001, d: 0.05, peak: 0.5 });
       tone(v, { at: 0.045, f: 1975.5, a: 0.001, d: 0.07, peak: 0.5 });
     },
   },
   lockOff: {
-    jitter: 0, wet: 0, level: 0.571,
+    jitter: 0, wet: 0, level: 0.577,
     play(v) {
       tone(v, { f: 1568, a: 0.001, d: 0.05, peak: 0.5 });
       tone(v, { at: 0.045, f: 1046.5, a: 0.001, d: 0.07, peak: 0.5 });
     },
   },
   swap: {
-    jitter: 0.5, wet: 0.12, level: 1.534,
+    jitter: 0.5, wet: 0.12, level: 1.531,
     play(v) {
       tone(v, { type: "triangle", f: 420, a: 0.001, d: 0.04, peak: 0.4 });
       noise(v, { filter: "bandpass", f: [[0, 3000], [0.12, 8000]], q: 2, a: 0.01, d: 0.18, peak: 0.6 });
@@ -304,7 +304,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   deckOpen: {
-    jitter: 0, wet: 0, level: 0.756,
+    jitter: 0, wet: 0, level: 0.762,
     play(v) {
       noise(v, { filter: "bandpass", f: [[0, 800], [0.1, 2500]], q: 1, a: 0.03, d: 0.08, peak: 0.4 });
       tone(v, { type: "triangle", f: 660, a: 0.004, d: 0.12, peak: 0.3 });
@@ -312,14 +312,14 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   deckMove: {
-    jitter: 0, wet: 0, level: 0.613,
+    jitter: 0, wet: 0, level: 0.611,
     play(v) {
       tone(v, { f: 1480, a: 0.001, d: 0.05, peak: 0.4 });
       noise(v, { filter: "highpass", f: 4000, a: 0.0005, d: 0.008, peak: 0.2 });
     },
   },
   confirm: {
-    jitter: 0, wet: 0, level: 0.798,
+    jitter: 0, wet: 0, level: 0.796,
     play(v) {
       tone(v, { type: "triangle", f: 880, a: 0.002, d: 0.08, peak: 0.35 });
       tone(v, { at: 0.06, type: "triangle", f: 1318.5, a: 0.002, d: 0.18, peak: 0.35 });
@@ -327,7 +327,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   deny: {
-    jitter: 0, wet: 0, level: 0.332,
+    jitter: 0, wet: 0, level: 0.331,
     play(v) {
       const soft = filter(v, "lowpass", 1200, 0.7);
       for (const at of [0, 0.1]) {
@@ -337,7 +337,7 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   reactionPrompt: {
-    jitter: 0, wet: 0.2, level: 1.022,
+    jitter: 0, wet: 0.2, level: 1.038,
     play(v) {
       [0, 7, 12].forEach((n, i) => {
         fm(v, { at: i * 0.04, f: 1174.7 * semi(n), ratio: 2, index: 0.6, a: 0.003, d: 0.45, peak: 0.3 });
@@ -357,6 +357,90 @@ export const RECIPES: Record<SfxName, Recipe> = {
       tone(v, { type: "triangle", f: [[0, 150], [0.09, 95]], a: 0.008, d: 0.1, peak: 0.35, to: body });
       tone(v, { at: 0.2, f: [[0, 92], [0.08, 60]], a: 0.008, d: 0.13, peak: 0.7 });
       tone(v, { at: 0.2, type: "triangle", f: [[0, 170], [0.08, 110]], a: 0.008, d: 0.09, peak: 0.25, to: body });
+    },
+  },
+  /** Crushing dome: a short pressure inhale, then a deep whoomp with gritty crunch and sub rumble. */
+  gravity: {
+    jitter: 0.5, wet: 0.2, level: 0.368,
+    play(v) {
+      noise(v, { color: "brown", filter: "lowpass", f: [[0, 120], [0.15, 600]], a: 0.14, d: 0.06, peak: 0.8 });
+      tone(v, { type: "sawtooth", f: [[0, 45], [0.15, 60]], a: 0.14, d: 0.1, peak: 0.25, to: filter(v, "lowpass", 220, 0.7) });
+      tone(v, { at: 0.15, f: [[0, 90], [0.35, 30]], a: 0.004, d: 0.75, peak: 1 });
+      tone(v, { at: 0.15, type: "triangle", f: [[0, 170], [0.2, 55]], a: 0.003, d: 0.3, peak: 0.6, to: drive(v, 3) });
+      noise(v, { at: 0.15, color: "crackle", filter: "bandpass", f: 900, q: 0.8, a: 0.005, d: 0.4, peak: 1 });
+      noise(v, { at: 0.16, color: "brown", filter: "lowpass", f: 300, a: 0.03, d: 0.8, peak: 0.7 });
+    },
+  },
+  /** Double jump: higher, airier than jump, with a soft magic pop. */
+  airJump: {
+    jitter: 0.5, wet: 0.12, level: 1.089,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 900], [0.12, 3200]], q: 1.2, a: 0.03, d: 0.12, peak: 0.8 });
+      tone(v, { f: [[0, 600], [0.03, 1200]], a: 0.002, d: 0.05, peak: 0.35 });
+      fm(v, { at: 0.02, f: 2637, ratio: 1.41, index: 0.3, a: 0.002, d: 0.16, peak: 0.12 });
+      fm(v, { at: 0.05, f: 3520, ratio: 1.41, index: 0.3, a: 0.002, d: 0.14, peak: 0.1 });
+    },
+  },
+  /** Quick Run burst: a fast whoosh with a small low push. */
+  rush: {
+    jitter: 1, wet: 0.06, level: 1.247, duck: true,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 400], [0.05, 2500], [0.2, 900]], q: 1, a: 0.02, d: 0.18, peak: 1 });
+      noise(v, { filter: "highpass", f: 5000, a: 0.02, d: 0.06, peak: 0.08 });
+      tone(v, { f: [[0, 110], [0.1, 70]], a: 0.004, d: 0.1, peak: 0.4 });
+    },
+  },
+  /** Dodge roll: a short cloth-and-air swish. */
+  dodge: {
+    jitter: 1, wet: 0.04, level: 1.963, duck: true,
+    play(v) {
+      noise(v, { color: "pink", filter: "bandpass", f: [[0, 800], [0.1, 2200]], q: 1, a: 0.02, d: 0.1, peak: 1 });
+      noise(v, { color: "crackle", filter: "bandpass", f: 1500, q: 0.7, a: 0.01, d: 0.12, peak: 0.4 });
+    },
+  },
+  /**
+   * Time-slow "shhhwm": an air swish, a tape-stop tone sagging down, and glassy notes that swell in
+   * like a reversed shimmer (slow attack, sudden stop). Unlike perfectGuard's struck "shing" + chime.
+   */
+  perfectDodge: {
+    jitter: 0, wet: 0.35, level: 0.677,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 5000], [0.5, 400]], q: 1.5, a: 0.01, d: 0.5, peak: 0.7 });
+      tone(v, { type: "triangle", f: [[0, 520], [0.45, 110]], a: 0.01, d: 0.45, peak: 0.4, to: filter(v, "lowpass", 1500, 0.7) });
+      [1760, 2093, 2637, 3136].forEach((f, i) => {
+        fm(v, { at: 0.02 * i, f, ratio: 1.41, index: 0.35, a: 0.3 - 0.02 * i, d: 0.07, peak: 0.22 });
+      });
+    },
+  },
+  /** Ricochet "tink" + falling whine. Guard reflects play it lower and louder (see eventSounds.ts). */
+  reflect: {
+    jitter: 0.5, wet: 0.2, level: 1.048,
+    play(v) {
+      noise(v, { filter: "highpass", f: 4000, a: 0.001, d: 0.02, peak: 0.3 });
+      ring(v, { f: 2400, ratios: BAR.slice(0, 2), d: 0.25, peak: 0.35 });
+      tone(v, { at: 0.01, f: [[0, 3200], [0.18, 1400]], a: 0.005, d: 0.18, peak: 0.25 });
+    },
+  },
+  /** Lock moved to another target: one tick, lighter than lockOn's two. */
+  lockSwitch: {
+    jitter: 0, wet: 0, level: 0.58,
+    play(v) {
+      tone(v, { f: 1760, a: 0.001, d: 0.035, peak: 0.5 });
+      noise(v, { filter: "highpass", f: 5000, a: 0.0005, d: 0.006, peak: 0.15 });
+    },
+  },
+  /** Explosion finisher (once per swing): spin whoosh, a big bloom, a magic chord and a sparkle tail. */
+  explosion: {
+    jitter: 0.3, wet: 0.3, level: 0.492,
+    play(v) {
+      noise(v, { filter: "bandpass", f: [[0, 600], [0.12, 3000]], q: 1.2, a: 0.05, d: 0.2, peak: 0.6 });
+      tone(v, { f: [[0, 110], [0.3, 35]], a: 0.003, d: 0.6, peak: 1, to: drive(v, 2) });
+      noise(v, { color: "pink", filter: "lowpass", f: [[0, 300], [0.08, 3000], [0.5, 600]], a: 0.02, d: 0.5, peak: 0.8 });
+      [0, 4, 7, 12].forEach((n, i) => {
+        fm(v, { at: 0.02 + 0.03 * i, f: 659.3 * semi(n), ratio: 2, index: 0.7, a: 0.01, d: 0.8, peak: 0.2 });
+      });
+      sparkle(v, 0.1, 0.7, 12, 2000, 6000, 0.2);
+      noise(v, { at: 0.1, color: "crackle", filter: "highpass", f: 5000, a: 0.1, d: 0.7, peak: 0.6 });
     },
   },
 };

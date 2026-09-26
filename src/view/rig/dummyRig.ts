@@ -18,6 +18,8 @@ export interface TargetRig {
   update(dt: number, t: number, alpha: number): void;
   /** View-only hit (debug preview): same reaction as a sim hit, without touching the target. */
   kick(dir: Vec3, reaction: HitReaction, heavy: boolean): void;
+  /** Gravity: pressed flat for a moment. */
+  press(): void;
   /** Mid-body point in world space (sparks, telegraph glints). */
   center(out: Vector3): Vector3;
 }
@@ -72,6 +74,10 @@ export class DummyRig implements TargetRig {
 
   kick(dir: Vec3, reaction: HitReaction, heavy: boolean): void {
     this.react.kick(dir, reaction, heavy);
+  }
+
+  press(): void {
+    this.react.press();
   }
 
   center(out: Vector3): Vector3 {

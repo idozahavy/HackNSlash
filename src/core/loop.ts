@@ -13,8 +13,10 @@ export interface LoopHooks {
 }
 
 export class FixedLoop {
-  /** Sim speed multiplier (slow-mo tools, finisher slow-mo). */
+  /** Sim speed multiplier set by the player / tools (sandbox slow-mo, __game.setTimeScale). */
   timeScale = 1;
+  /** Gameplay slow-mo (perfect dodge), multiplied with timeScale so neither overwrites the other. */
+  effectScale = 1;
   paused = false;
   private acc = 0;
   private stepsTaken = 0;
@@ -29,7 +31,7 @@ export class FixedLoop {
   tick(realDt: number): void {
     const dt = Math.min(Math.max(realDt, 0), 0.1); // a stalled tab must not fast-forward seconds of combat
     if (!this.paused) {
-      this.acc += dt * this.timeScale;
+      this.acc += dt * this.timeScale * this.effectScale;
       let guard = 0;
       while (this.acc >= STEP && guard++ < 8) {
         this.hooks.step(STEP);

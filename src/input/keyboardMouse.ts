@@ -1,8 +1,33 @@
 import { ACTIONS, noActions, type Action } from "./actions";
-import { DEFAULT_BINDINGS, MOVE_KEYS, type Binding } from "./bindings";
+import { DEFAULT_BINDINGS, MOVE_KEYS, WHEEL_BINDINGS, type Binding } from "./bindings";
 import type { DeviceState, InputSource } from "./source";
 
 const MOUSE_SENSITIVITY = 0.0022; // radians per pixel
+
+/**
+ * Turns wheel deltas into notches: a mouse wheel click (~100 px) is one notch; a trackpad's stream of
+ * small deltas adds up to one notch per `NOTCH` px, and a pause of `IDLE_MS` forgets a partial scroll.
+ */
+export class WheelNotches {
+  static readonly NOTCH = 50;
+  static readonly IDLE_MS = 250;
+  private acc = 0;
+  private last = -Infinity;
+
+  /** `deltaMode` 0 = pixels, 1 = lines, 2 = pages. Returns +1 (down), -1 (up) or 0. */
+  add(deltaY: number, deltaMode: number, now: number): 1 | -1 | 0 {
+    if (!Number.isFinite(deltaY) || deltaY === 0) return 0;
+    if (now - this.last > WheelNotches.IDLE_MS) this.acc = 0;
+    this.last = now;
+    const px = deltaMode === 1 ? deltaY * 40 : deltaMode === 2 ? deltaY * 400 : deltaY;
+    if (Math.sign(px) !== Math.sign(this.acc)) this.acc = 0; // direction changed: start over
+    this.acc += px;
+    if (Math.abs(this.acc) < WheelNotches.NOTCH) return 0;
+    const dir = this.acc > 0 ? 1 : -1;
+    this.acc = 0;
+    return dir;
+  }
+}
 
 /** PointerEvent.buttons bit -> MouseEvent.button number (left, right, middle, back, forward). */
 const BUTTON_BITS: ReadonlyArray<[bit: number, button: number]> = [[1, 0], [2, 2], [4, 1], [8, 3], [16, 4]];
@@ -24,6 +49,7 @@ export class KeyboardMouse implements InputSource {
   private edges = noActions();
   private lookX = 0;
   private lookY = 0;
+  private readonly wheel = new WheelNotches();
   private readonly gameCodes: Set<string>;
   /** Pointer lock was refused; use free-mouse look until a lock succeeds. */
   lockRefused = false;
@@ -75,6 +101,15 @@ export class KeyboardMouse implements InputSource {
       this.lookX += Math.max(-200, Math.min(200, e.movementX)) * MOUSE_SENSITIVITY;
       this.lookY += Math.max(-200, Math.min(200, e.movementY)) * MOUSE_SENSITIVITY;
     });
+    // The wheel switches the lock-on target (round 8): each notch is a press of lockNext (down) / lockPrev
+    // (up). Never scroll the page from the canvas; only a captured mouse drives the game.
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (!this.mouseActive) return;
+      const dir = this.wheel.add(e.deltaY, e.deltaMode, e.timeStamp);
+      if (dir === 0) return;
+      for (const a of ACTIONS) if (WHEEL_BINDINGS[a] === dir) this.edges[a] = true;
+    }, { passive: false });
     window.addEventListener("keydown", (e) => {
       if (!this.gameHasFocus() || !this.gameCodes.has(e.code)) return;
       e.preventDefault();

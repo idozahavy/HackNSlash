@@ -27,6 +27,8 @@ export class HitReact {
   seenHit = -1;
   flash = 0;
   private squashK = 0;
+  /** Gravity: 0..1 weight pressing the body flat, easing off. */
+  private pressK = 0;
   private recoil = 0;
   private recoilV = 0;
   private tumble = 0;
@@ -81,7 +83,7 @@ export class HitReact {
   /** Back to upright and still (spawn, respawn, pool reuse). */
   reset(lastHitFrame: number): void {
     this.seenHit = lastHitFrame;
-    this.recoil = this.recoilV = this.tumble = this.tumbleV = this.lie = this.air = this.flash = this.squashK = this.forceLie = 0;
+    this.recoil = this.recoilV = this.tumble = this.tumbleV = this.lie = this.air = this.flash = this.squashK = this.forceLie = this.pressK = 0;
   }
 
   /** A hit landed (sim hit or a view-only preview). */
@@ -93,6 +95,11 @@ export class HitReact {
     const k = KICK[reaction];
     this.recoilV += k.recoil * (heavy ? 1.25 : 1);
     this.tumbleV += k.tumble;
+  }
+
+  /** Gravity crushed it: the body is pressed flat for a moment. */
+  press(): void {
+    this.pressK = 1;
   }
 
   /** Extra tumble spin (rad/s): a thrown body cartwheels through the air. */
@@ -147,7 +154,9 @@ export class HitReact {
     this.flash = Math.max(0, this.flash - dt / 0.14);
     this.squashK = Math.max(0, this.squashK - dt / 0.12);
     const s = this.squashK * this.squashK;
-    this.squash.scaling.set(1 + s * 0.12, 1 - s * 0.1, 1 + s * 0.12);
+    this.pressK = Math.max(0, this.pressK - dt / 0.6);
+    const pk = this.pressK > 0.5 ? 1 : this.pressK * 2; // held flat, then springs back
+    this.squash.scaling.set(1 + s * 0.12 + pk * 0.16, (1 - s * 0.1) * (1 - pk * 0.32), 1 + s * 0.12 + pk * 0.16);
     const k = this.flash > 0.01 ? this.flash * this.flash * flashScale : 0;
     const rim = this.rim;
     for (const mat of this.mats) {

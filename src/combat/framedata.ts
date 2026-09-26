@@ -1,5 +1,6 @@
 import type { ComboTiming } from "./combo";
-import { ITEM_SLOTS, ITEMS, MAGIC_SLOTS, SPELLS } from "./decks";
+import { EXPLOSION_MOVE } from "./abilities";
+import { ITEM_SLOTS, ITEMS, MAGIC_IDS, SPELLS } from "./decks";
 import { ENEMIES, ENEMY_KINDS } from "./moves/enemies";
 import { COMBO_TIMING } from "./moves/blade";
 import { GAUNTLET_TIMING } from "./moves/gauntlets";
@@ -64,7 +65,7 @@ export interface FrameData {
 }
 
 export interface FrameTable {
-  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "enemies";
+  id: "blade" | "gauntlets" | "spells" | "items" | "reactions" | "abilities" | "enemies";
   name: string;
   /** Combo windows (chain grace, pause branch window, buffer, charge levels) for weapon tables. */
   timing?: ComboTiming;
@@ -110,9 +111,10 @@ export function frameTables(): FrameTable[] {
   cache = [
     { id: "blade", name: "Blade", timing: COMBO_TIMING, moves: [...BLADE.moves.values()].map(frameData) },
     { id: "gauntlets", name: "Gauntlets", timing: GAUNTLET_TIMING, moves: [...GAUNTLETS.moves.values()].map(frameData) },
-    { id: "spells", name: "Magic", moves: MAGIC_SLOTS.map((id) => ({ ...frameData(SPELLS[id].move), cost: SPELLS[id].cost })) },
+    { id: "spells", name: "Magic", moves: MAGIC_IDS.map((id) => ({ ...frameData(SPELLS[id].move), cost: SPELLS[id].cost })) },
     { id: "items", name: "Items", moves: ITEM_SLOTS.map((id) => ({ ...frameData(ITEMS[id].move), note: describeItem(id) })) },
     { id: "reactions", name: "Reactions", moves: REACTION_PRIORITY.map((c) => ({ ...frameData(REACTIONS[c].move), note: `invulnerable; strikes the target at frame ${REACTIONS[c].move.effect!.at}` })) },
+    { id: "abilities", name: "Abilities", moves: [{ ...frameData(EXPLOSION_MOVE), note: "Explosion ability: replaces the ground-string finisher while equipped" }] },
     { id: "enemies", name: "Enemies", moves: enemyRows },
   ];
   return cache;

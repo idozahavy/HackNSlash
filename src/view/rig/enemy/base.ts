@@ -120,6 +120,10 @@ export abstract class EnemyRig implements TargetRig {
     this.react.kick(dir, reaction, heavy);
   }
 
+  press(): void {
+    this.react.press();
+  }
+
   center(out: Vector3): Vector3 {
     const t = this.target;
     return t ? out.set(this.root.position.x, this.root.position.y + t.height * 0.55, this.root.position.z) : out.copyFrom(this.root.position);

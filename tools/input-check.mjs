@@ -65,6 +65,21 @@ await withBrowser(5198, async ({ browser, base }) => {
   await page.mouse.click(cx, cy, { button: "right" });
   await step();
 
+  // 4b. Mouse wheel while locked switches the lock-on target (round 8); the page must not scroll.
+  await page.mouse.click(cx, cy, { button: "right" });
+  snap = await step();
+  const lockedOn = snap.lock;
+  const scrollBefore = await g("window.scrollY");
+  await page.mouse.wheel(0, 120);
+  snap = await step();
+  check("wheel down while locked switches the target", lockedOn !== null && snap.lock !== null && snap.lock !== lockedOn, `lock ${lockedOn} -> ${snap.lock}`);
+  await page.mouse.wheel(0, -120);
+  snap = await step();
+  check("wheel up switches back", snap.lock === lockedOn, `lock -> ${snap.lock}`);
+  check("the wheel does not scroll the page", (await g("window.scrollY")) === scrollBefore, `scrollY ${scrollBefore}`);
+  await page.mouse.click(cx, cy, { button: "right" });
+  await step();
+
   // 5. Keyboard movement.
   const z0 = (await step(1)).player.pos[2];
   await page.keyboard.down("KeyW");

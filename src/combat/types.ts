@@ -53,6 +53,10 @@ export interface HitDef {
   breaksGuard?: boolean;
   /** Ice: the victim's AI and animation run at half speed for this many frames. */
   freeze?: number;
+  /** Gravity: damage is this fraction of the victim's current HP (`damage` is then the minimum). */
+  hpPercent?: number;
+  /** Gravity: airborne / hovering victims are dragged to the floor (slam); grounded ones are pinned in place (stagger, no push). */
+  drag?: boolean;
 }
 
 /** Root motion while a move runs. Missing fields leave that axis to normal physics. */
@@ -69,7 +73,7 @@ export interface MotionSeg {
   stopOnHit?: boolean;
 }
 
-export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "bulletCharged" | "orb" | "fire" | "ice" | "thunder";
+export type ProjectileKind = "bladeThrow" | "wave" | "bullet" | "bulletCharged" | "orb" | "fire" | "ice" | "thunder" | "gravity";
 
 export interface ProjectileDef {
   kind: ProjectileKind;
@@ -170,6 +174,8 @@ export interface FighterView {
   floatLeft?: number;
   /** Melee weapon in hand (blade / gauntlets); pistols are always available on Shoot. */
   weapon?: Weapon;
+  /** KH magnetism: sliding into reach of the target before the swing (the move holds its first frame meanwhile). */
+  magnet?: boolean;
 }
 
 /** Victim state the view reads for hit reactions. */
@@ -249,6 +255,18 @@ export interface ReactionView {
   command: string | null;
   /** Actor the command would act on. */
   target: number | null;
+  /** The reaction command being performed right now (its prompt has cleared) and its target, or null. */
+  active?: { command: string; target: number } | null;
+}
+
+/** Equipped abilities (AP loadout, decision round 8). */
+export interface AbilitiesView {
+  /** AP spent on the equipped abilities. */
+  ap: number;
+  /** AP budget. */
+  apMax: number;
+  /** Equipped ability ids, in equip order. */
+  equipped: string[];
 }
 
 /** Player guard state the view / HUD read. */
@@ -259,6 +277,8 @@ export interface GuardView {
   held: number;
   /** Sim frame of the last perfect guard (-1 = never), for the flash. */
   lastPerfect: number;
+  /** Guarding in the air (brief hang, then a slow drift down). */
+  air?: boolean;
 }
 
 export interface ProjectileView {
@@ -272,6 +292,8 @@ export interface ProjectileView {
   age: number;
   /** Seekers: flying out, hovering on the target, or returning to the owner. */
   phase?: "fly" | "hover" | "return";
+  /** An enemy shot the hero sent back (perfect guard or a swing): now the hero's, homing on its shooter. */
+  reflected?: boolean;
 }
 
 export function freshFighterView(): FighterView {

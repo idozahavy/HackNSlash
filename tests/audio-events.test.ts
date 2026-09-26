@@ -40,4 +40,40 @@ describe("event -> sound mapping", () => {
     ], () => null);
     expect(calls).toEqual([["rankUp", { rank: 4 }], ["rankDown", undefined], ["lockOn", undefined], ["lockOff", undefined]]);
   });
+
+  it("a lock switch ticks once instead of also chirping lock-on", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [{ type: "lockSwitch", from: 1, to: 2 }, { type: "lock", target: 2 }], () => null);
+    expect(calls).toEqual([["lockSwitch", undefined]]);
+  });
+
+  it("Explosion bursts once per swing; its victims still get their own impacts", () => {
+    const { sfx, calls } = recorder();
+    const victim = (target: number): GameEvent => ({
+      type: "hit", attacker: 0, target, move: "ability.explosion", weapon: "blade", damage: 30, reaction: "knockback", pos: P, dir: P, heavy: true, killed: false,
+    });
+    playEvents(sfx, [{ type: "swing", actor: 0, move: "ability.explosion", weapon: "blade", heavy: true }, victim(1), victim(2), victim(3)], () => P);
+    expect(calls.filter((c) => c[0] === "explosion")).toEqual([["explosion", { pos: P }]]);
+    expect(calls.map((c) => c[0])).toEqual(["explosion", "hitHeavy", "hitHeavy", "hitHeavy"]);
+  });
+
+  it("Round 8 mobility, gravity, reflect and cast-fail sounds", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [
+      { type: "spell", actor: 0, spell: "gravity", pos: P },
+      { type: "airJump", actor: 0, pos: P },
+      { type: "rush", actor: 0, pos: P },
+      { type: "dodge", actor: 0, pos: P, dir: P },
+      { type: "perfectDodge", actor: 0, pos: P, attacker: 3 },
+      { type: "reflect", id: 7, kind: "bullet", by: "guard", pos: P, target: 3 },
+      { type: "reflect", id: 8, kind: "bullet", by: "attack", pos: P, target: 3 },
+      { type: "castFail", reason: "mp", slot: "fire" },
+      { type: "throw", actor: 0, target: 2, thrown: true, pos: P },
+      { type: "throw", actor: 0, target: 2, thrown: false, pos: P },
+    ], () => null);
+    expect(calls.map((c) => c[0])).toEqual(["gravity", "airJump", "rush", "dodge", "perfectDodge", "reflect", "reflect", "deny", "swingHeavy"]);
+    const [guardReflect, batReflect] = calls.filter((c) => c[0] === "reflect").map((c) => c[1] as { pitch: number; gain: number });
+    expect(guardReflect!.gain).toBeGreaterThan(batReflect!.gain);
+    expect(guardReflect!.pitch).toBeLessThan(batReflect!.pitch);
+  });
 });

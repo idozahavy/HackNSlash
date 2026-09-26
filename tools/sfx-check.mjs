@@ -25,8 +25,8 @@ const KNEE_DB = 20 * Math.log10(0.85);
 const LONG = { surgeOn: 4, heal: 4 };
 /** Loudest-50 ms bands (dBFS). Impacts are the reference; UI sits clearly under them. */
 const BANDS = {
-  impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotCharged", "slam", "playerHurt", "launch"], lo: -15, hi: -8 },
-  ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny", "heartbeat"], lo: -30, hi: -19 },
+  impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotCharged", "slam", "playerHurt", "launch", "explosion", "gravity"], lo: -15, hi: -8 },
+  ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny", "heartbeat", "lockSwitch"], lo: -30, hi: -19 },
 };
 const UI_GAP_DB = 5;
 /** A single sound should pass the master dynamics nearly untouched; squashed transients lose their punch. */
@@ -106,7 +106,7 @@ await withBrowser(5197, async ({ browser, base }) => {
 
   for (const [file, label, fn] of [
     ["stress", "stress: 12 hit + 12 swing in 0.4 s", "stress"],
-    ["stack", "stack: 8 different big sounds in 60 ms", "stack"],
+    ["stack", "stack: 10 different big sounds in 80 ms", "stack"],
   ]) {
     const s = await page.evaluate((f) => window.__sfxCheck[f](), fn);
     await writeFile(path.join(OUT, `${file}.wav`), wav(s.pcm, s.rate));

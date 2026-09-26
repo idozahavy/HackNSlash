@@ -50,21 +50,47 @@ export interface Resolved {
   move: MoveDef;
 }
 
+/** A weapon's attack strings in order (combo steps), for swap continuation (round 8). */
+export interface ComboStrings {
+  ground: readonly string[];
+  air: readonly string[];
+}
+
 /** A weapon's moves, combo graph and projectiles. */
 export class Moveset {
   readonly moves = new Map<string, MoveDef>();
   readonly projectiles = new Map<ProjectileKind, ProjectileDef>();
   /** The weapon these moves belong to (from the first move). */
   readonly weapon: Weapon;
+  /** KH magnetism (round 8): moves reached by an attack / pause press slide the hero into reach first. */
+  readonly magnet = new Set<string>();
 
-  constructor(moves: readonly MoveDef[], readonly edges: readonly ComboEdge[], projectiles: readonly ProjectileDef[], readonly timing: ComboTiming) {
+  constructor(
+    moves: readonly MoveDef[],
+    readonly edges: readonly ComboEdge[],
+    projectiles: readonly ProjectileDef[],
+    readonly timing: ComboTiming,
+    readonly strings: ComboStrings = { ground: [], air: [] },
+  ) {
     this.weapon = moves[0]?.weapon ?? "blade";
     for (const m of moves) this.moves.set(m.id, m);
     for (const p of projectiles) this.projectiles.set(p.kind, p);
     for (const e of edges) {
       if (!this.moves.has(e.to)) throw new Error(`combo edge to unknown move ${e.to}`);
       if (e.from !== null && e.from !== "*" && !this.moves.has(e.from)) throw new Error(`combo edge from unknown move ${e.from}`);
+      if ((e.on === "attack" || e.on === "pause") && !this.moves.get(e.to)!.holds) this.magnet.add(e.to);
     }
+    for (const id of [...strings.ground, ...strings.air]) if (!this.moves.has(id)) throw new Error(`combo string has unknown move ${id}`);
+  }
+
+  /** Where a move sits in this weapon's strings (0-based step), or null. */
+  stepOf(id: string): { air: boolean; step: number; last: boolean } | null {
+    for (const air of [false, true]) {
+      const list = air ? this.strings.air : this.strings.ground;
+      const step = list.indexOf(id);
+      if (step >= 0) return { air, step, last: step === list.length - 1 };
+    }
+    return null;
   }
 
   move(id: string): MoveDef {
@@ -114,4 +140,18 @@ export class Moveset {
     const edge = this.edges.find((e) => e.on === (level === 1 ? "charge1" : "charge2") && e.from === null && e.air === air);
     return edge ? this.move(edge.to) : null;
   }
+}
+
+/**
+ * Swap anytime (round 8): after a string move of one weapon, the next attack continues the combo with the
+ * other weapon from the same step. Step n (0-based) of the old string -> step n + 1 of the new one,
+ * clamped to its finisher; ground strings map to ground strings, air to air (blade s2 -> gauntlets j3,
+ * gauntlets j5 -> blade s4, blade a2 -> gauntlets a3). A finisher ends the combo: no continuation.
+ */
+export function continuation(prevId: string, prevSet: Moveset, to: Moveset, air: boolean): MoveDef | null {
+  const s = prevSet.stepOf(prevId);
+  if (!s || s.last || s.air !== air) return null;
+  const list = air ? to.strings.air : to.strings.ground;
+  const id = list[Math.min(s.step + 1, list.length - 1)];
+  return id ? to.move(id) : null;
 }

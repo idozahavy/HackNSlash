@@ -1,3 +1,4 @@
+import { EXPLOSION_MOVE } from "../combat/abilities";
 import type { GameEvent } from "../combat/events";
 import type { Vec3 } from "../combat/types";
 import type { Sfx } from "./sfx";
@@ -8,10 +9,14 @@ import type { Sfx } from "./sfx";
  * (null = unknown / gone, the sound plays centred).
  */
 export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor: number) => Vec3 | null): void {
+  // A lock switch also emits `lock` in the same step; the switch tick replaces the lock-on chirp.
+  const switched = events.some((e) => e.type === "lockSwitch");
   for (const e of events) {
     switch (e.type) {
       case "swing":
-        sfx.play(e.heavy ? "swingHeavy" : "swing", at(posOf(e.actor)));
+        // Explosion's burst sounds on its one swing (hit window), so it plays once however many it hits.
+        if (e.move === EXPLOSION_MOVE.id) sfx.play("explosion", at(posOf(e.actor)));
+        else sfx.play(e.heavy ? "swingHeavy" : "swing", at(posOf(e.actor)));
         break;
       case "hit": {
         const pos = { pos: e.pos };
@@ -72,7 +77,33 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("swap");
         break;
       case "lock":
-        sfx.play(e.target === null ? "lockOff" : "lockOn");
+        if (e.target === null) sfx.play("lockOff");
+        else if (!switched) sfx.play("lockOn");
+        break;
+      case "lockSwitch":
+        sfx.play("lockSwitch");
+        break;
+      case "airJump":
+        sfx.play("airJump", { pos: e.pos });
+        break;
+      case "rush":
+        sfx.play("rush", { pos: e.pos });
+        break;
+      case "dodge":
+        sfx.play("dodge", { pos: e.pos });
+        break;
+      case "perfectDodge":
+        sfx.play("perfectDodge", { pos: e.pos });
+        break;
+      case "reflect":
+        // A perfect-guard reflect sends it back with double damage: lower and heavier than a bat-back.
+        sfx.play("reflect", e.by === "guard" ? { pos: e.pos, pitch: -4, gain: 1.3 } : { pos: e.pos, pitch: 2, gain: 0.85 });
+        break;
+      case "castFail":
+        sfx.play("deny");
+        break;
+      case "throw":
+        if (e.thrown) sfx.play("swingHeavy", { pos: e.pos, pitch: -2 });
         break;
       case "enemyTell":
         sfx.play("enemyTell", { pos: e.pos });

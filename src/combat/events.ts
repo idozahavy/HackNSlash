@@ -34,7 +34,7 @@ export type GameEvent =
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
   | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3 }
-  | { type: "spell"; actor: number; spell: "fire" | "ice" | "thunder" | "heal"; pos: Vec3 }
+  | { type: "spell"; actor: number; spell: "fire" | "ice" | "thunder" | "heal" | "gravity"; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
   | { type: "styleRank"; rank: number; up: boolean }
   | { type: "surge"; on: boolean }
@@ -52,6 +52,18 @@ export type GameEvent =
   /** A deck slot could not be used: not enough MP, or no items of that kind left (HUD "deny"). */
   | { type: "castFail"; reason: "mp" | "empty"; slot: string }
   /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others). */
-  | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3 };
+  | { type: "throw"; actor: number; target: number; thrown: boolean; pos: Vec3 }
+  /** Lock-on moved to another target (wheel / flick, or a hop when the locked one died). `lock` follows too. */
+  | { type: "lockSwitch"; from: number; to: number }
+  /** The one air jump (double jump). */
+  | { type: "airJump"; actor: number; pos: Vec3 }
+  /** Quick Run starts (after the dodge roll it flows from, or straight away if Rush was already held). */
+  | { type: "rush"; actor: number; pos: Vec3 }
+  /** Dodge roll starts (tap Rush on the ground); `dir` = unit roll direction. */
+  | { type: "dodge"; actor: number; pos: Vec3; dir: Vec3 }
+  /** An enemy hit or shot would have landed during the dodge's invulnerable frames (World.slowMo starts, style bonus). */
+  | { type: "perfectDodge"; actor: number; pos: Vec3; attacker: number }
+  /** An enemy shot sent back at `target` (its shooter): by a perfect guard (double damage + stagger) or a swing (bat). */
+  | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number };
 
 export type GameEventType = GameEvent["type"];

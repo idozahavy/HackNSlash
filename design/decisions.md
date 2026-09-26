@@ -116,6 +116,9 @@ Mockup: `design/mockups/feel-lab.html`, published at https://claude.ai/artifact/
 | Rush / glide | **Quick Run + Glide**: hold Rush (X, gamepad L3) while moving for a burst dash into a ~1.6x run; hold Jump in the air after the double jump to glide. No invulnerability (dodge / teleport stay parked). |
 | Air guard | **Air guard + brief hang**: guard works in the air (perfect guard too); raising it pauses the fall briefly, then a slow drift down while guarding. |
 | Weapon swap | **Swap anytime, next hit uses it**: Q/R at any moment of an attack; the current swing finishes and the next attack continues the combo with the new weapon from the same combo step. |
+| Dodge | **Roll + perfect dodge** (parked idea #6, dodge half picked up; teleport stays parked): fast roll/dash in the stick direction (back without stick), ~0.25 s invulnerability, can cancel an attack's recovery after its hits; an enemy hit landing during the invulnerable frames is a perfect dodge: brief slow-mo flash + style bonus. |
+| Dodge input | **Tap X = dodge, hold X while moving = Quick Run** (KH2 style; the roll flows into the run); gamepad on the same button as Rush. |
+| Projectile parry | **Guard + slash reflect**: a perfect guard (ground or air) reflects an enemy projectile back homing at its shooter (double damage + stagger); a slash or punch hitting a projectile during its active frames bats it back at the shooter (normal damage); a normal guard just blocks. |
 
 ## Pending
 

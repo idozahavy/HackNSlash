@@ -3,6 +3,7 @@ import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
 import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
+import { HeroGhost } from "./heroGhost";
 import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
@@ -78,6 +79,7 @@ export class HeroRig {
   /** Layers (pistol aim) jump to their target on the next update too (previews). */
   private snapLayers = false;
   private readonly rimRed = new Color3(3.2, 0.3, 0.2);
+  private readonly rimCool = new Color3(1.4, 2.6, 3.2);
   private readonly rimSurge: Color3;
   /** Right-arm chain root to blade, in parent order, for forced world-matrix updates. */
   private chain: TransformNode[] = [];
@@ -99,6 +101,17 @@ export class HeroRig {
   private snapNext = false;
   private run = 0;
   private airLegs = 0;
+  /** Air-jump flip progress 0..1 (-1 idle): one forward somersault over FLIP_TIME. */
+  private flipT = -1;
+  /** Dodge roll: progress 0..1 (-1 = not rolling) and its axis in the hips frame. */
+  private rollK = -1;
+  private readonly rollAxis = new Vector3(1, 0, 0);
+  /** Dodge i-frames: a cool shimmer on the rim while invulnerable. */
+  private shimmer = 0;
+  private shimmerK = 0;
+  readonly ghost: HeroGhost;
+  /** Glide weight 0..1 (coat spread, wing-tip wobble). */
+  private glideK = 0;
   private glow = 0.25;
   private kickBack = 0;
   private redK = 0;
@@ -222,6 +235,7 @@ export class HeroRig {
     this.edgeSurge = hex(look.magic.surge);
     this.rimSurge = hex(look.magic.surge).scale(2.2);
     this.trail = new Ribbon(stage, "bladeTrail", TRAIL_MAX, hex(look.slash[0]), hex(look.slash[1]), 2.2);
+    this.ghost = new HeroGhost(stage, this.root);
     // Hurt flash: emission = emissive x (rim colour at the edge, centre colour) by the fresnel term, so a
     // white emissive burst shows as a red rim with a faint red body. Emissive is black otherwise,
     // which keeps the look unchanged outside a flash.
@@ -289,6 +303,23 @@ export class HeroRig {
     this.bladeTip.position.y = -1.34;
   }
 
+  /**
+   * Dodge roll this frame: `k` 0..1 through the roll, (dx, dz) the roll direction in the hero's own
+   * frame (+z forward), `invuln` whether the i-frames are on. k < 0 ends it.
+   */
+  roll(k: number, dx: number, dz: number, invuln: boolean): void {
+    this.rollK = k;
+    const l = Math.hypot(dx, dz) || 1;
+    // axis = up x dir: the top of the ball turns toward the roll
+    this.rollAxis.set(dz / l, 0, -dx / l);
+    this.shimmer = invuln ? 1 : 0;
+  }
+
+  /** Air jump: the tucked body turns one forward somersault. */
+  flip(): void {
+    this.flipT = 0;
+  }
+
   /** Locomotion pose; takes effect when no move or stance is playing. */
   setPose(name: PoseName, dur = 0.12): void {
     this.pose = name;
@@ -335,7 +366,8 @@ export class HeroRig {
     else if (act.state === "hurt") sampleHurt("flinch", 0, T);
     else copyPose(POSE_QUATS[this.pose], T);
     // a ground move carried into the air (launcher follow jump) tucks its legs
-    this.airLegs = lerp(this.airLegs, m && !m.air && airborne ? 1 : 0, 1 - Math.exp(-14 * dt));
+    // air guard tucks them the same way (the hang reads as a held crouch, not a standing guard in mid-air)
+    this.airLegs = lerp(this.airLegs, (m && !m.air && airborne) || (act.state === "guard" && airborne) ? 1 : 0, 1 - Math.exp(-14 * dt));
     if (this.airLegs > 0.01) for (const jn of LEGS) Quaternion.SlerpToRef(T[jn], POSE_QUATS.jump[jn], this.airLegs, T[jn]);
 
     // 3. blend from the snapshot
@@ -351,6 +383,20 @@ export class HeroRig {
 
     // 5. apply
     this.applyPose(this.shown, t);
+    this.flipLayer(dt, acting);
+    if (this.rollK >= 0 && !acting) {
+      // one full turn over the roll, eased so it lands upright
+      const e = this.rollK < 1 ? this.rollK * this.rollK * (3 - 2 * this.rollK) : 1;
+      this.hips.rotationQuaternion!.multiplyInPlace(Quaternion.RotationAxisToRef(this.rollAxis, e * Math.PI * 2, this.q));
+      this.hips.position.y = Math.max(0.45, this.hips.position.y);
+    }
+    this.rollK = -1;
+    this.ghost.update(dt);
+    this.glideK = lerp(this.glideK, !acting && this.pose === "glide" ? 1 : 0, 1 - Math.exp(-10 * dt));
+    if (this.glideK > 0.01) {
+      // wing tips ride the air: a slow bank and wobble
+      this.j.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, 0, Math.sin(t * 1.7) * 7 * this.glideK, this.q));
+    }
     this.runLayer(dt, t, speed, airborne, acting);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
@@ -376,12 +422,20 @@ export class HeroRig {
     // Trigger Surge: a pulsing rim in the surge colour (the hurt flash takes over the rim while it runs)
     this.surgeK = lerp(this.surgeK, act.surge ? 1 : 0, 1 - Math.exp(-6 * dt));
     const sk = this.surgeK * (0.55 + Math.sin(t * 7) * 0.15);
-    const k = Math.max(rk, sk);
+    // dodge i-frames: a flickering cool rim (subtle: it only says "can't be touched right now")
+    this.shimmerK = lerp(this.shimmerK, this.shimmer, 1 - Math.exp(-20 * dt));
+    this.shimmer = 0;
+    const ik = this.shimmerK * (0.3 + Math.sin(t * 50) * 0.12);
+    const k = Math.max(rk, sk, ik);
     const redW = k > 0 ? rk / k : 1;
+    const coolW = k > 0 && ik >= k && rk < k ? 1 : 0;
     for (const mat of this.flashMats) {
       mat.emissiveColor.set(k, k, k);
       const f = mat.emissiveFresnelParameters;
-      if (f) Color3.LerpToRef(this.rimSurge, this.rimRed, redW, f.leftColor);
+      if (f) {
+        Color3.LerpToRef(this.rimSurge, this.rimRed, redW, f.leftColor);
+        if (coolW) f.leftColor.copyFrom(this.rimCool);
+      }
     }
 
     // 6. blade glow: charge levels, active swings, guard, perfect guard, surge
@@ -439,6 +493,19 @@ export class HeroRig {
     Quaternion.RotationYawPitchRollToRef(p.spin * DEG, p.tip * DEG, 0, this.hips.rotationQuaternion!);
   }
 
+  /** Air-jump somersault: whole-body pitch about the hips, easing out of the spin. */
+  private flipLayer(dt: number, acting: boolean): void {
+    if (this.flipT < 0) return;
+    this.flipT += dt / FLIP_TIME;
+    if (this.flipT >= 1 || acting) {
+      this.flipT = -1;
+      return;
+    }
+    const k = 1 - (1 - this.flipT) * (1 - this.flipT);
+    Quaternion.RotationYawPitchRollToRef(this.shown.spin * DEG, (this.shown.tip + k * 360) * DEG, 0, this.hips.rotationQuaternion!);
+    this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
+  }
+
   /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */
   private runLayer(dt: number, t: number, speed: number, airborne: boolean, acting: boolean): void {
     this.run = lerp(this.run, !acting && !airborne && speed > 0.5 ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
@@ -455,9 +522,12 @@ export class HeroRig {
     aimQuatToRef([-0.1, -1, -swing * 0.9], 0, undefined, q); mix(J.hipL);
     eulerQuatToRef(Math.max(0, Math.cos(ph)) * 80, 0, 0, q); mix(J.knR);
     eulerQuatToRef(Math.max(0, -Math.cos(ph)) * 80, 0, 0, q); mix(J.knL);
-    // the free (left) arm swings against the legs; the sword arm only bobs so the blade stays readable
-    aimQuatToRef([-0.3, -1, swing * 0.8], 0, undefined, q); mix(J.shL);
-    eulerQuatToRef(-40 - Math.max(0, swing) * 40, 0, 0, q); mix(J.elL);
+    // the free (left) arm swings against the legs; the sword arm only bobs so the blade stays readable.
+    // Rush keeps both arms swept back instead.
+    if (this.pose !== "rush") {
+      aimQuatToRef([-0.3, -1, swing * 0.8], 0, undefined, q); mix(J.shL);
+      eulerQuatToRef(-40 - Math.max(0, swing) * 40, 0, 0, q); mix(J.elL);
+    }
     J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * 8 * s, 0, this.q2));
     this.hips.position.y += Math.abs(Math.sin(ph)) * 0.06 * s;
   }
@@ -466,7 +536,9 @@ export class HeroRig {
    * camera and its inside faces caught the full rim light as a white streak on the floor. */
   private coat(t: number, speed: number, airborne: boolean, acting: boolean): void {
     const flutter = Math.min(1, speed / 10) + (acting ? 0.25 : 0);
-    const base = Math.min(1.0, 0.1 + flutter * 0.75 + (airborne ? 0.3 : 0)) + Math.sin(t * 9) * 0.05 * (0.3 + flutter);
+    let base = Math.min(1.0, 0.1 + flutter * 0.75 + (airborne ? 0.3 : 0)) + Math.sin(t * 9) * 0.05 * (0.3 + flutter);
+    // gliding: the tails stream straight back and ripple (the body is tipped, so this reads as a spread cape)
+    if (this.glideK > 0.01) base = lerp(base, 1.25 + Math.sin(t * 14) * 0.08, this.glideK);
     // each panel is pushed forward by its leg (positive swing = right leg forward)
     this.tails.R.rotation.x = base - this.legSwing * 0.45;
     this.tails.L.rotation.x = base + this.legSwing * 0.45;
@@ -576,3 +648,4 @@ export class HeroRig {
 const ARM_CHAIN = ["torso", "shR", "elR", "wrR"] as const;
 const ARM_CHAIN_L = ["torso", "shL", "elL"] as const;
 const LEGS = ["hipR", "knR", "hipL", "knL"] as const;
+const FLIP_TIME = 0.36; // s for the air-jump somersault

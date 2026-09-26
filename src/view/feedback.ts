@@ -1,4 +1,4 @@
-import { Color3, Color4, Vector3 } from "@babylonjs/core";
+import { Color3, Color4, ColorCurves, Vector3 } from "@babylonjs/core";
 import type { GameEvent } from "../combat/events";
 import { ENEMY_ATTACKS } from "../combat/moves/enemies";
 import { PLAYER_ID, type Vec3 } from "../combat/types";
@@ -13,6 +13,9 @@ import type { HeroRig } from "./rig/heroRig";
 import type { TargetRigs } from "./rig/targetRigs";
 import { castColor } from "./rig/heroGear";
 import { hex, type Stage } from "./stage";
+
+/** Projectile parry (round 8). */
+type ReflectEvent = Extract<GameEvent, { type: "reflect" }>;
 
 /** Trauma added per feedback event (squared and scaled by settings.shake in the camera). */
 export const SHAKE = {
@@ -30,6 +33,9 @@ export class Feedback {
   chroma = 0;
   /** Perfect-guard pop 0..1 (exposure flash, FOV punch, effect slow-down). */
   pop = 0;
+  /** Perfect-dodge pulse 0..1 (desaturated, cool tint). */
+  dodgePop = 0;
+  private curves: ColorCurves | null = null;
   private readonly look: Look;
   private readonly v = new Vector3();
   private readonly v2 = new Vector3();
@@ -69,6 +75,8 @@ export class Feedback {
         const ice = e.move === "magic.ice", spell = e.move.startsWith("magic.");
         vfx.hit(e.pos, e.dir, e.heavy && !spell, !react && !spell);
         if (react) this.reactionStrikeFx(e.pos);
+        // Gravity presses its victims flat for a moment
+        if (e.move === "magic.gravity") this.rigs.get(e.target)?.press();
         if (spell) {
           this.pos(e.pos);
           if (ice) vfx.embers(this.v, this.frost, 8, 0.3, 1.2);
@@ -142,12 +150,15 @@ export class Feedback {
         break;
       }
       case "weaponSwap": {
-        // the new weapon arrives in a flash at the hands
+        // the new weapon arrives in a flash at the hands; mid-swing it is only a quick glint (the swing
+        // finishes with the old weapon, the next attack draws the new one)
         const col = e.weapon === "gauntlets" ? hex(this.look.hero.trim) : hex(this.look.slash[1]);
+        const mid = this.world.player.combat.move !== null;
         for (const side of ["R", "L"] as const) {
           this.hero.muzzle(side, this.v);
-          this.vfx.flare(this.v, this.c.set(col.r, col.g, col.b, 1), 0.9, 0.14);
+          this.vfx.flare(this.v, this.c.set(col.r, col.g, col.b, 1), mid ? 0.6 : 0.9, mid ? 0.1 : 0.14);
         }
+        if (mid) break;
         this.v.set(this.world.player.pos.x, this.world.player.pos.y + 1.1, this.world.player.pos.z);
         this.vfx.embers(this.v, this.c.set(col.r, col.g, col.b, 1), 10, 0.3, 2);
         // flat at the feet: a camera-facing ring this size wrapped the hero in a bubble
@@ -184,6 +195,12 @@ export class Feedback {
         }
         break;
       }
+      case "reflect":
+        this.reflectFx(e);
+        break;
+      case "perfectDodge":
+        if (e.actor === PLAYER_ID) this.perfectDodgeFx();
+        break;
       case "reactionUsed": {
         // the prompt fires: a white flash at the hero before the warp / strike, a flat ring at his
         // feet (a camera-facing one would balloon over him and the strike that follows)
@@ -239,6 +256,18 @@ export class Feedback {
     this.pop = Math.max(0, this.pop - dt / 0.35);
     const ip = this.stage.pipeline.imageProcessing;
     ip.exposure = this.look.post.exposure * (1 + this.pop * this.pop * 0.35);
+    // perfect dodge: colour drains and cools, then flows back (curves are only on while it runs)
+    this.dodgePop = Math.max(0, this.dodgePop - dt / 0.6);
+    const dk = this.dodgePop > 0.7 ? 1 : this.dodgePop / 0.7;
+    if (dk > 0) {
+      const c = (this.curves ??= new ColorCurves());
+      c.globalSaturation = -55 * dk;
+      c.globalHue = 200;
+      c.globalDensity = 50 * dk;
+      c.globalExposure = -10 * dk;
+      ip.colorCurves = c;
+      ip.colorCurvesEnabled = true;
+    } else if (ip.colorCurvesEnabled) ip.colorCurvesEnabled = false;
     this.stage.pipeline.chromaticAberration.aberrationAmount = this.chroma * 14 * Math.min(1, this.settings.shake);
     return this.pop > 0.3 ? 0.3 : 1;
   }
@@ -289,6 +318,63 @@ export class Feedback {
     this.vfx.ring(this.v, { size: 2.4, life: 0.35, ground: true, gain: 2, core: Color3.White(), edge: this.accent });
     this.camera.punch(0.7);
     this.chroma = 1;
+  }
+
+  /**
+   * Perfect dodge: the opposite of the perfect guard's white-hot pop. The world drains of colour and
+   * goes cool for a moment (the lead's slow-mo runs meanwhile), a cyan afterimage of the hero stays
+   * behind where the blow would have landed, and a cyan ring spreads on the floor. No FOV punch.
+   */
+  perfectDodgeFx(): void {
+    const p = this.world.player.pos;
+    this.hero.ghost.show();
+    this.v.set(p.x, p.y + 0.05, p.z);
+    const cyan = new Color3(0.55, 0.9, 1);
+    this.vfx.ring(this.v, { size: 2.2, life: 0.4, ground: true, gain: 2, core: Color3.White(), edge: cyan });
+    this.vfx.ring(this.v, { size: 3.6, life: 0.7, ground: true, gain: 1.1, edge: cyan });
+    this.v.y = p.y + 1.1;
+    this.vfx.embers(this.v, this.c.set(0.6, 0.9, 1, 1), 16, 0.5, 1.2, 1.6);
+    this.camera.addTrauma(0.1);
+    this.dodgePop = 1;
+  }
+
+  /**
+   * A projectile sent back. Guard reflect: the perfect-guard family (white-hot flash, blade flare, a
+   * ring, a shove), a little smaller. Slash reflect: a crisp "tink", a white glint and a line of
+   * streaks along the blade. The projectile itself turns to the hero's colours (ProjectileViews).
+   */
+  reflectFx(e: ReflectEvent): void {
+    const vfx = this.vfx;
+    const p = this.world.player.pos;
+    this.dirFrom(p, e.pos); // this.v = hero -> contact, flat
+    if (e.by === "guard") {
+      vfx.hit(e.pos, this.v2.set(-this.v.x, 0, -this.v.z), true, false);
+      this.pos(e.pos);
+      vfx.flare(this.v, this.white, 1.1, 0.12);
+      vfx.flare(this.v, this.slash, 1.7, 0.16);
+      vfx.ring(this.v, { size: 1.0, life: 0.22, gain: 2.4, core: Color3.White(), edge: this.accent });
+      this.v.set(p.x, p.y + 0.05, p.z);
+      vfx.ring(this.v, { size: 1.8, life: 0.35, ground: true, gain: 1.6, core: Color3.White(), edge: this.accent });
+      this.hero.perfectFlash();
+      this.hero.blockKick(0.5);
+      this.camera.addTrauma(SHAKE.perfect * 0.8);
+      this.chroma = Math.max(this.chroma, 0.6);
+    } else {
+      // the tink: a small white glint and streaks flying both ways along the blade
+      this.pos(e.pos);
+      vfx.flare(this.v, this.white, 0.6, 0.06);
+      vfx.flare(this.v, this.slash, 0.9, 0.1);
+      const b = this.hero.baseWorld, t = this.hero.tipWorld;
+      this.v2.set(t.x - b.x, t.y - b.y, t.z - b.z);
+      const l = this.v2.length() || 1;
+      for (let i = 0; i < 8; i++) {
+        const s = (i % 2 ? 1 : -1) * (9 + i * 1.5) / l;
+        this.v2.set((t.x - b.x) * s, (t.y - b.y) * s, (t.z - b.z) * s);
+        vfx.streak(this.v, this.v2, 0.14, 0.06, 0.05, this.white);
+      }
+      vfx.hit(e.pos, { x: -this.v2.x, y: 0, z: -this.v2.z }, false, false);
+      this.camera.addTrauma(SHAKE.light);
+    }
   }
 
   /** The guard shattered: a burst of accent shards and a hard shake. */

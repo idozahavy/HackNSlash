@@ -54,24 +54,23 @@ const taps = (action: string, ...frames: number[]) => frames.map((at) => ({ at, 
 const deck = (at: number, which: "magicDeck" | "itemDeck", slot: 1 | 2 | 3 | 4) => [{ at, press: [which] }, { at: at + 2, tap: [`slot${slot}`] }, { at: at + 4, release: [which] }];
 
 describe("arsenal in the headless World", () => {
-  it("swap-cancel: blade s1 -> swap at its cancel frame -> the gauntlet opener chains; the 6-jab string lands 6 hits", async () => {
+  it("swap mid-combo: blade s1 -> swap -> the next attack continues with gauntlets j2; the 6-jab string lands 6 hits", async () => {
     const h = await arena();
     const r = play(h, 40, { script: [...taps("attack", 0), { at: 14, tap: ["swapNext", "attack"] }] });
-    expect(moves(r)).toEqual(["blade.s1", "gauntlets.j1"]);
+    expect(moves(r)).toEqual(["blade.s1", "gauntlets.j2"]);
     expect(of(r, "weaponSwap")).toMatchObject([{ weapon: "gauntlets", at: 14 }]);
     expect(r.last.player.weapon).toBe("gauntlets");
-    expect(r.byHero.map((e) => [e.move, e.weapon])).toEqual([["blade.s1", "blade"], ["gauntlets.j1", "gauntlets"]]);
+    expect(r.byHero.map((e) => [e.move, e.weapon])).toEqual([["blade.s1", "blade"], ["gauntlets.j2", "gauntlets"]]);
     h.idle(60); // past the pause window, so the next tap is a fresh j1
     const s = play(h, 90, { script: taps("attack", 30, 36, 44, 52, 62, 72) });
     expect(moves(s)).toEqual(["gauntlets.j1", "gauntlets.j2", "gauntlets.j3", "gauntlets.j4", "gauntlets.j5", "gauntlets.j6"]);
     expect(s.byHero.map((e) => e.move)).toEqual(["gauntlets.j1", "gauntlets.j2", "gauntlets.j3", "gauntlets.j4", "gauntlets.j5", "gauntlets.j6"]);
     expect(s.byHero.at(-1)).toMatchObject({ reaction: "knockback", heavy: true });
-    // swap back: Q goes the other way (refused mid-move before its cancel frame, fine in neutral)
+    // swap back: Q goes the other way, even mid-swing (the swing plays on)
+    h.idle(60);
     const early = play(h, 5, { script: [...taps("attack", 0), ...taps("swapPrev", 2)] });
-    expect(early.last.player.weapon).toBe("gauntlets");
-    h.idle(40);
-    const b = play(h, 5, { script: taps("swapPrev", 0) });
-    expect(b.last.player.weapon).toBe("blade");
+    expect(early.last.player.weapon).toBe("blade");
+    expect(early.last.player.move?.startsWith("gauntlets.")).toBe(true); // the gauntlet move started before the swap plays on
     h.dispose();
   });
 
@@ -296,7 +295,7 @@ describe("arsenal in the headless World", () => {
     const hold = 26 + T.charge1 + 5;
     const r = play(h, hold + 20, { script: [{ at: 0, press: ["attack"] }, { at: hold, release: ["attack"] }] });
     expect(r.byHero.at(-1)).toMatchObject({ move: "blade.charge", reaction: "stagger" });
-    expect(h.world.reaction).toEqual({ command: "shieldCrash", target: brute });
+    expect(h.world.reaction).toMatchObject({ command: "shieldCrash", target: brute });
     const c = play(h, 60, { script: taps("reaction", 0) });
     expect(of(c, "reactionUsed")).toMatchObject([{ command: "shieldCrash" }]);
     expect(c.byHero.find((e) => e.move === "react.shieldCrash")).toMatchObject({ target: brute });
@@ -311,7 +310,7 @@ describe("arsenal in the headless World", () => {
     const [wisp] = h.world.spawn("wisp", 1, { x: 0, z: -2 });
     h.world.setAi(false);
     h.idle(1);
-    expect(h.world.reaction).toEqual({ command: "snare", target: wisp });
+    expect(h.world.reaction).toMatchObject({ command: "snare", target: wisp });
     const r = play(h, 90, { script: taps("reaction", 0) });
     expect(r.byHero.find((e) => e.move === "react.snare")).toMatchObject({ target: wisp, reaction: "slam" });
     expect(Math.min(...r.snaps.map((s) => enemy(s, wisp!).pos[1]))).toBe(0);
@@ -326,7 +325,7 @@ describe("arsenal in the headless World", () => {
     h.world.setAi(false);
     h.world.enemyById(imp!)!.hp = 5;
     h.idle(1);
-    expect(h.world.reaction).toEqual({ command: "finisher", target: imp });
+    expect(h.world.reaction).toMatchObject({ command: "finisher", target: imp });
     const r = play(h, 60, { script: taps("reaction", 0) });
     expect(r.byHero.find((e) => e.move === "react.finisher")).toMatchObject({ target: imp, killed: true, damage: 5 });
     expect(of(r, "death")).toMatchObject([{ actor: imp }]);

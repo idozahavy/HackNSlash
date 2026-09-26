@@ -33,6 +33,8 @@ interface Visual {
   used: boolean;
   /** Thunder: seconds the struck bolt stays lit after its projectile ended. */
   linger?: number;
+  /** Parried back by the hero: drawn in the hero's colours (orb, bullet). */
+  refl?: boolean;
   /** Fire: recent positions, newest first (the homing path the flame trail follows). */
   hist?: Vector3[];
   histN?: number;
@@ -269,16 +271,19 @@ export class ProjectileViews {
         this.byId.set(pr.id, v);
       }
       v.used = true;
+      // a parried shot turns to the hero's palette ("now mine"); reused visuals turn back
+      const refl = pr.reflected === true;
+      if (refl !== (v.refl ?? false)) this.recolor(v, refl);
       this.p.set(pr.prevPos.x + (pr.pos.x - pr.prevPos.x) * alpha, pr.prevPos.y + (pr.pos.y - pr.prevPos.y) * alpha, pr.prevPos.z + (pr.pos.z - pr.prevPos.z) * alpha);
       this.d.set(pr.pos.x - pr.prevPos.x, pr.pos.y - pr.prevPos.y, pr.pos.z - pr.prevPos.z); // per frame
       const age = pr.age + alpha;
       if (v.kind === "bladeThrow") this.drawBlade(v, pr, age);
       else if (v.kind === "wave") this.drawWave(v, pr, age, t);
-      else if (v.kind === "orb") this.drawOrb(v, age, t);
+      else if (v.kind === "orb") this.drawOrb(v, age, t, refl);
       else if (v.kind === "fire") this.drawFire(v, age, t);
       else if (v.kind === "ice") this.drawIce(v, pr, age);
       else if (v.kind === "thunder") this.drawBolt(v, pr.id, t, 1);
-      else this.drawBullet(v, age);
+      else this.drawBullet(v, age, refl);
       v.node.setEnabled(true);
     }
     for (const v of this.pool) {
@@ -343,7 +348,21 @@ export class ProjectileViews {
     this.vfx.embers(this.tip, this.waveSpark, 2, 0.7, 2.5);
   }
 
-  private drawOrb(v: Visual, age: number, t: number): void {
+  /** Swaps a visual between the enemy palette and the hero's (parried projectiles). */
+  private recolor(v: Visual, refl: boolean): void {
+    v.refl = refl;
+    const look = this.stage.look;
+    if (v.kind === "orb") {
+      const [core, shell, rune] = v.node.getChildren() as Mesh[];
+      (core!.material as StandardMaterial).emissiveColor = hex(refl ? look.slash[0] : look.enemy.horn).scale(1.6);
+      (shell!.material as StandardMaterial).emissiveColor = hex(refl ? look.slash[1] : look.enemy.eye).scale(refl ? 0.9 : 0.6);
+      (rune!.material as StandardMaterial).emissiveColor = hex(refl ? look.accent : look.enemy.eye).scale(1.4);
+    } else if (v.beam) {
+      v.beam.mat.setColor3("edge", hex(refl ? look.slash[1] : look.magic.gun));
+    }
+  }
+
+  private drawOrb(v: Visual, age: number, t: number, refl = false): void {
     v.node.position.copyFrom(this.p);
     const grow = Math.min(1, age / 6);
     const pulse = 1 + Math.sin(t * 14) * 0.08;
@@ -351,8 +370,10 @@ export class ProjectileViews {
     const kids = v.node.getChildren();
     (kids[2] as Mesh).rotation.set(t * 3.1, t * 2.3, 0);
     // halo flare renewed each frame + a trail of motes
-    this.vfx.flare(this.p, this.orbGlow, 0.85 * grow, 0.05);
-    if (Math.floor(age * 2) % 2 === 0) this.vfx.embers(this.p, this.orbGlow, 1, 0.15, 0.4);
+    this.vfx.flare(this.p, refl ? this.ember : this.orbGlow, 0.85 * grow, 0.05);
+    if (Math.floor(age * 2) % 2 === 0) this.vfx.embers(this.p, refl ? this.ember : this.orbGlow, 1, 0.15, 0.4);
+    // parried: a bright streak trail behind it
+    if (refl) this.reflectTrail();
     this.vfx.flare(this.p, this.orbCore, 0.16 * grow, 0.04);
   }
 
@@ -424,13 +445,21 @@ export class ProjectileViews {
     if (k >= 1) this.vfx.flare(this.p, this.boltGlow, 0.9, 0.05);
   }
 
-  private drawBullet(v: Visual, age: number): void {
+  /** Streaks shed backward along the flight of a parried projectile. */
+  private reflectTrail(): void {
+    this.tip.set(-this.d.x * 20, -this.d.y * 20, -this.d.z * 20);
+    this.vfx.streak(this.p, this.tip, 0.16, 0.06, 0.03, this.ember);
+    this.vfx.streak(this.p, this.tip, 0.1, 0.035, 0.03, this.orbCore);
+  }
+
+  private drawBullet(v: Visual, age: number, refl = false): void {
     // tracer: from the round back along its flight, shorter for the first frame out of the barrel
     const big = v.kind === "bulletCharged";
     const len = Math.min(big ? TRACER * 2.4 : TRACER, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
     const l = Math.hypot(this.d.x, this.d.y, this.d.z) || 1;
     this.base.set(this.p.x - (this.d.x / l) * len, this.p.y - (this.d.y / l) * len, this.p.z - (this.d.z / l) * len);
-    v.beam!.set(this.p, this.base, big ? 0.26 : 0.09, 1, this.vfx.cam);
+    v.beam!.set(this.p, this.base, big ? 0.26 : refl ? 0.14 : 0.09, refl ? 1.4 : 1, this.vfx.cam);
+    if (refl) this.reflectTrail();
     this.vfx.flare(this.p, this.orbCore, big ? 0.9 : 0.3, 0.03);
     if (big) this.vfx.embers(this.p, this.gunGlow, 2, 0.1, 0.5);
   }

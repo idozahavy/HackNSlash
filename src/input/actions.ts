@@ -19,6 +19,11 @@ export const ACTIONS = [
   "slot3",
   "slot4",
   "pause",
+  /** Lock-on switching (mouse wheel down / up, right-stick flick right / left); only acts while locked. */
+  "lockNext",
+  "lockPrev",
+  /** Quick Run: hold while moving on the ground (burst dash, then a faster run). */
+  "rush",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

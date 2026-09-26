@@ -1,13 +1,14 @@
 import { PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
-import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName } from "../combat/decks";
+import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
+import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type MagicId } from "../combat/decks";
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
 import { Guns } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
-import { freshFighterView, freshHurtView, PLAYER_ID, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
+import { freshFighterView, freshHurtView, PLAYER_ID, type AbilitiesView, type DeckView, type FighterView, type GuardView, type HurtView, type MoveDef, type ProjectileKind, type Vec3 } from "../combat/types";
 import { angleDiff, flatDist, forwardOf, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
@@ -20,7 +21,8 @@ export const MOVE = {
   groundAccel: 70,
   groundDecel: 90,
   airAccel: 24,
-  jumpSpeed: 10.5,
+  /** KH high jump (round 8): apex ~2.6 m (was 10.5 / 1.8 m). */
+  jumpSpeed: 12.5,
   gravity: 30,
   turnRate: 16, // rad/s
   coyoteTime: 0.08,
@@ -66,6 +68,49 @@ export const HERO = {
   slotBuffer: 12,
 };
 
+/** KH mobility (decision round 8): double jump, glide, Quick Run, air guard hang, magnetism. */
+export const MOBILITY = {
+  /** Air jumps per airtime (landing resets) and the air jump's launch speed (+~1.8 m). */
+  airJumps: 1,
+  airJumpSpeed: 10.5,
+  /** Glide (hold Jump after the air jump while falling): max fall speed, air speed x run speed, air accel. */
+  glideFall: 2,
+  glideSpeed: 1.3,
+  glideAccel: 40,
+  /** Quick Run: hold Rush at least `rushHold` frames while moving -> x`rushRun` run speed (the dodge roll is its burst). */
+  rushRun: 1.6,
+  rushHold: 8,
+  rushAccel: 60,
+  /** Air guard: raising it hangs the hero this many frames (once per airtime), then a slow drift down (m/s). */
+  airGuardHang: 18,
+  airGuardDrift: 1.5,
+  /** KH magnetism: combo attacks slide into reach of a target up to this far (m), at this speed, for at most this many frames. */
+  magnetRange: 7,
+  magnetSpeed: 20,
+  magnetFrames: 16,
+  /** Vertical homing toward an airborne target during an air attack's slide (m/s cap). */
+  magnetRise: 8,
+};
+
+/**
+ * Dodge roll (decision round 8): tap Rush (X / L3) on the ground. A fast dash in the stick direction
+ * (camera-relative; backward without stick), invulnerable for the first `invuln` frames. It can cancel
+ * neutral, the charge stance, the guard, a run, or an attack's recovery once its hits connected; not while
+ * hurt / KO or in the air. Holding Rush past `rushHold` while moving flows from the dash into Quick Run.
+ * An enemy hit or shot that would have landed during the invulnerable frames is a perfect dodge.
+ */
+export const DODGE = {
+  frames: 21,
+  invuln: 15,
+  /** Dash speed (m/s) for `dashFrames`, then `recoverSpeed` until the end. */
+  dash: 14,
+  dashFrames: 15,
+  recoverSpeed: 3,
+  /** Perfect dodge: slow-mo frames signalled to the loop (World.slowMo) and style points. */
+  slowMo: 30,
+  style: 30,
+};
+
 const HEIGHT = 1.8;
 const RADIUS = 0.4;
 const DOWN = new Vector3(0, -1, 0);
@@ -73,10 +118,13 @@ const GRAVITY_VEC = new Vector3(0, -MOVE.gravity, 0);
 const FEET = new Vector3();
 /** Within this height above the floor (m) the hero counts as standing on it. */
 const FLOOR_SNAP = 0.03;
+/** Height above the floor where Havok's character controller can come to rest while descending (m). */
+const CC_REST = 0.16;
 /** Guard stance: rooted in place, gravity as usual. */
 const GUARD_MOTION: FighterMotion = { forward: null, up: null, gravity: 1, rooted: true, snap: false, track: false, moveScale: 1 };
 
-export type PlayerMotion = "idle" | "run" | "jump" | "fall";
+/** Body state for poses. airJump = rising after the double jump; glide = gliding; rush = Quick Run on the ground; dodge = rolling. */
+export type PlayerMotion = "idle" | "run" | "jump" | "fall" | "airJump" | "glide" | "rush" | "dodge";
 
 type Support = ReturnType<PhysicsCharacterController["checkSupport"]>;
 
@@ -119,7 +167,7 @@ export class Player {
   /** Combat state for the view / HUD (move, frame, charge). */
   readonly combat: FighterView = freshFighterView();
   /** Guard state for the view / HUD (phase 3). */
-  readonly guard: GuardView = { up: false, held: 0, lastPerfect: -1 };
+  readonly guard: GuardView = { up: false, held: 0, lastPerfect: -1, air: false };
   /** Hit reaction state for the view (reaction "flinch" / "stagger" / "knockback", down, getUp). */
   readonly hurt: HurtView = freshHurtView();
   readonly fighter = new Fighter(BLADE, this.combat);
@@ -143,7 +191,31 @@ export class Player {
   surgeSpeed = 1;
   /** Hitstop frames left: the body and its move stand still. */
   freeze = 0;
+  /** Air jumps used this airtime (0 or 1); landing resets it. */
+  airJumps = 0;
+  /** The 4 spells on the magic deck (slots 1-4), from the 5 known (World.setSpellLoadout). */
+  spellLoadout: MagicId[] = [...MAGIC_SLOTS];
+  /** Equipped abilities and AP (World.equipAbility / unequipAbility). */
+  readonly abilitySet = new AbilitySet();
+  readonly abilities: AbilitiesView = this.abilitySet.view;
   private readonly decks = new Decks();
+  /** Dodge roll state for the view: rolling, invulnerable frames left, frame of the roll. */
+  readonly dodge = { active: false, invuln: 0, frame: 0 };
+  /** The current roll already scored a perfect dodge (one per roll). */
+  dodgePerfected = false;
+  private readonly dodgeDir = { x: 0, z: 1 };
+  private airJumpRising = false;
+  private gliding = false;
+  /** Quick Run: running with Rush held; frames Rush has been held. */
+  private rushing = false;
+  private rushHeld = 0;
+  /** Left the ground while rushing: air control keeps the rush speed until landing. */
+  private rushAir = false;
+  /** Air guard hang frames left, and whether this airtime's hang is spent. */
+  private airHang = 0;
+  private airHangUsed = false;
+  /** KH magnetism: sliding into reach of `target` (stop at `stop` m) before the swing. */
+  private magnet: { target: Target; stop: number } | null = null;
   private pendingSlot: { deck: DeckName; slot: number; left: number } | null = null;
   private coyote = 0;
   private jumpBuffer = 0;
@@ -166,6 +238,8 @@ export class Player {
     this.yaw = yaw;
     this.grounded = spawn.y <= FLOOR_SNAP;
     this.cc = new PhysicsCharacterController(spawn.add(new Vector3(0, HEIGHT / 2, 0)), { capsuleHeight: HEIGHT, capsuleRadius: RADIUS }, scene);
+    // Explosion ability: the ground-string finisher becomes the magic burst
+    this.fighter.substitute = (m) => (this.abilitySet.has("explosion") && this.fighter.set.stepOf(m.id)?.last && !m.air ? EXPLOSION_MOVE : m);
   }
 
   /** A hit reaction is running (flinch, guard-break stagger, knockdown, getting up). */
@@ -173,9 +247,19 @@ export class Player {
     return this.hurt.reaction !== null;
   }
 
-  /** Enemies may hit (and attack) the hero: not knocked down, getting up, knocked out, in wake-up frames or a reaction command. */
+  /** Enemy hits can land: not knocked down, getting up, knocked out, in wake-up frames, a reaction command or a dodge's invulnerable frames. */
   get vulnerable(): boolean {
-    return !this.knocked && !this.hurt.down && this.getUpLeft === 0 && this.invuln === 0 && !this.ko && !this.fighter.move?.invuln;
+    return !this.knocked && !this.hurt.down && this.getUpLeft === 0 && this.invuln === 0 && !this.ko && !this.fighter.move?.invuln && this.dodge.invuln === 0;
+  }
+
+  /** Knocked down / getting up / knocked out / waking: enemies hold their attacks (they keep attacking a dodging hero). */
+  get downed(): boolean {
+    return this.knocked || this.hurt.down || this.getUpLeft > 0 || this.invuln > 0 || this.ko;
+  }
+
+  /** In a dodge's invulnerable frames (hits that would land there are perfect dodges). */
+  get dodging(): boolean {
+    return this.dodge.active && this.dodge.invuln > 0;
   }
 
   /** A reaction command can start now: anything but reeling, knocked out or hitstop (it cuts any move short, KH-style). */
@@ -221,7 +305,7 @@ export class Player {
     this.mp.value = this.mp.max;
     this.items.refill();
     this.guns.reset();
-    writeDeckView(this.deck, this.decks.open, this.mp, this.items);
+    writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
   }
 
   /** Guard state for the guard rule (combat/guard.ts). */
@@ -264,7 +348,7 @@ export class Player {
     if (this.hurtActive) {
       this.stepHurt(dt, ctx);
       this.stepGuns(input, ctx, false);
-      writeDeckView(this.deck, this.decks.open, this.mp, this.items);
+      writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
       return;
     }
 
@@ -274,16 +358,23 @@ export class Player {
     this.coyote = this.grounded ? MOVE.coyoteTime : Math.max(0, this.coyote - dt);
     this.jumpBuffer = input.pressed.jump ? MOVE.jumpBuffer : Math.max(0, this.jumpBuffer - dt);
 
-    // weapon swap (instant; neutral or from a cancel frame, so the new weapon's opener can chain)
+    // weapon swap at any moment (round 8): the running move plays on, the next attack continues with the new weapon
     if ((input.pressed.swapNext || input.pressed.swapPrev) && !holding) {
       const i = MELEE.indexOf(f.set as (typeof MELEE)[number]);
       const next = MELEE[(i + (input.pressed.swapNext ? 1 : MELEE.length - 1)) % MELEE.length]!;
       if (f.swap(next)) ctx.emit({ type: "weaponSwap", weapon: next.weapon });
     }
-    this.useSlot(ctx);
+    // dodge roll: a Rush press on the ground (tap = roll; held past rushHold while moving = roll into Quick Run)
+    this.rushHeld = input.held.rush ? this.rushHeld + 1 : 0;
+    this.advanceDodge(wishLen);
+    if (input.pressed.rush && this.canDodge()) this.startDodge(wishX, wishZ, wishLen, lock, ctx);
+    const rolling = this.dodge.active;
+    if (!rolling) this.useSlot(ctx);
 
     let jumped = false;
-    if (this.updateGuard(input.held.guard)) {
+    if (rolling) {
+      if (landed) f.floatLeft = f.set.timing.floatBudget;
+    } else if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
       f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab });
@@ -291,6 +382,8 @@ export class Player {
         switch (e.type) {
           case "moveStart":
             ctx.emit({ type: "moveStart", actor: PLAYER_ID, move: e.move.id });
+            if (f.moveSet.magnet.has(e.move.id)) this.startMagnet(e.move, lock ?? ctx.auto);
+            else this.endMagnet();
             break;
           case "swing":
             ctx.emit({ type: "swing", actor: PLAYER_ID, move: e.move.id, weapon: e.move.weapon, heavy: e.heavy });
@@ -317,27 +410,45 @@ export class Player {
         }
       }
     }
-    this.stepGuns(input, ctx, !this.guard.up && !f.move?.holds && (!f.move || (f.landFrame < 0 && f.frame >= f.move.cancelFrom)));
+    this.stepGuns(input, ctx, !rolling && !this.guard.up && !f.move?.holds && (!f.move || (f.landFrame < 0 && f.frame >= f.move.cancelFrom)));
 
-    // jump: from neutral, the charge stance, the guard, or cancelling a move past its interrupt frame
-    if (!jumped && this.jumpBuffer > 0 && this.coyote > 0 && (this.guard.up || f.canInterrupt())) {
-      if (this.guard.up) this.dropGuard();
-      else if (f.move || f.charging) f.interrupt();
-      this.vel.y = MOVE.jumpSpeed;
-      this.jumpBuffer = 0;
-      jumped = true;
-      ctx.emit({ type: "jump", actor: PLAYER_ID, pos: this.xyz() });
+    // jump: from neutral, the charge stance, the guard, or cancelling a move past its interrupt frame.
+    // On the ground (or coyote time) the high jump; in the air the one air jump (DMC air hike after air attacks).
+    if (!jumped && this.jumpBuffer > 0 && (this.guard.up || f.canInterrupt()) && !(rolling && this.dodge.frame < DODGE.dashFrames)) {
+      if (rolling) this.endDodge();
+      const ground = this.coyote > 0;
+      if (ground || this.airJumps < MOBILITY.airJumps) {
+        if (this.guard.up) this.dropGuard();
+        else if (f.move || f.charging) f.interrupt();
+        this.jumpBuffer = 0;
+        jumped = true;
+        if (ground) {
+          this.vel.y = MOVE.jumpSpeed;
+          this.rushAir = this.rushing;
+          ctx.emit({ type: "jump", actor: PLAYER_ID, pos: this.xyz() });
+        } else {
+          this.vel.y = MOBILITY.airJumpSpeed;
+          this.airJumps++;
+          this.airJumpRising = true;
+          ctx.emit({ type: "airJump", actor: PLAYER_ID, pos: this.xyz() });
+        }
+      }
     }
     if (jumped) {
       this.grounded = false;
       this.coyote = 0;
+      this.endMagnet();
     }
     const guarding = this.guard.up;
     const mo = guarding ? GUARD_MOTION : f.motion(!this.grounded);
+    this.stepGlideRush(input, wishLen, jumped, guarding, ctx);
 
     // facing: attacks snap to the lock / auto target (or the stick) on their first frame, then track
     const aim = lock ?? ctx.auto;
-    if (guarding) {
+    const sliding = this.dodgeVelocity(lock, dt) || this.magnetVelocity(dt);
+    if (sliding) {
+      // dodge roll / KH magnetism: velocity and facing set by the slide
+    } else if (guarding) {
       const want = lock ? yawTo(this.pos, lock.pos) : wishLen > 0.1 ? Math.atan2(wishX, wishZ) : null;
       if (want !== null) this.yaw += clampAngle(angleDiff(this.yaw, want), HERO.guardTurnRate * dt);
     } else if (mo.rooted) {
@@ -354,8 +465,10 @@ export class Player {
       if (wantYaw !== null) this.yaw += clampAngle(angleDiff(this.yaw, wantYaw), MOVE.turnRate * dt);
     }
 
-    // horizontal: guard slide, root motion inside a move, otherwise the wish velocity
-    if (guarding) {
+    // horizontal: guard slide, root motion inside a move, otherwise the wish velocity (Quick Run / glide faster)
+    if (sliding) {
+      // set by the slide
+    } else if (guarding) {
       this.brakeKnock(HERO.guardBrake * dt);
       this.vel.x = this.knock.x;
       this.vel.z = this.knock.z;
@@ -368,8 +481,17 @@ export class Player {
         brake(this.vel, (this.grounded ? MOVE.moveBrake : MOVE.airBrake) * dt);
       }
     } else {
-      const accel = this.grounded ? (wishLen > 0.01 ? MOVE.groundAccel : MOVE.groundDecel) : MOVE.airAccel;
-      const speed = MOVE.runSpeed * mo.moveScale;
+      let accel = this.grounded ? (wishLen > 0.01 ? MOVE.groundAccel : MOVE.groundDecel) : MOVE.airAccel;
+      let speed = MOVE.runSpeed * mo.moveScale;
+      if (this.rushing) {
+        speed = MOVE.runSpeed * MOBILITY.rushRun;
+        accel = MOBILITY.rushAccel;
+      } else if (this.gliding) {
+        speed = MOVE.runSpeed * MOBILITY.glideSpeed;
+        accel = MOBILITY.glideAccel;
+      } else if (!this.grounded && this.rushAir) {
+        speed = MOVE.runSpeed * MOBILITY.rushRun;
+      }
       const dx = wishX * speed - this.vel.x;
       const dz = wishZ * speed - this.vel.z;
       const dl = Math.hypot(dx, dz);
@@ -379,17 +501,28 @@ export class Player {
     }
 
     // vertical
-    if (jumped) {
-      // velocity already set by the jump / launcher follow
+    if (jumped || sliding) {
+      // velocity already set by the jump / launcher follow / magnetism slide
+    } else if (guarding && !this.grounded) {
+      // air guard: a brief hang when raised, then a slow drift down
+      if (this.airHang > 0) {
+        this.airHang--;
+        this.vel.y = 0;
+      } else {
+        this.vel.y = Math.max(this.vel.y - MOVE.gravity * dt, -MOBILITY.airGuardDrift);
+      }
     } else if (mo.up !== null) {
       this.vel.y = mo.up;
     } else if (this.grounded) {
       this.vel.y = 0;
     } else {
       this.vel.y -= MOVE.gravity * mo.gravity * dt;
+      if (this.gliding) this.vel.y = Math.max(this.vel.y, -MOBILITY.glideFall);
     }
 
+    const want = sliding ? Math.hypot(this.vel.x, this.vel.z) : 0;
     const land = this.integrate(dt, support, jumped, ctx.targets);
+    if (sliding && Math.hypot(this.vel.x, this.vel.z) < want * 0.3) this.endMagnet(); // blocked on the way: swing from here
     if (guarding) {
       this.knock.x = this.vel.x;
       this.knock.z = this.vel.z;
@@ -399,7 +532,160 @@ export class Player {
       this.justLanded = true;
       ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: f.move?.landHit !== undefined || land.fall > MOVE.hardLand });
     }
-    writeDeckView(this.deck, this.decks.open, this.mp, this.items);
+    this.afterMove();
+    writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
+  }
+
+  /** Landing resets and the motion label (airJump / glide / rush on top of idle / run / jump / fall). */
+  private afterMove(): void {
+    if (this.grounded) {
+      this.airJumps = 0;
+      this.airHang = 0;
+      this.airHangUsed = false;
+      this.airJumpRising = false;
+      this.gliding = false;
+      this.rushAir = false;
+    } else if (this.airJumpRising && this.vel.y <= 0) {
+      this.airJumpRising = false;
+    }
+    this.guard.air = this.guard.up && !this.grounded;
+    if (this.dodge.active) this.motion = "dodge";
+    else if (!this.grounded) {
+      if (this.gliding) this.motion = "glide";
+      else if (this.airJumpRising) this.motion = "airJump";
+    } else if (this.rushing) {
+      this.motion = "rush";
+    }
+    this.combat.magnet = this.magnet !== null;
+  }
+
+  /** Dodge from neutral / charge / guard / a run, or an attack's recovery once it connected; on the ground, not reeling. */
+  private canDodge(): boolean {
+    const f = this.fighter;
+    if (!this.grounded || this.hurtActive || this.ko || this.dodge.active || this.freeze > 0) return false;
+    const m = f.move;
+    if (!m) return true;
+    if (m.invuln || m.holds) return false;
+    return f.connected && (f.landFrame >= 0 || f.frame >= hitsEnd(m));
+  }
+
+  private startDodge(wishX: number, wishZ: number, wishLen: number, lock: Target | null, ctx: PlayerStepCtx): void {
+    const f = this.fighter;
+    if (this.guard.up) this.dropGuard();
+    if (f.move || f.charging) f.interrupt();
+    f.dropBuffer();
+    this.endMagnet();
+    this.rushing = false;
+    const back = forwardOf(this.yaw);
+    const x = wishLen > 0.1 ? wishX / wishLen : -back.x;
+    const z = wishLen > 0.1 ? wishZ / wishLen : -back.z;
+    this.dodgeDir.x = x;
+    this.dodgeDir.z = z;
+    const d = this.dodge;
+    d.active = true;
+    d.frame = 0;
+    d.invuln = DODGE.invuln;
+    this.dodgePerfected = false;
+    if (!lock && wishLen > 0.1) this.yaw = Math.atan2(x, z);
+    ctx.emit({ type: "dodge", actor: PLAYER_ID, pos: this.xyz(), dir: { x, y: 0, z } });
+  }
+
+  /** One frame of the roll: invulnerability runs out, the roll ends, or it flows into Quick Run (Rush held while moving). */
+  private advanceDodge(wishLen: number): void {
+    const d = this.dodge;
+    if (!d.active) return;
+    d.frame++;
+    d.invuln = Math.max(0, DODGE.invuln - d.frame);
+    if (d.frame >= DODGE.frames || (d.frame >= DODGE.dashFrames && this.rushHeld >= MOBILITY.rushHold && wishLen > 0.1)) this.endDodge();
+  }
+
+  private endDodge(): void {
+    const d = this.dodge;
+    d.active = false;
+    d.invuln = 0;
+    d.frame = 0;
+  }
+
+  /** Roll velocity (dash, then a short recovery); a locked hero keeps facing the target. */
+  private dodgeVelocity(lock: Target | null, dt: number): boolean {
+    const d = this.dodge;
+    if (!d.active) return false;
+    const speed = d.frame < DODGE.dashFrames ? DODGE.dash : DODGE.recoverSpeed;
+    this.vel.x = this.dodgeDir.x * speed;
+    this.vel.z = this.dodgeDir.z * speed;
+    this.vel.y = this.grounded ? 0 : this.vel.y - MOVE.gravity * dt;
+    if (lock) this.yaw += clampAngle(angleDiff(this.yaw, yawTo(this.pos, lock.pos)), MOVE.turnRate * dt);
+    return true;
+  }
+
+  /**
+   * Glide (hold Jump after the air jump while falling, free) and Quick Run (Rush held at least rushHold
+   * frames while moving on the ground, free; the dodge roll it starts with is its burst).
+   */
+  private stepGlideRush(input: InputFrame, wishLen: number, jumped: boolean, guarding: boolean, ctx: PlayerStepCtx): void {
+    const f = this.fighter;
+    const free = !f.move && !f.charging && !guarding && !this.dodge.active;
+    this.gliding = free && !jumped && !this.grounded && this.airJumps >= MOBILITY.airJumps && input.held.jump && this.vel.y <= 0;
+    const run = free && !jumped && this.grounded && input.held.rush && this.rushHeld >= MOBILITY.rushHold && wishLen > 0.1;
+    if (run && !this.rushing) ctx.emit({ type: "rush", actor: PLAYER_ID, pos: this.xyz() });
+    this.rushing = run;
+  }
+
+  /**
+   * KH magnetism: a combo attack starting within MOBILITY.magnetRange of the target but out of the move's
+   * reach holds its first frame while the hero slides in (air attacks also home vertically).
+   */
+  private startMagnet(m: MoveDef, t: Target | null): void {
+    this.endMagnet();
+    if (!t || !t.alive) return;
+    if (!this.grounded && !t.hurt.airborne && t.pos.y < 0.5) return; // air attacks home on airborne / hovering targets only
+    if (this.grounded) {
+      // a ground attack only slides at a target its hit band can reach (not a wisp hovering overhead)
+      const band = moveBand(m);
+      if (band.hi < t.pos.y - this.pos.y || band.lo > t.pos.y - this.pos.y + t.height) return;
+    }
+    const d = flatDist(this.pos, t.pos);
+    const stop = Math.max(t.radius + RADIUS + 0.15, moveReach(m) * 0.8 + t.radius * 0.5);
+    if (d > MOBILITY.magnetRange || d <= stop + 0.25) return;
+    this.magnet = { target: t, stop };
+    this.fighter.stall = MOBILITY.magnetFrames;
+  }
+
+  /** Sets the slide velocity and facing; false when not sliding (or the slide just ended). */
+  private magnetVelocity(dt: number): boolean {
+    const mg = this.magnet;
+    const f = this.fighter;
+    if (!mg) return false;
+    const t = mg.target;
+    if (!f.move || f.frame > 0 || f.stall <= 0 || !t.alive) {
+      this.endMagnet();
+      return false;
+    }
+    const dx = t.pos.x - this.pos.x;
+    const dz = t.pos.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const remaining = d - mg.stop;
+    if (remaining <= 0.02) {
+      this.endMagnet();
+      return false;
+    }
+    const speed = Math.min(MOBILITY.magnetSpeed, remaining / dt);
+    this.vel.x = (dx / d) * speed;
+    this.vel.z = (dz / d) * speed;
+    this.yaw = Math.atan2(dx, dz);
+    if (this.grounded) {
+      this.vel.y = 0;
+    } else {
+      const dy = t.pos.y + t.height * 0.5 - (this.pos.y + HEIGHT * 0.5);
+      this.vel.y = Math.max(-MOBILITY.magnetRise, Math.min(MOBILITY.magnetRise, dy * 6));
+    }
+    return true;
+  }
+
+  private endMagnet(): void {
+    if (!this.magnet) return;
+    this.magnet = null;
+    this.fighter.stall = 0;
   }
 
   /** Deck modifiers (open / close events) and slot presses (kept a few frames if the hero is busy). */
@@ -420,7 +706,7 @@ export class Player {
     const pos = this.xyz();
     let move: MoveDef;
     if (s.deck === "magic") {
-      const spell = SPELLS[MAGIC_SLOTS[s.slot]!];
+      const spell = SPELLS[this.spellLoadout[s.slot]!];
       if (!this.mp.spend(spell.cost)) {
         ctx.emit({ type: "castFail", reason: "mp", slot: spell.id });
         return;
@@ -520,6 +806,11 @@ export class Player {
     this.cc.setPosition(pos.add(new Vector3(0, HEIGHT / 2, 0)));
     this.clearHurt();
     if (this.guard.up) this.dropGuard();
+    this.endMagnet();
+    this.airJumps = this.airHang = this.rushHeld = 0;
+    this.endDodge();
+    this.airHangUsed = this.airJumpRising = this.gliding = this.rushing = this.rushAir = false;
+    this.guard.air = false;
   }
 
   /** Raises / holds / drops the guard; returns whether it is up this step. Ground only, never mid-move before its interrupt frame. */
@@ -527,7 +818,7 @@ export class Player {
     const g = this.guard;
     const f = this.fighter;
     if (g.up) {
-      if (held && this.grounded && !f.move) {
+      if (held && !f.move) {
         g.held++;
         return true;
       }
@@ -535,8 +826,14 @@ export class Player {
       return false;
     }
     this.guardDownFor = Math.min(this.guardDownFor + 1, 1e6);
-    if (!held || !this.grounded || !f.canInterrupt()) return false;
+    if (!held || !f.canInterrupt()) return false;
     if (f.move || f.charging) f.interrupt();
+    this.endMagnet();
+    if (!this.grounded && !this.airHangUsed) {
+      // air guard (round 8): the fall pauses briefly once per airtime
+      this.airHang = MOBILITY.airGuardHang;
+      this.airHangUsed = true;
+    }
     g.up = true;
     g.held = 0;
     this.guardPerfectOk = this.guardDownFor >= GUARD.rearm;
@@ -554,6 +851,9 @@ export class Player {
 
   private interruptAll(): void {
     if (this.guard.up) this.dropGuard();
+    this.endMagnet();
+    this.gliding = this.rushing = false;
+    this.endDodge();
     this.fighter.interrupt();
     this.fighter.dropBuffer();
     this.jumpBuffer = 0;
@@ -610,6 +910,7 @@ export class Player {
     h.getUp = this.getUpLeft;
     if (!h.airborne && !h.down && !this.knocked && this.getUpLeft === 0 && h.stun === 0) h.reaction = null;
     this.combat.state = h.reaction ? "hurt" : "free";
+    this.afterMove();
   }
 
   private clearHurt(): void {
@@ -655,7 +956,9 @@ export class Player {
     // Floor contact is ours, not the controller's: its casts stop a fall up to one step (and its
     // support check up to 0.15 m) above the floor, which left the hero hovering after landings.
     // The arena floor is flat at y = 0, so a fall that would reach it this step lands exactly on it.
-    const onFloor = this.vel.y <= 0 && y <= Math.max(FLOOR_SNAP, -this.vel.y * dt);
+    // A slow descent (air-guard drift, glide) can be held that ~0.15 m up forever, so anything descending
+    // within CC_REST of the floor lands too.
+    const onFloor = this.vel.y <= 0 && y <= Math.max(FLOOR_SNAP, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
     if (onFloor && y !== 0) {
       y = 0;
       FEET.set(p.x, HEIGHT / 2, p.z);
@@ -692,6 +995,32 @@ export class Player {
   private xyz(): { x: number; y: number; z: number } {
     return { x: this.pos.x, y: this.pos.y, z: this.pos.z };
   }
+}
+
+/** First frame after a move's last hit window (its recovery starts there). */
+function hitsEnd(m: MoveDef): number {
+  let end = 0;
+  for (const h of m.hits) end = Math.max(end, h.to);
+  return end;
+}
+
+/** Vertical band a move's hits cover, relative to the attacker's feet. */
+function moveBand(m: MoveDef): { lo: number; hi: number } {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const h of m.hits) {
+    const s = h.shape;
+    lo = Math.min(lo, s.kind === "arc" ? s.y0 : s.at.y - s.r);
+    hi = Math.max(hi, s.kind === "arc" ? s.y1 : s.at.y + s.r);
+  }
+  return { lo, hi };
+}
+
+/** How far a move reaches from the attacker's centre (arc radius, or sphere offset + radius). */
+function moveReach(m: MoveDef): number {
+  let r = 0;
+  for (const h of m.hits) r = Math.max(r, h.shape.kind === "arc" ? h.shape.rMax : h.shape.at.z + h.shape.r);
+  return r;
 }
 
 function brake(v: Vector3, amount: number): void {

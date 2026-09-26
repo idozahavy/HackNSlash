@@ -1,7 +1,8 @@
-import { Vector3 } from "@babylonjs/core";
+import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs/core";
+import { ABILITY_IDS } from "../combat/abilities";
 import { findFrameData, frameTables } from "../combat/framedata";
 import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
-import type { Game } from "../game";
+import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
 import { ARENA_RADIUS } from "../sim/arenaColliders";
 import { MAX_HITSTOP, MAX_SPAWN } from "../sim/world";
@@ -94,7 +95,33 @@ export function installDebugApi(game: Game): void {
     render() {
       game.loop.advance(0);
     },
-    perf: () => ({ fps: Math.round(game.fps), frameMs: Math.round(game.frameMs * 10) / 10, drawCalls: game.stage.engine._drawCalls?.current ?? null, meshes: game.stage.scene.meshes.length }),
+    /**
+     * fps, last frame time, and the draw calls / active meshes of ONE frame: Babylon's draw counter only
+     * resets when something calls fetchNewFrame, so it is reset here and one frame is drawn (sim and view
+     * state untouched) instead of reading a total that grows since startup.
+     */
+    perf: () => {
+      const scene = game.stage.scene, dc = game.stage.engine._drawCalls;
+      dc?.fetchNewFrame();
+      scene.render();
+      return { fps: Math.round(game.fps), frameMs: Math.round(game.frameMs * 10) / 10, drawCalls: dc?.current ?? null, activeMeshes: scene.getActiveMeshes().length, meshes: scene.meshes.length };
+    },
+    /**
+     * Perf sampling for tools/perf.mjs: perfSample(true) starts recording per-frame timings of the live
+     * loop (CPU per phase, frame interval, draw calls, active meshes, GPU frame time when the timer
+     * query exists, JS heap); perfSample(false) stops and returns them. Costs nothing while off.
+     */
+    perfSample(on: unknown, gpuTimer: unknown = true) {
+      if (typeof on !== "boolean" || typeof gpuTimer !== "boolean") throw new Error("perfSample(on, gpuTimer?) takes true or false");
+      if (on) {
+        sampler?.stop();
+        sampler = new PerfSampler(game, gpuTimer);
+        return { on: true, gpuTimer: sampler.gpuTimer };
+      }
+      const s = sampler;
+      sampler = null;
+      return s ? s.stop() : null;
+    },
     /** Combo + damage readout (hits, combo damage, last hit, DPS, style points per move). */
     readout(...args: unknown[]) {
       noArgs("readout", args);
@@ -150,6 +177,22 @@ export function installDebugApi(game: Game): void {
       game.world.giveMeter(bars);
       return game.world.snapshot();
     },
+    /** Equip an ability (AP budget applies), e.g. equip("explosion"). Returns the abilities view. */
+    equip(id: unknown) {
+      const r = game.world.equipAbility(id);
+      if (!r.ok) throw new Error(`equip(${JSON.stringify(id)}): ${r.reason} (known: ${ABILITY_IDS.join(", ")})`);
+      return { ...game.world.player.abilities, equipped: [...game.world.player.abilities.equipped] };
+    },
+    unequip(id: unknown) {
+      const r = game.world.unequipAbility(id);
+      if (!r.ok) throw new Error(`unequip(${JSON.stringify(id)}): ${r.reason}`);
+      return { ...game.world.player.abilities, equipped: [...game.world.player.abilities.equipped] };
+    },
+    /** Magic deck loadout: 4 unique spells from fire, ice, thunder, heal, gravity (slots 1-4 in order). */
+    setSpells(ids: unknown) {
+      game.world.setSpellLoadout(ids);
+      return [...game.world.player.spellLoadout];
+    },
     /** Live enemies per kind (spawn menu). */
     enemyCounts(...args: unknown[]) {
       noArgs("enemyCounts", args);
@@ -193,4 +236,99 @@ export function installDebugApi(game: Game): void {
     },
   };
   (window as unknown as { __game: typeof api }).__game = Object.assign(api, extras);
+}
+
+let sampler: PerfSampler | null = null;
+
+/** At most 2 minutes of 60 Hz samples per run: a forgotten sampler cannot grow without bound. */
+const MAX_SAMPLES = 60 * 120;
+const SAMPLE_KEYS = ["cpu", "interval", "steps", "stepMs", "view", "audio", "hud", "misc", "scene", "draws", "active", "evalMs", "rttMs", "drawMs", "heapMB"] as const;
+type SampleKey = (typeof SAMPLE_KEYS)[number];
+
+/**
+ * Records one row per browser frame while attached as `game.probe`. Babylon's own instrumentation
+ * (render-target time, active-mesh evaluation, GPU timer query) is created on start and disposed on stop.
+ */
+class PerfSampler implements FrameProbe {
+  private readonly rows: Record<SampleKey, number[]>;
+  private readonly gpu: number[] = [];
+  private readonly sceneInst: SceneInstrumentation;
+  private readonly engineInst: EngineInstrumentation | null;
+  private lastGpuCount = 0;
+  private lastStart = -1;
+  private steps = 0;
+  private stepMs = 0;
+  private phases = [0, 0, 0, 0, 0];
+  private truncated = false;
+  readonly gpuTimer: boolean;
+
+  constructor(private readonly game: Game, gpuTimer: boolean) {
+    this.rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, [] as number[]])) as Record<SampleKey, number[]>;
+    const scene = game.stage.scene, engine = game.stage.engine;
+    this.sceneInst = new SceneInstrumentation(scene);
+    this.sceneInst.captureActiveMeshesEvaluationTime = true;
+    this.sceneInst.captureRenderTargetsRenderTime = true;
+    this.sceneInst.captureRenderTime = true;
+    this.gpuTimer = gpuTimer && !!engine.getCaps().timerQuery;
+    this.engineInst = this.gpuTimer ? new EngineInstrumentation(engine) : null;
+    if (this.engineInst) {
+      this.engineInst.captureGPUFrameTime = true;
+      this.lastGpuCount = this.engineInst.gpuFrameTimeCounter.count;
+    }
+    engine._drawCalls?.fetchNewFrame();
+    game.probe = this;
+  }
+
+  step(ms: number): void {
+    this.steps++;
+    this.stepMs += ms;
+  }
+
+  render(view: number, audio: number, hud: number, misc: number, scene: number): void {
+    const p = this.phases;
+    p[0] = view; p[1] = audio; p[2] = hud; p[3] = misc; p[4] = scene;
+  }
+
+  frame(start: number, ms: number): void {
+    const r = this.rows, engine = this.game.stage.engine, dc = engine._drawCalls;
+    if (r.cpu.length >= MAX_SAMPLES) {
+      this.truncated = true;
+      return;
+    }
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    const p = this.phases;
+    r.cpu.push(round(ms));
+    r.interval.push(this.lastStart < 0 ? 0 : round(start - this.lastStart));
+    r.steps.push(this.steps);
+    r.stepMs.push(round(this.stepMs));
+    r.view.push(round(p[0]!)); r.audio.push(round(p[1]!)); r.hud.push(round(p[2]!)); r.misc.push(round(p[3]!)); r.scene.push(round(p[4]!));
+    r.draws.push(dc?.current ?? -1);
+    r.active.push(this.game.stage.scene.getActiveMeshes().length);
+    const si = this.sceneInst;
+    r.evalMs.push(round(si.activeMeshesEvaluationTimeCounter.current));
+    r.rttMs.push(round(si.renderTargetsRenderTimeCounter.current));
+    r.drawMs.push(round(si.renderTimeCounter.current));
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+    r.heapMB.push(mem ? round(mem.usedJSHeapSize / 1048576) : -1);
+    const g = this.engineInst?.gpuFrameTimeCounter;
+    if (g && g.count !== this.lastGpuCount) {
+      this.lastGpuCount = g.count;
+      this.gpu.push(round(g.current * 1e-6)); // ns -> ms
+    }
+    dc?.fetchNewFrame();
+    this.lastStart = start;
+    this.steps = 0;
+    this.stepMs = 0;
+    p.fill(0);
+  }
+
+  stop(): Record<string, unknown> {
+    if (this.game.probe === this) this.game.probe = null;
+    this.sceneInst.dispose();
+    if (this.engineInst) {
+      this.engineInst.captureGPUFrameTime = false;
+      this.engineInst.dispose();
+    }
+    return { ...this.rows, gpu: this.gpu, gpuTimer: this.gpuTimer, truncated: this.truncated };
+  }
 }

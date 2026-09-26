@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ComboContext } from "../../src/combat/combo";
+import { continuation, type ComboContext } from "../../src/combat/combo";
 import { Decks, freshDeckView, ItemBag, ITEMS, MP, MpMeter, SPELLS, writeDeckView } from "../../src/combat/decks";
 import { Fighter, type FighterInput } from "../../src/combat/fighter";
 import { GUNS, Guns } from "../../src/combat/guns";
@@ -80,21 +80,37 @@ describe("Fighter: weapon swap, Surge speed, chained moves", () => {
   const step = (f: Fighter, over: Partial<FighterInput> = {}) =>
     f.step({ attackPressed: false, attackHeld: false, grounded: true, landed: false, dir: null, far: false, ...over });
 
-  it("swaps in neutral and from a cancel frame (the new weapon's opener chains), not before it", () => {
+  it("swaps at any moment (round 8): the running move plays on, the next attack continues the string with the new weapon", () => {
     const f = new Fighter(BLADE, freshFighterView());
     expect(f.view.weapon).toBe("blade");
     step(f, { attackPressed: true, attackHeld: true });
     expect(f.move?.id).toBe("blade.s1");
     for (let i = 0; i < 5; i++) step(f);
-    expect(f.swap(GAUNTLETS)).toBe(false); // frame 5 < cancel 13
-    for (let i = 0; i < 8; i++) step(f);
-    expect(f.frame).toBeGreaterThanOrEqual(BLADE.move("blade.s1").cancelFrom);
-    expect(f.swap(GAUNTLETS)).toBe(true);
-    expect(f.move).toBe(null);
+    expect(f.swap(GAUNTLETS)).toBe(true); // mid-swing, before the cancel frame
+    expect(f.move?.id).toBe("blade.s1"); // plays on
     expect(f.view.weapon).toBe("gauntlets");
-    step(f, { attackPressed: true, attackHeld: true });
-    expect(f.move?.id).toBe("gauntlets.j1");
+    step(f, { attackPressed: true });
+    for (let i = 0; i < 10 && f.move?.id === "blade.s1"; i++) step(f);
+    expect(f.move?.id).toBe("gauntlets.j2"); // s1 is step 1 of 4 -> step 2 of the jab string
     expect(f.swap(GAUNTLETS)).toBe(false); // same weapon
+  });
+
+  it("swap continuation maps string steps both ways and for air strings; finishers end the combo", () => {
+    const next = (from: string, prev: typeof BLADE, to: typeof BLADE, air = false) => continuation(from, prev, to, air)?.id ?? null;
+    expect(next("blade.s2", BLADE, GAUNTLETS)).toBe("gauntlets.j3");
+    expect(next("blade.s3", BLADE, GAUNTLETS)).toBe("gauntlets.j4");
+    expect(next("gauntlets.j2", GAUNTLETS, BLADE)).toBe("blade.s3");
+    expect(next("gauntlets.j5", GAUNTLETS, BLADE)).toBe("blade.s4"); // clamped to the blade's finisher
+    expect(next("blade.s4", BLADE, GAUNTLETS)).toBe(null); // a finisher ends the string
+    expect(next("blade.a2", BLADE, GAUNTLETS, true)).toBe("gauntlets.a3");
+    expect(next("gauntlets.a3", GAUNTLETS, BLADE, true)).toBe("blade.a3");
+    expect(next("blade.a1", BLADE, GAUNTLETS, false)).toBe(null); // air step on the ground: no carry
+    expect(next("blade.launcher", BLADE, GAUNTLETS)).toBe(null); // not a string move
+  });
+
+  it("KH magnetism covers the attack / pause moves of both weapons (not the lock commands or grab holds)", () => {
+    for (const id of ["blade.s1", "blade.s4", "blade.sweep", "blade.a1", "gauntlets.j1", "gauntlets.hundred", "gauntlets.a4"]) expect(BLADE.magnet.has(id) || GAUNTLETS.magnet.has(id)).toBe(true);
+    for (const id of ["blade.thrust", "blade.launcher", "blade.lunge", "gauntlets.straight", "gauntlets.throw", "gauntlets.grab"]) expect(BLADE.magnet.has(id) || GAUNTLETS.magnet.has(id)).toBe(false);
   });
 
   it("Surge speed plays moves faster, still firing every frame event", () => {

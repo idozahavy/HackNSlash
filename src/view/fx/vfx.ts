@@ -142,8 +142,7 @@ export class Vfx {
     }
   }
 
-  /** Rising embers (charge glow, shockwave wake). */
-  /** @param size mote size multiplier (heal sparkles are bigger than sparks) */
+  /** Rising embers (charge glow, shockwave wake); a negative `rise` rains them down, `size` scales the motes. */
   embers(at: Vector3, color: Color4, count: number, spread: number, rise: number, size = 1): void {
     const r = this.rng;
     this.c1.copyFrom(color);
@@ -152,6 +151,38 @@ export class Vfx {
       this.p.set(at.x + r.range(-spread, spread), at.y + r.range(-spread, spread) * 0.5, at.z + r.range(-spread, spread));
       this.v.set(r.range(-0.6, 0.6), r.range(0.5, 1) * rise, r.range(-0.6, 0.6));
       this.sparks.spawn(this.p, this.v, r.range(0.25, 0.5) * (size > 1 ? 1.6 : 1), r.range(0.05, 0.1) * size, 0.05, -1, 1.5, -0.5, color, this.c1);
+    }
+  }
+
+  /** Seeded random in [a, b) for effect placement (captures stay deterministic). */
+  rand(a: number, b: number): number {
+    return this.rng.range(a, b);
+  }
+
+  /** One motion streak (speed lines, wing-tip vapour, slide smears): a stretched mote fading as it flies. */
+  streak(at: Vector3, vel: Vector3, life: number, size: number, stretch: number, color: Color4): void {
+    this.c1.copyFrom(color);
+    this.c1.a = 0;
+    this.sparks.spawn(at, vel, life, size, stretch, 0, 0, -0.3, color, this.c1);
+  }
+
+  /**
+   * A flat radial burst on the horizontal plane: `count` streaks flying out from `at` (explosion
+   * finishers), plus `orbs` soft balls of light rolling outward more slowly.
+   */
+  radial(at: Vector3, count: number, speed: number, color: Color4, orbs = 0): void {
+    const r = this.rng;
+    this.c1.copyFrom(color);
+    this.c1.a = 0;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + r.range(-0.1, 0.1), s = speed * r.range(0.7, 1.15);
+      this.v.set(Math.sin(a) * s, r.range(-0.5, 1.5), Math.cos(a) * s);
+      this.sparks.spawn(at, this.v, r.range(0.2, 0.34), r.range(0.05, 0.09), 0.05, 2, 2, -0.4, color, this.c1);
+    }
+    for (let i = 0; i < orbs; i++) {
+      const a = (i / orbs) * Math.PI * 2 + 0.3, s = speed * 0.55;
+      this.v.set(Math.sin(a) * s, 0.4, Math.cos(a) * s);
+      this.sparks.spawn(at, this.v, 0.42, 0.34, 0, 0, 2.5, -0.6, color, this.c1);
     }
   }
 

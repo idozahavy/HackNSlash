@@ -11,14 +11,16 @@ import { STEP } from "../core/loop";
 import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
 import { centerOf } from "../sim/actors";
-import { HERO } from "../sim/player";
+import { DODGE, HERO } from "../sim/player";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
 import { CameraRig } from "./cameraRig";
 import { Feedback, SHAKE } from "./feedback";
 import { Beam } from "./fx/beam";
+import { ExplosionFx, GravityFx } from "./fx/spellFx";
 import { Vfx, c4 } from "./fx/vfx";
 import type { LookName } from "./looks";
+import { MobilityFx } from "./mobility";
 import { ProjectileViews } from "./projectiles";
 import { EnemyRig } from "./rig/enemy/base";
 import { CAST_COLORS, castColor } from "./rig/heroGear";
@@ -35,8 +37,23 @@ const GUNS_OUT_FRAMES = 36;
 const HERO_MOVES: readonly MoveDef[] = [...BLADE_MOVES, ...GAUNTLET_MOVES, ...Object.values(SPELLS).map((s) => s.move), ...Object.values(ITEMS).map((i) => i.move), ...Object.values(REACTIONS).map((r) => r.move)];
 
 const HEAL_AURA = 0.9; // s of rising sparkles after a heal
+const GRAVITY_RADIUS = 3; // m: the dome drawn for a Gravity cast
+const LOCK_SLIDE = 0.12; // s the lock ring takes to jump to a new target
+/** View-only motion previews (the round-8 movement states), for captures before / beside the sim. */
+const MOTION_PREVIEWS = ["airJump", "glide", "rush", "airGuard", "magnet", "dodge"] as const;
+type MotionPreview = (typeof MOTION_PREVIEWS)[number];
+/** Moves the combo slides into range with (magnetism) that already dash: they keep their own trail. */
+const DASH_MOVES = new Set(["blade.thrust", "blade.lunge"]);
 const HEAL_GOLD = hex("#ffd36b");
 const PREVIEW_AIR_LIFT = 1.6; // m: air moves previewed on the ground float at jump height
+const previewHit = (from: number, to: number): MoveDef["hits"][number] => ({
+  from, to, shape: { kind: "sphere", at: { x: 0, y: 1, z: 0 }, r: 3 }, damage: 0, reaction: "launch", push: { back: 6, up: 6 }, stun: 30, style: 0,
+});
+/** Stand-ins for round-8 moves not in the sim yet, for previewMove only. */
+const PREVIEW_PLACEHOLDERS: readonly MoveDef[] = [
+  { id: "magic.gravity", name: "Gravity", weapon: "blade", anim: "magic.gravity", air: false, float: true, frames: 36, cancelFrom: 28, hits: [], spawn: { at: 14, kind: "gravity" } },
+  { id: "ability.explosion", name: "Explosion", weapon: "blade", anim: "ability.explosion", air: false, frames: 44, cancelFrom: 36, hits: [previewHit(12, 22)] },
+];
 const HIST = 32;
 
 interface Preview {
@@ -111,6 +128,24 @@ export class View {
    */
   private promptTarget = -1;
   private tether!: Beam;
+  // round 8: mobility, gravity, explosion, lock switching
+  private mobility!: MobilityFx;
+  private gravityFx!: GravityFx;
+  private explosionFx!: ExplosionFx;
+  private lockStreak!: Beam;
+  private lockSlideT = 1;
+  private readonly lockFrom = new Vector3();
+  private readonly lockAt = new Vector3();
+  private lockId = -1;
+  private lastMotion = "idle";
+  private airJumpFrame = -1;
+  private rushFrame = -1;
+  private wasAirGuard = false;
+  private lastBeatF = -1;
+  /** Dodge roll direction (world, from the dodge event; velocity until one arrives). */
+  private readonly dodgeDir = new Vector3(0, 0, 1);
+  private dodgeFrame = -1;
+  private motionPreview: MotionPreview | null = null;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
     this.camera = new CameraRig(stage.camera, settings);
@@ -130,6 +165,13 @@ export class View {
     this.tether.mat.setFloat("falloff", 0.05);
     this.tether.mat.setFloat("gain", 2.6);
     this.feedback = new Feedback(this.stage, this.world, this.vfx, this.camera, this.hero, this.rigs, this.settings);
+    this.mobility = new MobilityFx(this.stage, this.vfx, this.hero);
+    const shake = (a: number) => this.camera.addTrauma(a);
+    this.gravityFx = new GravityFx(this.stage, this.vfx, shake);
+    this.explosionFx = new ExplosionFx(this.stage, this.vfx, shake);
+    this.lockStreak = new Beam(this.stage, "lockStreak", hex("#ffffff"), hex(this.stage.look.accent));
+    this.lockStreak.mat.setFloat("falloff", 1.2);
+    this.lockStreak.mat.setFloat("gain", 2.4);
     const look = this.stage.look;
     this.slashC = c4(look.slash[1], 1);
     this.coreC = c4(look.slash[0], 1);
@@ -171,6 +213,12 @@ export class View {
     if (pv) airborne = this.previewAct(alpha);
     else this.liveAct(alpha);
     if (this.previewSurgeOn) this.act.surge = true;
+    const mpv = this.motionPreview;
+    if (mpv === "airJump" || mpv === "glide" || mpv === "airGuard") {
+      this.heroPos.y += PREVIEW_AIR_LIFT;
+      airborne = true;
+      if (mpv === "airGuard") { this.act.state = "guard"; this.act.move = null; }
+    }
 
     const speed = Math.hypot(p.vel.x, p.vel.z);
     if (p.grounded && !this.wasGrounded) this.landT = 0.12;
@@ -178,8 +226,13 @@ export class View {
     this.landT = Math.max(0, this.landT - dt);
     // moving mostly sideways/backwards (strafing while locked on) keeps an upright stance
     const forwardness = speed > 0.1 ? (p.vel.x * Math.sin(p.yaw) + p.vel.z * Math.cos(p.yaw)) / speed : 1;
-    const ground = p.motion === "run" ? (forwardness > 0.5 ? "run" : "strafe") : "idle";
-    this.hero.setPose(this.landT > 0 ? "land" : p.motion === "jump" ? "jump" : p.motion === "fall" ? "fall" : ground, this.landT > 0 ? 0.05 : 0.14);
+    // the sim's motion (round 8 adds airJump / glide / rush), or a view-only preview of one
+    const mp = this.motionPreview;
+    const motion = mp === "airJump" || mp === "glide" || mp === "rush" || mp === "dodge" ? mp : (p.motion as string);
+    const ground = motion === "run" ? (forwardness > 0.5 ? "run" : "strafe") : "idle";
+    const loco = this.landT > 0 && motion !== "dodge" ? "land" : motion === "airJump" || motion === "glide" || motion === "rush" || motion === "dodge" || motion === "jump" || motion === "fall" ? motion : ground;
+    if (motion === "dodge") this.rollPose(alpha);
+    this.hero.setPose(loco, this.landT > 0 ? 0.05 : motion === "glide" ? 0.2 : 0.14);
 
     // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
     this.rigs.sync(this.world.targets, dt, this.time, alpha, this.world.frame);
@@ -195,9 +248,13 @@ export class View {
     this.snareFx();
     this.warpFx();
     this.surgeAura(dt);
+    this.mobilityFx(dt, motion);
+    this.abilityBeatFx();
+    this.gravityFx.update(dt);
+    this.explosionFx.update(dt, this.vfx.cam);
 
     const lock = this.world.lock;
-    this.placeRing(this.lockRing, lock.target?.pos ?? null, this.time * 1.5);
+    this.placeLockRing(dt, lock.target ?? null);
     this.placeRing(this.softRing, lock.target ? null : lock.soft?.pos ?? null, 0);
     this.ambient(this.time);
     this.camera.update(dt, this.time, look, this.heroPos, lock.target ? centerOf(lock.target) : null);
@@ -206,6 +263,125 @@ export class View {
     this.vfx.update(dt * this.feedback.update(dt));
     const r = this.world.reaction;
     this.promptTarget = r.command === "snare" && r.target !== null ? r.target : -1;
+    this.lastMotion = motion;
+  }
+
+  // ---- round 8: mobility, magnetism, abilities, lock switching --------------------------------
+
+  /** Rush / glide / air-jump / air-guard / magnetism feedback from the hero's motion state. */
+  private mobilityFx(dt: number, motion: string): void {
+    const p = this.world.player, mp = this.motionPreview;
+    // preview motions have no sim velocity: fake a forward one so the streaks read
+    const vel = mp ? this.v2.set(Math.sin(p.yaw) * (mp === "glide" ? 7 : 11), mp === "glide" ? -1.5 : 0, Math.cos(p.yaw) * (mp === "glide" ? 7 : 11)) : p.vel;
+    // one-shots on entering a state (the sim's airJump / rush events do the same; whichever comes first wins)
+    if (motion === "airJump" && this.lastMotion !== "airJump" && this.airJumpFrame !== this.world.frame) this.airJumpFx();
+    if (motion === "rush" && this.lastMotion !== "rush" && this.rushFrame !== this.world.frame) this.rushFx();
+    if (motion === "dodge" && this.lastMotion !== "dodge" && this.dodgeFrame !== this.world.frame) this.dodgeFx(vel.x, vel.z);
+    if (motion === "dodge") this.mobility.dodgeTrail(dt, this.heroPos, mp ? this.v.set(this.dodgeDir.x * 14, 0, this.dodgeDir.z * 14) : vel);
+    else if (motion === "rush") this.mobility.rushTrail(dt, this.heroPos, vel);
+    else if (motion === "glide") this.mobility.glideTrail(dt, vel);
+    // air guard: the hang is marked once when the guard goes up in the air
+    const airGuard = mp === "airGuard" || (p.guard.air === true && p.guard.up);
+    if (airGuard && !this.wasAirGuard) this.mobility.airGuard(this.heroPos);
+    this.wasAirGuard = airGuard;
+    // KH magnetism: the swing slides the hero into reach; smear it (dashes keep their own trail)
+    const c = p.combat;
+    const magnet = mp === "magnet" || (c.magnet === true && !!c.move && !DASH_MOVES.has(c.move.id));
+    if (magnet) this.mobility.smear(dt, this.heroPos, vel, 1);
+  }
+
+  private airJumpFx(): void {
+    this.airJumpFrame = this.world.frame;
+    this.hero.flip();
+    this.mobility.airJump(this.heroPos);
+  }
+
+  private dodgeFx(dx: number, dz: number): void {
+    this.dodgeFrame = this.world.frame;
+    const l = Math.hypot(dx, dz);
+    if (l > 1e-3) this.dodgeDir.set(dx / l, 0, dz / l);
+    this.mobility.dodge(this.heroPos, this.dodgeDir.x, this.dodgeDir.z);
+  }
+
+  /** Dodge roll: progress from the sim's roll frame, direction turned into the hero's own frame. */
+  private rollPose(alpha: number): void {
+    const p = this.world.player, d = p.dodge;
+    const preview = this.motionPreview === "dodge";
+    const k = preview ? ((this.time * 60) % DODGE.frames) / DODGE.frames : Math.min(1, (d.frame + alpha) / DODGE.frames);
+    const yaw = this.heroYaw, c = Math.cos(yaw), sn = Math.sin(yaw);
+    const wx = this.dodgeDir.x, wz = this.dodgeDir.z;
+    this.hero.roll(k, wx * c - wz * sn, wx * sn + wz * c, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0);
+  }
+
+  private rushFx(): void {
+    this.rushFrame = this.world.frame;
+    this.mobility.rushStart(this.heroPos, this.world.player.yaw);
+    this.camera.addTrauma(SHAKE.light * 0.6);
+  }
+
+  /** Explosion (ability finisher): the burst goes off on the move's first active frame. */
+  private abilityBeatFx(): void {
+    const a = this.act, m = a.move;
+    if (!m || m.anim !== "ability.explosion" || a.landF >= 0) {
+      this.lastBeatF = -1;
+      return;
+    }
+    const at = m.hits[0]?.from ?? m.effect?.at ?? 10;
+    const prev = this.lastBeatF;
+    this.lastBeatF = a.f;
+    if (prev < at && a.f >= at) this.explosionFx.start(this.heroPos);
+  }
+
+  /** Gravity dome over a point; the default aim is the lock target, else 4 m ahead of the hero. */
+  private gravityAt(at: { x: number; y: number; z: number } | null): void {
+    if (at) {
+      this.gravityFx.start(at, GRAVITY_RADIUS);
+      return;
+    }
+    const t = this.world.lock.target, p = this.world.player;
+    if (t) this.gravityFx.start(t.pos, GRAVITY_RADIUS);
+    else this.gravityFx.start({ x: p.pos.x + Math.sin(p.yaw) * 4, y: 0, z: p.pos.z + Math.cos(p.yaw) * 4 }, GRAVITY_RADIUS);
+  }
+
+  /**
+   * Lock ring. When the lock moves to another target (wheel / flick switch, or a hop after a kill)
+   * the ring slides across in LOCK_SLIDE with a streak behind it and pops on arrival.
+   */
+  private placeLockRing(dt: number, target: { id: number; pos: { x: number; y: number; z: number } } | null): void {
+    const ring = this.lockRing;
+    if (!target) {
+      ring.setEnabled(false);
+      this.lockId = -1;
+      this.lockStreak.hide();
+      return;
+    }
+    if (this.lockId >= 0 && target.id !== this.lockId && ring.isEnabled()) {
+      this.lockFrom.copyFrom(ring.position);
+      this.lockSlideT = 0;
+    }
+    this.lockId = target.id;
+    this.lockAt.set(target.pos.x, 0.04, target.pos.z);
+    if (this.lockSlideT < 1) {
+      const was = this.lockSlideT;
+      this.lockSlideT = Math.min(1, this.lockSlideT + dt / LOCK_SLIDE);
+      const k = 1 - (1 - this.lockSlideT) * (1 - this.lockSlideT);
+      Vector3.LerpToRef(this.lockFrom, this.lockAt, k, ring.position);
+      this.v.set(this.lockFrom.x, 0.06, this.lockFrom.z);
+      this.lockStreak.set(this.v, ring.position, 0.12, 1 - this.lockSlideT * 0.6, this.vfx.cam);
+      if (this.lockSlideT >= 1 && was < 1) {
+        this.lockStreak.hide();
+        this.v.set(this.lockAt.x, 0.1, this.lockAt.z);
+        this.vfx.flare(this.v, this.slashC, 0.9, 0.12);
+        this.vfx.ring(this.v, { size: 1.3, life: 0.2, ground: true, gain: 1.8, edge: hex(this.stage.look.accent) });
+      }
+      ring.scaling.setAll(1 + (1 - k) * 0.35);
+    } else {
+      ring.position.copyFrom(this.lockAt);
+      ring.scaling.setAll(1);
+      this.lockStreak.hide();
+    }
+    ring.setEnabled(true);
+    ring.rotation.y = this.time * 1.5;
   }
 
   /** Drawn hero yaw: the sim's, but while knocked down he faces back toward the hit (he fell away from it). */
@@ -237,7 +413,9 @@ export class View {
     a.surge = c.surge;
     // plunge landing: the fighter holds `frame` while its land hit plays and counts `land` instead
     a.landF = c.move && (c.land ?? -1) >= 0 ? Math.max(0, (c.land ?? 0) - 1 + alpha) : -1;
-    a.weapon = c.weapon ?? "blade";
+    // a swap mid-swing lets the current swing finish with its weapon; the new one shows on the next move
+    const mw = c.move && (c.move.id.startsWith("blade.") || c.move.id.startsWith("gauntlets.")) ? c.move.weapon : null;
+    a.weapon = mw ?? c.weapon ?? "blade";
     // pistols: out for a moment after each shot and while Shoot charges
     const g = p.guns.view;
     const since = g.lastShot >= 0 ? this.world.frame - g.lastShot : Infinity;
@@ -340,6 +518,7 @@ export class View {
       case "projectile": {
         this.v.set(e.pos.x, e.pos.y, e.pos.z);
         if (e.owner !== PLAYER_ID) break; // enemy shots: the muzzle flash / cast hands carry the release
+        if (e.kind === "gravity") { this.gravityAt(e.pos); break; }
         // spells and bullets: the cast hand / muzzle flash carries the release (a ring per ice shard
         // or bolt would stack into a bubble); a fireball leaves the palm in a small burst of flame
         if (e.kind === "fire") { vfx.flare(this.v, this.fxC.copyFrom(c4(look.magic.fire, 1)), 0.9, 0.1); break; }
@@ -387,8 +566,22 @@ export class View {
         this.lastItem = e.item;
         break;
       case "reactionUsed":
-        if (e.command === "snare") this.snareTarget = this.promptTarget;
+        // the sim's active reaction carries the target; the last prompt is the fallback
+        if (e.command === "snare") this.snareTarget = this.world.reaction.active?.target ?? this.promptTarget;
         this.feedback.onEvent(e);
+        break;
+      case "airJump":
+        if (e.actor === PLAYER_ID && this.airJumpFrame !== this.world.frame) this.airJumpFx();
+        break;
+      case "rush":
+        if (e.actor === PLAYER_ID && this.rushFrame !== this.world.frame) this.rushFx();
+        break;
+      case "dodge":
+        if (e.actor === PLAYER_ID && this.dodgeFrame !== this.world.frame) this.dodgeFx(e.dir.x, e.dir.z);
+        break;
+      case "lockSwitch":
+        // the ring slide itself follows lock.target (placeLockRing); a tick of shake sells the jump
+        this.camera.addTrauma(0.05);
         break;
       default:
         this.feedback.onEvent(e);
@@ -680,6 +873,8 @@ export class View {
 
   private registerPreviews(): void {
     const byId = new Map(HERO_MOVES.map((m) => [m.id, m]));
+    // round-8 anim keys, previewable before (or without) the sim's moves; a real move of the same id wins
+    for (const m of PREVIEW_PLACEHOLDERS) if (!byId.has(m.id)) byId.set(m.id, m);
     // previewMove(id, frame, delay?): shows the move at `frame` and plays on as sim frames advance;
     // `delay` sim frames of live view pass before it starts. previewMove(null) returns to live state.
     registerDebug("previewMove", (id: unknown, frame: unknown, delay: unknown) => {
@@ -800,6 +995,41 @@ export class View {
       const at = { x: p.pos.x + Math.sin(p.yaw) * 0.5, y: p.pos.y + 1.4, z: p.pos.z + Math.cos(p.yaw) * 0.5 };
       this.feedback.onEvent({ type: "guard", defender: PLAYER_ID, attacker: -1, perfect, pos: at });
       return { perfect, at };
+    });
+    // previewMotion(name | null): the round-8 movement states on the hero (view only, lifted into
+    // the air for airJump / glide / airGuard; "magnet" smears whatever the hero is doing)
+    registerDebug("previewMotion", (name: unknown) => {
+      if (name === null || name === undefined) {
+        this.motionPreview = null;
+        return null;
+      }
+      if (typeof name !== "string" || !(MOTION_PREVIEWS as readonly string[]).includes(name)) throw new Error(`previewMotion: one of ${MOTION_PREVIEWS.join(", ")} or null`);
+      this.motionPreview = name as MotionPreview;
+      this.hero.snap();
+      this.camera.cut();
+      return { motion: name };
+    });
+    // previewFx(name): fires a round-8 effect now: gravity (dome at the lock target / ahead),
+    // explosion (at the hero), lockSwitch (ring slides in from the hero to the lock target). Repeat
+    // calls with the same name within 2 s are ignored (capture bursts re-run their calls each shot).
+    let fxName: unknown = null, fxFrame = -1e9;
+    registerDebug("previewFx", (name: unknown) => {
+      const p = this.world.player;
+      if (name === fxName && this.world.frame - fxFrame < 120) return { fx: name, again: true };
+      fxName = name;
+      fxFrame = this.world.frame;
+      if (name === "gravity") this.gravityAt(null);
+      else if (name === "explosion") this.explosionFx.start(p.pos);
+      else if (name === "perfectDodge") this.feedback.perfectDodgeFx();
+      else if (name === "reflectGuard" || name === "reflectSlash") {
+        const at = { x: p.pos.x + Math.sin(p.yaw) * 0.7, y: p.pos.y + 1.3, z: p.pos.z + Math.cos(p.yaw) * 0.7 };
+        this.feedback.reflectFx({ type: "reflect", id: -1, kind: "orb", by: name === "reflectGuard" ? "guard" : "attack", pos: at, target: -1 });
+      }
+      else if (name === "lockSwitch") {
+        this.lockFrom.set(p.pos.x + Math.sin(p.yaw) * 2, 0.04, p.pos.z + Math.cos(p.yaw) * 2);
+        this.lockSlideT = 0;
+      } else throw new Error("previewFx: gravity, explosion, perfectDodge, reflectGuard, reflectSlash or lockSwitch");
+      return { fx: name };
     });
     registerDebug("viewStats", () => {
       const engine = this.stage.engine as unknown as { _drawCalls?: { current: number } };

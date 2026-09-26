@@ -96,5 +96,5 @@ export function pickReaction(cands: readonly ReactionCandidate[], counterTarget:
 }
 
 export function freshReactionView(): ReactionView {
-  return { command: null, target: null };
+  return { command: null, target: null, active: null };
 }

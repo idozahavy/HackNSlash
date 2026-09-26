@@ -10,9 +10,26 @@ import type { DeckView, HitDef, MoveDef, ProjectileDef } from "./types";
  * never used to pick their sounds or combos.
  */
 
-export type SpellId = "fire" | "ice" | "thunder" | "heal";
+export type SpellId = "fire" | "ice" | "thunder" | "heal" | "gravity";
+/** A spell that can sit in the magic deck (round 8: 5 spells, the deck shows 4 of them). */
+export type MagicId = SpellId;
 export type ItemId = "potion" | "ether" | "elixir" | "megaPotion";
 export type DeckName = "magic" | "items";
+
+/** Every spell, in menu order. */
+export const MAGIC_IDS: readonly MagicId[] = ["fire", "ice", "thunder", "heal", "gravity"];
+
+export function isMagicId(v: unknown): v is MagicId {
+  return typeof v === "string" && (MAGIC_IDS as readonly string[]).includes(v);
+}
+
+/** A valid magic deck: exactly 4 known spells, no repeats. Returns the copy to store, or an error message. */
+export function validateLoadout(ids: unknown): { ok: true; loadout: MagicId[] } | { ok: false; error: string } {
+  if (!Array.isArray(ids) || ids.length !== 4) return { ok: false, error: "the magic deck holds exactly 4 spells" };
+  if (!ids.every(isMagicId)) return { ok: false, error: `unknown spell in ${JSON.stringify(ids)}; known: ${MAGIC_IDS.join(", ")}` };
+  if (new Set(ids).size !== 4) return { ok: false, error: "a spell can sit in the deck only once" };
+  return { ok: true, loadout: [...ids] };
+}
 
 export const MP = {
   max: 100,
@@ -48,6 +65,7 @@ export const SPELLS: Record<SpellId, SpellDef> = {
   ice: { id: "ice", name: "Blizzard", cost: 14, move: deckMove("magic.ice", "Blizzard", "magic.ice", 30, { spawn: { at: 10, kind: "ice" } }) },
   thunder: { id: "thunder", name: "Thunder", cost: 18, move: deckMove("magic.thunder", "Thunder", "magic.thunder", 36, { spawn: { at: 14, kind: "thunder" } }) },
   heal: { id: "heal", name: "Cure", cost: 40, heal: 0.35, move: deckMove("magic.heal", "Cure", "magic.heal", 40, { effect: { at: 18, id: "heal" } }) },
+  gravity: { id: "gravity", name: "Gravity", cost: 20, move: deckMove("magic.gravity", "Gravity", "magic.gravity", 36, { spawn: { at: 14, kind: "gravity" } }) },
 };
 
 export const SPELL_PROJECTILES: readonly ProjectileDef[] = [
@@ -61,6 +79,12 @@ export const SPELL_PROJECTILES: readonly ProjectileDef[] = [
   { kind: "ice", speed: 18, life: 16, radius: 0.6, pierce: true, hit: hit(5, { push: { back: 1.5, up: 0 }, stun: 20, style: 4, freeze: 120 }) },
   /** A bolt dropped from above onto one target (juggles an airborne one: reaches wisps). */
   { kind: "thunder", speed: 45, life: 24, radius: 0.7, hit: hit(18, { reaction: "juggle", push: { back: 0.5, up: 3 }, stun: 30, style: 10, heavy: true }) },
+  /**
+   * Gravity: a crushing dome that sits on the target for `life` frames and hits everything inside once:
+   * 30% of each victim's current HP (at least 5; bosses get a cap later), pins grounded ones ~1 s,
+   * drags airborne ones and hovering wisps to the floor.
+   */
+  { kind: "gravity", speed: 0, life: 24, radius: 3, pierce: true, hit: hit(5, { reaction: "stagger", push: { back: 0, up: 0 }, stun: 60, style: 14, heavy: true, hpPercent: 0.3, drag: true }) },
 ];
 
 export const SPELL_TUNING = {
@@ -71,6 +95,8 @@ export const SPELL_TUNING = {
   thunderBolts: 3,
   thunderRange: 10,
   thunderHeight: 7,
+  /** Gravity: dome centre on the target (lock / auto), else this far ahead of the hero. */
+  gravityAhead: 5,
 } as const;
 
 export interface ItemDef {
@@ -94,7 +120,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   megaPotion: { id: "megaPotion", name: "Mega-Potion", start: 2, hp: 0.6, mp: 0, move: itemMove("megaPotion", "Mega-Potion") },
 };
 
-/** Deck slot order (1-4). */
+/** Default magic deck (slots 1-4); the loadout can swap in Gravity (World.setSpellLoadout). */
 export const MAGIC_SLOTS: readonly SpellId[] = ["fire", "ice", "thunder", "heal"];
 export const ITEM_SLOTS: readonly ItemId[] = ["potion", "ether", "elixir", "megaPotion"];
 
@@ -181,11 +207,16 @@ export function freshDeckView(): DeckView {
   };
 }
 
-/** Refreshes the HUD's deck view in place (same objects every step). */
-export function writeDeckView(v: DeckView, open: DeckName | null, mp: MpMeter, bag: ItemBag): void {
+/** Refreshes the HUD's deck view in place (same objects every step); the magic slots follow the loadout. */
+export function writeDeckView(v: DeckView, open: DeckName | null, mp: MpMeter, bag: ItemBag, loadout: readonly MagicId[] = MAGIC_SLOTS): void {
   v.open = open;
-  MAGIC_SLOTS.forEach((id, i) => {
-    v.magic[i]!.usable = mp.canPay(SPELLS[id].cost);
+  loadout.forEach((id, i) => {
+    const s = v.magic[i]!;
+    const spell = SPELLS[id];
+    s.id = id;
+    s.name = spell.name;
+    s.cost = spell.cost;
+    s.usable = mp.canPay(spell.cost);
   });
   ITEM_SLOTS.forEach((id, i) => {
     const s = v.items[i]!;

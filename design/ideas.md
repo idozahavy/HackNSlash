@@ -10,7 +10,7 @@ When one is picked up, it first goes through a decision round (options + recomme
 | 3 | **Colossus bosses** (Shadow of the Colossus style) | Parked | Giant bosses you climb, weak points to find, grip/stamina, each boss a unique puzzle with smart behaviour. |
 | 4 | **Beat-synced damage bonus** | Parked | Attacks landed on the music's beat deal more damage / build style faster. Needs a beat clock tied to the soundtrack, timing window tuning, visual/audio feedback for on-beat hits. |
 | 5 | **Double jump** | **Picked up (round 8)**: KH high jump + one air jump, plus Glide | Air mobility; interacts with air combos, enemy-step and jump-cancel. |
-| 6 | **Teleport + dodge** | Parked | Dodge for everyone; teleport only on specific styles. Used both in fights and for traversal/running. |
+| 6 | **Teleport + dodge** | Dodge **picked up (round 8)**; teleport still parked | Dodge for everyone; teleport only on specific styles. Used both in fights and for traversal/running. |
 | 7 | **Trigger Surge per style** | Parked (user said "maybe") | Each style gets its own surge (effects, look, maybe moves). Prepared for: surge effects are a data definition (`SurgeDef`), the sandbox ships one (DT classic). Needs styles first. |
 
 ## Already decided as "later" in the design rounds

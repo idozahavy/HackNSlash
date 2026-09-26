@@ -274,6 +274,17 @@ const magic: Record<string, TrackDef> = {
       { p: 3, loco: "idle" },
     ],
   },
+  // gravity: the left hand gathers the spell overhead, then presses it down onto the target palm-first
+  "magic.gravity": {
+    trail: false,
+    keys: [
+      { p: 0, torso: [-4, 20, 0], shL: { d: [-0.3, 0.6, 0.3] }, elL: [-50], ...LOW_R, crouch: 0.12, feet: STANCE.wide },
+      { p: 1, torso: [-14, 25, 0], head: [-15, 0, 0], shL: { d: [-0.15, 1, 0.25] }, elL: [-35], ...LOW_R, crouch: 0.05, feet: STANCE.wide },
+      { p: 1.3, torso: [26, -10, 0], shL: { d: A(-5, -0.55) }, elL: [-5], ...LOW_R, crouch: 0.4, fwd: 0.1, feet: STANCE.lunge },
+      { p: 2.4, torso: [22, -8, 0], shL: { d: A(-5, -0.6) }, elL: [-10], ...LOW_R, crouch: 0.38, feet: STANCE.lunge },
+      { p: 3, loco: "idle" },
+    ],
+  },
   // item: the left hand tips a vial to the mouth, head back
   "item.use": {
     trail: false,
@@ -338,4 +349,21 @@ const reactions: Record<string, TrackDef> = {
   },
 };
 
-export const ARSENAL_TRACKS: Record<string, TrackDef> = { ...gauntlets, ...magic, ...reactions };
+// Abilities (equippable finishers).
+const abilities: Record<string, TrackDef> = {
+  // Explosion (KH2): coil low with the blade swept back, then two flat spins with the blade and the
+  // free arm thrown wide while the burst goes off, rising a little onto the toes
+  "ability.explosion": {
+    activeEase: "lin",
+    keys: [
+      { p: 0, torso: [20, -40, 0], shR: { d: A(-100, -0.2) }, elR: [-10], shL: { d: [0.2, -0.6, 0.6] }, elL: [-60], crouch: 0.35, feet: STANCE.wide },
+      { p: 1, torso: [24, -55, 0], shR: { d: A(-115, -0.25) }, elR: [-10], shL: { d: [0.2, -0.6, 0.6] }, elL: [-60], crouch: 0.42, spin: -20, feet: STANCE.wide },
+      { p: 1.1, torso: [4, 15, 0], shR: { d: A(80, 0.05) }, elR: [0], shL: { d: [-0.95, 0.1, -0.2] }, elL: [-5], crouch: 0.1, spin: 60 },
+      { p: 2, torso: [0, 15, 0], shR: { d: A(85, 0.1) }, elR: [0], shL: { d: [-0.95, 0.15, -0.2] }, elL: [-5], crouch: -0.05, spin: 720 },
+      { p: 2.5, ease: "out", torso: [8, 20, 0], shR: { d: A(100, -0.1) }, elR: [-15], shL: { d: [-0.6, -0.4, 0] }, elL: [-20], crouch: 0.15, spin: 740, feet: STANCE.wide },
+      { p: 3, loco: "idle", spin: 720 },
+    ],
+  },
+};
+
+export const ARSENAL_TRACKS: Record<string, TrackDef> = { ...gauntlets, ...magic, ...reactions, ...abilities };

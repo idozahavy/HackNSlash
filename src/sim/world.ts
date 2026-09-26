@@ -1,6 +1,7 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
 import { AttackTokens, type Sense } from "../combat/ai";
-import { ITEMS, SPELL_PROJECTILES, SPELL_TUNING, SPELLS, type ItemId } from "../combat/decks";
+import type { EquipResult } from "../combat/abilities";
+import { ITEMS, SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId } from "../combat/decks";
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { contactPoint, shapeHits, shapeSource } from "../combat/geometry";
@@ -25,7 +26,7 @@ import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
 import { LockOn } from "./lockon";
-import { Player } from "./player";
+import { DODGE, Player } from "./player";
 
 type HavokInstance = ConstructorParameters<typeof HavokPlugin>[1];
 
@@ -41,6 +42,8 @@ export const MAX_ENEMIES = 60;
 export const THROW_FRAMES = 60;
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
+/** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
+const SHOT_KEY = 1_000_000;
 const HERO_SHOTS = new Map<ProjectileKind, ProjectileDef>([...SPELL_PROJECTILES, ...GUN_PROJECTILES].map((p) => [p.kind, p]));
 
 export interface WorldOptions {
@@ -60,7 +63,17 @@ interface Shot {
   move: MoveDef;
   /** Player shots hit targets (enemies, dummies); enemy shots hit the hero. */
   team: Team;
+  /** Sent back by the hero: its hit (double damage + stagger for a perfect guard) and style use. */
+  reflected?: { hit: HitDef; use: number };
 }
+
+/**
+ * Projectile parry (round 8): a perfect guard sends an enemy shot back homing at its shooter with double
+ * damage and a stagger; a hero hit shape overlapping one bats it back with its normal damage.
+ */
+export const REFLECT = { speed: 22, life: 120, guardMul: 2, stun: 60, style: 16, killStyle: 25 } as const;
+const reflectMove = (id: string, name: string): MoveDef => ({ id, name, weapon: "guns", anim: id, air: false, frames: 1, cancelFrom: 0, hits: [] });
+const REFLECT_MOVES = { guard: reflectMove("reflect.guard", "Reflect"), attack: reflectMove("reflect.attack", "Batted Shot") } as const;
 
 /** One hit the hero lands (melee, projectile, throw, reaction). */
 interface HeroHit {
@@ -109,6 +122,10 @@ export class World {
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
   counter: { target: number; left: number } | null = null;
+  /** Perfect dodge slow-mo: frames left (the loop reads it to slow time; the sim itself runs normally). */
+  slowMo = 0;
+  private dodgeUse = 0;
+  private reflectUse = 0;
   /** Gauntlets: the target held by a grab (pinned in front of the hero), or null. */
   held: { id: number } | null = null;
   /** Thrown enemies still flying as missiles. */
@@ -141,8 +158,10 @@ export class World {
   step(input: InputFrame, dt: number): void {
     const p = this.player;
     if (this.debugOn) this.dbgConnected.clear();
+    if (this.slowMo > 0) this.slowMo--;
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
     this.lock.step(input, p.pos, p.yaw, this.targets);
+    if (this.lock.switched) this.emit({ type: "lockSwitch", from: this.lock.switched.from, to: this.lock.switched.to });
     const lockId = this.lock.target?.id ?? null;
     if (lockId !== this.lastLock) {
       this.lastLock = lockId;
@@ -194,6 +213,23 @@ export class World {
   setHitstop(frames: number): void {
     if (!Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`hitstop must be an integer 0..${MAX_HITSTOP} frames`);
     this.hitstopFrames = frames;
+  }
+
+  /** Pause menu: the 4 spells on the magic deck (unique, known: fire / ice / thunder / heal / gravity). Throws on a bad list. */
+  setSpellLoadout(ids: unknown): void {
+    const v = validateLoadout(ids);
+    if (!v.ok) throw new Error(v.error);
+    this.player.spellLoadout = v.loadout;
+    writeDeckView(this.player.deck, this.player.deck.open, this.player.mp, this.player.items, v.loadout);
+  }
+
+  /** Pause menu: equip an ability if it is known, not equipped yet and fits the AP budget. */
+  equipAbility(id: unknown): EquipResult {
+    return this.player.abilitySet.equip(id);
+  }
+
+  unequipAbility(id: unknown): EquipResult {
+    return this.player.abilitySet.unequip(id);
   }
 
   /** Spawn menu: live enemies per kind. */
@@ -253,7 +289,9 @@ export class World {
     this.held = null;
     this.thrown.length = 0;
     this.reacting = null;
+    this.reaction.active = null;
     this.counter = null;
+    this.slowMo = 0;
     this.resetDummies();
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
@@ -352,15 +390,19 @@ export class World {
         if (this.debugOn) this.dbgConnected.add(PLAYER_ID * 256 + slot);
         this.applyHit({ move: m, use: f.useId, def, from: p.pos, fromYaw: p.yaw, source: shapeSource(def.shape, p.pos, p.yaw), melee: true, guardFrom: p.pos }, t);
       }
+      this.batShots(def, slot);
     }
   }
 
   /** Damage, reaction, meters, readout, events and hitstop for one hit the hero landed. */
   private applyHit(h: HeroHit, t: Target): void {
-    const { move, def } = h;
+    const { move } = h;
     const e = t instanceof Enemy ? t : null;
-    const damageMul = this.surge.active ? this.surge.def.damageMul : 1;
-    if (e?.guarding) {
+    const gravity = h.def.hpPercent !== undefined || h.def.drag === true;
+    const def = gravity ? gravityHit(h.def, t, e) : h.def;
+    // Gravity's damage is a share of the victim's HP: the Surge multiplier does not apply to it
+    const damageMul = this.surge.active && !gravity ? this.surge.def.damageMul : 1;
+    if (e?.guarding && !h.def.drag) {
       const outcome = resolveGuard({ up: true, held: Infinity, canPerfect: false }, def, t.pos, t.yaw, h.guardFrom);
       if (outcome === "block") {
         const r = resolveHit(def, h.from, h.fromYaw, t.pos, { guarding: true });
@@ -574,6 +616,7 @@ export class World {
     }
     p.forceMove(R.move, (ev) => this.emit(ev));
     this.reacting = { command: cmd, target: id };
+    this.reaction.active = { command: cmd, target: id };
     if (cmd === "counter") this.counter = null;
     this.emit({ type: "reactionUsed", command: cmd });
   }
@@ -596,6 +639,8 @@ export class World {
   /** Recomputes the one reaction prompt (priority, then nearest); announces command changes. */
   private updatePrompt(): void {
     const p = this.player;
+    const act = this.reaction.active;
+    if (act && p.fighter.move?.id !== `react.${act.command}`) this.reaction.active = null; // its move is over
     let pick: { command: ReactionCommand; target: number } | null = null;
     if (!p.hurtActive && !p.ko && !p.fighter.move?.invuln) {
       const cands: ReactionCandidate[] = [];
@@ -624,7 +669,7 @@ export class World {
   private stepEnemies(dt: number): void {
     if (this.enemies.length === 0) return;
     const p = this.player;
-    const playerDown = !p.vulnerable;
+    const playerDown = p.downed;
     const slots = this.impSlots();
     for (const e of this.enemies) {
       if (!e.alive || e.id === this.held?.id) continue;
@@ -705,11 +750,16 @@ export class World {
     const m = e.mind;
     const move = m.attack?.move;
     const p = this.player;
-    if (!move || !p.vulnerable) return;
+    const dodging = p.dodging;
+    if (!move || (!p.vulnerable && !dodging)) return;
     for (const { def, slot } of m.activeHits()) {
       if (!m.tracker.canHit(def, slot, PLAYER_ID, m.frame)) continue;
       if (!shapeHits(def.shape, e.pos, e.yaw, p)) continue;
       m.tracker.record(slot, PLAYER_ID, m.frame);
+      if (dodging) {
+        this.perfectDodge(e.id); // it would have hit: dodged through it
+        continue;
+      }
       m.connected = true;
       if (this.debugOn) this.dbgConnected.add(e.id * 256 + slot);
       this.hitPlayer(e.id, move, def, e.pos, e.yaw, shapeSource(def.shape, e.pos, e.yaw), e.pos);
@@ -755,6 +805,18 @@ export class World {
     }
   }
 
+  /** A hit or shot slipped through during the dodge's invulnerable frames: event, slow-mo signal, style (once per roll). */
+  private perfectDodge(attacker: number): void {
+    const p = this.player;
+    if (p.dodgePerfected) return;
+    p.dodgePerfected = true;
+    this.slowMo = DODGE.slowMo;
+    this.emit({ type: "perfectDodge", actor: PLAYER_ID, pos: xyz(p.pos), attacker });
+    const rank = this.style.rank;
+    this.style.addHit("dodge.perfect", ++this.dodgeUse, DODGE.style);
+    this.rankChanged(rank);
+  }
+
   /** Perfect-guard reward (decision 5b): the attacker reels, open for free hits; the Counter window opens. */
   private stagger(e: Enemy): void {
     const p = this.player.pos;
@@ -790,6 +852,13 @@ export class World {
         const yaw = p.yaw + (((k / (n - 1)) * 2 - 1) * SPELL_TUNING.iceSpread * Math.PI) / 180;
         this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, yaw, null), move, "player");
       }
+      return;
+    }
+    if (kind === "gravity") {
+      // the dome drops on the target (lock / auto), else a little ahead of the hero
+      const t = this.lock.target ?? this.lock.auto;
+      const at = t && t.alive ? centerOf(t) : localToWorld(p.pos, p.yaw, { x: 0, y: 1, z: SPELL_TUNING.gravityAhead });
+      this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from: at, dir: { x: 0, y: -1, z: 0 } }), move, "player");
       return;
     }
     if (kind === "thunder") {
@@ -875,14 +944,28 @@ export class World {
             if (!t.alive || t.id === this.held?.id || !shot.tryHit(t.id, t)) continue;
             // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
             const from = pushFrom(t.pos, shot.vel, player.pos);
-            this.applyHit({ move: s.move, use: shot.use, def: shot.def.hit, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: player.pos }, t);
+            const r = s.reflected;
+            this.applyHit({ move: s.move, use: r?.use ?? shot.use, def: r?.hit ?? shot.def.hit, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
+            if (r && !t.alive) {
+              const rank = this.style.rank;
+              this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
+              this.rankChanged(rank);
+            }
           }
-        } else if (player.vulnerable && shot.tryHit(PLAYER_ID, player)) {
+        } else if (player.dodging && shot.graze(PLAYER_ID, player)) {
+          this.perfectDodge(shot.owner); // flies on through the rolling hero
+        } else if (player.vulnerable && shot.overlaps(player)) {
           // guard check from where the shot came from (a little back along its flight)
           const v = shot.vel;
           const l = Math.hypot(v.x, v.y, v.z) || 1;
           const back = { x: shot.pos.x - (v.x / l) * 2, y: shot.pos.y - (v.y / l) * 2, z: shot.pos.z - (v.z / l) * 2 };
-          this.hitPlayer(shot.owner, s.move, shot.def.hit, pushFrom(player.pos, v, back), shot.yaw, shot.hitCenter(), back);
+          if (resolveGuard(player.guardInput(), shot.def.hit, player.pos, player.yaw, back) === "perfect") {
+            player.perfectGuard(this.frame);
+            this.emit({ type: "guard", defender: PLAYER_ID, attacker: shot.owner, perfect: true, pos: xyz(shot.pos) });
+            this.reflectShot(s, "guard");
+          } else if (shot.tryHit(PLAYER_ID, player)) {
+            this.hitPlayer(shot.owner, s.move, shot.def.hit, pushFrom(player.pos, v, back), shot.yaw, shot.hitCenter(), back);
+          }
         }
       }
       s.view.yaw = shot.yaw;
@@ -895,6 +978,38 @@ export class World {
       }
     }
     for (let i = this.shots.length - 1; i >= 0; i--) if (this.shots[i]!.p.done) this.removeShot(i);
+  }
+
+  /** Sends an enemy shot back at its shooter: the hero's now, homing, never hurting him. */
+  private reflectShot(s: Shot, by: "guard" | "attack"): void {
+    const shooter = s.p.owner;
+    const base = s.p.def.hit;
+    const hit: HitDef = by === "guard"
+      ? { ...base, damage: base.damage * REFLECT.guardMul, reaction: "stagger", push: { back: 2, up: 0 }, stun: REFLECT.stun, style: REFLECT.style, heavy: true }
+      : { ...base, style: REFLECT.style };
+    s.team = "player";
+    s.move = REFLECT_MOVES[by];
+    s.reflected = { hit, use: ++this.reflectUse };
+    s.p.reflect(PLAYER_ID, shooter, REFLECT.speed, REFLECT.life);
+    s.view.owner = PLAYER_ID;
+    s.view.reflected = true;
+    this.emit({ type: "reflect", id: s.p.id, kind: s.p.def.kind, by, pos: xyz(s.p.pos), target: shooter });
+  }
+
+  /** A hero hit shape bats an enemy shot back (once per shot per swing). */
+  private batShots(def: HitDef, slot: number): void {
+    const p = this.player;
+    const f = p.fighter;
+    for (const s of this.shots) {
+      if (s.team !== "enemy" || s.p.done) continue;
+      const key = SHOT_KEY + s.p.id;
+      if (!f.tracker.canHit(def, slot, key, f.tick)) continue;
+      const c = s.p.hitCenter();
+      const r = s.p.def.radius;
+      if (!shapeHits(def.shape, p.pos, p.yaw, { pos: { x: c.x, y: c.y - r, z: c.z }, radius: r, height: 2 * r })) continue;
+      f.tracker.record(slot, key, f.tick);
+      this.reflectShot(s, "attack");
+    }
   }
 
   /** Fire's burst: every other target near where it ended takes the burst hit, pushed outward. */
@@ -1089,7 +1204,9 @@ export class World {
         pos: v3(p.pos), vel: v3(p.vel), yaw: r(p.yaw), grounded: p.grounded, motion: p.motion,
         state: c.state, move: c.move?.id ?? null, frame: c.frame, land: p.fighter.landFrame, charge: c.charge, chargeLevel: c.chargeLevel,
         bladeOut: c.bladeOut, floatLeft: p.fighter.floatLeft, hp: p.hp, hpMax: p.hpMax,
-        guard: { up: p.guard.up, held: p.guard.held, lastPerfect: p.guard.lastPerfect },
+        guard: { up: p.guard.up, held: p.guard.held, lastPerfect: p.guard.lastPerfect, air: p.guard.air ?? false },
+        airJumps: p.airJumps, magnet: c.magnet ?? false, spellLoadout: [...p.spellLoadout], dodge: { ...p.dodge },
+        abilities: { ap: p.abilities.ap, apMax: p.abilities.apMax, equipped: [...p.abilities.equipped] },
         hurt: { reaction: p.hurt.reaction, down: p.hurt.down, stun: p.hurt.stun, getUp: p.hurt.getUp ?? 0, ko: p.ko, invuln: p.invuln },
         weapon: c.weapon ?? "blade", mp: r(p.mp.value), mpMax: p.mp.max, items: { ...p.items.counts }, deck: p.deck.open,
         guns: { charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
@@ -1108,12 +1225,13 @@ export class World {
       ai: this.ai,
       tokens: this.tokens.count,
       counter: this.counter ? { ...this.counter } : null,
-      reaction: { ...this.reaction },
+      reaction: { command: this.reaction.command, target: this.reaction.target, active: this.reaction.active ? { ...this.reaction.active } : null },
       held: this.held?.id ?? null,
       projectiles: this.shots.map((s) => ({ id: s.p.id, kind: s.p.def.kind, owner: s.p.owner, pos: v3(s.p.pos), phase: s.p.phase, age: s.p.age })),
       style: { rank: this.style.rank, name: this.style.name, points: r(this.style.points) },
       surge: r(this.surge.value),
       surgeActive: this.surge.active,
+      slowMo: this.slowMo,
       readout: this.readout.snapshot(),
     };
   }
@@ -1130,6 +1248,20 @@ function xyz(v: Vec3): Vec3 {
 
 function centerOf(t: Target): Vec3 {
   return { x: t.pos.x, y: t.pos.y + t.height * 0.55, z: t.pos.z };
+}
+
+/**
+ * Gravity (round 8): damage = `hpPercent` of the victim's current HP (at least `damage`); airborne and
+ * hovering victims are slammed to the floor, grounded ones pinned where they stand (stagger, no push).
+ * Magic from above: shields do not stop it.
+ */
+function gravityHit(def: HitDef, t: Target, e: Enemy | null): HitDef {
+  const damage = Math.max(def.damage, Math.round(t.hp * (def.hpPercent ?? 0)));
+  if (!def.drag) return { ...def, damage };
+  const inAir = t.hurt.airborne || t.pos.y > 0.3 || (e !== null && e.stats.hover > 0 && !t.hurt.down);
+  return inAir
+    ? { ...def, damage, reaction: "slam", push: { back: 0, up: -20 } }
+    : { ...def, damage, push: { back: 0, up: 0 } };
 }
 
 /**

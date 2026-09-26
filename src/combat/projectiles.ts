@@ -47,10 +47,16 @@ export class Projectile {
   private phaseAge = 0;
   private travelled = 0;
 
+  /** Reflected shots home on this target (its old shooter) at `homeSpeed`; null = normal flight. */
+  homing: number | null = null;
+  private homeSpeed = 0;
+  private homeLife = 0;
+
   constructor(
     readonly id: number,
     readonly def: ProjectileDef,
-    readonly owner: number,
+    /** Who fired it (changes to the hero when he reflects an enemy shot). */
+    public owner: number,
     /** Move that spawned it (readout / style credit). */
     readonly move: string,
     /** Move use it belongs to (style variety). */
@@ -84,7 +90,15 @@ export class Projectile {
     this.age++;
     this.phaseAge++;
     const d = this.def;
-    if (this.phase === "fly") {
+    if (this.homing !== null) {
+      // reflected: steer at the old shooter (straight on if it is gone), for its own lifetime
+      const c = w.targetCenter(this.homing);
+      if (c && this.seekTo(c, this.homeSpeed, dt, 0)) return;
+      if (this.phaseAge >= this.homeLife) {
+        this.done = true;
+        return;
+      }
+    } else if (this.phase === "fly") {
       if (d.seek && this.target !== null) {
         const c = w.targetCenter(this.target);
         if (!c) return this.turnBack();
@@ -129,6 +143,30 @@ export class Projectile {
     if (!sphereHits(this.hitCenter(), this.def.radius, c)) return false;
     this.tracker.record(0, targetId, this.age);
     if (!this.def.pierce) this.done = true;
+    return true;
+  }
+
+  /** Sent back (reflect): now owned by `owner`, homing on `target` at `speed` for up to `life` frames; hit bookkeeping starts over. */
+  reflect(owner: number, target: number, speed: number, life: number): void {
+    this.owner = owner;
+    this.homing = target;
+    this.homeSpeed = speed;
+    this.homeLife = life;
+    this.phase = "fly";
+    this.phaseAge = 0;
+    this.tracker.reset();
+  }
+
+  /** Does the shot overlap the capsule right now (no bookkeeping)? */
+  overlaps(c: HurtCapsule): boolean {
+    return !this.done && sphereHits(this.hitCenter(), this.def.radius, c);
+  }
+
+  /** First overlap with a capsule that is not hurt (a dodged shot): recorded so it never hits it later, keeps flying. */
+  graze(targetId: number, c: HurtCapsule): boolean {
+    if (this.done || !this.tracker.canHit(this.def.hit, 0, targetId, this.age)) return false;
+    if (!sphereHits(this.hitCenter(), this.def.radius, c)) return false;
+    this.tracker.record(0, targetId, this.age);
     return true;
   }
 

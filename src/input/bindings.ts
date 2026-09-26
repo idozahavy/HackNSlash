@@ -28,7 +28,19 @@ export const DEFAULT_BINDINGS: Record<Action, Binding[]> = {
   slot3: [key("Digit3")],
   slot4: [key("Digit4")],
   pause: [key("Escape")],
+  lockNext: [],
+  lockPrev: [],
+  rush: [key("KeyX")],
 };
+
+/** Mouse wheel actions (not buttons: each notch is a press). +1 = wheel down, -1 = wheel up. */
+export const WHEEL_BINDINGS: Partial<Record<Action, 1 | -1>> = {
+  lockNext: 1,
+  lockPrev: -1,
+};
+
+/** Right-stick flick while locked: past `flick` sideways fires lockNext (right) / lockPrev (left); re-arms under `rearm`. */
+export const PAD_FLICK = { flick: 0.75, rearm: 0.3 } as const;
 
 export const MOVE_KEYS = {
   forward: ["KeyW", "ArrowUp"],
@@ -55,7 +67,9 @@ export const PAD_BINDINGS: Partial<Record<Action, number[]>> = {
   itemDeck: [PAD.RT],
   swapPrev: [PAD.LEFT],
   swapNext: [PAD.RIGHT],
-  surge: [PAD.UP, PAD.L3],
+  surge: [PAD.UP],
+  /** Left stick click (round 8); Surge moved to D-pad up only. */
+  rush: [PAD.L3],
   pause: [PAD.START],
 };
 

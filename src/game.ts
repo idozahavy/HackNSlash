@@ -26,10 +26,27 @@ import { View } from "./view/view";
 /** Low-HP warning threshold (fraction of max HP) and heartbeat period in seconds. */
 const LOW_HP = 0.25;
 const HEARTBEAT_S = 0.9;
+/** Real-time speed while the sim's perfect-dodge slow-mo runs (30 sim frames last ~1.4 s). */
+const PERFECT_DODGE_SLOWMO = 0.35;
+
+/**
+ * Per-frame phase timings for __game.perfSample (tools/perf.mjs). The game only calls it while a
+ * sampler is attached (`Game.probe`); while it is null each hook costs one branch and no timer reads.
+ */
+export interface FrameProbe {
+  /** One sim step (input sample + World.step, Havok included) took `ms`. */
+  step(ms: number): void;
+  /** One render: View.render, audio (listener + event sounds + area), HUD + frame panel, misc (hitbox overlay + menu), Babylon scene.render. */
+  render(view: number, audio: number, hud: number, misc: number, scene: number): void;
+  /** One whole browser frame (every sim step of the tick + the render) started at `start` and took `ms`. */
+  frame(start: number, ms: number): void;
+}
 
 /** Wires input -> fixed-step world -> view, and runs the render loop. */
 export class Game {
   readonly loop: FixedLoop;
+  /** Perf sampler (debug API perfSample); null = off. */
+  probe: FrameProbe | null = null;
   private lastRealDt = 1 / 60;
   /** Reused every render (buildHudState fills it in place). */
   private readonly hudState = createHudState();
@@ -63,26 +80,36 @@ export class Game {
   ) {
     this.loop = new FixedLoop({
       step: (dt) => {
+        const pr = this.probe, t0 = pr ? performance.now() : 0;
         const frame = this.input.sample(this.view.camera.yaw);
         if (frame.pressed.pause && this.canAutoPause) this.openMenu();
         this.world.step(frame, dt);
+        // Perfect dodge: the sim asks for slow-mo frames; the loop turns them into slower real time.
+        this.loop.effectScale = this.world.slowMo > 0 ? PERFECT_DODGE_SLOWMO : 1;
+        if (pr) pr.step(performance.now() - t0);
       },
       render: (alpha, realDt) => {
+        const pr = this.probe, t0 = pr ? performance.now() : 0;
         this.lastRealDt = realDt;
         const events = this.world.drainEvents();
         this.view.render(alpha, realDt, this.input.consumeLook(), events);
+        const t1 = pr ? performance.now() : 0;
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
         playEvents(this.sfx, events, (id) => this.actorPos(id));
         setArea(this.stage.lookName);
+        const t2 = pr ? performance.now() : 0;
         this.drawHud(events, alpha);
+        const t3 = pr ? performance.now() : 0;
         this.debugView.update(alpha);
         this.menu.update();
         if (this.resumePending && !this.menu.padBusy) {
           this.resumePending = false;
           this.loop.paused = this.menuWasPaused;
         }
+        const t4 = pr ? performance.now() : 0;
         this.stage.scene.render();
+        if (pr) pr.render(t1 - t0, t2 - t1, t3 - t2, t4 - t3, performance.now() - t4);
       },
     });
     this.debugView = installDebugView(this);
@@ -129,7 +156,16 @@ export class Game {
 
   start(): void {
     const engine = this.stage.engine;
-    engine.runRenderLoop(() => this.loop.tick(engine.getDeltaTime() / 1000));
+    engine.runRenderLoop(() => {
+      const pr = this.probe;
+      if (!pr) {
+        this.loop.tick(engine.getDeltaTime() / 1000);
+        return;
+      }
+      const t0 = performance.now();
+      this.loop.tick(engine.getDeltaTime() / 1000);
+      pr.frame(t0, performance.now() - t0);
+    });
     window.addEventListener("resize", () => engine.resize());
   }
 

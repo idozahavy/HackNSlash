@@ -75,6 +75,8 @@ Scripted screens bypass the device layer, so `input-check` is the check for anyt
 
 Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, `cb-launch`, `cb-air`, `cb-plunge`, `cb-thrust`, `cb-throw`, `cb-lunge`, `cb-wave`): `npm run capture -- --screen cb-launch --burst 8 --interval 3`.
 
+Mobility (round 8): X tap = dodge, hold while moving = Quick Run; Jump in the air = double jump, hold after it = glide; guard works in the air; wheel / right-stick flick switches the lock target; Q/R swap any time; perfect guard or a slash reflects enemy projectiles. `__game.equip("explosion")`, `__game.setSpells(["fire","ice","thunder","gravity"])`; screens `tools/screens/mobility.json` (`mo-*`, `reflect-*`); view previews `r8-*`, `lv-*` in `tools/screens/view.json`.
+
 Arsenal: Q/R swap blade/gauntlets, Shoot = pistols (hold = charge), hold Shift/Tab + 1-4 = magic/items, F = Trigger Surge, E = reaction command; screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`.
 
 Pause menu: Esc / Start / lost mouse capture (live play only); `__game.menu("controls"|"video"|"audio"|"hud"|"sandbox"|"closed")`, `__game.framePanel(true)`. Menu screens: `tools/screens/menus.json` (`menu-<tab>-<look>`, `frames-combo-<look>`). Enemy/arsenal visual screens: `tools/screens/view-enemies.json`, previews `pv-*` / `lv-*` in `tools/screens/view.json`.
