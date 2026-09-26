@@ -2,14 +2,18 @@ import { Color3, Color4, Matrix, MeshBuilder, Quaternion, Vector3, type Transfor
 import { ENEMY_ATTACKS, dangerFrame } from "../../../combat/moves/enemies";
 import { Beam } from "../../fx/beam";
 import { hex, type Stage } from "../../stage";
-import { aimQuatToRef } from "../poses";
+import { aimQuatToRef, type V3 } from "../poses";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, node, paint, part, reach } from "./kit";
+import { buildEnemyModel } from "./modelParts";
+import { anchorAt } from "../../models/modelMeshes";
 
 const L1 = 0.3, L2 = 0.3;
 const LASER = 22; // m
 const GUN_BODY = "#8a8698";
 const GUN_DARK = "#3a3746";
+/** The muzzle flash point in the right forearm's frame (the gun continues it down -y). contract.json's gunMuzzle, x mirrored. */
+export const GUNNER_MUZZLE = [0, -L2 - 0.71, 0.08] as const;
 
 /**
  * Gunner: lean, hooded, a long hand cannon in the right hand (a light-grey body with a glowing rail
@@ -52,61 +56,75 @@ export class GunnerRig extends EnemyRig {
     const e = this.look.enemy;
     const S = MeshBuilder;
     this.hips = node(stage, "gunHips", this.facing, [0, 0.95, 0]);
-    part(stage, "gunCoat", this.hips, [
-      paint(at(S.CreateCylinder("skirt", { diameterTop: 0.36, diameterBottom: 0.56, height: 0.62, tessellation: 10 }, scene), [0, -0.2, -0.03], [0, 0, 0], [1, 1, 0.8]), e.dark),
-    ], this.skin);
     this.torso = node(stage, "gunTorso", this.hips, [0, 0.04, 0]);
-    part(stage, "gunChest", this.torso, [
-      paint(at(S.CreateCapsule("chest", { height: 0.64, radius: 0.16, tessellation: 10 }, scene), [0, 0.3, 0], [0, 0, 0], [1.15, 1, 0.75]), e.body),
-      paint(at(S.CreateCylinder("scarf", { diameterTop: 0.2, diameterBottom: 0.3, height: 0.14, tessellation: 10 }, scene), [0, 0.6, 0]), e.horn),
-      paint(at(S.CreateBox("strap", { width: 0.05, height: 0.62, depth: 0.26 }, scene), [0, 0.3, 0], [0, 0, 0.6]), e.dark),
-    ], this.skin);
     this.head = node(stage, "gunHead", this.torso, [0, 0.74, 0]);
-    part(stage, "gunSkull", this.head, [
-      paint(at(S.CreateSphere("skull", { diameter: 0.27, segments: 10 }, scene), [0, 0, 0]), e.dark),
-      paint(at(S.CreateCylinder("hood", { diameterTop: 0.05, diameterBottom: 0.36, height: 0.34, tessellation: 8 }, scene), [0, 0.07, -0.04], [-0.3, 0, 0]), e.body),
-    ], this.skin);
-    part(stage, "gunVisor", this.head, [at(S.CreateBox("visor", { width: 0.2, height: 0.045, depth: 0.05 }, scene), [0, 0.01, 0.12])], this.glow, { outline: false, shadow: false });
-    const arm = (side: 1 | -1, gun: boolean): [TransformNode, TransformNode] => {
-      const sh = node(stage, "gunSh", this.torso, [side * 0.22, 0.56, 0]);
-      sh.rotationQuaternion = Quaternion.Identity();
-      part(stage, "gunUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.32, radius: 0.055, tessellation: 8 }, scene), [0, -0.15, 0]), e.body)], this.skin);
-      const el = node(stage, "gunEl", sh, [0, -L1, 0]);
-      el.rotationQuaternion = Quaternion.Identity();
-      const fore = [
-        paint(at(S.CreateCapsule("f", { height: 0.3, radius: 0.05, tessellation: 8 }, scene), [0, -0.14, 0]), e.body),
-        paint(at(S.CreateSphere("hand", { diameter: 0.1, segments: 6 }, scene), [0, -L2, 0]), e.dark),
-      ];
-      if (gun) {
-        // the gun continues the forearm line (local -y), grip in the hand, sight on top (+z)
-        fore.push(paint(at(S.CreateBox("slide", { width: 0.13, height: 0.5, depth: 0.19 }, scene), [0, -L2 - 0.2, 0.07]), GUN_BODY));
-        fore.push(paint(at(S.CreateCylinder("barrel", { diameter: 0.1, height: 0.26, tessellation: 10 }, scene), [0, -L2 - 0.56, 0.08]), GUN_DARK));
-        fore.push(paint(at(S.CreateBox("drum", { width: 0.18, height: 0.16, depth: 0.15 }, scene), [0, -L2 - 0.06, 0.06]), GUN_DARK));
-        fore.push(paint(at(S.CreateBox("grip", { width: 0.07, height: 0.07, depth: 0.16 }, scene), [0, -L2 + 0.02, -0.03]), GUN_DARK));
-      }
-      part(stage, "gunFore", el, fore, this.skin);
-      return [sh, el];
+    // arms are solved every frame (quaternions); R = +x (the gunner faces +z), the right forearm is the gun
+    const joint = (name: string, parent: TransformNode, pos: V3) => {
+      const n = node(stage, name, parent, pos);
+      n.rotationQuaternion = Quaternion.Identity();
+      return n;
     };
-    [this.shR, this.elR] = arm(1, true);
-    [this.shL, this.elL] = arm(-1, false);
-    part(stage, "gunStrip", this.elR, [
-      at(S.CreateBox("rail", { width: 0.035, height: 0.46, depth: 0.035 }, scene), [0, -L2 - 0.2, 0.175]),
-      at(S.CreateBox("railSide", { width: 0.02, height: 0.36, depth: 0.03 }, scene), [0.07, -L2 - 0.22, 0.07]),
-      at(S.CreateTorus("muzzleRing", { diameter: 0.12, thickness: 0.03, tessellation: 12 }, scene), [0, -L2 - 0.69, 0.08]),
-    ], this.glow, { outline: false, shadow: false });
-    this.muzzleN = node(stage, "gunMuzzle", this.elR, [0, -L2 - 0.71, 0.08]);
-    const leg = (side: 1 | -1): [TransformNode, TransformNode] => {
-      const hip = node(stage, "gunHip", this.hips, [side * 0.1, -0.02, 0]);
-      part(stage, "gunThigh", hip, [paint(at(S.CreateCapsule("t", { height: 0.48, radius: 0.07, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark)], this.skin);
-      const kn = node(stage, "gunKnee", hip, [0, -0.45, 0]);
-      part(stage, "gunShin", kn, [
-        paint(at(S.CreateCapsule("s", { height: 0.46, radius: 0.06, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark),
-        paint(at(S.CreateBox("boot", { width: 0.12, height: 0.1, depth: 0.24 }, scene), [0, -0.46, 0.05]), e.body),
+    this.shR = joint("gunShR", this.torso, [0.22, 0.56, 0]);
+    this.elR = joint("gunElR", this.shR, [0, -L1, 0]);
+    this.shL = joint("gunShL", this.torso, [-0.22, 0.56, 0]);
+    this.elL = joint("gunElL", this.shL, [0, -L1, 0]);
+    this.muzzleN = node(stage, "gunMuzzle", this.elR, [...GUNNER_MUZZLE]);
+    this.hipR = node(stage, "gunHipR", this.hips, [0.1, -0.02, 0]);
+    this.knR = node(stage, "gunKneeR", this.hipR, [0, -0.45, 0]);
+    this.hipL = node(stage, "gunHipL", this.hips, [-0.1, -0.02, 0]);
+    this.knL = node(stage, "gunKneeL", this.hipL, [0, -0.45, 0]);
+    const gm = stage.models.get("gunner");
+    if (gm) {
+      buildEnemyModel(stage, gm, {
+        nodes: {
+          gunner: this.facing, gunHips: this.hips, gunTorso: this.torso, gunHead: this.head, gunShR: this.shR, gunElR: this.elR, gunShL: this.shL, gunElL: this.elL,
+          gunHipR: this.hipR, gunKneeR: this.knR, gunHipL: this.hipL, gunKneeL: this.knL,
+        },
+        glow: () => this.glow,
+      });
+      this.muzzleN.position.set(...anchorAt(gm, "gunMuzzle", GUNNER_MUZZLE));
+    } else {
+      part(stage, "gunCoat", this.hips, [
+        paint(at(S.CreateCylinder("skirt", { diameterTop: 0.36, diameterBottom: 0.56, height: 0.62, tessellation: 10 }, scene), [0, -0.2, -0.03], [0, 0, 0], [1, 1, 0.8]), e.dark),
       ], this.skin);
-      return [hip, kn];
-    };
-    [this.hipR, this.knR] = leg(1);
-    [this.hipL, this.knL] = leg(-1);
+      part(stage, "gunChest", this.torso, [
+        paint(at(S.CreateCapsule("chest", { height: 0.64, radius: 0.16, tessellation: 10 }, scene), [0, 0.3, 0], [0, 0, 0], [1.15, 1, 0.75]), e.body),
+        paint(at(S.CreateCylinder("scarf", { diameterTop: 0.2, diameterBottom: 0.3, height: 0.14, tessellation: 10 }, scene), [0, 0.6, 0]), e.horn),
+        paint(at(S.CreateBox("strap", { width: 0.05, height: 0.62, depth: 0.26 }, scene), [0, 0.3, 0], [0, 0, 0.6]), e.dark),
+      ], this.skin);
+      part(stage, "gunSkull", this.head, [
+        paint(at(S.CreateSphere("skull", { diameter: 0.27, segments: 10 }, scene), [0, 0, 0]), e.dark),
+        paint(at(S.CreateCylinder("hood", { diameterTop: 0.05, diameterBottom: 0.36, height: 0.34, tessellation: 8 }, scene), [0, 0.07, -0.04], [-0.3, 0, 0]), e.body),
+      ], this.skin);
+      part(stage, "gunVisor", this.head, [at(S.CreateBox("visor", { width: 0.2, height: 0.045, depth: 0.05 }, scene), [0, 0.01, 0.12])], this.glow, { outline: false, shadow: false });
+      for (const [sh, el, gun] of [[this.shR, this.elR, true], [this.shL, this.elL, false]] as const) {
+        part(stage, "gunUpper", sh, [paint(at(S.CreateCapsule("u", { height: 0.32, radius: 0.055, tessellation: 8 }, scene), [0, -0.15, 0]), e.body)], this.skin);
+        const fore = [
+          paint(at(S.CreateCapsule("f", { height: 0.3, radius: 0.05, tessellation: 8 }, scene), [0, -0.14, 0]), e.body),
+          paint(at(S.CreateSphere("hand", { diameter: 0.1, segments: 6 }, scene), [0, -L2, 0]), e.dark),
+        ];
+        if (gun) {
+          // the gun continues the forearm line (local -y), grip in the hand, sight on top (+z)
+          fore.push(paint(at(S.CreateBox("slide", { width: 0.13, height: 0.5, depth: 0.19 }, scene), [0, -L2 - 0.2, 0.07]), GUN_BODY));
+          fore.push(paint(at(S.CreateCylinder("barrel", { diameter: 0.1, height: 0.26, tessellation: 10 }, scene), [0, -L2 - 0.56, 0.08]), GUN_DARK));
+          fore.push(paint(at(S.CreateBox("drum", { width: 0.18, height: 0.16, depth: 0.15 }, scene), [0, -L2 - 0.06, 0.06]), GUN_DARK));
+          fore.push(paint(at(S.CreateBox("grip", { width: 0.07, height: 0.07, depth: 0.16 }, scene), [0, -L2 + 0.02, -0.03]), GUN_DARK));
+        }
+        part(stage, "gunFore", el, fore, this.skin);
+      }
+      part(stage, "gunStrip", this.elR, [
+        at(S.CreateBox("rail", { width: 0.035, height: 0.46, depth: 0.035 }, scene), [0, -L2 - 0.2, 0.175]),
+        at(S.CreateBox("railSide", { width: 0.02, height: 0.36, depth: 0.03 }, scene), [0.07, -L2 - 0.22, 0.07]),
+        at(S.CreateTorus("muzzleRing", { diameter: 0.12, thickness: 0.03, tessellation: 12 }, scene), [0, -L2 - 0.69, 0.08]),
+      ], this.glow, { outline: false, shadow: false });
+      for (const [hip, kn] of [[this.hipR, this.knR], [this.hipL, this.knL]] as const) {
+        part(stage, "gunThigh", hip, [paint(at(S.CreateCapsule("t", { height: 0.48, radius: 0.07, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark)], this.skin);
+        part(stage, "gunShin", kn, [
+          paint(at(S.CreateCapsule("s", { height: 0.46, radius: 0.06, tessellation: 8 }, scene), [0, -0.22, 0]), e.dark),
+          paint(at(S.CreateBox("boot", { width: 0.12, height: 0.1, depth: 0.24 }, scene), [0, -0.46, 0.05]), e.body),
+        ], this.skin);
+      }
+    }
     // enemy colour, a lighter core: never the white the hero's lock-on uses
     const eye = hex(e.eye);
     this.laser = new Beam(stage, "gunLaser", Color3.Lerp(eye, Color3.White(), 0.3), eye);

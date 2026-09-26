@@ -3,10 +3,24 @@ import { GUN_ORDER, type GunId } from "../../combat/guns";
 import type { Weapon } from "../../combat/types";
 import { AERO_COLOR, GRAVITY_COLOR, MAGNET_COLOR } from "../fx/spellFx";
 import type { Look } from "../looks";
+import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
+import type { V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
 import { buildScythe, type ScytheParts } from "./scytheMesh";
 
 const DEG = Math.PI / 180;
+
+/**
+ * Where each gun's muzzle flash, rocket backblast and left hand go, in the gun's frame (the right fist's: barrel
+ * along -y, sight up +z). design/models/contract.json (pistol, shotgun, rocket, spread) mirrors these; a gun
+ * file's own anchor nodes take over when present.
+ */
+export const GUN_ANCHORS = {
+  pistol: { muzzle: [0, -0.36, 0.05] },
+  shotgun: { muzzle: [0, -0.74, 0.165], support: [0, -0.36, 0.05] },
+  rocket: { muzzle: [0, -0.72, 0.21], breech: [0, 0.48, 0.21], support: [0, -0.3, 0.02] },
+  spread: { muzzle: [0, -0.44, 0.14], support: [0, -0.16, 0.05] },
+} as const;
 
 /** Colours of the spell glow in the casting hand and of the drunk item's vial. */
 export const CAST_COLORS: Record<string, string> = {
@@ -93,36 +107,55 @@ export class HeroGear {
       if (o.shadow !== false) stage.caster(m);
       return m;
     };
+    // external models (design/models/README.md): each file present replaces its weapon's primitives; the game's
+    // nodes and anchors stay (anchors take the file's positions, which the contract keeps within 1 cm of the code's)
+    const models = stage.models;
+    const bladeM = models.get("blade"), gauntM = models.get("gauntlets"), pistolM = models.get("pistol");
     // scabbard on the back, shown while the sword is sheathed: the bright steel blade hanging bare
     // down the back read as a stray pole from the side
     this.scabbard = new TransformNode("scabbard", scene);
     this.scabbard.parent = this.back;
     this.scabbard.rotationQuaternion = this.sheathQ.clone();
-    make(MeshBuilder.CreateBox("sheath", { width: 0.21, height: 1.06, depth: 0.085 }, scene), this.scabbard, dark, [0, -0.7, 0]);
-    make(MeshBuilder.CreateBox("sheathMouth", { width: 0.24, height: 0.07, depth: 0.1 }, scene), this.scabbard, metal, [0, -0.2, 0]);
-    make(MeshBuilder.CreateBox("sheathTip", { width: 0.16, height: 0.08, depth: 0.09 }, scene), this.scabbard, metal, [0, -1.22, 0]);
+    if (bladeM) nodeMeshes(stage, bladeM, "scabbard", this.scabbard, "scabbard", modelMaterials(stage, "scabbard", bladeM, () => stage.emissive("scabbardGlowM", look.hero.glow, 0.25), ["scabbard"]));
+    else {
+      make(MeshBuilder.CreateBox("sheath", { width: 0.21, height: 1.06, depth: 0.085 }, scene), this.scabbard, dark, [0, -0.7, 0]);
+      make(MeshBuilder.CreateBox("sheathMouth", { width: 0.24, height: 0.07, depth: 0.1 }, scene), this.scabbard, metal, [0, -0.2, 0]);
+      make(MeshBuilder.CreateBox("sheathTip", { width: 0.16, height: 0.08, depth: 0.09 }, scene), this.scabbard, metal, [0, -1.22, 0]);
+    }
     this.scabbard.setEnabled(false);
+    const gauntMats = gauntM ? modelMaterials(stage, "gauntlets", gauntM, () => this.gauntGlow) : null;
+    const pistolMats = pistolM ? modelMaterials(stage, "pistol", pistolM, () => pistolGlow) : null;
     const fb = {} as Record<"R" | "L", TransformNode>, ft = {} as Record<"R" | "L", TransformNode>, mz = {} as Record<"R" | "L", TransformNode>;
     for (const [side, hand] of [["R", handR], ["L", handL]] as const) {
       // gauntlet: an angular plated fist (a block with a knuckle ridge, not a ball: round dark shapes
       // are the imps' and the brute's language), a flared cuff and a glowing knuckle bar
       const g = new TransformNode("gaunt" + side, scene);
       g.parent = hand;
-      make(MeshBuilder.CreateBox("gFist", { width: 0.19, height: 0.2, depth: 0.22 }, scene), g, metal, [0, -0.03, 0.01]);
-      make(MeshBuilder.CreateBox("gRidge", { width: 0.21, height: 0.07, depth: 0.12 }, scene), g, dark, [0, -0.11, 0.07]);
-      make(MeshBuilder.CreateCylinder("gCuff", { diameterTop: 0.24, diameterBottom: 0.16, height: 0.2, tessellation: 6 }, scene), g, dark, [0, 0.13, 0]);
-      make(MeshBuilder.CreateBox("gKnuckle", { width: 0.2, height: 0.04, depth: 0.05 }, scene), g, this.gauntGlow, [0, -0.15, 0.08], { outline: false, shadow: false });
+      if (gauntM && gauntMats) nodeMeshes(stage, gauntM, "gauntlet" + side, g, "gauntlet" + side, gauntMats);
+      else {
+        make(MeshBuilder.CreateBox("gFist", { width: 0.19, height: 0.2, depth: 0.22 }, scene), g, metal, [0, -0.03, 0.01]);
+        make(MeshBuilder.CreateBox("gRidge", { width: 0.21, height: 0.07, depth: 0.12 }, scene), g, dark, [0, -0.11, 0.07]);
+        make(MeshBuilder.CreateCylinder("gCuff", { diameterTop: 0.24, diameterBottom: 0.16, height: 0.2, tessellation: 6 }, scene), g, dark, [0, 0.13, 0]);
+        make(MeshBuilder.CreateBox("gKnuckle", { width: 0.2, height: 0.04, depth: 0.05 }, scene), g, this.gauntGlow, [0, -0.15, 0.08], { outline: false, shadow: false });
+      }
       g.setEnabled(false);
       this.gaunts.push(g);
-      // pistol: grip in the fist, barrel along the forearm line (local -y), sight up (+z)
+      // pistol: grip in the fist, barrel along the forearm line (local -y), sight up (+z); pistol.glb is a
+      // right-hand gun, mirrored for the left hand
       const pst = new TransformNode("pistol" + side, scene);
       pst.parent = hand;
-      make(MeshBuilder.CreateBox("pSlide", { width: 0.07, height: 0.34, depth: 0.1 }, scene), pst, dark, [0, -0.16, 0.05]);
-      make(MeshBuilder.CreateBox("pGrip", { width: 0.06, height: 0.07, depth: 0.14 }, scene), pst, dark, [0, 0.01, -0.02]);
-      make(MeshBuilder.CreateBox("pStrip", { width: 0.02, height: 0.28, depth: 0.02 }, scene), pst, pistolGlow, [side === "R" ? 0.04 : -0.04, -0.16, 0.09], { outline: false, shadow: false });
       const m = new TransformNode("muzzle" + side, scene);
       m.parent = pst;
-      m.position.set(0, -0.36, 0.05);
+      m.position.set(...GUN_ANCHORS.pistol.muzzle);
+      if (pistolM && pistolMats) {
+        nodeMeshes(stage, pistolM, "pistol", pst, "pistol" + side, pistolMats, { mirror: side === "L" });
+        const a = anchorAt(pistolM, "muzzle", GUN_ANCHORS.pistol.muzzle);
+        m.position.set(side === "L" ? -a[0] : a[0], a[1], a[2]);
+      } else {
+        make(MeshBuilder.CreateBox("pSlide", { width: 0.07, height: 0.34, depth: 0.1 }, scene), pst, dark, [0, -0.16, 0.05]);
+        make(MeshBuilder.CreateBox("pGrip", { width: 0.06, height: 0.07, depth: 0.14 }, scene), pst, dark, [0, 0.01, -0.02]);
+        make(MeshBuilder.CreateBox("pStrip", { width: 0.02, height: 0.28, depth: 0.02 }, scene), pst, pistolGlow, [side === "R" ? 0.04 : -0.04, -0.16, 0.09], { outline: false, shadow: false });
+      }
       mz[side] = m;
       pst.setEnabled(false);
       this.pistols.push(pst);
@@ -148,58 +181,77 @@ export class HeroGear {
       return m;
     };
     const glow = { outline: false, shadow: false } as const;
-    const tip = (parent: TransformNode, name: string, pos: [number, number, number]) => {
+    const tip = (parent: TransformNode, name: string, pos: Readonly<V3>) => {
       const n = new TransformNode(name, scene);
       n.parent = parent;
       n.position.set(...pos);
       return n;
     };
+    // the gun's model file (shotgun.glb, rocket.glb, spread.glb) replaces the primitives below; its glow is the gun's accent
+    const fromModel = (id: TwoHandedGun, node: TransformNode, glowMat: StandardMaterial): boolean => {
+      const gm = models.get(id);
+      if (!gm) return false;
+      nodeMeshes(stage, gm, id, node, id, modelMaterials(stage, id, gm, () => glowMat));
+      return true;
+    };
     // shotgun: pump action, stock to the shoulder, the left hand on the pump
     const shotgun = new TransformNode("shotgun", scene);
     shotgun.parent = handR;
     const sgGlow = accent("shotgun");
-    make(MeshBuilder.CreateBox("sgGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), shotgun, dark, [0, 0.02, 0.04]);
-    make(MeshBuilder.CreateBox("sgReceiver", { width: 0.085, height: 0.24, depth: 0.1 }, scene), shotgun, metal, [0, -0.04, 0.14]);
-    make(MeshBuilder.CreateCylinder("sgBarrel", { diameter: 0.05, height: 0.56, tessellation: 8 }, scene), shotgun, dark, [0, -0.44, 0.165]);
-    make(MeshBuilder.CreateCylinder("sgMag", { diameter: 0.04, height: 0.42, tessellation: 8 }, scene), shotgun, dark, [0, -0.37, 0.115]);
-    make(MeshBuilder.CreateBox("sgPump", { width: 0.075, height: 0.17, depth: 0.075 }, scene), shotgun, metal, [0, -0.36, 0.105]);
-    const stock = make(MeshBuilder.CreateBox("sgStock", { width: 0.065, height: 0.3, depth: 0.09 }, scene), shotgun, dark, [0, 0.23, 0.1]);
-    stock.rotation.x = -0.12;
-    for (const sx of [-1, 1]) make(MeshBuilder.CreateBox("sgStrip", { width: 0.012, height: 0.18, depth: 0.025 }, scene), shotgun, sgGlow, [sx * 0.046, -0.04, 0.15], glow);
-    make(MeshBuilder.CreateCylinder("sgBead", { diameter: 0.07, height: 0.03, tessellation: 10 }, scene), shotgun, sgGlow, [0, -0.71, 0.165], glow);
+    if (!fromModel("shotgun", shotgun, sgGlow)) {
+      make(MeshBuilder.CreateBox("sgGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), shotgun, dark, [0, 0.02, 0.04]);
+      make(MeshBuilder.CreateBox("sgReceiver", { width: 0.085, height: 0.24, depth: 0.1 }, scene), shotgun, metal, [0, -0.04, 0.14]);
+      make(MeshBuilder.CreateCylinder("sgBarrel", { diameter: 0.05, height: 0.56, tessellation: 8 }, scene), shotgun, dark, [0, -0.44, 0.165]);
+      make(MeshBuilder.CreateCylinder("sgMag", { diameter: 0.04, height: 0.42, tessellation: 8 }, scene), shotgun, dark, [0, -0.37, 0.115]);
+      make(MeshBuilder.CreateBox("sgPump", { width: 0.075, height: 0.17, depth: 0.075 }, scene), shotgun, metal, [0, -0.36, 0.105]);
+      const stock = make(MeshBuilder.CreateBox("sgStock", { width: 0.065, height: 0.3, depth: 0.09 }, scene), shotgun, dark, [0, 0.23, 0.1]);
+      stock.rotation.x = -0.12;
+      for (const sx of [-1, 1]) make(MeshBuilder.CreateBox("sgStrip", { width: 0.012, height: 0.18, depth: 0.025 }, scene), shotgun, sgGlow, [sx * 0.046, -0.04, 0.15], glow);
+      make(MeshBuilder.CreateCylinder("sgBead", { diameter: 0.07, height: 0.03, tessellation: 10 }, scene), shotgun, sgGlow, [0, -0.71, 0.165], glow);
+    }
     shotgun.setEnabled(false);
     // rocket launcher: a shoulder tube (back end over the shoulder), pistol grip + front grip below it
     const rocket = new TransformNode("rocket", scene);
     rocket.parent = handR;
     const rkGlow = accent("rocket");
-    make(MeshBuilder.CreateCylinder("rkTube", { diameter: 0.2, height: 1.0, tessellation: 12 }, scene), rocket, dark, [0, -0.16, 0.21]);
-    make(MeshBuilder.CreateCylinder("rkMouth", { diameter: 0.25, height: 0.09, tessellation: 12 }, scene), rocket, metal, [0, -0.64, 0.21]);
-    make(MeshBuilder.CreateCylinder("rkVenturi", { diameterTop: 0.29, diameterBottom: 0.2, height: 0.13, tessellation: 12 }, scene), rocket, metal, [0, 0.4, 0.21]);
-    make(MeshBuilder.CreateCylinder("rkWarhead", { diameterTop: 0.15, diameterBottom: 0, height: 0.17, tessellation: 10 }, scene), rocket, rkGlow, [0, -0.76, 0.21], glow);
-    make(MeshBuilder.CreateBox("rkGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), rocket, dark, [0, 0.02, 0.06]);
-    make(MeshBuilder.CreateBox("rkFore", { width: 0.05, height: 0.06, depth: 0.13 }, scene), rocket, dark, [0, -0.3, 0.07]);
-    make(MeshBuilder.CreateBox("rkSight", { width: 0.05, height: 0.12, depth: 0.07 }, scene), rocket, metal, [-0.12, -0.12, 0.26]);
-    for (const y of [-0.42, 0.14]) make(MeshBuilder.CreateTorus("rkBand", { diameter: 0.205, thickness: 0.028, tessellation: 18 }, scene), rocket, rkGlow, [0, y, 0.21], glow);
+    if (!fromModel("rocket", rocket, rkGlow)) {
+      make(MeshBuilder.CreateCylinder("rkTube", { diameter: 0.2, height: 1.0, tessellation: 12 }, scene), rocket, dark, [0, -0.16, 0.21]);
+      make(MeshBuilder.CreateCylinder("rkMouth", { diameter: 0.25, height: 0.09, tessellation: 12 }, scene), rocket, metal, [0, -0.64, 0.21]);
+      make(MeshBuilder.CreateCylinder("rkVenturi", { diameterTop: 0.29, diameterBottom: 0.2, height: 0.13, tessellation: 12 }, scene), rocket, metal, [0, 0.4, 0.21]);
+      make(MeshBuilder.CreateCylinder("rkWarhead", { diameterTop: 0.15, diameterBottom: 0, height: 0.17, tessellation: 10 }, scene), rocket, rkGlow, [0, -0.76, 0.21], glow);
+      make(MeshBuilder.CreateBox("rkGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), rocket, dark, [0, 0.02, 0.06]);
+      make(MeshBuilder.CreateBox("rkFore", { width: 0.05, height: 0.06, depth: 0.13 }, scene), rocket, dark, [0, -0.3, 0.07]);
+      make(MeshBuilder.CreateBox("rkSight", { width: 0.05, height: 0.12, depth: 0.07 }, scene), rocket, metal, [-0.12, -0.12, 0.26]);
+      for (const y of [-0.42, 0.14]) make(MeshBuilder.CreateTorus("rkBand", { diameter: 0.205, thickness: 0.028, tessellation: 18 }, scene), rocket, rkGlow, [0, y, 0.21], glow);
+    }
     rocket.setEnabled(false);
     // spread burst: a stubby three-barrel fan gun held at the chest, the left hand under its body
     const spread = new TransformNode("spread", scene);
     spread.parent = handR;
     const spGlow = accent("spread");
-    make(MeshBuilder.CreateBox("spGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), spread, dark, [0, 0.02, 0.04]);
-    make(MeshBuilder.CreateBox("spBody", { width: 0.15, height: 0.26, depth: 0.12 }, scene), spread, metal, [0, -0.08, 0.13]);
-    for (const [bx, rz] of [[-0.05, -0.3], [0, 0], [0.05, 0.3]] as const) {
-      const b = make(MeshBuilder.CreateCylinder("spBarrel", { diameter: 0.045, height: 0.2, tessellation: 8 }, scene), spread, dark, [bx, -0.3, 0.14]);
-      b.rotation.z = rz;
+    if (!fromModel("spread", spread, spGlow)) {
+      make(MeshBuilder.CreateBox("spGrip", { width: 0.05, height: 0.07, depth: 0.13 }, scene), spread, dark, [0, 0.02, 0.04]);
+      make(MeshBuilder.CreateBox("spBody", { width: 0.15, height: 0.26, depth: 0.12 }, scene), spread, metal, [0, -0.08, 0.13]);
+      for (const [bx, rz] of [[-0.05, -0.3], [0, 0], [0.05, 0.3]] as const) {
+        const b = make(MeshBuilder.CreateCylinder("spBarrel", { diameter: 0.045, height: 0.2, tessellation: 8 }, scene), spread, dark, [bx, -0.3, 0.14]);
+        b.rotation.z = rz;
+      }
+      make(MeshBuilder.CreateBox("spPlate", { width: 0.22, height: 0.03, depth: 0.1 }, scene), spread, spGlow, [0, -0.4, 0.14], glow);
+      for (const sx of [-1, 1]) make(MeshBuilder.CreateBox("spStrip", { width: 0.012, height: 0.2, depth: 0.03 }, scene), spread, spGlow, [sx * 0.078, -0.08, 0.14], glow);
     }
-    make(MeshBuilder.CreateBox("spPlate", { width: 0.22, height: 0.03, depth: 0.1 }, scene), spread, spGlow, [0, -0.4, 0.14], glow);
-    for (const sx of [-1, 1]) make(MeshBuilder.CreateBox("spStrip", { width: 0.012, height: 0.2, depth: 0.03 }, scene), spread, spGlow, [sx * 0.078, -0.08, 0.14], glow);
     spread.setEnabled(false);
 
     this.twoHanded = { shotgun, rocket, spread };
-    this.gunMuzzle = { shotgun: tip(shotgun, "muzzleShotgun", [0, -0.74, 0.165]), rocket: tip(rocket, "muzzleRocket", [0, -0.72, 0.21]), spread: tip(spread, "muzzleSpread", [0, -0.44, 0.14]) };
-    this.breech = tip(rocket, "rocketBreech", [0, 0.48, 0.21]);
-    // where the left hand takes hold of each two-handed gun (HeroRig's gun layer)
-    this.support = { shotgun: tip(shotgun, "sgSupport", [0, -0.36, 0.05]), rocket: tip(rocket, "rkSupport", [0, -0.3, 0.02]), spread: tip(spread, "spSupport", [0, -0.16, 0.05]) };
+    // muzzles, the rocket's breech and the support points (where the left hand takes hold, HeroRig's gun layer):
+    // GUN_ANCHORS, or the gun file's anchor nodes
+    const at = (id: TwoHandedGun, anchor: "muzzle" | "support" | "breech", code: Readonly<V3>): Readonly<V3> => {
+      const gm = models.get(id);
+      return gm ? anchorAt(gm, anchor, code) : code;
+    };
+    const A = GUN_ANCHORS;
+    this.gunMuzzle = { shotgun: tip(shotgun, "muzzleShotgun", at("shotgun", "muzzle", A.shotgun.muzzle)), rocket: tip(rocket, "muzzleRocket", at("rocket", "muzzle", A.rocket.muzzle)), spread: tip(spread, "muzzleSpread", at("spread", "muzzle", A.spread.muzzle)) };
+    this.breech = tip(rocket, "rocketBreech", at("rocket", "breech", A.rocket.breech));
+    this.support = { shotgun: tip(shotgun, "sgSupport", at("shotgun", "support", A.shotgun.support)), rocket: tip(rocket, "rkSupport", at("rocket", "support", A.rocket.support)), spread: tip(spread, "spSupport", at("spread", "support", A.spread.support)) };
     for (const id of GUN_ORDER) this.gunGlowBase[id] = hex(gunColor(look, id));
 
     // item vial in the left hand

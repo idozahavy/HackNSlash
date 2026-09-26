@@ -1,4 +1,5 @@
 import { Mesh, MeshBuilder, TransformNode, VertexData, type Material, type Scene, type StandardMaterial } from "@babylonjs/core";
+import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import type { Stage } from "../stage";
 
 /**
@@ -70,17 +71,41 @@ export interface ScytheParts {
   tip: TransformNode;
   /** The glowing cutting edge (the hero rig drives its colour with the sword's edge glow). */
   edge: StandardMaterial;
+  /** Where the left hand grips, m up the shaft from the right fist (SCYTHE.gripL, or scythe.glb's gripL anchor). */
+  gripL: number;
 }
+
+/** Trail anchors in the scythe's frame: radial (shaft -> head), sweeping the outer ~0.9 m of the reach. contract.json (scythe) mirrors these. */
+export const SCYTHE_ANCHORS = {
+  trailBase: [0, -SCYTHE.head + 0.85, 0],
+  trailTip: [0.3, -SCYTHE.head - 0.16, 0],
+  gripL: [0, SCYTHE.gripL, 0],
+} as const;
 
 /**
  * Builds one scythe under a new root node. `hero` = the one in the hero's hand (casts shadows, outlined);
  * the thrown copy skips shadows. Materials are named per `name` so each copy can be tinted on its own.
+ * With scythe.glb (design/models/README.md) its parts replace the primitives; the glow strip is `edge`.
  */
 export function buildScythe(stage: Stage, name: string, o: { shadow?: boolean; edgeGlow?: number } = {}): ScytheParts {
   const { scene, look } = stage;
   const root = new TransformNode(name, scene);
   const shadow = o.shadow !== false;
   const S = SCYTHE;
+  const edge = stage.emissive(name + "EdgeM", look.hero.glow, o.edgeGlow ?? 0.25);
+  const base = new TransformNode(name + "TrailBase", scene);
+  base.parent = root;
+  const tipN = new TransformNode(name + "TrailTip", scene);
+  tipN.parent = root;
+  const sm = stage.models.get("scythe");
+  if (sm) {
+    nodeMeshes(stage, sm, "scythe", root, name, modelMaterials(stage, name, sm, () => edge), { shadow: (m) => shadow && !m.glow });
+    base.position.set(...anchorAt(sm, "trailBase", SCYTHE_ANCHORS.trailBase));
+    tipN.position.set(...anchorAt(sm, "trailTip", SCYTHE_ANCHORS.trailTip));
+    return { root, base, tip: tipN, edge, gripL: anchorAt(sm, "gripL", SCYTHE_ANCHORS.gripL)[1] };
+  }
+  base.position.set(...SCYTHE_ANCHORS.trailBase);
+  tipN.position.set(...SCYTHE_ANCHORS.trailTip);
   const mk = <T extends Mesh>(m: T, mat: Material, pos: [number, number, number], outline = true): T => {
     m.parent = root;
     m.material = mat;
@@ -93,7 +118,6 @@ export function buildScythe(stage: Stage, name: string, o: { shadow?: boolean; e
   const shaftMat = stage.mat(name + "ShaftM", "#2c2531", { spec: 0.35, power: 40 });
   const trim = stage.mat(name + "TrimM", look.hero.trim, { spec: 0.7, power: 90 });
   const steel = stage.mat(name + "BladeM", "#dfe4ef", { spec: 0.9, power: 120, rimScale: 0.45 });
-  const edge = stage.emissive(name + "EdgeM", look.hero.glow, o.edgeGlow ?? 0.25);
   // shaft (snath): butt cap, two grip wraps (right fist at 0, left hand up the shaft), a collar at the head
   const len = S.head + S.butt;
   mk(MeshBuilder.CreateCylinder(name + "Shaft", { diameter: 0.062, height: len, tessellation: 8 }, scene), shaftMat, [0, (S.butt - S.head) / 2, 0]);
@@ -128,13 +152,7 @@ export function buildScythe(stage: Stage, name: string, o: { shadow?: boolean; e
   }
   mk(band(name + "Blade", scene, spine, cut, S.thickness), steel, [0, 0, 0]);
   mk(band(name + "Edge", scene, glowIn, cut, S.thickness * 1.5), edge, [0, 0, 0], false);
-  // trail anchors run radially (shaft -> head): the blade itself points along the swing, so a band along it
-  // would collapse to a line; this one sweeps the outer ~0.9 m of the reach as a wide crescent
-  const base = new TransformNode(name + "TrailBase", scene);
-  base.parent = root;
-  base.position.set(0, y0 + 0.85, 0);
-  const tipN = new TransformNode(name + "TrailTip", scene);
-  tipN.parent = root;
-  tipN.position.set(0.3, y0 - 0.16, 0);
-  return { root, base, tip: tipN, edge };
+  // the trail anchors run radially (shaft -> head, SCYTHE_ANCHORS): the blade itself points along the swing, so
+  // a band along it would collapse to a line; this one sweeps the outer reach as a wide crescent
+  return { root, base, tip: tipN, edge, gripL: S.gripL };
 }

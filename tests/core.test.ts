@@ -82,6 +82,13 @@ describe("readLaunchOptions (URL parameters are untrusted)", () => {
     expect(o.script).toBeNull();
   });
 
+  it("reads the models source (on | off | fixtures), defaulting to on", () => {
+    expect(readLaunchOptions("").models).toBe("on");
+    expect(readLaunchOptions("?models=off").models).toBe("off");
+    expect(readLaunchOptions("?models=fixtures").models).toBe("fixtures");
+    expect(readLaunchOptions("?models=../../etc").models).toBe("on");
+  });
+
   it("rejects oversized scripts", () => {
     const big = encodeURIComponent(JSON.stringify(Array.from({ length: 20000 }, (_, i) => ({ at: i }))));
     expect(readLaunchOptions(`?script=${big}`).script).toBeNull();

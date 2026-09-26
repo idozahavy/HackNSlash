@@ -109,12 +109,23 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   return m;
 }
 
-function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces: Mesh[], o: PartOpts): InstancedMesh {
+/**
+ * A skin part from an external model (enemy .glb, see ./modelParts.ts): like part() with the building rig's skin,
+ * but `build` (one vertex-coloured mesh, already in the node's frame) only runs for the part's source, i.e. for
+ * the first rig of the kind in a look; every rig draws an instance of it.
+ */
+export function modelSkinPart(stage: Stage, name: string, parent: TransformNode, build: () => Mesh, o: PartOpts = {}): InstancedMesh {
+  const b = building;
+  if (!b || b.stage !== stage) throw new Error(`modelSkinPart(${name}) outside a rig build`);
+  return instancedPart(b, name, parent, build, o);
+}
+
+function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces: Mesh[] | (() => Mesh), o: PartOpts): InstancedMesh {
   const d = lookData(b.stage);
   const key = `${b.kind}:${b.index++}`;
   let src = d.sources.get(key);
   if (!src) {
-    src = pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
+    src = typeof pieces === "function" ? pieces() : pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
     src.name = name + "Src";
     src.parent = d.proto;
     src.material = b.skin;
@@ -124,7 +135,7 @@ function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces:
     if (o.outline !== false) b.stage.outline(src);
     b.stage.noGlow(src); // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
     d.sources.set(key, src);
-  } else {
+  } else if (typeof pieces !== "function") {
     for (const p of pieces) p.dispose(); // same geometry as the source: the rig only needs the instance
   }
   const inst = src.createInstance(name);

@@ -3,8 +3,11 @@ import type { Stage } from "../../stage";
 import type { V3 } from "../poses";
 import { EnemyRig, type RigEnv } from "./base";
 import { K, at, bone, node, paint, part, spike } from "./kit";
+import { buildEnemyModel } from "./modelParts";
 
 const PELVIS = 0.45; // m: hip height standing (the baked legs are this long)
+/** Skin that casts no shadow (thin limbs read fine without; fewer caster draws in a swarm). */
+const IMP_NO_SHADOW: ReadonlySet<string> = new Set(["impLegR", "impLegL", "impTail"]);
 
 /**
  * Imp: a small, hunched, spindly biped. Bent-knee legs with clawed feet, long arms that hang to the
@@ -43,6 +46,22 @@ export class ImpRig extends EnemyRig {
     this.hop = node(stage, "impHop", this.facing);
     this.pelvis = node(stage, "impPelvis", this.hop, [0, PELVIS, 0]);
     this.body = node(stage, "impBody", this.pelvis, [0, 0.02, 0]);
+    this.eyeNode = node(stage, "impEyes", this.body, [0, 0.54, 0.24]);
+    // arms hang from the shoulders, legs from the hips (R = +x: the imp faces +z)
+    this.armR = node(stage, "impArmR", this.body, [0.2, 0.3, 0.04]);
+    this.armL = node(stage, "impArmL", this.body, [-0.2, 0.3, 0.04]);
+    this.legR = node(stage, "impLegR", this.pelvis, [0.12, 0, 0]);
+    this.legL = node(stage, "impLegL", this.pelvis, [-0.12, 0, 0]);
+    this.tail = node(stage, "impTail", this.pelvis, [0, 0.04, -0.12]);
+    const im = stage.models.get("imp");
+    if (im) {
+      buildEnemyModel(stage, im, {
+        nodes: { imp: this.facing, impHop: this.hop, impPelvis: this.pelvis, impBody: this.body, impEyes: this.eyeNode, impArmR: this.armR, impArmL: this.armL, impLegR: this.legR, impLegL: this.legL, impTail: this.tail },
+        glow: () => this.glow,
+        noShadow: IMP_NO_SHADOW,
+      });
+      return;
+    }
     // torso + head + ears + back spines: one mesh (the head turns with the body)
     const spines: Mesh[] = [];
     // two small spines only: a full row made the imp read as a spiked ball from a high camera
@@ -59,26 +78,22 @@ export class ImpRig extends EnemyRig {
       spike(stage, [-0.07, 0.62, 0.06], [-0.14, 0.78, -0.06], 0.035, e.horn),
       ...spines,
     ], this.skin);
-    this.eyeNode = node(stage, "impEyes", this.body, [0, 0.54, 0.24]);
     part(stage, "impEyes", this.eyeNode, [
       at(S.CreateSphere("eR", { diameter: 0.1, segments: 8 }, scene), [0.08, 0, 0], [0, 0, -0.5], [1.5, 0.8, 0.5]),
       at(S.CreateSphere("eL", { diameter: 0.1, segments: 8 }, scene), [-0.08, 0, 0], [0, 0, 0.5], [1.5, 0.8, 0.5]),
     ], this.glow, { outline: false, shadow: false });
     // arm: shoulder at the origin, hanging, elbow bent a little forward, three hooked claws
-    const arm = (side: 1 | -1) => {
-      const n = node(stage, side > 0 ? "impArmR" : "impArmL", this.body, [side * 0.2, 0.3, 0.04]);
+    const arm = (n: TransformNode, side: 1 | -1) => {
       const el: V3 = [side * 0.03, -0.25, -0.02], wr: V3 = [side * 0.02, -0.5, 0.1];
       const pieces = [bone(stage, [0, 0, 0], el, 0.05, e.body), bone(stage, el, wr, 0.045, e.body)];
       pieces.push(paint(at(S.CreateSphere("hand", { diameter: 0.11, segments: 6 }, scene), wr), e.dark));
       for (const dx of [-0.045, 0, 0.045]) pieces.push(spike(stage, [wr[0] + dx, wr[1] - 0.02, wr[2] + 0.02], [wr[0] + dx * 1.6, wr[1] - 0.19, wr[2] + 0.12], 0.028, e.horn));
       part(stage, "impArm", n, pieces, this.skin);
-      return n;
     };
-    this.armR = arm(1);
-    this.armL = arm(-1);
+    arm(this.armR, 1);
+    arm(this.armL, -1);
     // leg: hip at the origin, knee forward, shin back to the ankle, a splayed clawed foot on the floor
-    const leg = (side: 1 | -1) => {
-      const n = node(stage, "impLeg", this.pelvis, [side * 0.12, 0, 0]);
+    const leg = (n: TransformNode, side: 1 | -1) => {
       const kn: V3 = [side * 0.03, -0.21, 0.1], an: V3 = [side * 0.02, -0.4, -0.04];
       part(stage, "impLeg", n, [
         bone(stage, [0, 0, 0], kn, 0.06, e.body),
@@ -87,12 +102,10 @@ export class ImpRig extends EnemyRig {
         spike(stage, [an[0] + 0.03, -0.42, 0.1], [an[0] + 0.06, -0.43, 0.2], 0.022, e.horn),
         spike(stage, [an[0] - 0.03, -0.42, 0.1], [an[0] - 0.06, -0.43, 0.2], 0.022, e.horn),
       ], this.skin, { shadow: false });
-      return n;
     };
-    this.legR = leg(1);
-    this.legL = leg(-1);
+    leg(this.legR, 1);
+    leg(this.legL, -1);
     // whip tail from the base of the spine, curling up to a spade
-    this.tail = node(stage, "impTail", this.pelvis, [0, 0.04, -0.12]);
     const tp: V3[] = [[0, 0, 0], [0, -0.1, -0.2], [0, -0.06, -0.4], [0, 0.08, -0.55]];
     const tailPieces = [bone(stage, tp[0]!, tp[1]!, 0.04, e.body), bone(stage, tp[1]!, tp[2]!, 0.032, e.body), bone(stage, tp[2]!, tp[3]!, 0.025, e.body)];
     tailPieces.push(spike(stage, [0, 0.06, -0.54], [0, 0.22, -0.62], 0.08, e.horn, 0.3));

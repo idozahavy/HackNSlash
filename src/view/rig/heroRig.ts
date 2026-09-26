@@ -2,12 +2,13 @@ import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMate
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
+import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
+import type { ModelData, V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
 import { HeroGhost } from "./heroGhost";
 import { WhipRig } from "./whipRig";
 import { SCYTHE_TRAIL_HIST, scytheCarry } from "./scytheAnims";
-import { SCYTHE } from "./scytheMesh";
 import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
@@ -67,6 +68,15 @@ export interface HeroAct {
   scytheOut?: boolean;
 }
 
+/**
+ * The sword's anchors in its own frame (grip at the origin, blade along -y): the trail band runs bladeBase ->
+ * bladeTip (the outer two thirds of the blade: it reads as a crescent, not a fan); gripL is where the left hand
+ * takes the hilt in two-handed swings. design/models/contract.json (blade) mirrors these.
+ */
+export const SWORD_ANCHORS = { bladeBase: [0, -0.5, 0], bladeTip: [0, -1.34, 0], gripL: [0, 0.13, 0] } as const satisfies Record<string, Readonly<V3>>;
+/** hero.glb face details: thin decals on the face, no ink outline (it would swallow them). */
+const FACE_DECALS = new Set(["heroEyeWhite", "heroIris", "heroInk"]);
+
 /** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
 const READY_LEAN = 0.7;
 /** Faster than this (m/s) the hero is running, not waiting: the run cycle takes over. */
@@ -116,6 +126,10 @@ export class HeroRig {
   private bladeBase!: TransformNode;
   private bladeTip!: TransformNode;
   private edgeMat!: StandardMaterial;
+  /** hero.glb's heroGlow parts (bracer seams): follow the blade's edge glow. Null with the primitive body. */
+  private bodyGlow: StandardMaterial | null = null;
+  /** How far up the grip (the right hand's +y) the left hand takes the sword in two-handed swings. */
+  private swordGripL: number = SWORD_ANCHORS.gripL[1];
   private readonly trail: Ribbon;
   private gear!: HeroGear;
   /** The whip (round 9): handle in the right fist, the lash bent along its move's curve. */
@@ -235,11 +249,10 @@ export class HeroRig {
     key.range = 6;
     key.specular = hex("#000000");
     const heroMeshes: AbstractMesh[] = [];
+    // hero.glb (design/models/README.md) replaces the primitive body; the nodes below stay the game's own either way
+    const hm = stage.models.get("hero");
 
-    const body = stage.mat("heroBody", h.body), coat = stage.mat("heroCoat", h.coat), skin = stage.mat("heroSkin", h.skin);
-    const hair = stage.mat("heroHair", h.hair), trim = stage.mat("heroTrim", h.trim, { spec: 0.6 });
-    this.flashMats.push(body, coat, skin, hair, trim);
-    const part = <T extends AbstractMesh>(mesh: T, parent: TransformNode, mat: typeof body, pos?: [number, number, number]): T => {
+    const part = <T extends AbstractMesh>(mesh: T, parent: TransformNode, mat: StandardMaterial, pos?: [number, number, number]): T => {
       mesh.parent = parent;
       mesh.material = mat;
       mesh.isPickable = false;
@@ -258,51 +271,59 @@ export class HeroRig {
     };
     const J = this.j;
     J.torso = node("torso", hips, [0, 0.02, 0]);
-    part(MeshBuilder.CreateCapsule("chest", { height: 0.66, radius: 0.19, tessellation: 12 }, scene), J.torso, body, [0, 0.3, 0]).scaling.set(1.12, 1, 0.8);
-    part(MeshBuilder.CreateCylinder("coatTop", { diameterTop: 0.5, diameterBottom: 0.42, height: 0.5, tessellation: 14 }, scene), J.torso, coat, [0, 0.36, -0.01]).scaling.z = 0.78;
-    part(MeshBuilder.CreateCylinder("collar", { diameterTop: 0.36, diameterBottom: 0.44, height: 0.16, tessellation: 14 }, scene), J.torso, coat, [0, 0.62, -0.02]);
-    part(MeshBuilder.CreateTorus("belt", { diameter: 0.38, thickness: 0.05, tessellation: 18 }, scene), J.torso, trim, [0, 0.07, 0]).scaling.z = 0.8;
     J.head = node("head", J.torso, [0, 0.72, 0]);
-    part(MeshBuilder.CreateSphere("skull", { diameter: 0.3, segments: 14 }, scene), J.head, skin, [0, 0.1, 0.01]).scaling.set(0.92, 1.05, 1);
-    part(MeshBuilder.CreateSphere("hairCap", { diameter: 0.33, segments: 12, slice: 0.62 }, scene), J.head, hair, [0, 0.13, -0.02]);
-    for (const [x, y, z, rx, rz] of [[0.06, 0.22, -0.1, -70, -12], [-0.06, 0.22, -0.1, -70, 12], [0, 0.26, -0.06, -60, 0], [0.12, 0.16, -0.1, -85, -35], [-0.12, 0.16, -0.1, -85, 35]] as const) {
-      const s = part(MeshBuilder.CreateCylinder("spike", { diameterTop: 0, diameterBottom: 0.1, height: 0.3, tessellation: 6 }, scene), J.head, hair, [x, y, z]);
-      s.rotation.set((rx * Math.PI) / 180, 0, (rz * Math.PI) / 180);
-    }
     for (const side of ["R", "L"] as const) {
       const sx = side === "R" ? 1 : -1;
       const sh = (J[`sh${side}`] = node(`sh${side}`, J.torso, [sx * 0.29, 0.58, 0]));
-      part(MeshBuilder.CreateSphere("pauldron", { diameter: 0.2, segments: 10 }, scene), sh, coat);
-      part(MeshBuilder.CreateCapsule("upper", { height: 0.36, radius: 0.07, tessellation: 10 }, scene), sh, coat, [0, -0.17, 0]);
       const el = (J[`el${side}`] = node(`el${side}`, sh, [0, -0.33, 0]));
-      part(MeshBuilder.CreateCapsule("fore", { height: 0.33, radius: 0.058, tessellation: 10 }, scene), el, body, [0, -0.15, 0]);
       const hand = node(`hand${side}`, el, [0, -0.33, 0]);
-      part(MeshBuilder.CreateSphere("fist", { diameter: 0.12, segments: 8 }, scene), hand, skin);
       if (side === "R") {
         J.wrR = hand;
         this.buildSword(hand);
       } else this.handL = hand;
       const hip = (J[`hip${side}`] = node(`hip${side}`, hips, [sx * 0.11, -0.02, 0]));
-      part(MeshBuilder.CreateCapsule("thigh", { height: 0.5, radius: 0.085, tessellation: 10 }, scene), hip, body, [0, -0.23, 0]);
-      const kn = (J[`kn${side}`] = node(`kn${side}`, hip, [0, -0.46, 0]));
-      part(MeshBuilder.CreateCapsule("shin", { height: 0.5, radius: 0.07, tessellation: 10 }, scene), kn, body, [0, -0.23, 0]);
-      part(MeshBuilder.CreateBox("boot", { width: 0.14, height: 0.12, depth: 0.26 }, scene), kn, coat, [0, -0.47, 0.05]);
+      J[`kn${side}`] = node(`kn${side}`, hip, [0, -0.46, 0]);
+      // Coat tails: two back panels that overlap at the spine, each swinging with its own leg so the run reads
+      // through the coat (one solid skirt hid the legs completely). The game swings these nodes about x.
+      const tail = new TransformNode(`tail${side}`, scene);
+      tail.parent = hips;
+      tail.position.set(0, 0.05, -0.02);
+      this.tails[side] = tail;
     }
-    // Coat: two back panels that overlap at the spine, each swinging with its own leg so the
-    // run reads through the coat (one solid skirt hid the legs completely).
-    const tailMat = stage.mat("heroCoatTail", h.coat, { rimScale: 0.25 }); // double-sided: a full rim would glow on the inside
-    this.flashMats.push(tailMat);
-    const ARC = 0.3; // fraction of a full cylinder per panel
-    for (const side of ["R", "L"] as const) {
-      const panelNode = new TransformNode(`tail${side}`, scene);
-      panelNode.parent = hips;
-      panelNode.position.set(0, 0.05, -0.02);
-      const panel = part(MeshBuilder.CreateCylinder(`tail${side}`, { diameterTop: 0.44, diameterBottom: 0.44 + h.coatLength * 0.55, height: h.coatLength, tessellation: 12, arc: ARC, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene), panelNode, tailMat, [0, -h.coatLength / 2, 0]);
-      // Babylon's cylinder arc starts at +X and sweeps toward -Z; rotate so the panel's centre points back-left/right.
-      const c = ARC * Math.PI;
-      const want = Math.atan2(side === "R" ? 0.57 : -0.57, -0.82);
-      panel.rotation.y = want - Math.atan2(Math.cos(c), -Math.sin(c));
-      this.tails[side] = panelNode;
+    if (hm) this.buildModelBody(hm, heroMeshes);
+    else {
+      const body = stage.mat("heroBody", h.body), coat = stage.mat("heroCoat", h.coat), skin = stage.mat("heroSkin", h.skin);
+      const hair = stage.mat("heroHair", h.hair), trim = stage.mat("heroTrim", h.trim, { spec: 0.6 });
+      this.flashMats.push(body, coat, skin, hair, trim);
+      part(MeshBuilder.CreateCapsule("chest", { height: 0.66, radius: 0.19, tessellation: 12 }, scene), J.torso, body, [0, 0.3, 0]).scaling.set(1.12, 1, 0.8);
+      part(MeshBuilder.CreateCylinder("coatTop", { diameterTop: 0.5, diameterBottom: 0.42, height: 0.5, tessellation: 14 }, scene), J.torso, coat, [0, 0.36, -0.01]).scaling.z = 0.78;
+      part(MeshBuilder.CreateCylinder("collar", { diameterTop: 0.36, diameterBottom: 0.44, height: 0.16, tessellation: 14 }, scene), J.torso, coat, [0, 0.62, -0.02]);
+      part(MeshBuilder.CreateTorus("belt", { diameter: 0.38, thickness: 0.05, tessellation: 18 }, scene), J.torso, trim, [0, 0.07, 0]).scaling.z = 0.8;
+      part(MeshBuilder.CreateSphere("skull", { diameter: 0.3, segments: 14 }, scene), J.head, skin, [0, 0.1, 0.01]).scaling.set(0.92, 1.05, 1);
+      part(MeshBuilder.CreateSphere("hairCap", { diameter: 0.33, segments: 12, slice: 0.62 }, scene), J.head, hair, [0, 0.13, -0.02]);
+      for (const [x, y, z, rx, rz] of [[0.06, 0.22, -0.1, -70, -12], [-0.06, 0.22, -0.1, -70, 12], [0, 0.26, -0.06, -60, 0], [0.12, 0.16, -0.1, -85, -35], [-0.12, 0.16, -0.1, -85, 35]] as const) {
+        const s = part(MeshBuilder.CreateCylinder("spike", { diameterTop: 0, diameterBottom: 0.1, height: 0.3, tessellation: 6 }, scene), J.head, hair, [x, y, z]);
+        s.rotation.set((rx * Math.PI) / 180, 0, (rz * Math.PI) / 180);
+      }
+      for (const side of ["R", "L"] as const) {
+        part(MeshBuilder.CreateSphere("pauldron", { diameter: 0.2, segments: 10 }, scene), J[`sh${side}`], coat);
+        part(MeshBuilder.CreateCapsule("upper", { height: 0.36, radius: 0.07, tessellation: 10 }, scene), J[`sh${side}`], coat, [0, -0.17, 0]);
+        part(MeshBuilder.CreateCapsule("fore", { height: 0.33, radius: 0.058, tessellation: 10 }, scene), J[`el${side}`], body, [0, -0.15, 0]);
+        part(MeshBuilder.CreateSphere("fist", { diameter: 0.12, segments: 8 }, scene), side === "R" ? J.wrR : this.handL, skin);
+        part(MeshBuilder.CreateCapsule("thigh", { height: 0.5, radius: 0.085, tessellation: 10 }, scene), J[`hip${side}`], body, [0, -0.23, 0]);
+        part(MeshBuilder.CreateCapsule("shin", { height: 0.5, radius: 0.07, tessellation: 10 }, scene), J[`kn${side}`], body, [0, -0.23, 0]);
+        part(MeshBuilder.CreateBox("boot", { width: 0.14, height: 0.12, depth: 0.26 }, scene), J[`kn${side}`], coat, [0, -0.47, 0.05]);
+      }
+      const tailMat = stage.mat("heroCoatTail", h.coat, { rimScale: 0.25 }); // double-sided: a full rim would glow on the inside
+      this.flashMats.push(tailMat);
+      const ARC = 0.3; // fraction of a full cylinder per panel
+      for (const side of ["R", "L"] as const) {
+        const panel = part(MeshBuilder.CreateCylinder(`tail${side}`, { diameterTop: 0.44, diameterBottom: 0.44 + h.coatLength * 0.55, height: h.coatLength, tessellation: 12, arc: ARC, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene), this.tails[side], tailMat, [0, -h.coatLength / 2, 0]);
+        // Babylon's cylinder arc starts at +X and sweeps toward -Z; rotate so the panel's centre points back-left/right.
+        const c = ARC * Math.PI;
+        const want = Math.atan2(side === "R" ? 0.57 : -0.57, -0.82);
+        panel.rotation.y = want - Math.atan2(Math.cos(c), -Math.sin(c));
+      }
     }
     // Assign after building: Babylon treats an empty include list as "light everything" and
     // only resyncs the list's meshes on later pushes, which left the floor lit.
@@ -362,10 +383,49 @@ export class HeroRig {
     this.perfectK = 1;
   }
 
+  /**
+   * The hero from hero.glb: each part under the SAME joint node the primitive body uses, so the pose system, arm
+   * IK, trails, the ghost and the coat tails work unchanged. His materials keep the file's colours in every look
+   * (finish -> specular); the face decals get no ink outline; heroGlow burns with the blade's edge (update()).
+   */
+  private buildModelBody(hm: ModelData, heroMeshes: AbstractMesh[]): void {
+    const stage = this.stage, J = this.j;
+    const glow = (this.bodyGlow = stage.emissive("heroGlowM", stage.look.hero.glow, 0.25));
+    const mats = modelMaterials(stage, "hero", hm, () => glow);
+    for (const [name, m] of mats) if (!hm.materials.get(name)!.glow) this.flashMats.push(m);
+    const nodes: Record<string, TransformNode> = {
+      hero: this.root, hips: this.hips, torso: J.torso, head: J.head, shR: J.shR, elR: J.elR, wrR: J.wrR, shL: J.shL, elL: J.elL, wrL: this.handL,
+      hipR: J.hipR, knR: J.knR, hipL: J.hipL, knL: J.knL, tailR: this.tails.R, tailL: this.tails.L,
+    };
+    for (const name of partNodes(hm)) {
+      const parent = nodes[name];
+      if (!parent) continue;
+      for (const m of nodeMeshes(stage, hm, name, parent, "hero_" + name, mats, { outline: (i) => !i.glow && !FACE_DECALS.has(i.name) })) {
+        if (m.material !== glow) heroMeshes.push(m); // lit by the hero key light, hides glow behind it
+      }
+    }
+  }
+
   private buildSword(hand: TransformNode): void {
     const { scene, look } = this.stage;
     const sword = (this.sword = new TransformNode("sword", scene));
     sword.parent = hand;
+    this.bladeBase = new TransformNode("bladeBase", scene);
+    this.bladeBase.parent = sword;
+    this.bladeTip = new TransformNode("bladeTip", scene);
+    this.bladeTip.parent = sword;
+    this.edgeMat = this.stage.emissive("edgeM", look.hero.glow, 0.25);
+    const bm = this.stage.models.get("blade");
+    if (bm) {
+      // blade.glb: its sword node's parts; the glow edges are the driven edge material
+      nodeMeshes(this.stage, bm, "sword", sword, "sword", modelMaterials(this.stage, "sword", bm, () => this.edgeMat, ["sword"]));
+      this.bladeBase.position.set(...anchorAt(bm, "bladeBase", SWORD_ANCHORS.bladeBase));
+      this.bladeTip.position.set(...anchorAt(bm, "bladeTip", SWORD_ANCHORS.bladeTip));
+      this.swordGripL = anchorAt(bm, "gripL", SWORD_ANCHORS.gripL)[1];
+      return;
+    }
+    this.bladeBase.position.set(...SWORD_ANCHORS.bladeBase);
+    this.bladeTip.position.set(...SWORD_ANCHORS.bladeTip);
     const mk = (m: Mesh, mat: Material, pos: [number, number, number]) => {
       m.parent = sword;
       m.material = mat;
@@ -385,17 +445,9 @@ export class HeroRig {
     point.rotation.set(Math.PI, 0, 0);
     point.scaling.z = 0.3;
     this.stage.outline(point);
-    this.edgeMat = this.stage.emissive("edgeM", look.hero.glow, 0.25);
     mk(MeshBuilder.CreateBox("edge", { width: 0.028, height: 1.02, depth: 0.05 }, scene), this.edgeMat, [0.078, -0.68, 0]);
     mk(MeshBuilder.CreateBox("edgeBack", { width: 0.02, height: 1.0, depth: 0.05 }, scene), this.edgeMat, [-0.078, -0.68, 0]).scaling.x = 0.8;
     mk(MeshBuilder.CreateBox("fuller", { width: 0.035, height: 0.8, depth: 0.05 }, scene), this.stage.mat("fullerM", "#3a3550"), [0, -0.6, 0]);
-    // trail anchors: a band over the outer two thirds of the blade reads as a crescent, not a fan
-    this.bladeBase = new TransformNode("bladeBase", scene);
-    this.bladeBase.parent = sword;
-    this.bladeBase.position.y = -0.5;
-    this.bladeTip = new TransformNode("bladeTip", scene);
-    this.bladeTip.parent = sword;
-    this.bladeTip.position.y = -1.34;
   }
 
   /**
@@ -522,8 +574,8 @@ export class HeroRig {
     this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
     this.scytheShown = scy;
     this.gear.showScythe(scy);
-    if (scy) this.gripLayer(this.shown.grip, true, SCYTHE.gripL);
-    else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut);
+    if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);
+    else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut, this.swordGripL);
     // a blocked hit shoves the guard back toward the body, then it springs out again
     this.kickBack = Math.max(0, this.kickBack - dt * 6);
     if (this.kickBack > 0) {
@@ -579,6 +631,8 @@ export class HeroRig {
       this.trail.mat.setFloat("gain", gain);
     }
     this.edgeMat.emissiveColor.scaleToRef(Math.max(1, this.glow), this.edgeMat.emissiveColor);
+    // hero.glb's bracer seams burn with the blade (charge, swings, perfect guard, surge)
+    if (this.bodyGlow) this.bodyGlow.emissiveColor.copyFrom(this.edgeMat.emissiveColor);
     if (scy) this.gear.scythe.edge.emissiveColor.copyFrom(this.edgeMat.emissiveColor);
 
     // the weapon in hand anchors the VFX (the scythe's blade when it is out)
@@ -705,7 +759,7 @@ export class HeroRig {
   }
 
   /** Two-handed grip: the left arm reaches for the hilt just below the right fist. */
-  private gripLayer(grip: number, bladeOut: boolean, reach = 0.13): void {
+  private gripLayer(grip: number, bladeOut: boolean, reach: number): void {
     if (grip < 0.01 || !bladeOut) return;
     const J = this.j;
     for (const n of this.gripChain) n.computeWorldMatrix(true);

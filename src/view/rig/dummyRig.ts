@@ -2,6 +2,7 @@ import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Color3, ty
 import type { HitReaction, Vec3 } from "../../combat/types";
 import type { Target } from "../../sim/actors";
 import { makeBlob, placeBlob } from "../fx/blobShadow";
+import { finishOpts, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import type { Stage } from "../stage";
 import { HitReact } from "./hitReact";
 
@@ -53,6 +54,18 @@ export class DummyRig implements TargetRig {
     this.tilt.parent = root;
     this.facing = new TransformNode("dummyFacing", scene);
     this.facing.parent = this.tilt;
+    const dm = stage.models.get("dummy");
+    if (dm) {
+      // dummy.glb: its parts under the facing node (it is one rigid prop); the sash takes the arena accent, the
+      // target disc is the driven emissive, wood and straw keep the file's colours
+      const target = stage.emissive("dummyBull", look.accent, 0.8);
+      const mats = modelMaterials(stage, "dummy", dm, () => target);
+      const sash = dm.materials.get("sash");
+      if (sash && mats.has("sash")) mats.set("sash", stage.mat("dummy_sash", look.accent, finishOpts(sash.finish)));
+      nodeMeshes(stage, dm, "dummy", this.facing, "dummy", mats);
+      this.react = new HitReact(this.tilt, this.facing, CENTER, 0.28, [...mats.values()].filter((m) => m !== target));
+      return;
+    }
     const wood = stage.mat("dummyWood", "#6b4a34"), straw = stage.mat("dummyStraw", "#c9a86a"), sash = stage.mat("dummySash", look.accent);
     const add = <T extends AbstractMesh>(m: T, mat: typeof wood, pos: [number, number, number]): T => {
       m.parent = this.facing;

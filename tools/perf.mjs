@@ -19,6 +19,7 @@
  * N times slower through CDP, a weaker CPU; the GPU is untouched)  --warmup 3  --window 5 (seconds)  --serve dist|dev (default dist: a fresh
  * `vite build` into prof/perf-dist; --profile uses dev so function names map to src files)
  * --no-build (reuse prof/perf-dist)  --gpu hw|swiftshader  --no-gpu-timer  --no-isolate  --json
+ * --models on|off|fixtures (the external 3D models, design/models/README.md: fixtures = the test models)
  *
  * Scenarios (seed 1, look plaza, scripted input; the sim is fixed-step so what happens is the same every
  * run, only which sim frame each browser frame draws varies):
@@ -90,6 +91,9 @@ const dpr = num(args.dpr ?? "1", 0.5, 3, "--dpr"); // devicePixelRatio: the engi
 const weapon = args.weapon ?? null; // melee weapon in hand for the scenario (default: the blade)
 if (weapon !== null && !/^[a-z]{1,16}$/.test(weapon)) fail("--weapon must be a melee weapon id (blade, gauntlets, scythe ...)");
 const look = args.look ?? "plaza";
+// external 3D models (design/models/README.md): on = public/models (default), off = the primitives, fixtures = the test fixtures
+const models = args.models ?? "on";
+if (!["on", "off", "fixtures"].includes(models)) fail("--models must be on, off or fixtures");
 if (!/^[a-z]{1,16}$/.test(look)) fail("--look must be a look name (plaza, neon, golden, eclipse)");
 const gpuMode = args.gpu ?? "hw";
 if (gpuMode !== "hw" && gpuMode !== "swiftshader") fail("--gpu must be hw or swiftshader");
@@ -180,7 +184,7 @@ for (const a of [...ablations.flatMap((x) => x.split("+")), ...abList]) if (!ABL
 
 await mkdir(OUT, { recursive: true });
 const t0 = Date.now();
-const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, build: null };
+const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, build: null };
 let pageErrors = false;
 
 if (serve === "dist" && (!args["no-build"] || !(await exists(path.join(DIST, "index.html"))))) {
@@ -267,8 +271,14 @@ async function rendererOf(page) {
 }
 
 async function openGame(page, base, scene = "arena") {
-  await page.goto(`${base}?paused=1&seed=1&look=${look}&scene=${scene}`);
+  await page.goto(`${base}?paused=1&seed=1&look=${look}&scene=${scene}&models=${models}`);
   await page.waitForFunction(() => window.__game?.ready === true, null, { timeout: 120_000 });
+  if (models === "fixtures") {
+    // a fixture that fell back to its primitive would measure the wrong thing
+    const st = await page.evaluate(() => window.__game.models());
+    const bad = st.models.filter((m) => m.status !== "loaded");
+    if (bad.length) fail(`fixture models did not load: ${bad.map((m) => `${m.id} ${m.status}`).join(", ")}`);
+  }
 }
 
 // ---------------------------------------------------------------- frame-time scenarios

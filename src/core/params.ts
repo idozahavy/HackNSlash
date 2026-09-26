@@ -5,6 +5,13 @@ import { parseScript, type ScriptStep } from "../input/scriptInput";
 export const SCENE_NAMES = ["arena", "field"] as const;
 export type SceneName = (typeof SCENE_NAMES)[number];
 
+/**
+ * External 3D models (design/models/README.md): on = the files in public/models (default), off = the built-in
+ * primitive models only, fixtures = the test fixtures in design/models/fixtures (dev server only).
+ */
+export const MODEL_SOURCES = ["on", "off", "fixtures"] as const;
+export type ModelSource = (typeof MODEL_SOURCES)[number];
+
 export interface LaunchOptions {
   seed: number;
   look: LookName;
@@ -13,6 +20,7 @@ export interface LaunchOptions {
   debug: boolean;
   script: ScriptStep[] | null;
   scene: SceneName;
+  models: ModelSource;
 }
 
 const MAX_SCRIPT_CHARS = 64_000;
@@ -30,6 +38,7 @@ export function readLaunchOptions(search: string): LaunchOptions {
     debug: q.get("debug") === "1",
     script: null,
     scene: "arena",
+    models: "on",
   };
   const seed = q.get("seed");
   if (seed !== null) {
@@ -45,6 +54,11 @@ export function readLaunchOptions(search: string): LaunchOptions {
   if (scene !== null) {
     if ((SCENE_NAMES as readonly string[]).includes(scene)) opts.scene = scene as SceneName;
     else console.warn(`[params] ignored scene "${scene.slice(0, 20)}": expected ${SCENE_NAMES.join(", ")}`);
+  }
+  const models = q.get("models");
+  if (models !== null) {
+    if ((MODEL_SOURCES as readonly string[]).includes(models)) opts.models = models as ModelSource;
+    else console.warn(`[params] ignored models "${models.slice(0, 20)}": expected ${MODEL_SOURCES.join(", ")}`);
   }
   const script = q.get("script");
   if (script !== null) {
