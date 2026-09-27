@@ -8,7 +8,7 @@ import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
 import { HeroGhost } from "./heroGhost";
 import { WhipRig } from "./whipRig";
-import { SCYTHE_TRAIL_HIST, scytheCarry } from "./scytheAnims";
+import { SCYTHE_TRAIL_HIST, scytheCarry, scytheStowedArm } from "./scytheAnims";
 import { GUARD_Q, anchorsOf, sampleCharge, sampleHurt, sampleLanding, sampleMove, trackFor, trailWindows, type HurtPose } from "./moveAnims";
 import {
   JOINTS, POSE_QUATS, aimQuatToRef, blendPose, clonePose, copyPose, eulerQuatToRef, type Joint, type PoseName, type PoseQuats,
@@ -110,6 +110,9 @@ const TRAIL_FADE = 6; // frames for the finished trail to fade
 const SCYTHE_STOW = 0.45;
 const WHIP_TRAIL_HIST = 3.5;
 const WHIP_TRAIL_BASE = 0.8;
+/** Round 11 chain whip: its trail at this share of the blade trail's brightness, cut where the root jumped this far (m) between samples. */
+const WHIP_TRAIL_GAIN = 0.55;
+const WHIP_TRAIL_JUMP = 0.25;
 
 /**
  * The hero built from primitives: long coat, swept hair, sword in the right hand.
@@ -207,6 +210,7 @@ export class HeroRig {
   private readonly mInv = new Matrix();
   private readonly wA = new Vector3();
   private readonly wB = new Vector3();
+  private readonly wPrev = new Vector3();
   // gun layer (round 9): recoil and IK scratch
   private kick = 0;
   private kickGun: GunId = "pistols";
@@ -529,6 +533,7 @@ export class HeroRig {
     const stowed = !acting && STOW_POSES.has(this.pose);
     const scy = scyEquipped && !act.gunsOut && !stowed && (scyUse || (this.scyHold > 0 && !m && !(airborne && !acting)));
     if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
+    else if (scyEquipped && !scy && !m && !acting && !ready && !act.gunsOut) scytheStowedArm(T, this.pose);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
     const guardAir = act.state === "guard" && airborne;
@@ -579,6 +584,7 @@ export class HeroRig {
     this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && STOW_POSES.has(this.pose));
     this.scytheShown = scy;
     this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off");
+    this.gear.followBack();
     if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);
     else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut, this.swordGripL);
     // a blocked hit shoves the guard back toward the body, then it springs out again
@@ -630,7 +636,9 @@ export class HeroRig {
       this.trail.mat.setColor3("edge", edge);
     }
     // heavy swings burn brighter than light ones
-    const gain = (act.surge ? 3.2 : 2.2) * (m && heavyMove(m) ? TRAIL_HEAVY_GAIN : 1);
+    // round 11: the chain's trail is a faint smear behind the links, not a beam (the links carry the swing)
+    const whipTrail = m !== null && trackFor(m)?.trailFrom === "whip";
+    const gain = (act.surge ? 3.2 : 2.2) * (m && heavyMove(m) ? TRAIL_HEAVY_GAIN : 1) * (whipTrail ? WHIP_TRAIL_GAIN : 1);
     if (gain !== this.trailGain) {
       this.trailGain = gain;
       this.trail.mat.setFloat("gain", gain);
@@ -654,7 +662,9 @@ export class HeroRig {
 
   /** Whip trail: a band along the last stretch of the lash, re-sampled at earlier move frames like the blade's. */
   private whipTrail(m: MoveDef, act: HeroAct, yaw: number, rootAt: RootHistory): void {
-    const wins = this.whip.visible && !this.whip.anchored ? trailWindows(m) : [];
+    // no trail on a reel's latch (round 11): the move resumes inside it after the flight, and its curve (the tip
+    // thrown 8 m out) smeared a streak past the victim
+    const wins = this.whip.visible && !this.whip.anchored ? trailWindows(m).filter((w) => !m.hits.some((h) => h.reel && w[0] === Math.max(0, h.from - 1))) : [];
     let win: [number, number] | undefined;
     for (const w of wins) if (act.f >= w[0]) win = w;
     if (!win) {
@@ -675,6 +685,10 @@ export class HeroRig {
     for (let i = 0; i < n; i++) {
       const sf = head - i * TRAIL_STEP;
       rootAt(act.f - sf, this.v);
+      // round 11: a dash / reel moved the hero metres between two samples: the trail stops there (it smeared the
+      // whole flight into one long streak past the target)
+      if (i > 0 && Vector3.DistanceSquared(this.v, this.wPrev) > WHIP_TRAIL_JUMP * WHIP_TRAIL_JUMP) break;
+      this.wPrev.copyFrom(this.v);
       this.whip.pointAt(m, sf, WHIP_TRAIL_BASE, this.v, this.v2, yaw, this.wA);
       this.whip.pointAt(m, sf, 1, this.v, this.v2, yaw, this.wB);
       this.trail.push(this.wA, this.wB);

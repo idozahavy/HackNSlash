@@ -64,7 +64,7 @@ come from the move data (`src/combat/framedata.ts`), so they show up by themselv
 20. **Scythe orbit on a target**: ring tightened to 1.2 m round the target (the 2.5 m hero ring would circle an imp without ever touching it); glide 22 m/s; home 30 frames before the end; a target that dies sends it home at once to finish its time round the hero.
 21. **Sweep exceptions**: gauntlets Cross, Body Blow, Rising Knuckle, Rising Sun, Sky Jab I / II, Sky Hammer and Dawn Follow are straight blows (no sweep) even though the arm travels sideways from its chamber. Full 360s stay unswept.
 22. **Chain look**: 54 links, 11 cm -> 6.5 cm wide, link length 1.5x the pitch (they overlap so they read interlocked), blackened steel with a bright spec edge and a faint heat tint that follows the core; the core glows cool at rest and hot in active windows; the tip is a steel dart (elongated octahedron) whose glow follows the core.
-23. **Scythe on the back**: diagonal (26 deg off vertical), head up behind the right shoulder with the crescent curving over the head to the left, butt at the left hip (the reaper silhouette from the chase camera). The sword stays hidden while the scythe is equipped (as in round 9: one weapon on the back); the scythe is not shown at all while another weapon is equipped. It stays in hand 0.45 s after an attack so combo gaps do not flicker it to the back; a jump / glide / cast / shot puts it away at once.
+23. **Scythe on the back**: diagonal (26 deg off vertical, tilted 9 deg back, following half the torso twist and a third of its lean), head up behind the right shoulder with the crescent curving over the head to the left, butt at the left hip (the reaper silhouette from the chase camera). The sword stays hidden while the scythe is equipped (as in round 9: one weapon on the back); the scythe is not shown at all while another weapon is equipped. It stays in hand 0.45 s after an attack so combo gaps do not flicker it to the back; a jump / glide / cast / shot puts it away at once.
 
 ## Screens
 
@@ -78,6 +78,15 @@ npm run capture -- --screen wh-lunge,wh-sweep,wh-chain,sc-sweep,sc-throw-lock,sc
 ```
 
 Removed / changed: `wh-zip`, `wh-snatch`, `wh-reel-brute` press heavy; `sc-throw` and `md-scythe-throw` use the s1 s2 pause branch.
+
+## Review fixes (after the first merge)
+
+- Scythe back carry: it was parented to the torso, so the idle twist (-25 deg) and the run's 22 deg lean swung the 2.2 m pole through the chest. It now sits in the hero root's frame at the torso joint, following half the twist and a third of the lean, tilted back 9 deg (`HeroGear.followBack`); the empty right hand hangs relaxed while standing. `tests/weapon-carry.test.ts` checks head, butt, shaft middle and blade tip stay behind the back, idle and running.
+- Chain: rests 2.4 m out (was 3.2 m: 3 m of chain trailed across the floor toward the camera); lighter steel links (contrast on the orange looks); the chain lets go of a caught victim over 0.22 s (right after a reel it shot 8 m out past the target); no trail on a reel's latch window; whip trails at 55% brightness and cut where the hero dashed / reeled between samples; Comet Lash flings the chain straight out instead of an overhead roll.
+- Gravity / Magnet on dummies: the dummies were pulled all along; the framing cut them off and an untinted upright post in the clump read as untouched. Dummies now tint and drift in a well like enemies.
+- Magnet end crush: the hold ticks left an air hang on the victims, so the slam's bounce floated ~1 m up tilted; a slam now clears the hang (`VictimBody`, bounce ~0.4 m).
+- Empty magic slot: `.hud-slot.empty` came after `.hud-slot.denied` in hud.css and overrode its red flash; the denied rules now come last.
+- Not bugs: the magenta / cyan glows in the neon screens are the neon look's own lamps (`neonLights` at (3, 2.5, -9) and (8, 2.5, 6), next to those screens' spawn points: the screens moved to the eclipse look); the stray letter by the style meter is the rank-up word ("Blazing") wiping in mid-animation.
 
 ## Performance (chain whip)
 

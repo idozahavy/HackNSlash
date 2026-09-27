@@ -1,4 +1,4 @@
-import { Color3, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
 import { GUN_ORDER, type GunId } from "../../combat/guns";
 import type { Weapon } from "../../combat/types";
 import { AERO_COLOR, GRAVITY_COLOR, MAGNET_COLOR } from "../fx/spellFx";
@@ -51,9 +51,16 @@ export function castColor(look: Look, id: string): string {
   return CAST_COLORS[id] ?? "#ffffff";
 }
 
-/** Round 11 scythe on the back: roll of its frame on the torso (deg; local -y, the head, points up and right) and where its shaft's middle sits. */
+/**
+ * Round 11 scythe on the back, in the hero root's frame (x right, y up, z forward): the roll that tips the shaft
+ * off vertical (deg; local -y, the head, points up and right), a backward tilt (deg) so the long head end clears
+ * the head, where the shaft's middle sits relative to the torso joint, and how much of the torso's lean / twist
+ * it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
+ */
 const SCYTHE_BACK_ROLL = 154;
-const SCYTHE_BACK_MID: V3 = [0.02, 0.32, -0.27];
+const SCYTHE_BACK_TILT = -9;
+const SCYTHE_BACK_MID: V3 = [0.02, 0.42, -0.31];
+const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.5 } as const;
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -280,15 +287,42 @@ export class HeroGear {
     this.scythe = buildScythe(stage, "heroScythe");
     this.scythe.root.parent = handR;
     this.scythe.root.setEnabled(false);
-    this.scytheBack = new TransformNode("heroScytheBack", scene);
-    this.scytheBack.parent = torso;
     // shaft diagonal across the back, the head up behind the right shoulder and the crescent curving over the
     // head to the left (the reaper silhouette from the chase camera), the butt down by the left hip; the blade
-    // lies flat against the back. The shaft's middle sits mid-back.
-    this.scytheBack.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, 0, SCYTHE_BACK_ROLL * DEG);
-    const mid = (SCYTHE.butt - SCYTHE.head) / 2; // shaft middle, local y
-    const up = SCYTHE_BACK_ROLL * DEG; // local -y after the roll: (sin(180 - roll), cos(180 - roll))
-    this.scytheBack.position.set(SCYTHE_BACK_MID[0] + mid * Math.sin(Math.PI - up), SCYTHE_BACK_MID[1] + mid * Math.cos(Math.PI - up), SCYTHE_BACK_MID[2]);
+    // lies flat against the back. The node sits in the hero root's frame (followBack places it every frame):
+    // parented to the torso, a pose's lean and twist swung the long pole through the chest.
+    this.torso = torso;
+    this.scytheBack = new TransformNode("heroScytheBack", scene);
+    this.scytheBack.rotationQuaternion = new Quaternion();
+  }
+
+  private readonly torso: TransformNode;
+  private readonly tv = new Vector3();
+  private readonly tm = new Matrix();
+  private readonly tm2 = new Matrix();
+
+  /**
+   * Round 11: puts the back carry on the torso: at the torso joint (root space) plus SCYTHE_BACK_MID, following
+   * part of the torso's twist and forward lean (SCYTHE_BACK_FOLLOW). Call after the pose is applied.
+   */
+  followBack(): void {
+    if (this.scytheWhere !== "back") return;
+    const root = this.torso.parent?.parent;
+    if (!root) return;
+    if (this.scytheBack.parent !== root) this.scytheBack.parent = root;
+    root.computeWorldMatrix(true);
+    this.torso.computeWorldMatrix(true);
+    root.getWorldMatrix().invertToRef(this.tm);
+    this.torso.getWorldMatrix().multiplyToRef(this.tm, this.tm2); // torso in root space
+    const up = Vector3.TransformNormalToRef(Vector3.UpReadOnly, this.tm2, this.tv);
+    const lean = Math.atan2(up.z, up.y);
+    const fw = Vector3.TransformNormalToRef(Vector3.Forward(), this.tm2, this.tv);
+    const twist = Math.atan2(fw.x, fw.z) * SCYTHE_BACK_FOLLOW.twist;
+    Quaternion.RotationYawPitchRollToRef(twist, lean * SCYTHE_BACK_FOLLOW.lean + SCYTHE_BACK_TILT * DEG, SCYTHE_BACK_ROLL * DEG, this.scytheBack.rotationQuaternion!);
+    // the shaft's middle at the torso joint + the offset turned by the followed twist
+    const c = Math.cos(twist), s = Math.sin(twist), [ox, oy, oz] = SCYTHE_BACK_MID;
+    this.tm2.getTranslationToRef(this.tv);
+    this.scytheBack.position.set(this.tv.x + ox * c + oz * s, this.tv.y + oy, this.tv.z - ox * s + oz * c);
   }
 
   /** The scythe (round 9): in the right hand or on the back, its trail anchors and its edge glow material. */
@@ -305,8 +339,10 @@ export class HeroGear {
     r.setEnabled(where !== "off");
     if (where === "off") return;
     r.parent = where === "hand" ? this.handR : this.scytheBack;
-    r.position.set(0, 0, 0);
+    // on the back the scythe's frame is shifted so the shaft's middle sits at the carry node
+    r.position.set(0, where === "back" ? (SCYTHE.head - SCYTHE.butt) / 2 : 0, 0);
     r.rotationQuaternion = Quaternion.Identity();
+    this.followBack();
   }
 
   /**
