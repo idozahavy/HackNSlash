@@ -316,7 +316,7 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
  * tip just off the floor beside the right leg, all of it within ~2 m of the hand (whipRig REST_LEN). Round 9's
  * leather lash trailed 3.2 m across the floor.
  */
-export const REST_LASH: LashKey = [0, 120, 0.15, 1.35];
+export const REST_LASH: LashKey = [0, 100, 0.3, 0.75];
 const restFor = (ang: number): number => (ang < 0 ? -115 : 115);
 
 /** Horizontal sweep through one window: the tip runs `start` -> `end` at reach `r`, height `y`. */
