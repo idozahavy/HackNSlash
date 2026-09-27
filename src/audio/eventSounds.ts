@@ -168,6 +168,19 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "zone":
         sfx.play(e.state === "active" ? "surgeOn" : "surgeOff", { pos: e.pos });
         break;
+      // Round 11 courtyards: a portcullis clangs down (a deep guard break), an arch caves in (a low
+      // blast), a seal opens (the barrier's old shimmer); part 2 arrives with a low tell; a body hits a wall
+      case "seal":
+        if (e.phase === "open") sfx.play("surgeOff", { pos: e.pos, pitch: -3, gain: 0.8 });
+        else if (e.kind === "gate") sfx.play("guardBreak", { pos: e.pos, pitch: -7 });
+        else sfx.play("rocketExplosion", { pos: e.pos, pitch: -8, gain: 0.7 });
+        break;
+      case "reinforce":
+        sfx.play("enemyTell", { pos: e.pos, pitch: -5, gain: 1.2 });
+        break;
+      case "wallSlam":
+        sfx.play("hitBlunt", { pos: e.pos, pitch: -5, gain: Math.min(1.2, e.speed / 12) });
+        break;
       case "hook":
         sfx.play("hookYank", { pos: e.pos });
         break;

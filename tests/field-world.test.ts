@@ -6,7 +6,7 @@ import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import type { InputFrame } from "../src/input/actions";
 import { ARENA_RADIUS } from "../src/sim/arenaColliders";
 import { LEDGE, WALL_KICK } from "../src/sim/player";
-import { heightAt, RUIN_WALLS, ZONES } from "../src/sim/terrain";
+import { heightAt, RUIN_WALLS, ZONES, zoneLocal, zoneWorld } from "../src/sim/terrain";
 import type { World } from "../src/sim/world";
 import { headlessWorld } from "./helpers/headlessWorld";
 
@@ -45,8 +45,8 @@ describe("field scene (round 9 phase 10, headless World)", () => {
 
   it("walking over rolling terrain keeps the hero on the ground (pos.y tracks heightAt), never floating or sinking", async () => {
     const h = await headlessWorld(3, "field");
-    // a stretch of real hills (see src/sim/terrain.ts hills()); walk north across it for a few seconds
-    const start = new Vector3(10, h.world.groundY(10, -20), -20);
+    // up the west flank of the Tower Rise (src/sim/terrain.ts HILLS); walk north across it for a few seconds
+    const start = new Vector3(30, h.world.groundY(30, -14), -14);
     h.world.player.place(start, 0);
     h.idle(3);
     const r = play(h, 240, [{ at: 0, move: [0, 1] }]);
@@ -115,33 +115,39 @@ describe("field scene (round 9 phase 10, headless World)", () => {
     c.dispose();
   });
 
-  it("encounter zones: entering spawns a mixed wave and the barrier holds the hero in; clearing it drops the barrier", async () => {
+  it("encounter zones: entering a courtyard spawns a wave and seals its doorway; clearing both parts opens it", async () => {
     const h = await headlessWorld(6, "field");
-    const zone = ZONES[0]!;
-    const startZ = zone.z - 3; // 3 m inside, south of centre
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, startZ), startZ), 0);
+    // hollow: one doorway, in the middle of its south wall; the hero walks at it from inside the whole run
+    const zi = ZONES.findIndex((z) => z.id === "hollow");
+    const zone = ZONES[zi]!;
+    const at = zoneWorld(zone, 0, -(zone.hz - 3), { x: 0, z: 0 });
+    h.world.player.place(new Vector3(at.x, h.world.groundY(at.x, at.z), at.z), zone.yaw + Math.PI);
     h.idle(1);
-    const dist = (s: Snap) => Math.hypot(s.player.pos[0]! - zone.x, s.player.pos[2]! - zone.z);
-    let cleared = false;
-    const r = play(h, 100, [{ at: 0, move: [0, -1] }], (i, _inp, w) => {
-      // walking south, away from the zone centre, the whole run
-      if (!cleared && i === 40) {
-        const z0 = w.zones.zones[0]!;
+    const out = zoneWorld(zone, 0, -(zone.hz + 6), { x: 0, z: 0 }); // past the doorway, outside
+    const cam = Math.atan2(out.x - at.x, out.z - at.z);
+    const local = (s: Snap) => zoneLocal(zone, s.player.pos[0]!, s.player.pos[2]!, { x: 0, z: 0 });
+    let killed = 0;
+    const r = play(h, 260, [{ at: 0, move: [0, 1] }], (i, inp, w) => {
+      inp.cameraYaw = cam;
+      const z0 = w.zones.zones[zi]!;
+      // at 60 and 100: everything standing in the wave dies (part 1, then part 2 once it came)
+      if (i === 60 || i === 100) {
         expect(z0.state).toBe("active");
-        expect(z0.enemyIds.length).toBeGreaterThan(0);
-        for (const id of [...z0.enemyIds]) w.enemyById(id)!.kill();
-        cleared = true;
+        for (const id of [...z0.enemyIds]) if (w.enemyById(id)?.alive) (w.enemyById(id)!.kill(), killed++);
       }
     });
     const zoneEvents = of(r, "zone");
     expect(zoneEvents[0]).toMatchObject({ id: zone.id, state: "active" });
     expect(zoneEvents.at(-1)).toMatchObject({ id: zone.id, state: "cleared" });
-    // while active (before frame 40) the barrier kept the hero within the zone radius
-    const whileActive = r.snaps.slice(5, 39);
-    expect(whileActive.every((s) => dist(s) <= zone.radius + 0.15)).toBe(true);
-    // once cleared, the same southward walk carries the hero well past the radius
-    expect(dist(r.last)).toBeGreaterThan(zone.radius + 1);
-    expect(h.world.zones.zones[0]!.state).toBe("cleared");
+    expect(of(r, "reinforce")).toHaveLength(1);
+    expect(killed).toBeGreaterThanOrEqual(7);
+    expect(killed).toBeLessThanOrEqual(10);
+    // while sealed the hero stayed inside the courtyard (the doorway's seal stopped him)
+    const cleared = zoneEvents.at(-1)!.at;
+    for (const s of r.snaps.slice(5, cleared)) expect(local(s).z).toBeGreaterThan(-zone.hz - 0.1);
+    // once cleared and the seal is up, the same walk carries him out through the doorway
+    expect(local(r.last).z).toBeLessThan(-zone.hz - 2);
+    expect(h.world.zones.zones[zi]!.state).toBe("cleared");
     h.dispose();
   });
 });

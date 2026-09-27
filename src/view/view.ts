@@ -276,7 +276,9 @@ export class View {
     // field scene (round 9): a wall kick-jump gets its push-off pose; hanging and the brief climb up
     // (no dedicated climb pose authored) both read as the hang pose.
     const specialLoco = motion === "airJump" || motion === "glide" || motion === "rush" || motion === "dodge" || motion === "jump" || motion === "fall" || motion === "wallKick" || motion === "hang";
-    const loco = this.landT > 0 && motion !== "dodge" ? "land" : specialLoco ? motion : motion === "climb" ? "hang" : ground;
+    // ledge shimmy (round 11): hand over hand, the lead hand's reach and the gathered hang in turn every 0.3 m
+    const shimmy = motion === "shimmy" ? (Math.floor(p.shimmy.dist / 0.3) % 2 === 0 ? (p.shimmy.dir > 0 ? "shimmyR" : "shimmyL") : "hang") : null;
+    const loco = this.landT > 0 && motion !== "dodge" ? "land" : shimmy ?? (specialLoco ? motion : motion === "climb" ? "hang" : ground);
     if (motion === "dodge") this.rollPose(alpha);
     this.hero.setPose(loco, this.landT > 0 ? 0.05 : motion === "glide" ? 0.2 : 0.14);
 
@@ -701,6 +703,18 @@ export class View {
       case "lockSwitch":
         // the ring slide itself follows lock.target (placeLockRing); a tick of shake sells the jump
         this.camera.addTrauma(0.05);
+        break;
+      case "seal": {
+        // field (round 11): a courtyard doorway slams shut (portcullis / rubble) or blows open; felt nearby
+        const near = Math.max(0, 1 - Math.hypot(e.pos.x - this.heroPos.x, e.pos.z - this.heroPos.z) / 30);
+        vfx.dustBurst(e.pos, e.kind === "rubble" ? 26 : 14, e.kind === "rubble" ? 1.8 : 1.2, e.phase === "shut" ? 3 : 5);
+        if (e.phase === "shut") this.camera.addTrauma((e.kind === "rubble" ? 0.3 : 0.2) * near);
+        break;
+      }
+      case "wallSlam":
+        // a knocked or thrown body hitting a wall / cliff / seal: grit off the wall and a thump
+        vfx.dustBurst(e.pos, Math.min(20, 6 + Math.round(e.speed)), 0.5, 2.5);
+        this.camera.addTrauma(Math.min(0.25, e.speed * 0.015));
         break;
       default:
         this.feedback.onEvent(e);

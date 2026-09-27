@@ -1,78 +1,96 @@
 import { Mesh, MeshBuilder, PhysicsAggregate, PhysicsShapeType, TransformNode, VertexData, type Scene } from "@babylonjs/core";
-import { FIELD_SOLIDS, type Solid } from "./ground";
-import { FIELD_BOUNDS, FIELD_SIZE, heightAt } from "./terrain";
+import { FIELD_SEALS, FIELD_SOLIDS, type Solid } from "./ground";
+import { FIELD_HALF, GRID_CELLS, GRID_STEP, HEIGHT_GRID } from "./terrain";
 
-/** Terrain collider mesh grid resolution (segments per side). ~2 m quads: fine enough for hills and the riverbed. */
-export const TERRAIN_GRID = 96;
+/** Terrain collider mesh resolution (segments per side): exactly the height grid, 1 m quads. */
+export const TERRAIN_GRID = GRID_CELLS;
+
+/** How far below its doorway an open seal's collider is parked (m): out of every ray, shape cast and body. */
+const PARKED = 400;
 
 /**
- * Builds the terrain collider mesh from heightAt (the view draws its own finer, coloured heightfield from
- * the same function in view/field.ts; sim/ground.ts answers floor queries from heightAt directly).
+ * Builds the terrain collider mesh from the height grid (terrain.ts HEIGHT_GRID), with the same two
+ * triangles per cell that heightAt interpolates, so the floor API and the hero's physics agree exactly.
  */
 export function buildTerrainMesh(scene: Scene, name = "fieldGround"): Mesh {
   const mesh = new Mesh(name, scene);
-  const seg = TERRAIN_GRID;
-  const positions: number[] = [];
-  for (let j = 0; j <= seg; j++) {
-    for (let i = 0; i <= seg; i++) {
-      const x = -FIELD_SIZE / 2 + (i / seg) * FIELD_SIZE;
-      const z = -FIELD_SIZE / 2 + (j / seg) * FIELD_SIZE;
-      positions.push(x, heightAt(x, z), z);
+  const seg = TERRAIN_GRID, n = seg + 1;
+  const positions = new Float32Array(n * n * 3);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      positions[k * 3] = -FIELD_HALF + i * GRID_STEP;
+      positions[k * 3 + 1] = HEIGHT_GRID[k]!;
+      positions[k * 3 + 2] = -FIELD_HALF + j * GRID_STEP;
     }
   }
-  const indices: number[] = [];
+  const indices = new Uint32Array(seg * seg * 6);
+  let p = 0;
   for (let j = 0; j < seg; j++) {
     for (let i = 0; i < seg; i++) {
-      const a = j * (seg + 1) + i, b = a + 1, c = a + seg + 1, d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+      indices[p++] = a; indices[p++] = b; indices[p++] = c;
+      indices[p++] = b; indices[p++] = d; indices[p++] = c;
     }
   }
-  const normals: number[] = [];
-  VertexData.ComputeNormals(positions, indices, normals);
   const vd = new VertexData();
   vd.positions = positions;
   vd.indices = indices;
-  vd.normals = normals;
-  vd.applyToMesh(mesh, true);
+  vd.applyToMesh(mesh, false);
   return mesh;
+}
+
+/** The field's static Havok world, plus the zone seals' colliders (one box per FIELD_SEALS entry, parked while open). */
+export interface FieldColliders {
+  root: TransformNode;
+  ground: Mesh;
+  /** Closes (in place across its doorway) or opens (parked far below) seal `i`'s collider; the physics step applies it. */
+  setSeal(i: number, closed: boolean): void;
 }
 
 /**
  * Invisible static collision for the field scene: a real Havok mesh collider under the terrain (hills,
- * riverbed), a tall soft boundary ring so nothing can walk or fly out, and one box per FIELD_SOLIDS entry
- * (ruined walls, the wall walk, pillars, stair steps, the tower and its climbing blocks). Owned by the
- * sim, never rendered (the view builds its own matching visual meshes from the same terrain.ts data in
- * view/field.ts). FIELD_SOLIDS is also what sim/ground.ts answers floor / wall queries from, so bodies
- * that are not on Havok (enemies, projectiles) agree with what the hero collides with.
+ * valley, the mountains behind the rim) and one box per FIELD_SOLIDS entry (ruined walls, the wall walk,
+ * pillars, stair steps, the tower and its climbing blocks, the landmarks, the courtyards, the rim
+ * cliffs). Seal boxes start parked; `setSeal` moves them into their doorways and back (the physics step
+ * teleports them: `disablePreStep = false`). Owned by the sim, never rendered (the view builds its own
+ * matching visual meshes from the same data). FIELD_SOLIDS is also what sim/ground.ts answers floor /
+ * wall queries from, so bodies that are not on Havok (enemies, projectiles) agree with what the hero
+ * collides with.
  */
-export function buildFieldColliders(scene: Scene): { root: TransformNode; ground: Mesh } {
+export function buildFieldColliders(scene: Scene): FieldColliders {
   const root = new TransformNode("fieldColliders", scene);
   const ground = buildTerrainMesh(scene);
   prep(ground, root);
   new PhysicsAggregate(ground, PhysicsShapeType.MESH, { mass: 0, friction: 0.85 }, scene);
 
-  const segments = 56;
-  const segLen = (2 * Math.PI * (FIELD_BOUNDS + 1)) / segments + 0.5;
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    const x = Math.sin(a) * (FIELD_BOUNDS + 1), z = Math.cos(a) * (FIELD_BOUNDS + 1);
-    const wall = MeshBuilder.CreateBox("fieldBoundCol", { width: segLen, height: 44, depth: 1.4 }, scene);
-    wall.position.set(x, heightAt(x, z) + 20, z);
-    wall.rotation.y = a;
-    prep(wall, root);
-    new PhysicsAggregate(wall, PhysicsShapeType.BOX, { mass: 0, friction: 0 }, scene);
+  const seals: { mesh: Mesh; y: number }[] = [];
+  for (const sd of FIELD_SOLIDS) {
+    const parked = sd.seal !== undefined;
+    const box = buildSolid(scene, root, sd, parked ? PARKED : 0);
+    if (parked) {
+      seals[sd.seal!] = { mesh: box.mesh, y: (sd.y0 + sd.y1) / 2 };
+      box.agg.body.disablePreStep = false;
+    }
   }
-
-  for (const sd of FIELD_SOLIDS) buildSolid(scene, root, sd);
-  return { root, ground };
+  if (seals.length !== FIELD_SEALS.length) throw new Error("field seals out of sync with FIELD_SOLIDS");
+  return {
+    root,
+    ground,
+    setSeal(i, closed) {
+      const s = seals[i];
+      if (s) s.mesh.position.y = closed ? s.y : s.y - PARKED;
+    },
+  };
 }
 
-function buildSolid(scene: Scene, root: TransformNode, sd: Solid): void {
+function buildSolid(scene: Scene, root: TransformNode, sd: Solid, drop: number): { mesh: Mesh; agg: PhysicsAggregate } {
   const box = MeshBuilder.CreateBox(`${sd.kind}Col`, { width: sd.hx * 2, height: sd.y1 - sd.y0, depth: sd.hz * 2 }, scene);
-  box.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
+  box.position.set(sd.x, (sd.y0 + sd.y1) / 2 - drop, sd.z);
   box.rotation.y = sd.yaw;
   prep(box, root);
-  new PhysicsAggregate(box, PhysicsShapeType.BOX, { mass: 0, friction: 0.9 }, scene);
+  const agg = new PhysicsAggregate(box, PhysicsShapeType.BOX, { mass: 0, friction: sd.kind === "cliff" || sd.kind === "seal" ? 0 : 0.9 }, scene);
+  return { mesh: box, agg };
 }
 
 function prep(mesh: Mesh, root: TransformNode): void {

@@ -104,7 +104,7 @@ export const MOBILITY = {
  * the air near a wall kicks off it (up + away); the kick restores nothing else (no extra air jump), so a
  * couple of kicks between two close walls (or repeated kicks up one wall) are the whole trick. Falling or
  * rising next to a reachable ledge top grabs it automatically; Jump climbs up, moving away or guarding
- * drops. Raycasts (src/sim/wallSense.ts) query the same static Havok world the character controller
+ * drops, the stick along the ledge shimmies (round 11). Every kick lifts fully (round 11). Raycasts (src/sim/wallSense.ts) query the same static Havok world the character controller
  * walks on, so this works on any wall collider (the field's ruins, or the training arena's ring).
  */
 export const WALL_KICK = {
@@ -115,14 +115,8 @@ export const WALL_KICK = {
   up: 9.5,
   /** Frames before any wall can be kicked again (a chained kick needs to reach the other side first). */
   cooldown: 10,
-  /** Frames the view shows the kick pose. */
+  /** Frames the view shows the kick pose. Every kick lifts fully, the same wall again too (decision round 11). */
   poseFrames: 10,
-  /**
-   * Kicking the same wall again in one airtime (normals within ~45 degrees) keeps only this share of the
-   * previous kick's lift (Opus pass): one wall cannot be climbed forever; alternating walls (a chimney)
-   * or landing restore the full kick.
-   */
-  sameWallDecay: 0.6,
 };
 export const LEDGE = {
   /** Heights (m, above the feet) the forward probes check for a wall face, highest first: a thin ledge
@@ -141,6 +135,13 @@ export const LEDGE = {
   climbIn: 0.85,
   /** Frames after letting go of a ledge before any ledge can be grabbed again (no instant re-grab). */
   regrab: 20,
+  /**
+   * Shimmy (decision round 11): the stick along the ledge moves the hang sideways at this speed (m/s,
+   * full stick), stopping where the ledge ends, turns a corner, or runs into a wall across it.
+   */
+  shimmySpeed: 1.7,
+  /** Stick share along the ledge needed to shimmy (below it, and while pushing away drops, the hero just hangs). */
+  shimmyStick: 0.35,
 };
 
 /**
@@ -175,15 +176,17 @@ const PROBE_DIR = new Vector3();
 const FLOOR_SNAP = 0.03;
 /** Height above the floor where Havok's character controller can come to rest while descending (m). */
 const CC_REST = 0.16;
+/** Scratch terrain normal (the slope-aware floor snap). */
+const SLOPE_N = { x: 0, y: 1, z: 0 };
 /** Guard stance: rooted in place, gravity as usual. */
 const GUARD_MOTION: FighterMotion = { forward: null, up: null, gravity: 1, rooted: true, snap: false, track: false, moveScale: 1 };
 
 /**
  * Body state for poses. airJump = rising after the double jump; glide = gliding; rush = Quick Run on the
- * ground; dodge = rolling; wallKick = just kicked off a wall; hang = holding a grabbed ledge; climb =
- * the brief root motion up onto a grabbed ledge.
+ * ground; dodge = rolling; wallKick = just kicked off a wall; hang = holding a grabbed ledge; shimmy =
+ * hanging and moving along the ledge (round 11); climb = the brief root motion up onto a grabbed ledge.
  */
-export type PlayerMotion = "idle" | "run" | "jump" | "fall" | "airJump" | "glide" | "rush" | "dodge" | "wallKick" | "hang" | "climb";
+export type PlayerMotion = "idle" | "run" | "jump" | "fall" | "airJump" | "glide" | "rush" | "dodge" | "wallKick" | "hang" | "shimmy" | "climb";
 
 type Support = ReturnType<PhysicsCharacterController["checkSupport"]>;
 
@@ -316,12 +319,17 @@ export class Player {
   private climbing = 0;
   private wallKickCd = 0;
   private wallKickPose = 0;
-  /** Lift share of the next kick off the same wall this airtime (WALL_KICK.sameWallDecay), and that wall's normal. */
-  private kickLift = 1;
-  private readonly kickNormal = { x: 0, z: 0 };
   /** Frames left before a ledge can be grabbed again after letting go. */
   private ledgeCd = 0;
   private readonly hangNormal = { x: 0, z: 1 };
+  /** The grabbed ledge's top (world y) and how far onto it the climb ends (m). */
+  private hangTop = 0;
+  private hangDepth = 0.2;
+  /**
+   * Ledge shimmy for the view: direction this step (-1 = to the hero's left, 1 = right, 0 = still) and the
+   * distance shimmied since the grab (m), which drives the hand-over-hand cycle.
+   */
+  readonly shimmy = { dir: 0, dist: 0 };
   private readonly climbFrom = new Vector3();
   private readonly climbTo = new Vector3();
   /** Scratch for the wall probes (they run every airborne step). */
@@ -372,7 +380,7 @@ export class Player {
     emit({ type: "moveStart", actor: PLAYER_ID, move: m.id });
   }
 
-  /** External x/z clamp (an encounter zone's barrier): keeps y, yaw and velocity, just moves the feet. */
+  /** External x/z move (a zone seal clearing its doorway before it closes): keeps y, yaw and velocity, just moves the feet. */
   nudgeXZ(x: number, z: number): void {
     this.pos.x = x;
     this.pos.z = z;
@@ -434,7 +442,7 @@ export class Player {
       return;
     }
     if (this.hanging) {
-      this.stepHang(input, ctx);
+      this.stepHang(input, dt, ctx);
       this.stepGuns(input, ctx, false);
       return;
     }
@@ -583,15 +591,9 @@ export class Player {
         this.endMagnet();
         this.jumpBuffer = 0;
         jumped = true;
-        // the same wall again this airtime lifts less each time; a different wall (or landing) restores it
-        const same = this.kickLift < 1 && hit.x * this.kickNormal.x + hit.z * this.kickNormal.z > 0.7;
-        const lift = same ? this.kickLift : 1;
-        this.kickLift = lift * WALL_KICK.sameWallDecay;
-        this.kickNormal.x = hit.x;
-        this.kickNormal.z = hit.z;
         this.vel.x = hit.x * WALL_KICK.away;
         this.vel.z = hit.z * WALL_KICK.away;
-        this.vel.y = WALL_KICK.up * lift;
+        this.vel.y = WALL_KICK.up;
         this.yaw = Math.atan2(hit.x, hit.z);
         this.wallKickCd = WALL_KICK.cooldown;
         this.wallKickPose = WALL_KICK.poseFrames;
@@ -742,7 +744,6 @@ export class Player {
   private afterMove(): void {
     if (this.grounded) {
       this.airJumps = 0;
-      this.kickLift = 1;
       this.airHang = 0;
       this.airHangUsed = false;
       this.airJumpRising = false;
@@ -1115,6 +1116,10 @@ export class Player {
       }
       this.hangNormal.x = nx;
       this.hangNormal.z = nz;
+      this.hangTop = top;
+      this.hangDepth = depth;
+      this.shimmy.dir = 0;
+      this.shimmy.dist = 0;
       this.climbTo.set(fx - nx * depth, top + 0.02, fz - nz * depth);
       this.pos.set(fx + nx * (RADIUS + 0.05), top - LEDGE.hangDrop, fz + nz * (RADIUS + 0.05));
       this.prevPos.copyFrom(this.pos);
@@ -1130,9 +1135,13 @@ export class Player {
     return false;
   }
 
-  /** Holding the ledge: Jump climbs up, moving away from the wall or guarding drops, otherwise it just hangs. */
-  private stepHang(input: InputFrame, ctx: PlayerStepCtx): void {
+  /**
+   * Holding the ledge: Jump climbs up, moving away from the wall or guarding drops, the stick along the
+   * ledge shimmies (round 11), otherwise it just hangs.
+   */
+  private stepHang(input: InputFrame, dt: number, ctx: PlayerStepCtx): void {
     this.motion = "hang";
+    this.shimmy.dir = 0;
     this.vel.setAll(0);
     if (input.pressed.jump) {
       this.hanging = false;
@@ -1144,17 +1153,69 @@ export class Player {
     const cy = input.cameraYaw;
     const wx = Math.cos(cy) * input.moveX + Math.sin(cy) * input.moveY;
     const wz = -Math.sin(cy) * input.moveX + Math.cos(cy) * input.moveY;
-    const away = wx * this.hangNormal.x + wz * this.hangNormal.z;
+    const n = this.hangNormal;
+    const away = wx * n.x + wz * n.z;
     if (input.held.guard || away > 0.5) {
       this.letGo();
-      this.vel.x = this.hangNormal.x * 1.2;
-      this.vel.z = this.hangNormal.z * 1.2;
+      this.vel.x = n.x * 1.2;
+      this.vel.z = n.z * 1.2;
       ctx.emit({ type: "ledgeDrop", actor: PLAYER_ID, pos: this.xyz() });
+      return;
     }
+    // shimmy: the stick's share along the ledge (the hero faces the wall, -n; his right is (-n.z, n.x))
+    const rx = -n.z, rz = n.x;
+    const side = wx * rx + wz * rz;
+    if (Math.abs(side) < LEDGE.shimmyStick) return;
+    const dir = side > 0 ? 1 : -1;
+    const step = LEDGE.shimmySpeed * Math.min(1, Math.abs(side)) * dt;
+    if (!this.shimmyTo(rx * dir, rz * dir, step)) return;
+    this.shimmy.dir = dir;
+    this.shimmy.dist += step;
+    this.motion = "shimmy";
+  }
+
+  /**
+   * One shimmy step of `step` m along (tx, tz): refused (the hang stays put) when a wall stands across the
+   * way, the face ends or turns a corner, the top there is at another height, or the face goes on up past
+   * the top (no ledge there). On success the hang, its wall normal and the climb target follow the ledge.
+   */
+  private shimmyTo(tx: number, tz: number, step: number): boolean {
+    const n = this.hangNormal;
+    // a wall across the ledge (an inner corner, a pillar on the wall): body and hands stop at it
+    PROBE_DIR.set(tx, 0, tz);
+    for (const h of [0.9, LEDGE.hangDrop - 0.15]) {
+      PROBE_FROM.set(this.pos.x, this.pos.y + h, this.pos.z);
+      if (castRay(this.scene, PROBE_FROM, PROBE_DIR, step + RADIUS + 0.05)) return false;
+    }
+    const px = this.pos.x + tx * step, pz = this.pos.z + tz * step;
+    // the face is still there under the hands, facing the same way
+    PROBE_FROM.set(px, this.hangTop - 0.2, pz);
+    PROBE_DIR.set(-n.x, 0, -n.z);
+    const face = castRay(this.scene, PROBE_FROM, PROBE_DIR, RADIUS + 0.45);
+    if (!face || Math.abs(face.normal.y) > 0.4) return false;
+    const l = Math.hypot(face.normal.x, face.normal.z);
+    const nx = face.normal.x / l, nz = face.normal.z / l;
+    if (nx * n.x + nz * n.z < 0.9) return false;
+    const fx = face.point.x, fz = face.point.z;
+    // the same top just past the edge there
+    const down = this.probeDown(fx - nx * 0.25, this.hangTop + 0.3, fz - nz * 0.25, 0.6);
+    if (!down || down.normal.y < 0.7 || Math.abs(down.point.y - this.hangTop) > 0.12) return false;
+    // open air above it (else the face goes on up: no edge to hold there)
+    PROBE_FROM.set(px, this.hangTop + 0.3, pz);
+    PROBE_DIR.set(-nx, 0, -nz); // probeDown reused the scratch direction
+    if (castRay(this.scene, PROBE_FROM, PROBE_DIR, RADIUS + 0.85)) return false;
+    n.x = nx;
+    n.z = nz;
+    this.pos.set(fx + nx * (RADIUS + 0.05), this.hangTop - LEDGE.hangDrop, fz + nz * (RADIUS + 0.05));
+    this.yaw = Math.atan2(-nx, -nz);
+    this.climbTo.set(fx - nx * this.hangDepth, this.hangTop + 0.02, fz - nz * this.hangDepth);
+    this.cc.setPosition(CENTER.set(this.pos.x, this.pos.y + HEIGHT / 2, this.pos.z));
+    return true;
   }
 
   /** Off the ledge (dropped, or knocked off by a hit): falling, and no re-grab for LEDGE.regrab frames. */
   private letGo(): void {
+    this.shimmy.dir = 0;
     this.hanging = false;
     this.climbing = 0;
     this.grounded = false;
@@ -1181,7 +1242,6 @@ export class Player {
       this.grounded = true;
       this.motion = "idle";
       this.airJumps = 0;
-      this.kickLift = 1;
       ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: false });
     }
     this.cc.setPosition(CENTER.set(this.pos.x, this.pos.y + HEIGHT / 2, this.pos.z));
@@ -1266,7 +1326,6 @@ export class Player {
     this.hanging = false;
     this.climbing = 0;
     this.wallKickCd = this.wallKickPose = this.ledgeCd = 0;
-    this.kickLift = 1;
   }
 
   /** Raises / holds / drops the guard; returns whether it is up this step. Ground only, never mid-move before its interrupt frame. */
@@ -1425,7 +1484,14 @@ export class Player {
     const floorY = this.ground.floorAt(p.x, p.z, y);
     const rel = y - floorY;
     const nearTerrain = rel < 1.2;
-    const onFloor = nearTerrain && this.vel.y <= 0 && rel <= Math.max(FLOOR_SNAP, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
+    // on a slope the capsule's round bottom rests higher over the ground under its axis (r * (1 / cos - 1),
+    // plus the controller's contact gap): walking up the Tower Rise it sat ~0.036 m up and lost "grounded"
+    let snap = FLOOR_SNAP;
+    if (floorY === this.ground.terrainAt(p.x, p.z)) {
+      const ny = this.ground.normalAt(p.x, p.z, SLOPE_N).y;
+      if (ny < 0.999) snap += (RADIUS + 0.03) * (1 / Math.max(ny, 0.5) - 1);
+    }
+    const onFloor = nearTerrain && this.vel.y <= 0 && rel <= Math.max(snap, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
     if (onFloor && rel !== 0) {
       y = floorY;
       FEET.set(p.x, floorY + HEIGHT / 2, p.z);

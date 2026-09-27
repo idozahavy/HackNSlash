@@ -11,7 +11,7 @@ import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import { FIELD_SOLIDS, FieldGround, STEP_UP } from "../src/sim/ground";
 import { LEDGE, WALL_KICK } from "../src/sim/player";
-import { heightAt, RUIN_WALLS, TOWER, ZONES } from "../src/sim/terrain";
+import { heightAt, RUIN_WALLS, TOWER } from "../src/sim/terrain";
 import { castRay } from "../src/sim/wallSense";
 import type { World } from "../src/sim/world";
 import { headlessWorld } from "./helpers/headlessWorld";
@@ -53,8 +53,10 @@ describe("field, Opus pass: one floor API agrees with the Havok world", () => {
     const h = await headlessWorld(1, "field");
     const g = new FieldGround();
     for (const sd of FIELD_SOLIDS) {
-      if (sd.kind === "step") continue; // overlapping steps: a ray finds the next tread up, floorAt the one it stands on
+      if (sd.kind === "step" || sd.seal !== undefined) continue; // overlapping steps: a ray finds the next tread up; seals start open
       const x = sd.x + sd.hx * 0.4 * sd.c, z = sd.z - sd.hx * 0.4 * sd.s;
+      // a column top under an architrave is not a floor: the beam resting on it is
+      if (sd.kind === "pillar" && FIELD_SOLIDS.some((o) => o.kind === "beam" && Math.abs(o.x - sd.x) < 0.01 && Math.abs(o.z - sd.z) < o.hz)) continue;
       const hit = castRay(h.world.scene, new Vector3(x, sd.y1 + 0.3, z), new Vector3(0, -1, 0), 0.6);
       expect(hit, `${sd.kind} at ${x.toFixed(1)},${z.toFixed(1)}`).not.toBeNull();
       expect(Math.abs(hit!.point.y - g.floorAt(x, z, sd.y1))).toBeLessThan(0.03);
@@ -68,7 +70,7 @@ describe("field, Opus pass: one floor API agrees with the Havok world", () => {
 
   it("no ruin sits with a corner in the air: every solid's base is at or under the terrain at its corners", () => {
     for (const sd of FIELD_SOLIDS) {
-      if (sd.kind !== "wall" && sd.kind !== "pillar" && sd.kind !== "tower") continue;
+      if (sd.kind !== "wall" && sd.kind !== "pillar" && sd.kind !== "tower" && sd.kind !== "court" && sd.kind !== "pier" && sd.kind !== "blade" && sd.kind !== "cliff") continue;
       for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
         const lx = u * sd.hx, lz = v * sd.hz;
         const x = sd.x + lx * sd.c + lz * sd.s, z = sd.z - lx * sd.s + lz * sd.c;
@@ -129,7 +131,7 @@ describe("field, Opus pass: wall kick / ledge edge cases", () => {
     h.dispose();
   });
 
-  it("kicking the same wall again in one airtime lifts less each time; a chimney (alternating walls) keeps full kicks", async () => {
+  it("kicking the same wall again in one airtime lifts fully every time (decision round 11)", async () => {
     const h = await headlessWorld(4, "field");
     // the tower's bare west face: one tall wall with nothing across from it
     const faceX = TOWER.x - TOWER.half;
@@ -145,10 +147,12 @@ describe("field, Opus pass: wall kick / ledge edge cases", () => {
       }
     });
     const kicks = of(r, "wallKick");
-    expect(kicks.length).toBeGreaterThanOrEqual(2);
-    // vertical speed right after each kick: the second one off the same wall is weaker
+    expect(kicks.length).toBeGreaterThanOrEqual(3);
+    // vertical speed right after each kick: every one off the same wall is the full kick (one step of gravity in)
     const vAfter = (at: number) => (r.ys[at + 1]! - r.ys[at]!) * 60;
-    expect(vAfter(kicks[1]!.at)).toBeLessThan(vAfter(kicks[0]!.at) * WALL_KICK.sameWallDecay + 1);
+    for (const k of kicks) expect(vAfter(k.at)).toBeGreaterThan(WALL_KICK.up - 1.5);
+    // and the chain keeps climbing: each kick starts higher than the one before
+    for (let i = 1; i < kicks.length; i++) expect(kicks[i]!.pos.y).toBeGreaterThan(kicks[i - 1]!.pos.y);
     h.dispose();
   });
 
@@ -186,7 +190,8 @@ describe("field, Opus pass: wall kick / ledge edge cases", () => {
 
   it("the climb onto a shallow tower shelf ends standing on it, clear of the shaft behind it", async () => {
     const h = await headlessWorld(1, "field");
-    h.world.player.place(new Vector3(48.2, h.world.groundY(48.2, -31.2), -31.2), -Math.PI / 2);
+    const sx = TOWER.x + 6.2, sz = TOWER.z - 1.2;
+    h.world.player.place(new Vector3(sx, h.world.groundY(sx, sz), sz), -Math.PI / 2);
     play(h, 40, [{ at: 0, move: [0, 1] }, { at: 10, tap: ["jump"] }, { at: 17, tap: ["jump"] }, { at: 37, move: [0, 0] }], -Math.PI / 2);
     const p = h.world.player;
     const shelfTop = heightAt(TOWER.x, TOWER.z) + TOWER.blocks[0]!.y1;
@@ -201,9 +206,9 @@ describe("field, Opus pass: wall kick / ledge edge cases", () => {
 describe("field, Opus pass: bodies on terrain", () => {
   it("walking enemies follow the slopes (never floating or buried) and are pushed out of ruin walls", async () => {
     const h = await headlessWorld(7, "field");
-    const zone = ZONES.find((z) => z.id === "hollow")!; // a zone with a ruin wall inside it
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - 4), zone.z - 4), 0);
-    h.world.spawn("imp", 12, { x: 30, z: 24 }); // spawned right on top of RUIN_WALLS[6]
+    const wall = RUIN_WALLS[8]!; // a broken wall on the Tower Rise slope
+    h.world.player.place(new Vector3(wall.x, h.world.groundY(wall.x, wall.z - 6), wall.z - 6), 0);
+    h.world.spawn("imp", 12, { x: wall.x, z: wall.z }); // spawned right on top of it
     for (const e of h.world.enemies) expect(insideSolid(e.pos.x, e.pos.y + 0.3, e.pos.z, 0.02)).toBe(false);
     play(h, 240, [], 0, (_i, _inp, w) => {
       for (const e of w.enemies) {
@@ -245,13 +250,14 @@ describe("field, Opus pass: bodies on terrain", () => {
       wave.step(1 / 60, w);
       expect(Math.abs(wave.pos.y - heightAt(wave.pos.x, wave.pos.z))).toBeLessThan(0.01);
     }
-    // a shot fired level at a ruin wall stops at it (RUIN_WALLS[2]: the south corridor wall)
-    const wall = FIELD_SOLIDS.find((sd) => sd.kind === "wall" && Math.abs(sd.x + 4) < 0.1 && Math.abs(sd.z + 10) < 0.1)!;
+    // a shot fired level at a ruin wall stops at it (RUIN_WALLS[2]: the west corridor's south wall, hit from the south)
+    const rw = RUIN_WALLS[2]!;
+    const wall = FIELD_SOLIDS.find((sd) => sd.kind === "wall" && Math.abs(sd.x - rw.x) < 0.1 && Math.abs(sd.z - rw.z) < 0.1)!;
     const fire = BLADE.projectiles.get("wave")!; // any non-ground def works for the check: use the Fire-like wave without ground
-    const shot = new Projectile(2, { ...fire, ground: false, life: 120 }, 0, "t", 1, { x: wall.x, y: wall.y0 + 1.5, z: wall.z + 6 }, Math.PI, null);
+    const shot = new Projectile(2, { ...fire, ground: false, life: 120 }, 0, "t", 1, { x: wall.x, y: wall.y0 + 1.5, z: wall.z - 6 }, 0, null);
     for (let i = 0; i < 120 && !shot.done; i++) shot.step(1 / 60, w);
     expect(shot.done).toBe(true);
-    expect(shot.pos.z).toBeGreaterThan(wall.z - 1);
+    expect(shot.pos.z).toBeLessThan(wall.z + 1);
   });
 
   it("Gravity on a hillside: the clump never sinks into the slope; the Magnet orb floats over the ground, not world y = 0", async () => {
@@ -275,73 +281,6 @@ describe("field, Opus pass: bodies on terrain", () => {
 });
 
 describe("field, Opus pass: encounter zones", () => {
-  it("a sandbox reset inside a zone does not restart the wave until the hero walks out and back in", async () => {
-    const h = await headlessWorld(6, "field");
-    const zone = ZONES[0]!;
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - 3), zone.z - 3), 0);
-    h.idle(2);
-    expect(h.world.zones.zones[0]!.state).toBe("active");
-    h.world.resetSandbox();
-    h.idle(10);
-    expect(h.world.zones.zones[0]!.state).toBe("idle");
-    expect(h.world.enemies).toHaveLength(0);
-    // out, then back in: armed again
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - zone.radius - 3), zone.z - zone.radius - 3), 0);
-    h.idle(2);
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - 3), zone.z - 3), 0);
-    h.idle(2);
-    expect(h.world.zones.zones[0]!.state).toBe("active");
-    h.dispose();
-  });
-
-  it("the spawn menu's clear mid-wave drops the barrier (back to idle), and the wave's groups do not spawn stacked on one spot", async () => {
-    const h = await headlessWorld(6, "field");
-    const zone = ZONES[2]!;
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - 3), zone.z - 3), 0);
-    h.idle(1);
-    const es = h.world.enemies;
-    expect(es.length).toBeGreaterThanOrEqual(4);
-    for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) expect(Math.hypot(es[i]!.pos.x - es[j]!.pos.x, es[i]!.pos.z - es[j]!.pos.z)).toBeGreaterThan(0.3);
-    h.world.clearEnemies();
-    h.idle(2);
-    h.world.drainEvents();
-    expect(h.world.zones.zones[2]!.state).toBe("idle");
-    // the barrier is down: the hero can walk out
-    const r = play(h, 120, [{ at: 0, move: [0, -1] }]);
-    expect(of(r, "zone").filter((e) => e.state === "active")).toHaveLength(0);
-    expect(Math.hypot(h.world.player.pos.x - zone.x, h.world.player.pos.z - zone.z)).toBeGreaterThan(zone.radius + 1);
-    h.dispose();
-  });
-
-  it("a wave's enemies stay inside the barrier (a knocked-away gunner is still reachable)", async () => {
-    const h = await headlessWorld(9, "field");
-    const zone = ZONES[3]!;
-    h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z), zone.z), 0);
-    h.idle(1);
-    const ids = [...h.world.zones.zones[3]!.enemyIds];
-    expect(ids.length).toBeGreaterThan(0);
-    for (const id of ids) h.world.enemyById(id)!.body.vel.x = 40; // flung hard east
-    h.idle(60);
-    for (const id of ids) {
-      const e = h.world.enemyById(id)!;
-      expect(Math.hypot(e.pos.x - zone.x, e.pos.z - zone.z)).toBeLessThanOrEqual(zone.radius + 0.01);
-    }
-    h.dispose();
-  });
-
-  it("zones are deterministic per seed (same wave, same spots)", async () => {
-    const run = async () => {
-      const h = await headlessWorld(11, "field");
-      const zone = ZONES[1]!;
-      h.world.player.place(new Vector3(zone.x, h.world.groundY(zone.x, zone.z - 2), zone.z - 2), 0);
-      h.idle(30);
-      const out = h.world.enemies.map((e) => `${e.kind}@${e.pos.x.toFixed(3)},${e.pos.y.toFixed(3)},${e.pos.z.toFixed(3)}`);
-      h.dispose();
-      return out;
-    };
-    expect(await run()).toEqual(await run());
-  });
-
   it("idle input still steps the field without allocating a zone snapshot per frame (host built once)", async () => {
     const h = await headlessWorld(1, "field");
     const w = h.world as unknown as { zoneHost: unknown };

@@ -1,0 +1,168 @@
+# Field rebuild (round 11 phase 19: hand-made map, physical edge, sealed ruin courtyards)
+
+Built by the field builder, parallel to the combat-rules builder. Source: `design/decisions.md` "Round 11 /
+Free-roam field" (map, map edge, encounter zones, zone count and waves, wall kick, ledges). Everything
+below that the decision rows do not say is a detail picked here: listed under "Decisions made without the
+user" for review.
+
+## What was built
+
+1. **Hand-made map** (`src/sim/terrain.ts`): the ground is authored shapes, not waves: ten plateau hills
+   (`HILLS`: the Tower Rise east of spawn, the north ridge, the rampart and highcourt hills, the sword's
+   mound, a few mounds), one dry river valley (`VALLEY`: a polyline with a flat sandy bed and eased banks),
+   flattened pads under every courtyard and landmark (`PADS`), a gentle +-0.3 m authored roll so open
+   ground is not dead flat, and the rim. It is evaluated once at module load into a 1 m height grid
+   (`HEIGHT_GRID`, 201 x 201, ~5 ms); `heightAt` interpolates the grid over the same two triangles per cell
+   the Havok terrain collider is built from, so the floor API and the hero's physics agree exactly
+   (test: a Havok ray down at 400 random points matches `floorAt` within 2 cm). 1e6 `heightAt` calls take
+   ~20 ms. The view draws the same grid (1 m vertices) and the authored shapes plus mountain ridges past it.
+2. **Landmarks** (all data in `terrain.ts`, solids in `sim/ground.ts`, visuals in `view/field.ts`):
+   - the **Tower** (same climbing route as round 9) moved onto the Tower Rise plateau, brazier beacon on top;
+   - the **Giant Sword**: a 15 m blade driven into its mound north-east of spawn (blade faces take wall
+     kicks, the crossguard is a ledge 11 m up, grip and pommel with an accent gem);
+   - the **Moon Gate**: a 17.6 m stone ring on the north ridge with a glowing inner band; its collider is
+     stepped rows, so the ring can be climbed like a stair of 1.2 m ledges up to the keystone (~14 m);
+   - the **broken bridge** over the dry river on the avenue's line: two deck spans on piers with parapets,
+     a 4.5 m gap to jump (the valley below is walkable), leading straight into the crossing courtyard's gate;
+   - the **colonnade avenue**: two rows of columns from spawn south to the bridge, some broken short
+     (platforms), architraves over a few pairs;
+   - the **rampart** with its stair and wall walk, on its own hill, plus two return walls; broken walls and
+     a broken arch dress the paths; the wall-kick corridors and the low ledge wall stay near spawn.
+3. **Physical edge**: the rim is a closed ring of 36 cliff solids (`CLIFF`, 6 m thick, 200 m tall collider)
+   along an authored, slightly irregular polygon (`RIM`, radius 88-92 m). They collide with the hero
+   (Havok boxes), enemies and thrown bodies (`Ground.pushOut`, as fences), projectiles (`Ground.blocked`)
+   and the camera. Visually: two ranks of tall faceted crags on the edge, a scree rise at the foot, the
+   ground climbing into mountains behind. The invisible 90 m ring is gone; `World.bounds` (97 m) is only
+   a last-resort circle past the cliffs.
+4. **Encounter zones = ruin courtyards** (`ZONES`, `courtPieces`, `sim/zones.ts`): 8 walled courtyards
+   (interior 15-20 m x 13-18 m, walls 1.2 m thick, 9.2-11 m tall with broken tops), each with 1-3 arched
+   doorways (3.4 x 4.2 m under a lintel). Entering the interior (1.5 m past the inner wall faces) starts
+   the wave and seals every doorway: a **portcullis** drops out of the arch (gate) or the **arch caves in**
+   (rubble). The sim owns the seal colliders (a Havok box teleported into / out of the doorway, the same
+   box in the floor API); the view animates the sim's `shut` value (0..1). A seal never closes on a body:
+   it waits up to 30 frames for its doorway to clear, then pushes the hero into the courtyard and anything
+   else out to its own side. Clearing the wave opens the seals (the gate winches up, the rubble blows
+   out). The KH ring barrier (the position clamp), the ambush sigil, the menhirs and the wall of light are
+   removed. Kept: a zone re-arms only after the hero leaves; no ambush at the enemy cap; a sandbox reset or
+   clear inside a zone aborts the wave (back to idle, seals open). Courtyard walls and seals are fences for
+   bodies (a knocked or tossed enemy never flies over them); a body that hits a wall, cliff or seal at 6 m/s
+   or more is a **wall slam** (`wallSlam` event: grit, a thump, a small shake).
+5. **Bigger waves**: 7-10 enemies in two seeded parts (`rollWave`): part 1 is about half the imps plus a
+   wisp (tier 3: plus a brute); part 2 (the rest of the imps, the gunners, the other wisp / brute) comes in
+   at the courtyard's inner corners and wall middles when at most a quarter of part 1 still stands
+   (`reinforce` event). Mix per zone tier (`WAVE.mix`): tier 1 = 7-8 (imps, 1 wisp, 0-1 gunner), tier 2 =
+   8-9 (+1 gunner, 1 brute), tier 3 = 9-10 (2 wisps, 1-2 gunners, 2 brutes). The cap is respected: part 1
+   that cannot spawn = no ambush; part 2 that cannot spawn does not hold the seals shut.
+6. **Wall kick**: full lift every time (the 60 % same-wall decay is gone).
+7. **Ledge shimmy**: while hanging, the stick along the ledge moves the hang sideways at 1.7 m/s
+   (`LEDGE.shimmySpeed`); it stops where the face ends or turns a corner, where the top changes height,
+   where the face goes on up past the top, and at a wall standing across the ledge. Jump climbs, guard /
+   push away drops as before. Pose: `shimmyR` / `shimmyL` (lead hand reaching along the edge) alternating
+   with `hang` every 0.3 m (`src/view/rig/poses.ts`, `view.ts`).
+
+Also fixed on the way: walking up a slope the hero lost "grounded" (the capsule's round bottom rests
+~0.036 m over the ground under its axis on a 0.28 slope, over the 0.03 m snap): the floor snap now adds the
+slope's r * (1 / cos - 1).
+
+## Map
+
+```
+                 z+ (north)                    cliffs all round (RIM, r 88-92 m)
+          ( Moon Gate on the north ridge )
+    hollow[1 gate]          moonward[gate+rubble]          highcourt[2 gates+rubble, on a hill]
+       rampart+stair                      Giant Sword
+  riverside            wall-kick corridors  S(spawn)            Tower on the Tower Rise
+  [gate+rubble]   wellspring    ||colonnade||        slope (20..28, 3)
+                 [gate+rubble]  ||  avenue ||                        towerfoot[gate+rubble]
+ ~~~~~~~~~~~~ dry river valley ~~~~[broken bridge]~~~~~~~~~~~~~~~~~~~~~~
+        sunken[gate+rubble]      crossing[gate+2 rubble]
+                                                                  x+ (east)
+```
+
+| Zone | Centre | Tier | Doorways |
+|---|---|---|---|
+| wellspring | (-28, -16) | 1 | east gate, south rubble |
+| riverside | (-68, -6) | 2 | east gate, north rubble |
+| hollow | (-48, 44) | 1 | south gate |
+| moonward | (6, 58) | 2 | south gate, north rubble |
+| highcourt | (50, 44) | 2 | west gate, south gate, east rubble |
+| towerfoot | (62, -22) | 3 | north gate, west rubble |
+| crossing | (0, -72) | 3 | north gate (the bridge), east + west rubble |
+| sunken | (-30, -62) | 3 | north gate, east rubble |
+
+## Decisions made without the user (please review)
+
+- **Leaving a sealed courtyard over its walls**: with full-lift wall kicks any wall can be climbed. The
+  courtyard walls are 9.2 m+ (above jump + air jump + one kick + ledge reach, ~8.4 m), so leaving takes a
+  deliberate chain of kicks; if the hero does climb out, the wave keeps running and the seals stay shut
+  (he can climb back in). Options: keep this; or make sealed courtyards unclimbable (for example the walls
+  refuse wall kicks and ledge grabs while their wave runs).
+- **Seals**: gate = an iron portcullis dropping from the arch; rubble = the arch masonry falling into the
+  doorway in four layers and blasting out both ways when the wave is cleared. Closing takes 16 frames
+  (solid from the first), opening 42 frames (solid until 45 % open). Each courtyard's rune strips over its
+  doorways glow with the zone state (idle dim, active pulsing, cleared grey-green).
+- **Doorway safety**: a seal waits up to 30 frames for a body in its doorway, then pushes the hero into the
+  courtyard (he started the wave) and anything else to its own side.
+- **Wave split**: part 2 comes when at most a quarter of part 1 (rounded down) still stands; the heavy
+  hitters (gunners, most brutes) arrive in part 2, at the courtyard's inner corners / wall middles.
+- **Tiers**: wellspring and hollow tier 1, riverside / moonward / highcourt tier 2, towerfoot / crossing /
+  sunken tier 3 (farther from spawn = harder).
+- **Wall slam**: 6 m/s into a wall, cliff or seal (a knocked or thrown body only), view dust + a thump, no
+  damage (a damage rule would be a combat decision).
+- **Fences**: courtyard walls, lintels, seals and cliffs stop enemies and thrown bodies at any height (they
+  never fly over); the hero and projectiles see the real heights.
+- **Map size and edge**: the rim polygon at 88-92 m (the old ring was 90 m); cliff colliders 200 m tall.
+- **Landmarks picked**: the Giant Sword, the Moon Gate ring (climbable), the broken bridge, the colonnade
+  avenue; the tower moved onto the Tower Rise (60, 6); spawn at the head of the avenue facing south.
+- **Terrain**: a gentle +-0.3 m authored roll everywhere; the Tower Rise keeps the round 9 slope near
+  (20..28, 3) and the valley the dip near (36, -60) the floor tests stand on.
+- **Shimmy**: 1.7 m/s, stick share 0.35 along the ledge to move; hand-over-hand pose every 0.3 m.
+- **Paving, crags, paths**: courtyards get a paved slab floor and trampled ground round them; dirt paths
+  run from hubs to every gate; the rim is dressed with faceted crags in two ranks.
+- **Sounds**: reused recipes (gate shut = low guard break, rubble = low explosion, open = the barrier's
+  shimmer, part 2 = a low enemy tell, wall slam = a low blunt hit).
+
+## Visual review (builder's captures -> fixed)
+
+1. A white "tree" stood on the avenue at the origin: prop clearance was capped below the tree's 4 m test, so no
+   tree was placed and the empty thin-instance mesh drew its source once (distances now exact to 4.5 m through
+   a padded solids hash; an empty scatter hides its mesh).
+2. Courtyard floors were black: 9-11 m walls under the low twilight sun shaded the whole interior (court walls
+   no longer cast shadows; floors paved in the look's sand tone).
+3. The Moon Gate ring was stretched into an ellipse (scale on the wrong axis) and its glowing band showed
+   through the terrain below the ground (the glow layer ignores the terrain): scale fixed, the band is now an
+   arc above the ground on both faces.
+4. The Giant Sword read as a white light column (steel toned down), and at night it vanished (neon /
+   eclipse: glowing cutting edges).
+5. The hero hung from ledges with the sword held up past his head (melee weapon stowed on the back while
+   hanging / shimmying, like the glide).
+6. The rim crags were lost in the neon / eclipse night (lifted like the walls).
+
+Remaining: the plaza / neon / eclipse fields are dark overall (look lighting as in round 9); the seal slam is
+small on screen at 1280x720; the Moon Gate's stepped collider is up to ~0.3 m inside the smooth ring.
+
+## Perf (`npm run perf -- --scenario field,fieldcrowd`, RTX 5060 Ti, 1920x1080, clean runs)
+
+| scenario | before cpu p50 / p95 | after cpu p50 / p95 | before gpu p95 | after gpu p95 | draws before / after |
+|---|---|---|---|---|---|
+| field (idle at spawn) | 3.08 / 4.31 | 3.42 / 4.26 | 4.51 | 4.52 | 364 / 418 |
+| fieldcrowd (30 enemies; now inside the sealed towerfoot courtyard) | 7.11 / 8.58 | 7.39 / 8.99 | 7.62 | 7.78 | 705 / 670 |
+
+All well inside the 16.7 ms frame budget; `perf/baseline.*` unchanged (the budgeted field numbers did not move).
+
+## Screens and calls
+
+```
+npm run capture -- --screen fd-overview,fd-overview-neon,fd-overview-golden,fd-overview-eclipse --size 1280x720
+npm run capture -- --screen fd-avenue,fd-ruins,fd-sword,fd-moongate,fd-bridge,fd-rampart,fd-tower,fd-edge,fd-edge-neon --size 1280x720
+npm run capture -- --screen fd-court-idle,fd-court-fight --size 1280x720
+npm run capture -- --screen fd-court-seal,fd-court-rubble,fd-court-open,fd-slam --burst 8 --interval 2 --size 1280x720
+npm run capture -- --screen fd-shimmy --burst 8 --interval 8 --size 1280x720
+npm run capture -- --screen fd-tower-climb --burst 12 --interval 20 --size 1280x720
+```
+
+Console: `__game.zones()` (state, wave part, seal shut values per courtyard), `__game.knock(id, vx, vy, vz)`
+(knocks an enemy, e.g. into a seal), `__game.placePlayer(x, z, yaw)` into a courtyard starts its wave.
+Tests: `tests/field-map.test.ts` (terrain, floor vs Havok, edge, shimmy), `tests/field-zones.test.ts`
+(seals, doorway safety, reset / clear, cap, two-part waves, determinism), `tests/field-world.test.ts`,
+`tests/field-opus.test.ts` (full-lift kicks, tower climb on the new tower).

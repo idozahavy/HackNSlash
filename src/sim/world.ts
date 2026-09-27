@@ -37,11 +37,11 @@ import { Dummy, type Target } from "./actors";
 import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
-import { buildFieldColliders } from "./fieldColliders";
-import { FieldGround, FLAT_GROUND, type Ground } from "./ground";
+import { buildFieldColliders, type FieldColliders } from "./fieldColliders";
+import { FieldGround, FLAT_GROUND, type Ground, type SealSolid } from "./ground";
 import { LockOn } from "./lockon";
 import { DODGE, Player } from "./player";
-import { FIELD_BOUNDS, FIELD_SPAWN_X, FIELD_SPAWN_Z, heightAt } from "./terrain";
+import { FIELD_BOUNDS, FIELD_SPAWN_X, FIELD_SPAWN_Z, heightAt, ZONES } from "./terrain";
 import { ZoneSystem, type ZoneHost } from "./zones";
 
 /** Which scene the world runs: the round training arena, or the field's free-roam terrain (round 9). */
@@ -78,8 +78,11 @@ const SHIELD_FRONT = 75;
 const SHIELD_STYLE = 8;
 /** Scratch for the held victim's attacker-local carry position (written and read inside pin()). */
 const PIN_LOCAL: Vec3 = { x: 0, y: 0, z: 0 };
-/** Scratch point for floor / solid queries (spawn spots, warp targets, zone clamps). */
+/** Scratch point for floor / solid queries (spawn spots, warp targets). */
 const SPOT: Vec3 = { x: 0, y: 0, z: 0 };
+/** A knocked or thrown body hitting a wall / seal at least this fast (m/s) is a wall slam (event: dust, thud). */
+const SLAM_SPEED = 6;
+const ZONE_IDS = ZONES.map((z) => z.id);
 
 const ENEMY_SHOTS = new Map<ProjectileKind, ProjectileDef>(ENEMY_PROJECTILES.map((p) => [p.kind, p]));
 /** Hit-tracker keys for projectiles batted by a swing (kept apart from target ids). */
@@ -221,6 +224,10 @@ export class World {
   private readonly floorFn: FloorFn;
   /** What the zone system may do to the world (built once: stepZones runs every field step). */
   private readonly zoneHost: ZoneHost;
+  /** Field only: the static Havok world's handle for the zone seals' colliders. */
+  private readonly fieldCol: FieldColliders | null = null;
+  /** Field only: the floor API with its per-world seal state (the same object as `ground`). */
+  private readonly fieldGround: FieldGround | null = null;
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -279,18 +286,25 @@ export class World {
     this.hitstopFrames = Number.isInteger(hs) ? Math.max(0, Math.min(MAX_HITSTOP, hs)) : 0;
     this.sceneKind = opts.scene === "field" ? "field" : "arena";
     this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
-    this.zones = new ZoneSystem();
-    this.ground = this.sceneKind === "field" ? new FieldGround() : FLAT_GROUND;
+    if (this.sceneKind === "field") this.fieldGround = new FieldGround();
+    this.ground = this.fieldGround ?? FLAT_GROUND;
     const ground = this.ground;
     this.floorFn = (x, z, y) => ground.floorAt(x, z, y);
     this.zoneHost = {
       rng: this.rng,
       spawn: (kind, count, near) => this.spawn(kind, count, near),
       isAlive: (id) => this.targetById(id)?.alive ?? false,
+      sealBlocked: (seal) => this.sealBlocked(seal),
+      sealClear: (seal) => this.sealClear(seal),
+      setSeal: (i, solid) => {
+        this.fieldGround?.setSeal(i, solid);
+        this.fieldCol?.setSeal(i, solid);
+      },
     };
+    this.zones = new ZoneSystem(this.zoneHost);
     scene.enablePhysics(new Vector3(0, -30, 0), new HavokPlugin(false, havok));
     if (this.sceneKind === "field") {
-      buildFieldColliders(scene);
+      this.fieldCol = buildFieldColliders(scene);
       const spawn = new Vector3(FIELD_SPAWN_X, this.groundY(FIELD_SPAWN_X, FIELD_SPAWN_Z), FIELD_SPAWN_Z);
       this.player = new Player(scene, spawn, Math.PI, this.ground);
       // no fixed training dummies in the field: it is free-roam, not the sandbox arena
@@ -496,13 +510,15 @@ export class World {
     const p = this.player;
     const c = near ? { x: near.x, z: near.z } : { x: p.pos.x + Math.sin(p.yaw) * 7, z: p.pos.z + Math.cos(p.yaw) * 7 };
     clampInto(c, this.bounds - 2);
-    const ring = n === 1 ? 0 : Math.max(st.radius * 2.6, (n * st.radius * 2.8) / (2 * Math.PI)) + 0.4;
+    this.ground.clampIn(c, 2); // field: inside the rim cliffs
+    const ring =n === 1 ? 0 : Math.max(st.radius * 2.6, (n * st.radius * 2.8) / (2 * Math.PI)) + 0.4;
     const a0 = this.rng.next() * Math.PI * 2;
     const ids: number[] = [];
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * Math.PI * 2;
       const at = { x: c.x + Math.sin(a) * ring, z: c.z + Math.cos(a) * ring };
       clampInto(at, this.bounds - st.radius - 0.5);
+      this.ground.clampIn(at, st.radius + 0.5);
       // never inside a ruin wall / pillar / the tower (field): pushed out to open ground beside it
       SPOT.x = at.x;
       SPOT.y = this.groundY(at.x, at.z);
@@ -544,26 +560,69 @@ export class World {
   }
 
   /**
-   * Encounter zones (field scene, decision round 9): entering an idle zone spawns a mixed wave around
-   * its center (the spawn menu still works anywhere); the light barrier keeps the hero inside an active
-   * zone until every spawned enemy is dead, then it is marked cleared and the barrier drops.
+   * Encounter zones (field scene, decision round 11): entering an idle courtyard spawns part 1 of a mixed
+   * wave and seals its doorways (real colliders: see zoneHost); part 2 comes when part 1 is mostly down;
+   * clearing the wave opens the seals. The spawn menu still works anywhere.
    */
   private stepZones(): void {
     const p = this.player;
     this.zones.step(this.zoneHost, p.pos.x, p.pos.z);
     this.emitZoneChanges();
-    SPOT.x = p.pos.x;
-    SPOT.z = p.pos.z;
-    if (this.zones.clampInto(SPOT)) p.nudgeXZ(SPOT.x, SPOT.z);
   }
 
-  /** Zone lifecycle events for the view / audio (active, cleared; an aborted wave says "idle"). */
+  /** Zone lifecycle events for the view / audio (active, cleared, part 2, seals; an aborted wave says nothing). */
   private emitZoneChanges(): void {
-    for (const z of this.zones.changed) {
+    const zs = this.zones;
+    for (const z of zs.changed) {
       if (z.state === "idle") continue; // aborted by a sandbox clear / reset: nothing to announce
       this.emit({ type: "zone", id: z.def.id, state: z.state, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
     }
-    this.zones.changed.length = 0;
+    for (const z of zs.reinforced) this.emit({ type: "reinforce", zone: z.def.id, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
+    for (const c of zs.sealChanges) {
+      const sd = c.seal.def;
+      this.emit({ type: "seal", zone: ZONE_IDS[sd.zone]!, phase: c.phase, kind: sd.sealKind, pos: { x: sd.x, y: sd.y0, z: sd.z } });
+    }
+    zs.changed.length = 0;
+    zs.reinforced.length = 0;
+    zs.sealChanges.length = 0;
+  }
+
+  /** A body stands in a seal's doorway (the hero or any live target, their capsule against the seal's box). */
+  private sealBlocked(seal: SealSolid): boolean {
+    const g = this.fieldGround;
+    if (!g) return false;
+    const p = this.player;
+    if (g.overlaps(seal, p.pos.x, p.pos.y, p.pos.z, p.radius + 0.1, p.height)) return true;
+    for (const t of this.targets) if (t.alive && g.overlaps(seal, t.pos.x, t.pos.y, t.pos.z, t.radius + 0.1, t.height)) return true;
+    return false;
+  }
+
+  /**
+   * Clears a seal's doorway before it closes: the hero goes into the courtyard (he started the wave), any
+   * other body to the side of the doorway it stands on (into the courtyard when dead centre).
+   */
+  private sealClear(seal: SealSolid): void {
+    const g = this.fieldGround;
+    if (!g) return;
+    // distance past the seal's inner / outer face along its inward normal for a body of radius r
+    const out = (x: number, z: number, r: number, inward: boolean): { x: number; z: number } => {
+      const v = (x - seal.x) * seal.inX + (z - seal.z) * seal.inZ;
+      const want = (inward ? 1 : -1) * (seal.hz + r + 0.15);
+      return { x: x + seal.inX * (want - v), z: z + seal.inZ * (want - v) };
+    };
+    const p = this.player;
+    if (g.overlaps(seal, p.pos.x, p.pos.y, p.pos.z, p.radius + 0.1, p.height)) {
+      const to = out(p.pos.x, p.pos.z, p.radius, true);
+      p.nudgeXZ(to.x, to.z);
+    }
+    for (const t of this.targets) {
+      if (!t.alive || !g.overlaps(seal, t.pos.x, t.pos.y, t.pos.z, t.radius + 0.1, t.height)) continue;
+      const v = (t.pos.x - seal.x) * seal.inX + (t.pos.z - seal.z) * seal.inZ;
+      const to = out(t.pos.x, t.pos.z, t.radius, v >= 0);
+      t.pos.x = to.x;
+      t.pos.z = to.z;
+      t.syncCollider();
+    }
   }
 
 
@@ -1079,6 +1138,7 @@ export class World {
       const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
       const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
       clampInto(at, this.bounds - 1);
+      this.ground.clampIn(at, p.radius + 0.5);
       // not into a wall beside the target (field), and on the floor there, not at the hero's old height
       SPOT.x = at.x;
       SPOT.y = p.pos.y;
@@ -1862,18 +1922,14 @@ export class World {
       const p = this.player;
       if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
     }
+    const g = this.ground;
     for (const t of ts) {
       if (!t.alive || skip(t.id)) continue;
       t.body.keepInside(this.bounds);
-      // field: out of the ruins' walls and pillars (enemies are not Havok bodies: nothing else stops them)
-      this.ground.pushOut(t.pos, t.radius, t.height, t.body.vel);
-    }
-    // an active zone's wave stays inside its barrier, like the hero (a knocked-away gunner could not be reached)
-    const zone = this.zones.active();
-    if (zone) {
-      for (const id of zone.enemyIds) {
-        const t = this.enemyById(id);
-        if (t && t.alive && !skip(id) && this.zones.clampInto(t.pos, t.radius)) this.ground.pushOut(t.pos, t.radius, t.height, t.body.vel);
+      // field: out of the ruins' walls, the landmarks, the rim cliffs and closed zone seals (enemies are not
+      // Havok bodies: nothing else stops them); from the side each came from, so a thrown body cannot tunnel
+      if (g.pushOut(t.pos, t.radius, t.height, t.body.vel, t.prevPos) && g.impact >= SLAM_SPEED && (t.hurt.airborne || t.hurt.reaction !== null)) {
+        this.emit({ type: "wallSlam", actor: t.id, pos: xyz(t.pos), speed: g.impact, seal: g.impactSeal });
       }
     }
   }
@@ -2023,6 +2079,7 @@ export class World {
       surgeActive: this.surge.active,
       slowMo: this.slowMo,
       readout: this.readout.snapshot(),
+      zones: this.sceneKind === "field" ? this.zones.snapshot() : [],
     };
   }
 
