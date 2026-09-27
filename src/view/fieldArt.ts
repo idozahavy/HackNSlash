@@ -1,4 +1,4 @@
-import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, Vector3, Vector4, VertexData, Texture, type DynamicTexture, type Scene, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, Vector3, Vector4, VertexData, type DynamicTexture, type Scene, type StandardMaterial } from "@babylonjs/core";
 import { Rng } from "../core/rng";
 import { canvasTexture } from "./textures";
 
@@ -40,18 +40,9 @@ export function fbm(x: number, z: number, seed = 1): number {
  */
 export const STONE_TILE = 2.4;
 
-/**
- * Babylon's DynamicTexture clamps its UVs by default: every field surface past one tile (a wall above 2.4 m,
- * the whole terrain past its first 3 m) sampled the texture's edge row and read as a flat, untextured slab.
- * Tiling textures repeat.
- */
-function tiled(t: DynamicTexture): DynamicTexture {
-  t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
-  return t;
-}
 export function stoneTexture(scene: Scene, seed: number): DynamicTexture {
   const r = new Rng(seed);
-  return tiled(canvasTexture(`stone${seed}`, 512, 512, (g, w, h) => {
+  return canvasTexture(`stone${seed}`, 512, 512, (g, w, h) => {
     g.fillStyle = "#6c6c6c";
     g.fillRect(0, 0, w, h);
     const rows = 8, rh = h / rows;
@@ -81,13 +72,13 @@ export function stoneTexture(scene: Scene, seed: number): DynamicTexture {
         x += bw;
       }
     }
-  }, scene));
+  }, scene); // repeats (canvasTexture default): walls and floors span many tiles
 }
 
 /** Fine ground detail (speckles, blade dashes) multiplied over the terrain's vertex colours. */
 export function groundDetailTexture(scene: Scene): DynamicTexture {
   const r = new Rng(31);
-  return tiled(canvasTexture("groundDetail", 256, 256, (g, w, h) => {
+  return canvasTexture("groundDetail", 256, 256, (g, w, h) => {
     g.fillStyle = "#e6e6e6";
     g.fillRect(0, 0, w, h);
     for (let i = 0; i < 1400; i++) {
@@ -96,7 +87,7 @@ export function groundDetailTexture(scene: Scene): DynamicTexture {
       const x = r.next() * w, y = r.next() * h;
       g.fillRect(x, y, 1 + r.next() * 2, 3 + r.next() * 5);
     }
-  }, scene));
+  }, scene);
 }
 
 /**
