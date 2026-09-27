@@ -86,7 +86,7 @@ export const POSES = {
   shimmyR: { torso: [-4, 8, -7], head: [6, -14, 0], shR: { d: [0.6, 0.75, 0.4], r: 10 }, elR: [-4], shL: { d: [-0.1, 0.85, 0.45] }, elL: [-16], hipR: { d: [0.28, -0.88, 0.2] }, knR: [38], hipL: { d: [0.04, -0.95, 0.18] }, knL: [40], crouch: 0.1 },
   shimmyL: { torso: [-4, -8, 7], head: [6, 14, 0], shR: { d: [0.1, 0.85, 0.45], r: 10 }, elR: [-16], shL: { d: [-0.6, 0.75, 0.4] }, elL: [-4], hipR: { d: [-0.04, -0.95, 0.18] }, knR: [40], hipL: { d: [-0.28, -0.88, 0.2] }, knL: [38], crouch: 0.1 },
   // wall kick-jump: a compact push-off crouch, both arms and legs braced against the wall behind
-  wallKick: { torso: [-10, 0, 0], head: [-4, 0, 0], shR: { d: [0.4, 0.2, -0.85], r: -10 }, elR: [-40], shL: { d: [-0.4, 0.2, -0.85] }, elL: [-40], hipR: { d: [0.14, -0.3, -0.9] }, knR: [110], hipL: { d: [-0.14, -0.35, -0.9] }, knL: [110], crouch: 0.05 },
+  wallKick: { torso: [-10, 0, 0], head: [-4, 0, 0], shR: { d: [0.55, 0.15, -0.5], r: -10 }, elR: [-50], shL: { d: [-0.55, 0.15, -0.5] }, elL: [-50], hipR: { d: [0.16, -0.6, -0.5] }, knR: [120], hipL: { d: [-0.16, -0.65, -0.45] }, knL: [120], crouch: 0.05 },
 } satisfies Record<string, PoseDef>;
 
 export type PoseName = keyof typeof POSES;

@@ -236,6 +236,23 @@ Fixed:
 Left: fd-slam still has a wave imp near the bottom-left HUD in some frames; one dark boulder at the right
 of fd-avenue.
 
+## Fourth review round (real bugs only)
+
+- Hands on the lip: the pose alone left the fists ~0.2 m over the ledge (measured). The hero rig now places
+  both hands on the lip with the arm IK while hanging / shimmying (`HeroRig.ledgeHands`, fed by the sim's
+  read-only `Player.ledge`: top and face normal); the shimmy's lead hand reaches along the edge. Guns are
+  stowed while hanging, gliding or shimmying (they were drawn if a shot had just been fired).
+  `tests/view-ledge-hands.test.ts` builds the real View headless and checks both hand joints are within 8 cm
+  of the lip, over the wall, with no pistol shown (red without the IK: 0.17 m off).
+- Wall slam: a short white impact flash and a burst of sparks on top of the ring, chips and dust;
+  fd-slam is now shot from high over the courtyard.
+- Wall kick pose: legs and arms braced closer to the body (they reached 0.9 m back into the wall).
+- The tower's shelves, roof and corbels use a lighter course of the tower's own stone (they were the
+  look's pale 4th wall tone).
+- fd-court-idle reframed closer (a wall-foot rubble block sat at the bottom edge).
+Seen in the recapture: the shell's inner face on the tower climb is still pale where the low sun hits it
+square (lighting, not a material mismatch); wave imps still reach the bottom-left HUD in fd-slam.
+
 ## Screens and calls
 
 ```

@@ -330,6 +330,17 @@ export class Player {
    * distance shimmied since the grab (m), which drives the hand-over-hand cycle.
    */
   readonly shimmy = { dir: 0, dist: 0 };
+  private readonly ledgeView = { on: false, top: 0, nx: 0, nz: 1 };
+
+  /** The ledge being held, for the view (the hands grip its lip): on = hanging; top = its height; n = its face normal (toward the hero). */
+  get ledge(): { readonly on: boolean; readonly top: number; readonly nx: number; readonly nz: number } {
+    const v = this.ledgeView;
+    v.on = this.hanging;
+    v.top = this.hangTop;
+    v.nx = this.hangNormal.x;
+    v.nz = this.hangNormal.z;
+    return v;
+  }
   private readonly climbFrom = new Vector3();
   private readonly climbTo = new Vector3();
   /** Scratch for the wall probes (they run every airborne step). */

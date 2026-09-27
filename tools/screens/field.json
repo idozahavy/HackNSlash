@@ -342,21 +342,21 @@
     "scene": "field",
     "camera": [
       2.02,
-      0.4
+      0.38
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          37.76,
-          49.9,
+          38.39,
+          49.6,
           2.02
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          7
+          6
         ]
       }
     ],
@@ -478,7 +478,7 @@
     "scene": "field",
     "camera": [
       1.77,
-      0.5
+      0.8
     ],
     "setup": [
       {
@@ -516,7 +516,7 @@
       {
         "call": "setCameraDistance",
         "args": [
-          7
+          9
         ]
       }
     ],

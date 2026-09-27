@@ -68,6 +68,11 @@ export interface HeroAct {
   lash?: Vector3 | null;
   /** False while the thrown scythe orbits the hero (round 9); undefined = in hand. */
   scytheOut?: boolean;
+  /**
+   * Field (round 11): the ledge the hero hangs from (its top, its face normal toward him) and the shimmy
+   * (direction -1 / 0 / 1, distance for the hand-over-hand cycle): the hands are placed on its lip.
+   */
+  ledge?: { top: number; nx: number; nz: number; dir: number; dist: number } | null;
 }
 
 /**
@@ -579,13 +584,17 @@ export class HeroRig {
     this.coat(t, speed, airborne, acting);
     // guns: arms thrown along the aim while shooting from neutral / the air (twin pistols spread a
     // little so both read from behind; the two-handed guns bring both hands together on one weapon)
-    const gunWant = act.gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
-    this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(act.gunsOut ? 30 : 10) * dt));
+    // hanging / shimmying / gliding needs both hands: guns and melee weapons are stowed meanwhile
+    const handsBusy = !acting && STOW_POSES.has(this.pose);
+    const gunsOut = act.gunsOut && !handsBusy;
+    const gunWant = gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
+    this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(gunsOut ? 30 : 10) * dt));
     this.snapLayers = false;
     this.kick = Math.max(0, this.kick - dt * (this.kickGun === "rocket" ? 3.5 : this.kickGun === "shotgun" ? 5 : 9));
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
     const castK = act.cast ? act.cast.k : 0;
-    this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && STOW_POSES.has(this.pose));
+    this.gear.update(t, act.weapon, act.gun, gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, handsBusy);
+    if (act.ledge && !acting) this.ledgeHands(act.ledge, pos);
     this.scytheShown = scy;
     this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off");
     this.gear.followBack();
@@ -849,6 +858,27 @@ export class HeroRig {
     sup.computeWorldMatrix(true);
     this.ikPole.copyFrom(R).scaleInPlace(-0.5).addInPlaceFromFloats(0, -1, 0);
     this.twoBone(J.shL, J.elL, this.handL, sup.absolutePosition, this.ikPole, k);
+  }
+
+  /**
+   * Field (round 11): both hands on the lip of the ledge the hero hangs from. The wall face is 0.45 m in
+   * front of the feet (sim: RADIUS + 0.05); the fists sit just over it on the top, shoulder width apart; while
+   * shimmying the lead hand reaches along the edge and the other one follows, hand over hand.
+   */
+  private ledgeHands(l: NonNullable<HeroAct["ledge"]>, pos: Vector3): void {
+    const rx = -l.nz, rz = l.nx; // the hero's right (he faces -n)
+    const fx = pos.x - l.nx * 0.5, fz = pos.z - l.nz * 0.5; // just over the face, on the top
+    const cyc = l.dir !== 0 ? Math.sin((l.dist / 0.3) * Math.PI) : 0; // -1..1 over each 0.6 m
+    for (const side of [1, -1] as const) {
+      // lateral offset: shoulder width, the lead hand ahead in the shimmy direction on its reach
+      const lead = l.dir !== 0 && side === l.dir;
+      const u = side * 0.26 + (l.dir !== 0 ? l.dir * (lead ? Math.max(0, cyc) : -Math.max(0, -cyc)) * 0.22 : 0);
+      const g = this.ikG.set(fx + rx * u, l.top + 0.05, fz + rz * u);
+      // elbows out to the sides and back from the wall
+      this.ikPole.set(rx * side * 0.9 + l.nx * 0.5, -0.4, rz * side * 0.9 + l.nz * 0.5);
+      if (side === 1) this.twoBone(this.j.shR, this.j.elR, this.j.wrR, g, this.ikPole, 1);
+      else this.twoBone(this.j.shL, this.j.elL, this.handL, g, this.ikPole, 1);
+    }
   }
 
   /**
