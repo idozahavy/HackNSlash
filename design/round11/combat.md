@@ -1,0 +1,102 @@
+# Round 11: combat rules and weapon visuals (plan phases 17-18)
+
+Scope: every "Combat", "Magic", "Guns" and "Whip and scythe" row of decisions round 11 (`design/decisions.md`).
+The free-roam field rows are another builder's (phase 19). Everything below was built; "Decisions made without the
+user" lists each detail the decisions left open, for review.
+
+## What changed, by decision
+
+| Decision | Built | Where |
+|---|---|---|
+| Burst escape | Cost (1 Surge bar) and i-frames 0-12 kept. It no longer breaks a flinch, a guard-break stagger or a knockdown: a guard + heavy press while reeling is refused with the deny sound (`castFail` reason `stunned`) and is not kept for later. | `src/sim/player.ts` step / `tryBurst` |
+| Whip / scythe commands | Whip light: lock + toward = **Comet Lash** (new dash crack, also the unlocked gap-closer), lock + away = Moonrise Lash, lock + side = **Horizon Lash** (new 220 deg sweep). Whip heavy: lock + toward = Comet Tether (reel), lock + side = Dusk Snare (pull; brutes still reel the hero), lock + away = Lunar Noose. Comet Reaver (`whip.heavyToward`) removed. Scythe light: lock + toward = Comet Reap, lock + away = Rising Crescent, lock + side = **Horizon Reap** (new 260 deg sweep); lock + side + heavy = Harvest Hook (only); s1 s2 (pause) attack = Orbit Reaper. | `src/combat/moves/whip.ts`, `scythe.ts` |
+| Heavy strings | A heavy branches off every light step of every weapon: string steps, finishers, pause branches, the gap-closer / lock strikes, and H L (H L H). Air strings end in the air heavy (whip and scythe gained the `"*"` air edge). | `heavyBranches()` in `src/combat/combo.ts`, every moveset |
+| Magnetism | The lock-on heavies (toward / away / side + heavy) slide the hero into reach like the plain strings. A whip reel never does (it flies the hero itself); grab holds never do. | `MAGNET_COMMANDS` in `combo.ts` |
+| Splash | Splash deals 3-5 damage (`splash.damage`), no style, no hit event; it can kill (death event). It now reaches juggled enemies (they get a small juggle lift instead of a stagger, push halved) and knocked-down ones (they stay down, nudged). Held / thrown / well / armoured / front-guarding / already hit by the swing stay excluded. | `types.ts`, `world.ts applySplash` |
+| Grapple throws | Aimed throws turn at 14 rad/s (was 3.5) and, while they have an un-hit mark, keep at least 14 m/s along the ground (no friction stall short of the mark). | `THROW_AIM` in `grapple.ts`, `world.ts stepThrown` |
+| Grapple facing | Holding moves turn the hero toward his lock target at 7 rad/s (not a snap). See "lock hops" below. | `fighter.ts motion().trackLock`, `player.ts` |
+| Sky toss | Victim launched at 15.5 m/s = ~4 m above the release (was 12.5 = 2.6 m); the hold-heavy follow jump rises at 17.5 m/s (was 15) so the air string still meets it. | `grapple.ts` |
+| Empty magic slot | A `castFail` (reason `empty`, `deck: "magic"`, `index`) flashes that slot ("Empty slot") with the deny sound; still no MP, no move. | `player.ts useSlot`, `hudState.ts`, `hud.ts` |
+| Gravity / Magnet on dummies | Wells pull training dummies too: lifted into the clump, the crush (Gravity) / end crush (Magnet) knocks them down, they get up where they land. | `world.ts nearby()` |
+| Magnet | The hold ends in a small crush (`MAGNET_CRUSH_HIT`: 8 damage, slam pushed out from the orb): the whole clump lands knocked down. A re-cast / Gravity taking over still just lets go. View: flash, floor shock ring, dust, streaks; sound: a lighter Gravity thud. | `decks.ts`, `world.ts crushMagnetWell`, `spellFx.ts MagnetFx.crush` |
+| Aero | The cast shoves everything within 4.5 m (+ its radius) away (`AERO_PULSE_HIT`: 4 damage, knockback 9 m/s); the 6 s barrier then runs as built (its first contact tick waits `tickEvery` after the pulse). View: a wide ground ring + dust. | `decks.ts`, `world.ts startAero`, `AeroFx.burst` |
+| Fire rates | Pistols 7 -> 5, shotgun 26 -> 20, spread 14 -> 11 frames, rocket cooldown 40 -> 30. | `GUN_DEFS` |
+| Shotgun | Point-blank blast removed. Pellet damage by distance flown: 5 up to 2 m, falling linearly to 1.5 at the 7 m range (7 pellets x 5 = 35 point blank vs the old 7 x 3 + 12 = 33). | `pelletDamage()` in `guns.ts` |
+| Rocket | The enemy it touches takes the direct hit (8 / 14 charged) plus the splash (22 / 40). | `world.ts burst` |
+| Spread burst | Seeded random angles: one shot per equal slice of the 70 deg fan, jittered inside it (never all on one side), from its own Rng stream; shots still flinch. | `randomSpreadDirs()`, `World.gunRng` |
+| Scythe throw | Thrown while locked on, the ring's centre glides (22 m/s) to the target's chest and follows it; the ring tightens to 1.2 m round it so the blade passes through the target every turn (and anyone next to it). It heads home 30 frames before the end, or at once when the target dies / leaves, and is caught at the hero. Unlocked: orbits the hero as before. | `projectiles.ts stepOrbit`, `world.ts spawnProjectile` |
+| Sweeping arcs | Every wide partial arc (90-359 deg, window of 2+ frames) of blade, gauntlets and whip sweeps progressively, in the direction its pose / lash tip actually travels (read from the view data by `tests/sweep-poses.test.ts`, which fails if a pose and its sweep ever disagree). Straight punches, hammer blows, cracks and launchers stay unswept; 360s too (no far side). A sweeping hit's splash leaves the rest of its arc to the direct hit. | move files, `world.ts applySplash` |
+| Chain whip | The lash is 54 oval steel links (one thin-instanced torus, every other link turned 90 deg, 11 cm wide at the handle tapering to 6.5 cm at the tip) laid by arc length along the same keyed curve, a thin glowing core inside them that heats on hits (the old leather glow), and a weighted steel dart tip. whip.glb stays handle-only (no contract change). | `src/view/rig/whipRig.ts` |
+| Scythe carry | On the back whenever it is not attacking; in hand during scythe moves, the charge stance, the guard, a pause-branch ready pose and 0.45 s after. | `heroGear.ts placeScythe`, `heroRig.ts` |
+
+## New moves
+
+| Input | Id | Name | Startup / total / cancel | What it does |
+|---|---|---|---|---|
+| lock + toward + L (or L at a far target, 6-9 m) | `whip.lunge` | Comet Lash | 5 / 38 / 26 | dash at 20 m/s (frames 2-16) cracking the lash straight ahead (4.2 m, +-22 deg); the dash stops when it lands: 13 damage, knockback |
+| lock + side + L | `whip.sweep` | Horizon Lash | 9 / 36 / 22 | flat 220 deg sweep at 5.6 m, right to left: 11 damage, push |
+| lock + side + L | `scythe.sweep` | Horizon Reap | 10 / 40 / 25 | flat 260 deg reap at 3.6 m, right to left: 13 damage, push |
+
+All three chain into the string's second step on attack and into the L H mix on heavy. Frame data panel entries
+come from the move data (`src/combat/framedata.ts`), so they show up by themselves.
+
+## Decisions made without the user (please review)
+
+1. **Burst while knocked down / getting up**: refused with the deny sound too (the decision only named flinch / guard-break; knockdowns were already refused silently).
+2. **Whip unlocked gap-closer** (far target) is the new Comet Lash (blade-style), not the reel. The reel is only lock + toward + heavy now.
+3. **Whip air commands**: air lock + toward / away + L = Nebula Whirl (spin), air lock + side + L = the air string; air lock + toward + H = Sky Tether (air reel), air lock + side + H = Sky Snare (air pull), other air heavies = Meteor Scourge. (The decision only covered the ground commands.)
+4. **Comet Tether / Dusk Snare numbers unchanged** as heavies (Comet Tether's arrival strike stays 14 damage; the dropped Comet Reaver hit 26).
+5. **Heavy branch targets**: step 1 and the gap-closer / lock strikes -> L H, step 2 and the s1 pause branch -> L L H, steps 3+ (and whip l4, gauntlets j4 / j5) and the s2 pause branch -> L L L H, the finisher -> the H H H ender, H L -> H2 (H L H). The thrown scythe has none (the scythe is away).
+6. **Magnetism** also applies to Dusk Snare (reach 7.5 m, so it only ever slides the last few decimetres) but never to a reel; the light lock commands still keep their own reach.
+7. **Splash damage values**: 3 for string finishers, pause branches, heavy launchers and the scythe plunge; 4 for the heavy enders and level-1 charges; 5 for level-2 charges (blade wave, Sunbreaker Max, Grim Eclipse, Eclipse Tempest). No style or Surge meter for splash damage, no hit event (only the death event if it kills).
+8. **Splash on a juggled enemy**: a small juggle (3 m/s lift, half the push) instead of the stagger; on a downed one the floor rule keeps it down (nudged, 20 more frames down).
+9. **Sweeping swing and splash**: an enemy standing in the rest of a sweeping swing's arc is left to the swing (no splash on it a frame before the blade reaches it).
+10. **Throw homing**: 14 rad/s turn and a 14 m/s speed floor while the mark is un-hit (a steered missile, not a seeker: a mark that dodges far aside can still be missed).
+11. **Grapple lock tracking and lock hops**: the hero turns (7 rad/s, not a snap) toward the lock target he had when the hold began, or one he switches to on purpose (lock press, wheel / flick). A lock that hops by itself (its target died) is not followed, and the aimed throw ignores it too (the cone search ahead of the facing picks the mark instead). The victim in hand is never tracked (when he grabbed his own lock target, the facing is kept, as before). The giant swing's spin still owns the facing while it turns.
+12. **Sky toss follow**: follow jump 17.5 m/s (was 15) so the hero's apex (~5.1 m) meets the higher victim.
+13. **Empty magic slot**: the HUD shows "Empty slot" (items keep "None left").
+14. **Dummies after a well** get up where they land (like any knockdown); they do not walk back to their posts (Sandbox reset / `__game.resetDummies()` puts them back).
+15. **Magnet end crush**: 8 damage, slam pushed 3 m/s out from the orb; a re-cast or Gravity taking over still just lets go (no crush).
+16. **Aero pulse**: 4.5 m (+ the target's radius), 4 damage, knockback 9 m/s up 1.5; it hits dummies too (the barrier does) and a shield brute facing the hero blocks it like the barrier's ticks (still pushed back).
+17. **Shotgun falloff**: 5 per pellet up to 2 m, linear to 1.5 at 7 m.
+18. **Spread burst**: stratified random (one shot per slice), own seeded stream (seed ^ 0x5eed5) so shooting never shifts the enemy AI's rolls.
+19. **Rocket**: the direct victim's two hits land in the same step (8 then 22).
+20. **Scythe orbit on a target**: ring tightened to 1.2 m round the target (the 2.5 m hero ring would circle an imp without ever touching it); glide 22 m/s; home 30 frames before the end; a target that dies sends it home at once to finish its time round the hero.
+21. **Sweep exceptions**: gauntlets Cross, Body Blow, Rising Knuckle, Rising Sun, Sky Jab I / II, Sky Hammer and Dawn Follow are straight blows (no sweep) even though the arm travels sideways from its chamber. Full 360s stay unswept.
+22. **Chain look**: 54 links, 11 cm -> 6.5 cm wide, link length 1.5x the pitch (they overlap so they read interlocked), blackened steel with a bright spec edge and a faint heat tint that follows the core; the core glows cool at rest and hot in active windows; the tip is a steel dart (elongated octahedron) whose glow follows the core.
+23. **Scythe on the back**: diagonal (26 deg off vertical), head up behind the right shoulder with the crescent curving over the head to the left, butt at the left hip (the reaper silhouette from the chase camera). The sword stays hidden while the scythe is equipped (as in round 9: one weapon on the back); the scythe is not shown at all while another weapon is equipped. It stays in hand 0.45 s after an attack so combo gaps do not flicker it to the back; a jump / glide / cast / shot puts it away at once.
+
+## Screens
+
+- Whip: `wh-lunge`, `wh-sweep`, `wh-chain` (close, at rest), `wh-chain-crack`, `wh-zip`, `wh-snatch`, `wh-reel-brute` (now on heavy), `wh-idle`
+- Scythe: `sc-sweep`, `sc-throw` (the pause branch, unlocked), `sc-throw-lock` (orbit round the lock target), `sc-back`, `sc-back-front`, `sc-run`
+- Magic: `mg-magnet-crush`, `mg-aero-pulse`, `mg-empty-press`, `mg-gravity-dummy`
+- Guns: `gn-shotgun`, `gn-spread`
+
+```
+npm run capture -- --screen wh-lunge,wh-sweep,wh-chain,sc-sweep,sc-throw-lock,sc-back,mg-magnet-crush,mg-aero-pulse --burst 8 --interval 3 --size 1280x720
+```
+
+Removed / changed: `wh-zip`, `wh-snatch`, `wh-reel-brute` press heavy; `sc-throw` and `md-scythe-throw` use the s1 s2 pause branch.
+
+## Performance (chain whip)
+
+`npm run perf -- --scenario crowd30,crowd30whip --runs 3`, the old tube whip swapped back in for the "before"
+(same session, the machine was busy with the other builder's tools: most runs were CONTENDED and left out; the
+numbers below are the clean runs only, so treat them as rough):
+
+| Scenario | CPU p95 before -> after (ms) | GPU p95 before -> after (ms) | Draws p50 before -> after |
+|---|---|---|---|
+| crowd30 | 8.92 -> 7.59 | 7.40 -> 6.85 | 623 -> 628 |
+| crowd30whip | 8.07 -> 8.29 | 7.63 -> 7.55 | 654 -> 672 |
+
+The chain adds one thin-instanced mesh (render, outline, shadow passes: ~+18 draws with the whip out); CPU and GPU
+stay inside the run-to-run noise, far under the 16.7 ms budget (`perf/baseline.md`). Link matrices are rewritten
+in place every frame (54 x 16 floats, no allocation).
+
+## Tests
+
+`tests/sweep-poses.test.ts` (new: every sweep matches its pose), plus round 11 cases in `tests/combat/combo.test.ts`,
+`whip.test.ts`, `scythe.test.ts`, `arsenal.test.ts`, `tests/combat-grapple.test.ts`, `combat-heavies.test.ts`,
+`heavies-audit-world.test.ts`, `mobility-world.test.ts`, `arsenal-world.test.ts`, `whip-world.test.ts`,
+`scythe-world.test.ts`, `round9-review.test.ts`, `tests/hud/hudState.test.ts`.

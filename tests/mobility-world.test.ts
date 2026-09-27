@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "vitest";
-import { AERO, MAGNET } from "../src/combat/decks";
+import { AERO, GRAVITY, MAGNET } from "../src/combat/decks";
 import type { GameEvent } from "../src/combat/events";
 import { PLAYER_ID } from "../src/combat/types";
 import { emptyFrame, type InputFrame } from "../src/input/actions";
@@ -504,19 +504,74 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     const pos = imps.map((id) => held.enemies.find((e) => e.id === id)!.pos);
     for (let i = 1; i < pos.length; i++) expect(Math.hypot(pos[i]![0] - pos[0]![0], pos[i]![2] - pos[0]![2])).toBeLessThan(2);
     // small tick damage lands on the group (so a follow-up Thunder or sweep can hit them together)
-    const tickHits = r.byHero.filter((e) => imps.includes(e.target) && e.move === "magic.magnet");
+    const crushAt = well.find((e) => e.phase === "crush")!.at;
+    const tickHits = r.byHero.filter((e) => imps.includes(e.target) && e.move === "magic.magnet" && e.at < crushAt);
     expect(tickHits.length).toBeGreaterThan(0);
     expect(tickHits.every((e) => e.damage <= 6)).toBe(true);
+    // round 11 (KH2): the hold ends in a small crush that knocks the whole clump down (no plain "release")
+    expect(well.some((e) => e.phase === "release")).toBe(false);
+    expect(crushAt).toBe(well.find((e) => e.phase === "pull")!.at + MAGNET.pullFrames + MAGNET.holdFrames - 1); // the well steps on its cast frame too
+    const crush = r.byHero.filter((e) => e.at === crushAt && e.move === "magic.magnet");
+    expect(new Set(crush.map((e) => e.target))).toEqual(new Set(imps));
+    expect(crush.every((e) => e.reaction === "slam" && e.damage <= 10)).toBe(true);
+    const after = r.snaps.slice(crushAt);
+    for (const id of imps) expect(after.some((s) => s.enemies.find((e) => e.id === id)!.down), `imp ${id} knocked down`).toBe(true);
     h.dispose();
   });
 
-  it("an empty magic slot does nothing when pressed: no MP spent, no move, no cast-fail refusal", async () => {
+  it("round 11 Aero: the cast shoves every enemy within ~4.5 m away at once, then the barrier runs as before", async () => {
+    const h = await arena({ dummies: false });
+    const p = h.world.player.pos;
+    const near = h.world.spawn("imp", 1, { x: p.x + 2.5, z: p.z + 2 })[0]!;
+    const brute = h.world.spawn("imp", 1, { x: p.x - 3, z: p.z + 1.5 })[0]!;
+    const far = h.world.spawn("imp", 1, { x: p.x, z: p.z + 7.5 })[0]!;
+    h.world.setAi(false);
+    h.world.setSpellLoadout(["aero", "ice", "thunder", "heal"]);
+    const dist = (s: ReturnType<typeof h.world.snapshot>, id: number) => {
+      const e = s.enemies.find((x) => x.id === id)!;
+      return Math.hypot(e.pos[0] - s.player.pos[0], e.pos[2] - s.player.pos[2]);
+    };
+    const s0 = h.world.snapshot();
+    const r = play(h, 60, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: 8, release: ["magicDeck"] }]);
+    const cast = of(r, "aero")[0]!;
+    expect(cast.radius).toBeGreaterThanOrEqual(4);
+    const pulse = r.byHero.filter((e) => e.at === cast.at && e.move === "magic.aero");
+    expect(new Set(pulse.map((e) => e.target))).toEqual(new Set([near, brute]));
+    expect(pulse.every((e) => e.reaction === "knockback")).toBe(true);
+    const s1 = r.snaps[cast.at + 20]!;
+    expect(dist(s1, near)).toBeGreaterThan(dist(s0, near) + 1.5);
+    expect(dist(s1, brute)).toBeGreaterThan(dist(s0, brute) + 1);
+    expect(Math.abs(dist(s1, far) - dist(s0, far))).toBeLessThan(0.3); // out of the pulse
+    expect(h.world.fields.aeroLeft).toBeGreaterThan(0); // the 6 s barrier is running
+    h.dispose();
+  });
+
+  it("round 11: Gravity and Magnet pull the training dummies too; they come down knocked down and get up where they land", async () => {
+    const h = await arena();
+    h.world.player.place(new Vector3(0, 0, -1), 0); // the dummies stand at (0,2), (-4,5), (4,5)
+    h.idle(2);
+    h.world.setSpellLoadout(["gravity", "magnet", "thunder", "heal"]);
+    const dummy = h.world.targets.find((t) => !t.enemy)!;
+    const r = play(h, 16 + GRAVITY.pullFrames + GRAVITY.holdFrames + 140, [{ at: 0, press: ["magicDeck"] }, { at: 1, tap: ["slot1"] }, { at: 4, release: ["magicDeck"] }]);
+    const pulled = r.snaps[16 + GRAVITY.pullFrames]!.targets.find((t) => t.id === dummy.id)!;
+    expect(pulled.pos[1]).toBeGreaterThan(1); // up in the clump
+    const crushAt = of(r, "gravityWell").find((e) => e.phase === "crush")!.at;
+    expect(r.byHero.some((e) => e.at === crushAt && e.target === dummy.id)).toBe(true);
+    expect(r.snaps.slice(crushAt).some((s) => s.targets.find((t) => t.id === dummy.id)!.down)).toBe(true);
+    const end = r.last.targets.find((t) => t.id === dummy.id)!;
+    expect(end.pos[1]).toBeCloseTo(0, 3); // back on the floor, standing
+    expect(end.down).toBe(false);
+    expect(end.reaction).toBe(null);
+    h.dispose();
+  });
+
+  it("an empty magic slot: no MP spent, no move; round 11: a cast-fail refusal that names the slot (HUD flash + deny sound)", async () => {
     const h = await arena({ dummies: false });
     h.world.setSpellLoadout(["fire", null, "thunder", "heal"]);
     const mp0 = h.world.player.mp.value;
     const r = play(h, 20, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot2"] }, { at: 6, release: ["magicDeck"] }]);
     expect(of(r, "spell")).toEqual([]);
-    expect(of(r, "castFail")).toEqual([]);
+    expect(of(r, "castFail")).toMatchObject([{ reason: "empty", deck: "magic", index: 1, slot: "" }]);
     expect(moves(r)).toEqual([]);
     expect(h.world.player.mp.value).toBe(mp0);
     h.dispose();

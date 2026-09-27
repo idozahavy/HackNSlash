@@ -78,9 +78,12 @@ describe("grapple (round 9): throws out of a hold", () => {
     const toss = r.hits.find((e) => e.move === "gauntlets.skyToss" && e.target === victim)!;
     expect(toss.reaction).toBe("launch");
     const apex = Math.max(...r.snaps.map((s) => s.enemies.find((e) => e.id === victim)!.pos[1]!));
-    expect(apex).toBeGreaterThan(3.5);
+    // round 11: about 4 m above the release point (released 2.4 m up)
+    const rel = r.snaps[toss.at]!.enemies.find((e) => e.id === victim)!.pos[1]!;
+    expect(apex - rel).toBeGreaterThan(3.6);
+    expect(apex - rel).toBeLessThan(4.6);
     expect(r.events.some((e) => e.type === "jump" && e.actor === 0)).toBe(true); // followed it up
-    expect(Math.max(...r.snaps.map((s) => s.player.pos[1]!))).toBeGreaterThan(2.5);
+    expect(Math.max(...r.snaps.map((s) => s.player.pos[1]!))).toBeGreaterThan(4.2); // the follow still reaches it
     expect(r.hits.some((e) => e.move === "gauntlets.a1" && e.target === victim)).toBe(true); // air combo continues
     expect(w.held).toBe(null);
     h.dispose();
@@ -140,6 +143,58 @@ describe("grapple (round 9): throws out of a hold", () => {
     expect(moves(r)[0]).toBe("gauntlets.throw");
     expect(r.hits.some((e) => e.move === "gauntlets.throw" && e.target === others[0])).toBe(true);
     expect(r.events.some((e) => e.type === "throw" && e.target === victim && e.thrown)).toBe(true);
+    h.dispose();
+  });
+});
+
+describe("grapple (round 11): homing throws, lock tracking", () => {
+  it("an aimed throw at a mark 11 m out, 28 degrees off the throw line, still connects (stronger homing, no friction stall)", async () => {
+    const a = (28 * Math.PI) / 180;
+    const { h, victim, others } = await grabbed([{ x: Math.sin(a) * 11, z: Math.cos(a) * 11 }]);
+    const r = play(h, [{ at: 0, tap: ["attack"] }], 90);
+    expect(moves(r)[0]).toBe("gauntlets.throw");
+    expect(r.events.some((e) => e.type === "throw" && e.target === victim && e.thrown)).toBe(true);
+    expect(r.hits.some((e) => e.move === "gauntlets.throw" && e.target === others[0])).toBe(true);
+    h.dispose();
+  });
+
+  it("holding, the hero turns with the lock target he switched to (not the victim in hand) and the throw goes to it", async () => {
+    const { h, w, victim, others } = await grabbed([{ x: 6, z: 1.5 }]);
+    const side = others[0]!;
+    const yaw0 = w.player.yaw;
+    // lock (the victim in front), then switch to the enemy on the right on purpose
+    const r = play(h, [{ at: 0, tap: ["lock"] }, { at: 2, tap: ["lockNext"] }], 30);
+    expect(r.snaps[1]!.lock).toBe(victim);
+    expect(r.snaps[3]!.lock).toBe(side);
+    expect(w.player.grappleLock).toBe(side);
+    const want = Math.atan2(6 - w.player.pos.x, 1.5 - w.player.pos.z);
+    expect(Math.abs(w.player.yaw - want)).toBeLessThan(0.15); // turned to it while holding (it was ~76 degrees off)
+    expect(Math.abs(yaw0 - want)).toBeGreaterThan(1);
+    expect(r.held.every((id) => id === victim)).toBe(true); // still in the grip
+    const t = play(h, [{ at: 0, tap: ["attack"] }], 70);
+    expect(t.hits.some((e) => e.move === "gauntlets.throw" && e.target === side)).toBe(true);
+    h.dispose();
+  });
+
+  it("a lock that hops by itself (its target died) is not followed: the hero keeps his facing and the throw ignores the hop", async () => {
+    const { h, w, victim, others } = await grabbed([{ x: 5, z: 2 }, { x: -0.5, z: -6 }]);
+    const [b, c] = others as [number, number];
+    play(h, [{ at: 0, tap: ["lock"] }, { at: 2, tap: ["lockNext"] }], 20);
+    expect(w.lock.target?.id).toBe(b);
+    const facing = w.player.yaw;
+    // b dies (not by the hero's hand): the lock hops to the nearest living target, the victim in hand or c behind
+    const e = w.enemyById(b)!;
+    e.hp = 0;
+    e.kill();
+    const r = play(h, [{ at: 6, tap: ["attack"] }], 60);
+    expect(r.snaps[1]!.lock).not.toBe(b);
+    expect(r.snaps[1]!.lock).not.toBe(null);
+    expect(Math.abs(r.yaw[5]! - facing)).toBeLessThan(0.05); // no swing toward the hop
+    expect(r.hits.some((x) => x.target === c)).toBe(false); // the throw did not fling round at c behind
+    const thr = r.events.find((x) => x.type === "throw" && x.target === victim)!;
+    expect(thr).toBeDefined();
+    const v = w.enemyById(victim)!.pos;
+    expect(v.x * Math.sin(facing) + v.z * Math.cos(facing)).toBeGreaterThan(3); // it flew the way the hero faced
     h.dispose();
   });
 });

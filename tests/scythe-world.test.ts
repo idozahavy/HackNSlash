@@ -12,6 +12,9 @@ type Snap = ReturnType<H["world"]["snapshot"]>;
 type Hit = Extract<GameEvent, { type: "hit" }> & { at: number };
 
 const DEG = Math.PI / 180;
+/** Round 11: the orbit throw is the s1 s2 pause branch: s1, s2 on its cancel frame, a pause after s2 ends, attack. */
+const THROW = [{ at: 0, tap: ["attack"] }, { at: 17, tap: ["attack"] }, { at: 66, tap: ["attack"] }];
+const THROW_AT = 66;
 /** Hero spot for the crowd tests: the training dummies (0,2), (-4,5), (4,5) are all > 7 m away. */
 const HERO = { x: 0, z: -6 };
 
@@ -142,21 +145,45 @@ describe("scythe in the World (round 9, headless)", () => {
     h.dispose();
   });
 
-  it("Orbit Reaper (lock + side + attack): the scythe circles the hero for ~2.5 s hitting the ring repeatedly, then comes back", async () => {
+  it("Orbit Reaper (round 11: s1 s2 . attack), unlocked: the scythe circles the hero for ~2.5 s hitting the ring repeatedly, then comes back", async () => {
     const h = await setup();
     const ids = ring(h, [0, 90, 180, -90], 2.5);
-    const r = play(h, [{ at: 0, tap: ["lock"] }, { at: 2, move: [1, 0], tap: ["attack"] }, { at: 3, move: [0, 0] }], 200);
-    expect(r.moves[0]).toBe("scythe.throw");
+    const r = play(h, THROW, 200 + THROW_AT);
+    expect(r.moves).toEqual(["scythe.s1", "scythe.s2", "scythe.throw"]);
     const spawnEv = r.events.find((e) => e.type === "projectile" && e.kind === "scytheOrbit");
     expect(spawnEv).toBeDefined();
     const orbitHits = r.hits.filter((e) => e.move === "scythe.throw");
     for (const id of ids) expect(orbitHits.filter((e) => e.target === id).length).toBeGreaterThanOrEqual(2);
     // while it flies the scythe is away (no scythe move starts); it ends and is caught
-    const midway = r.snaps[80]!;
+    const midway = r.snaps[80 + THROW_AT]!;
     expect(midway.projectiles.some((p) => p.kind === "scytheOrbit")).toBe(true);
     expect(h.world.player.fighter.scytheOut).toBe(true);
     const end = r.events.find((e) => e.type === "projectileEnd" && e.kind === "scytheOrbit")!;
     expect(end.at - spawnEv!.at).toBeGreaterThan(140);
+    h.dispose();
+  });
+
+  it("round 11 Orbit Reaper thrown locked on: it flies to the lock target 7.6 m away and circles it (not the hero), then comes home", async () => {
+    const h = await setup();
+    h.world.targets.forEach((t, i) => { t.pos.set(-14 + i * 2, 0, 12); t.prevPos.copyFrom(t.pos); }); // dummies out of the way
+    const [target] = ring(h, [0], 7.6); // past the magnetism range: the string does not slide the hero in
+    const [near] = ring(h, [0], 9.4); // just past the target: inside the ring round it, far from the hero
+    const r = play(h, [{ at: 0, tap: ["lock"] }, ...THROW.map((k) => ({ ...k, at: k.at + 2 }))], 200 + THROW_AT);
+    expect(r.snaps[1]!.lock).toBe(target);
+    expect(r.moves.at(-1)).toBe("scythe.throw");
+    const orbit = r.hits.filter((e) => e.move === "scythe.throw");
+    expect(orbit.filter((e) => e.target === target).length).toBeGreaterThanOrEqual(2);
+    expect(orbit.some((e) => e.target === near)).toBe(true);
+    // mid-orbit the scythe is round the target, meters away from the hero
+    const s = r.snaps[THROW_AT + 70]!;
+    const sc = s.projectiles.find((p) => p.kind === "scytheOrbit")!;
+    const t = s.enemies.find((e) => e.id === target)!;
+    expect(Math.hypot(sc.pos[0] - t.pos[0], sc.pos[2] - t.pos[2])).toBeLessThan(3.2);
+    expect(Math.hypot(sc.pos[0] - s.player.pos[0], sc.pos[2] - s.player.pos[2])).toBeGreaterThan(3.5);
+    const end = r.events.find((e): e is Extract<GameEvent, { type: "projectileEnd" }> & { at: number } => e.type === "projectileEnd" && e.kind === "scytheOrbit")!;
+    expect(end).toBeDefined();
+    expect(Math.hypot(end.pos.x - r.snaps[end.at]!.player.pos[0], end.pos.z - r.snaps[end.at]!.player.pos[2])).toBeLessThan(2); // caught at the hero
+    expect(h.world.player.fighter.scytheOut).toBe(true);
     h.dispose();
   });
 
@@ -173,7 +200,7 @@ describe("scythe in the World (round 9, headless)", () => {
     const second = ender.at(-1)!;
     const imp = r.snaps[second.at]!.enemies.find((e) => e.id === id)!;
     expect(imp.reaction).toBe("stagger");
-    expect(h.world.enemyById(id)!.hp).toBe(impHpMax);
+    expect(impHpMax - h.world.enemyById(id)!.hp).toBe(4); // round 11: the ender's splash damage, never a direct hit
     h.dispose();
   });
 

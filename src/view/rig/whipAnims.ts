@@ -287,6 +287,8 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
   "whip.gather": gather,
   "whip.zip": reelTrack(),
   "whip.snatch": yank(),
+  "whip.lunge": overhead({ heavy: 0.6, feet: STANCE.lunge }),
+  "whip.sweep": forehand({ heavy: 0.6 }),
   "whip.launcher": rising(),
   "whip.charge": overhead({ heavy: 1.2 }),
   "whip.charge2": tempest,
@@ -304,7 +306,6 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
   "whip.lllh": overhead({ heavy: 1.4 }),
   "whip.hl": backhand({ y: -0.05 }),
   "whip.heavyLauncher": rising({ heavy: 1.4 }),
-  "whip.heavyToward": reelTrack({ heavy: 1 }),
   "whip.airHeavy": airHook({ heavy: 1 }),
 };
 
@@ -389,6 +390,9 @@ export const WHIP_LASH: Record<string, LashKey[]> = {
   ],
   "whip.zip": [...throwLash(8.2), [3, -110, 1.4, 1.6], [4, 80, 1.0, 2.3], [4.4, 110, 0.4, 1.9], [4.8, 140, 0.05, 2.2], [5, 165, 0, 3.2]],
   "whip.snatch": [...throwLash(7.4), [2.3, 0, 0.8, 4], [2.7, 10, 0.3, 2.6], [3, 150, 0, 3.2]],
+  // round 11: Comet Lash cracks straight ahead through the dash (held at full reach until it lands), Horizon Lash is one wide flat sweep
+  "whip.lunge": crackLash(0, 1.0, 4.2),
+  "whip.sweep": sweep(110, -110, 1.0, 5.6, { wind: 0.8 }),
   "whip.launcher": [
     [0, 130, 0.1, 4.2], [0.8, 60, 0.2, 4],
     [1, 20, 0.5, 4.3], [2, -5, 2.8, 4.1],
@@ -424,7 +428,6 @@ export const WHIP_LASH: Record<string, LashKey[]> = {
     [1, 20, 0.5, 4.8], [2, -5, 3.4, 4.2],
     [2.4, 0, 3.4, 0.8], [2.75, 0, 1.7, -2.4], [3, 170, 0, 3.2],
   ],
-  "whip.heavyToward": [...throwLash(8.2), [3, -110, 1.4, 1.6], [4, 90, 1.0, 2.6], [4.4, 120, 0.4, 2.1], [4.8, 145, 0.05, 2.3], [5, 165, 0, 3.2]],
   "whip.airHeavy": crackLash(0, -1.8, 5.3),
 };
 

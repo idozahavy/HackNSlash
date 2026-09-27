@@ -52,7 +52,7 @@ describe("heavy strings, crowd splash and burst escape (round 9, headless World)
     h.dispose();
   });
 
-  it("splash: a landed hit with splash staggers a second imp near the victim, without damaging or hitting it directly", async () => {
+  it("splash: a landed hit with splash staggers a second imp near the victim without hitting it directly, and (round 11) deals it the small splash damage", async () => {
     const h = await setup();
     h.world.setAi(false); // keep the imp put at its spawn point (no wandering toward the hero) so the distances below hold
     const id = h.world.spawn("imp", 1, { x: 0, z: 5 })[0]!; // well past the dummy at (0,0,2): outside blade.s4's own reach
@@ -66,7 +66,7 @@ describe("heavy strings, crowd splash and burst escape (round 9, headless World)
     const impRightAfter = strikes.snaps[hitFrame]!.enemies.find((e) => e.id === id)!;
     expect(impRightAfter.reaction).toBe("stagger"); // splash staggered it the same step
     const imp = strikes.last.enemies.find((e) => e.id === id)!;
-    expect(imp.hp).toBe(impHpMax); // and did no damage
+    expect(impHpMax - imp.hp).toBe(3); // round 11: the finisher's splash damage (no hit event, no style)
     h.dispose();
   });
 
@@ -125,6 +125,29 @@ describe("heavy strings, crowd splash and burst escape (round 9, headless World)
     expect(dApex).toBeGreaterThan(2.5);
     expect(hApex).toBeGreaterThan(2.5); // the hero followed the victim up
     expect(r.events.some((e) => e.type === "jump" && e.actor === 0)).toBe(true);
+    h.dispose();
+  });
+});
+
+describe("round 11: magnetism for the lock-on heavies, splash damage can finish an enemy", () => {
+  it("lock + away + heavy at a dummy 5.5 m away: the hero slides into reach (magnetism) and the heavy launcher connects", async () => {
+    const h = await setup({ at: [0, -3.5] }); // dummy 1 stands at (0, 0, 2)
+    const r = play(h, [{ at: 0, tap: ["lock"] }, { at: 2, move: [0, -1], tap: ["heavy"] }, { at: 3, move: [0, 0] }], 50);
+    expect(moves(r)).toEqual(["blade.heavyLauncher"]);
+    expect(r.snaps.some((s) => s.player.magnet)).toBe(true);
+    expect(r.hits.some((e) => e.move === "blade.heavyLauncher" && e.target === 1)).toBe(true);
+    h.dispose();
+  });
+
+  it("an enemy with less HP than the splash damage dies from the splash alone (death event, no direct hit)", async () => {
+    const h = await setup();
+    h.world.setAi(false);
+    const id = h.world.spawn("imp", 1, { x: 0, z: 5 })[0]!;
+    h.world.enemyById(id)!.hp = 2;
+    h.world.drainEvents();
+    const r = play(h, [{ at: 0, tap: ["attack"] }, { at: 8, tap: ["attack"] }, { at: 22, tap: ["attack"] }, { at: 36, tap: ["attack"] }], 110);
+    expect(r.hits.some((e) => e.target === id)).toBe(false);
+    expect(r.events.some((e) => e.type === "death" && e.actor === id)).toBe(true);
     h.dispose();
   });
 });

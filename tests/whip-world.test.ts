@@ -62,11 +62,11 @@ describe("whip in the headless World (round 9)", () => {
     h.dispose();
   });
 
-  it("Dusk Snare (lock + side): pulls an imp from 6 m to just in front of the hero, and it is still stunned there", async () => {
+  it("Dusk Snare (lock + side + heavy, round 11): pulls an imp from 6 m to just in front of the hero, and it is still stunned there", async () => {
     const h = await setup();
     const id = h.world.spawn("imp", 1, { x: 0, z: 6 })[0]!;
     h.world.drainEvents();
-    const r = play(h, lockCmd([1, 0]), 34);
+    const r = play(h, lockCmd([1, 0], "heavy"), 34);
     expect(moves(r)).toContain("whip.snatch");
     expect(r.events.some((e) => e.type === "lash" && e.kind === "pull" && e.target === id)).toBe(true);
     const imp = enemy(r.last, id);
@@ -83,7 +83,7 @@ describe("whip in the headless World (round 9)", () => {
     const id = h.world.spawn("brute", 1, { x: 0, z: 6.5 })[0]!;
     h.world.drainEvents();
     const start = enemy(h.world.snapshot(), id).pos;
-    const r = play(h, lockCmd([1, 0]), 40);
+    const r = play(h, lockCmd([1, 0], "heavy"), 40);
     expect(r.events.some((e) => e.type === "lash" && e.kind === "reel" && e.target === id)).toBe(true);
     const brute = enemy(r.last, id);
     expect(flat(brute.pos, start)).toBeLessThan(0.6); // it did not come
@@ -91,11 +91,11 @@ describe("whip in the headless World (round 9)", () => {
     h.dispose();
   });
 
-  it("Comet Tether (lock + toward): latches an imp 7.5 m away, reels the hero there, then the arrival strike knocks it back", async () => {
+  it("Comet Tether (lock + toward + heavy, round 11): latches an imp 7.5 m away, reels the hero there, then the arrival strike knocks it back", async () => {
     const h = await setup();
     const id = h.world.spawn("imp", 1, { x: 0, z: 7.5 })[0]!;
     h.world.drainEvents();
-    const r = play(h, lockCmd([0, 1]), 50);
+    const r = play(h, lockCmd([0, 1], "heavy"), 50);
     expect(moves(r)).toContain("whip.zip");
     const reelAt = r.events.find((e) => e.type === "lash" && e.kind === "reel")!.at;
     const zipHits = r.hits.filter((e) => e.move === "whip.zip" && e.target === id);
@@ -164,7 +164,7 @@ describe("whip in the headless World (round 9)", () => {
     expect(ender.every((e) => e.reaction === "knockback" && e.heavy)).toBe(true);
     expect(r.hits.some((e) => e.target === far)).toBe(false); // never hit directly
     expect(enemy(r.snaps[ender[1]!.at]!, far).reaction).toBe("stagger"); // staggered by the splash, same step
-    expect(enemy(r.last, far).hp).toBe(hpMax);
+    expect(hpMax - enemy(r.last, far).hp).toBe(4); // round 11: the ender's splash damage, never a direct hit
     h.dispose();
   });
 
@@ -179,6 +179,37 @@ describe("whip in the headless World (round 9)", () => {
     const s = r.snaps[hit.at + 8]!;
     expect(enemy(s, id).airborne).toBe(true);
     expect(flat(enemy(s, id).pos, s.player.pos)).toBeLessThan(2.2);
+    h.dispose();
+  });
+
+  it("round 11 Comet Lash (lock + toward): dashes in, cracks the imp 8 m away as it comes into lash range and stops there", async () => {
+    const h = await setup();
+    const id = h.world.spawn("imp", 1, { x: 0, z: 8 })[0]!;
+    h.world.drainEvents();
+    const r = play(h, lockCmd([0, 1]), 40);
+    expect(moves(r)).toEqual(["whip.lunge"]);
+    const hit = r.hits.find((e) => e.move === "whip.lunge" && e.target === id)!;
+    expect(hit.reaction).toBe("knockback");
+    const at = r.snaps[hit.at]!;
+    expect(at.player.pos[2]).toBeGreaterThan(2); // it dashed
+    expect(flat(at.player.pos, enemy(r.snaps[hit.at - 1]!, id).pos)).toBeGreaterThan(2.5); // and cracked from lash range, not inside the imp
+    const stop = r.snaps[hit.at + 6]!.player.pos[2];
+    expect(Math.abs(stop - at.player.pos[2])).toBeLessThan(0.5); // stopped on the hit
+    h.dispose();
+  });
+
+  it("round 11 Horizon Lash (lock + side): one wide sweep catches a spread group, right side first (progressive)", async () => {
+    const h = await setup();
+    const right = h.world.spawn("imp", 1, { x: 3.6, z: 2.4 })[0]!;
+    const front = h.world.spawn("imp", 1, { x: 0, z: 4.4 })[0]!;
+    const left = h.world.spawn("imp", 1, { x: -3.6, z: 2.4 })[0]!;
+    h.world.drainEvents();
+    const r = play(h, [{ at: 0, tap: ["lock"] }, { at: 2, move: [1, 0], tap: ["attack"] }, { at: 3, move: [0, 0] }], 40);
+    expect(moves(r)).toEqual(["whip.sweep"]);
+    expect(r.snaps[1]!.lock).toBe(front);
+    const at = (id: number) => r.hits.find((e) => e.move === "whip.sweep" && e.target === id)!.at;
+    expect(at(right)).toBeLessThan(at(front));
+    expect(at(front)).toBeLessThan(at(left));
     h.dispose();
   });
 });

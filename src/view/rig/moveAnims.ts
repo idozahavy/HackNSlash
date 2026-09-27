@@ -270,7 +270,7 @@ const plungeLand: TrackDef = {
   ],
 };
 
-const TRACK_DEFS: Record<string, TrackDef> = {
+export const TRACK_DEFS: Record<string, TrackDef> = {
   "blade.s1": s1, "blade.s2": s2, "blade.s3": s3, "blade.s4": s4, "blade.lunge": lunge, "blade.sweep": sweep,
   "blade.flurry": flurry, "blade.thrust": thrust, "blade.launcher": launcher, "blade.throw": throwT, "blade.charge": charge,
   "blade.a1": a1, "blade.a2": a2, "blade.a3": a3, "blade.airSpin": airSpin, "blade.plunge": plunge,

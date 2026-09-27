@@ -676,9 +676,10 @@ export class View {
         break;
       case "magnetWell":
         if (e.phase === "tick") this.magnetFx.tick();
+        else if (e.phase === "crush") this.magnetFx.crush(e.pos);
         break;
       case "aero":
-        this.aeroFx.burst(e.pos);
+        this.aeroFx.burst(e.pos, e.radius ?? 0);
         break;
       case "item":
         this.lastItem = e.item;

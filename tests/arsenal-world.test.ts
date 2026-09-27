@@ -164,7 +164,7 @@ describe("arsenal in the headless World", () => {
     h.dispose();
   });
 
-  it("shotgun: a close pellet cone knocks a group of imps back, with a point-blank stagger", async () => {
+  it("shotgun: a close pellet cone knocks a group of imps back (round 11: no point-blank stagger blast)", async () => {
     const h = await arena({ at: [0, -8], dummies: false });
     h.world.setAi(false);
     h.world.player.guns.view.gun = "shotgun";
@@ -175,10 +175,8 @@ describe("arsenal in the headless World", () => {
     expect(r.last.player.guns.gun).toBe("shotgun");
     const hits = r.byHero.filter((e) => e.move === "guns.shotgun");
     expect(hits.length).toBeGreaterThan(0);
-    expect(hits.some((e) => e.reaction === "stagger")).toBe(true); // point-blank blast
-    expect(hits.some((e) => e.reaction === "knockback")).toBe(true); // pellets push the crowd back
-    // every enemy a pellet knocked back (not just staggered by the point-blank blast, which pins
-    // rather than pushes) ends up farther from the hero than before
+    expect(hits.every((e) => e.reaction === "knockback")).toBe(true); // pellets push the crowd back; no blast
+    // every enemy a pellet knocked back ends up farther from the hero than before
     const pushedIds = new Set(hits.filter((e) => e.reaction === "knockback").map((e) => e.target));
     expect(pushedIds.size).toBeGreaterThan(0);
     for (const id of pushedIds) {
@@ -189,15 +187,22 @@ describe("arsenal in the headless World", () => {
     h.dispose();
   });
 
-  it("rocket: splashes on contact, hitting every nearby enemy exactly once", async () => {
+  it("rocket: splashes on contact, hitting every nearby enemy once; round 11: the one it touched takes the direct hit plus the splash", async () => {
     const h = await arena({ at: [0, -8], dummies: false });
     h.world.setAi(false);
     h.world.player.guns.view.gun = "rocket";
     const imps = h.world.spawn("imp", 3, { x: 0, z: -3 });
+    for (const id of imps) h.world.enemyById(id)!.hp = h.world.enemyById(id)!.hpMax = 999;
     const r = play(h, 60, { script: taps("shoot", 0) });
     const hits = r.byHero.filter((e) => e.move === "guns.rocket");
     expect(new Set(hits.map((e) => e.target))).toEqual(new Set(imps));
     expect(hits.every((e) => e.reaction === "knockback")).toBe(true);
+    const per = imps.map((id) => hits.filter((e) => e.target === id));
+    const touched = per.filter((x) => x.length === 2);
+    expect(touched).toHaveLength(1); // the direct victim: contact hit, then the splash (same step)
+    expect(touched[0]!.map((e) => e.damage)).toEqual([8, 22]);
+    expect(touched[0]![0]!.at).toBe(touched[0]![1]!.at);
+    expect(per.filter((x) => x.length === 1)).toHaveLength(2); // the others: the splash once
     h.dispose();
   });
 
@@ -215,7 +220,7 @@ describe("arsenal in the headless World", () => {
     h.dispose();
   });
 
-  it("spread burst: a wide fan hits several enemies spread across the angle at once", async () => {
+  it("spread burst: a wide spray (round 11: seeded random angles) hits several enemies spread across the angle at once", async () => {
     const h = await arena({ at: [0, -8], dummies: false });
     h.world.setAi(false);
     h.world.player.guns.view.gun = "spread";

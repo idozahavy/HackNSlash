@@ -61,10 +61,12 @@ export interface HitDef {
   drag?: boolean;
   /**
    * Crowd control (round 9): a landed hit staggers every OTHER enemy within `radius` of the victim
-   * (stagger reaction, `stun` frames, pushed `push` m/s away from the victim; no damage, no style). A
-   * shielded brute facing the victim blocks it unless this HitDef also has `breaksGuard`.
+   * (stagger reaction, `stun` frames, pushed `push` m/s away from the victim; no style) and deals it
+   * `damage` (round 11: small, 3-5). A juggled victim is kept up instead (juggle), a knocked-down one
+   * stays down (round 11: both are hit now). A shielded brute facing the victim blocks it unless this
+   * HitDef also has `breaksGuard`.
    */
-  splash?: { radius: number; stun: number; push: number };
+  splash?: { radius: number; stun: number; push: number; damage: number };
   /**
    * Whip (round 9): a landed hit drags the victim over `frames` frames to the point `to` m in front of the
    * attacker (fixed when the hit lands). `spread` > 0 stops each victim that far short of the point, on its
@@ -81,9 +83,10 @@ export interface HitDef {
    */
   hook?: { to: number; frames: number };
   /**
-   * Sweeping arc (round 9, scythe): instead of the whole arc being live for the whole window, a band of it
-   * travels across [a0, a1] over the active frames, right to left ("rl": a1 -> a0) or left to right ("lr"),
-   * so a wide swing reaches each victim when the blade gets there. See combat/geometry.ts activeShape.
+   * Sweeping arc (round 9 scythe, round 11 every melee weapon): instead of the whole arc being live for the
+   * whole window, a band of it travels across [a0, a1] over the active frames, right to left ("rl": a1 -> a0)
+   * or left to right ("lr"), so a wide swing reaches each victim when the weapon gets there. It matches the
+   * pose's swing direction (tests/sweep-poses.test.ts). See combat/geometry.ts activeShape.
    */
   sweep?: "rl" | "lr";
 }
@@ -124,8 +127,9 @@ export interface ProjectileDef {
   /** Bursts where it ends (Fire): `hit` lands on every other target within `radius`. */
   burst?: { radius: number; hit: HitDef };
   /**
-   * Scythe throw (round 9): circles the owner's chest for `frames` frames at `radius` m (growing out, then
-   * shrinking back to be caught), `spin` rad/s, `y` m above / below the chest; `speed` and `life` are unused.
+   * Scythe throw (round 9): circles a centre for `frames` frames at `radius` m (growing out, then shrinking
+   * back to be caught), `spin` rad/s, `y` m above / below the chest; `speed` and `life` are unused. Round 11:
+   * the centre is the lock target's chest when thrown locked on (it glides there and back), else the owner's.
    */
   orbit?: { radius: number; spin: number; frames: number; y: number };
 }

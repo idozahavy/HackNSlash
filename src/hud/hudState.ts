@@ -3,7 +3,7 @@
  * `buildHudState` reads the sim (never writes it) into a reusable HudState; `Hud` (hud.ts) renders it.
  * No Babylon or DOM imports, so it runs headless in tests.
  */
-import type { GameEvent } from "../combat/events";
+import type { CastFailReason, GameEvent } from "../combat/events";
 import { GUN_DEFS, GUN_ORDER, GUNS, type GunId } from "../combat/guns";
 import { MELEE } from "../combat/movesets";
 import type { ReadoutSnapshot } from "../combat/readout";
@@ -99,7 +99,7 @@ export interface HudState {
   deniedSerial: number;
   deniedDeck: DeckName;
   deniedSlot: number;
-  deniedReason: "mp" | "empty" | "meter";
+  deniedReason: CastFailReason;
   /** Reaction prompt verb on E ("Counter"), "" = none. */
   reaction: string;
   readout: {
@@ -323,8 +323,10 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
   fillDeck(out.items, p.deck.items, "items", p.deck.open === "items", moveId);
   for (const e of ctx.events) {
     if (e.type !== "castFail") continue;
-    const inMagic = p.deck.magic.findIndex((s) => s.id === e.slot);
-    const inItems = inMagic < 0 ? p.deck.items.findIndex((s) => s.id === e.slot) : -1;
+    // round 11: an empty magic slot names itself by deck + index (its id is "", shared by every empty slot)
+    const byIndex = e.deck !== undefined && e.index !== undefined;
+    const inMagic = byIndex ? (e.deck === "magic" ? e.index! : -1) : p.deck.magic.findIndex((s) => s.id === e.slot);
+    const inItems = byIndex ? (e.deck === "items" ? e.index! : -1) : inMagic < 0 ? p.deck.items.findIndex((s) => s.id === e.slot) : -1;
     if (inMagic < 0 && inItems < 0) continue;
     out.deniedSerial++;
     out.deniedDeck = inMagic >= 0 ? "magic" : "items";

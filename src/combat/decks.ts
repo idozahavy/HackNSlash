@@ -107,7 +107,7 @@ export const SPELL_TUNING = {
  * Gravity (round 9, KH final-Gravity): a ball forms `height` m above the hero (a little `ahead` of him,
  * so the chase camera keeps it in frame) and sucks every living target within `radius` m of the hero
  * into a clump round it over `pullFrames`, holds them `holdFrames` while the clump spins and squeezes
- * in, then crushes (GRAVITY_HIT: a share of current HP) and drops them. World.stepGravityWell drives it;
+ * in, then crushes (GRAVITY_HIT: a share of current HP) and drops them (round 11: training dummies too). World.stepGravityWell drives it;
  * the clump's shell grows with the crowd (combat/wells.ts), never under `clumpRadius`.
  */
 export const GRAVITY = {
@@ -128,7 +128,8 @@ export const GRAVITY_HIT: HitDef = hit(6, { reaction: "stagger", push: { back: 0
  * Magnet (round 9, KH2 Magnet): an orb appears over the lock / auto target (or `ahead` m in front of
  * the hero) and pulls every living target within `radius` m into a slowly spinning clump held there for
  * `holdFrames`, ticking small damage every `tickEvery` frames, so a follow-up Thunder or a sweep can
- * hit the whole group. World.stepMagnetWell drives it.
+ * hit the whole group; round 11 (KH2) the hold ends in a small crush (MAGNET_CRUSH_HIT) that knocks the whole
+ * clump down. Training dummies are pulled too (round 11). World.stepMagnetWell drives it.
  */
 export const MAGNET = {
   radius: 7,
@@ -143,21 +144,28 @@ export const MAGNET = {
 
 /** Magnet's hold tick (World.stepMagnetWell): small, no push (the well holds the position each frame). */
 export const MAGNET_TICK_HIT: HitDef = hit(4, { reaction: "flinch", push: { back: 0, up: 0 }, stun: 10, style: 3 });
+/** Round 11 (KH2): the crush that ends the hold: slammed down out of the clump (pushed out from the orb), landing knocked down. */
+export const MAGNET_CRUSH_HIT: HitDef = hit(8, { reaction: "slam", push: { back: 3, up: -12 }, stun: 40, style: 10, heavy: true });
 
 /**
  * Aero (round 9): a wind barrier around the hero for `frames`; a living target that touches it (within
  * `radius` m of the hero) is knocked back with small damage, at most once every `tickEvery` frames per
  * target so steady contact still ticks. A juggled / airborne target, or a light one (imp), is launched
- * ("blown up") instead of just pushed back. It never blocks the hero's own attacks. World.stepAero drives it.
+ * ("blown up") instead of just pushed back. It never blocks the hero's own attacks. Round 11: the cast opens
+ * with a shove pulse (AERO_PULSE_HIT) that pushes everything within `pulseRadius` m away. World.stepAero drives it.
  */
 export const AERO = {
   frames: 360, // ~6 s
   radius: 1.7, // beyond the hero's own radius
   tickEvery: 14,
+  /** Round 11: the cast's shove pulse reaches this far from the hero (m, plus the target's radius). */
+  pulseRadius: 4.5,
 } as const;
 
 export const AERO_KNOCKBACK_HIT: HitDef = hit(5, { reaction: "knockback", push: { back: 5, up: 1 }, stun: 24, style: 4 });
 export const AERO_LAUNCH_HIT: HitDef = hit(5, { reaction: "launch", push: { back: 3, up: 9 }, stun: 30, style: 6 });
+/** Round 11: Aero's cast pulse: a strong shove out of the barrier's way (small damage, no launch). */
+export const AERO_PULSE_HIT: HitDef = hit(4, { reaction: "knockback", push: { back: 9, up: 1.5 }, stun: 26, style: 6 });
 
 export interface ItemDef {
   id: ItemId;

@@ -39,19 +39,36 @@ describe("combo graph: whip (round 9)", () => {
     expect(after("whip.l1", WHIP_TIMING.pauseMax + 1)).toBe("whip.l1"); // too late: fresh string
   });
 
-  it("lock-on: toward = Comet Tether (reel), side = Dusk Snare (pull), away = Moonrise Lash; far = the reel too", () => {
-    expect(next({ dir: "toward" })).toBe("whip.zip");
-    expect(next({ dir: "side" })).toBe("whip.snatch");
+  it("round 11 lock-on lights are blade-style strikes: toward = Comet Lash (dash), side = Horizon Lash (sweep), away = Moonrise Lash; far = Comet Lash", () => {
+    expect(next({ dir: "toward" })).toBe("whip.lunge");
+    expect(next({ dir: "side" })).toBe("whip.sweep");
     expect(next({ dir: "away" })).toBe("whip.launcher");
-    expect(next({ far: true })).toBe("whip.zip");
-    expect(from("whip.l3", { dir: "side" })).toBe("whip.snatch"); // "*" edges cut any whip move past its cancel frame
-    expect(from("whip.zip")).toBe("whip.l2");
-    expect(from("whip.snatch")).toBe("whip.l2");
-    // in the air
-    expect(next({ air: true, dir: "toward" })).toBe("whip.airZip");
-    expect(next({ air: true, dir: "side" })).toBe("whip.airSnatch");
+    expect(next({ far: true })).toBe("whip.lunge");
+    expect(from("whip.l3", { dir: "side" })).toBe("whip.sweep"); // "*" edges cut any whip move past its cancel frame
+    for (const id of ["whip.lunge", "whip.sweep", "whip.zip", "whip.snatch"]) expect(from(id)).toBe("whip.l2");
+    // the lunge dashes and stops on contact; the sweep is wide and progressive
+    const lunge = m("whip.lunge");
+    expect(lunge.motion?.some((s) => (s.forward ?? 0) > 10 && s.stopOnHit)).toBe(true);
+    const sw = m("whip.sweep").hits[0]!;
+    expect(sw.shape.kind === "arc" && sw.shape.a1 - sw.shape.a0).toBeGreaterThanOrEqual(200);
+    expect(sw.sweep).toBe("rl");
+    // in the air the light lock commands spin; the reel / pull are heavies there too
+    expect(next({ air: true, dir: "toward" })).toBe("whip.airSpin");
     expect(next({ air: true, dir: "away" })).toBe("whip.airSpin");
+    expect(next({ air: true, dir: "side" })).toBe("whip.a1"); // no side edge in the air: the air string
     expect(from("whip.airZip", { air: true })).toBe("whip.a2");
+  });
+
+  it("round 11: the reel and the pull are lock + direction + heavy (toward = Comet Tether, side = Dusk Snare), the heavy dash is gone", () => {
+    const h = (o: Partial<ComboContext> = {}) => next({ heavy: true, ...o });
+    expect(h({ dir: "toward" })).toBe("whip.zip");
+    expect(h({ dir: "side" })).toBe("whip.snatch");
+    expect(h({ dir: "away" })).toBe("whip.heavyLauncher");
+    expect(h({ air: true, dir: "toward" })).toBe("whip.airZip");
+    expect(h({ air: true, dir: "side" })).toBe("whip.airSnatch");
+    expect(h({ air: true, dir: "away" })).toBe("whip.airHeavy");
+    expect(WHIP.moves.has("whip.heavyToward")).toBe(false);
+    expect(findFrameData("whip.heavyToward")).toBe(null);
   });
 
   it("the gap-closer starts past the lash's own reach (6 m, the blade's is 3.5 m)", () => {
@@ -75,9 +92,17 @@ describe("combo graph: whip (round 9)", () => {
     expect(h({ current: m("whip.l2") })).toBe("whip.llh");
     expect(h({ current: m("whip.l3") })).toBe("whip.lllh");
     expect(from("whip.h1")).toBe("whip.hl");
-    expect(h({ dir: "toward" })).toBe("whip.heavyToward");
+    expect(h({ current: m("whip.hl") })).toBe("whip.h2"); // H L H: back into the heavy string
+    // round 11: a heavy off every light step
+    expect(h({ current: m("whip.l4") })).toBe("whip.lllh");
+    expect(h({ current: m("whip.l5") })).toBe("whip.h3");
+    expect(h({ current: m("whip.spin") })).toBe("whip.llh");
+    expect(h({ current: m("whip.gather") })).toBe("whip.lllh");
+    expect(h({ current: m("whip.lunge") })).toBe("whip.lh");
+    expect(h({ current: m("whip.sweep") })).toBe("whip.lh");
     expect(h({ dir: "away" })).toBe("whip.heavyLauncher");
     expect(h({ air: true })).toBe("whip.airHeavy");
+    expect(h({ air: true, current: m("whip.a2") })).toBe("whip.airHeavy"); // the air string ends in the air heavy
     // the ender sweeps all round and staggers the crowd
     const ender = m("whip.h3").hits;
     expect(ender.every((x) => x.shape.kind === "arc" && x.shape.a1 - x.shape.a0 >= 360)).toBe(true);
@@ -91,11 +116,14 @@ describe("combo graph: whip (round 9)", () => {
     expect(continuation("whip.l5", WHIP, BLADE, false)).toBe(null);
   });
 
-  it("magnetism covers the lash strings but not the reels / pulls", () => {
+  it("magnetism covers the lash strings and (round 11) the lock-on heavies, never a reel (it flies the hero itself)", () => {
     expect(WHIP.magnet.has("whip.l1")).toBe(true);
     expect(WHIP.magnet.has("whip.h3")).toBe(true);
+    expect(WHIP.magnet.has("whip.heavyLauncher")).toBe(true);
+    expect(WHIP.magnet.has("whip.snatch")).toBe(true);
     expect(WHIP.magnet.has("whip.zip")).toBe(false);
-    expect(WHIP.magnet.has("whip.snatch")).toBe(false);
+    expect(WHIP.magnet.has("whip.airZip")).toBe(false);
+    expect(WHIP.magnet.has("whip.lunge")).toBe(false); // a light lock command keeps its own reach (it is a dash)
   });
 });
 

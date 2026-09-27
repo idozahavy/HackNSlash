@@ -2,6 +2,9 @@ import type { MagicId } from "./decks";
 import type { GunId } from "./guns";
 import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 
+/** Why a slot press / burst was refused (castFail). */
+export type CastFailReason = "mp" | "empty" | "meter" | "stunned";
+
 /**
  * Everything notable that happened in the sim, as plain data. The World queues events during its
  * steps; each render drains the queue once and hands the same list to the view (VFX, shake),
@@ -54,8 +57,12 @@ export type GameEvent =
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean }
-  /** A deck slot could not be used: not enough MP, no items of that kind left, or (round 9) not enough Surge meter for a burst escape (HUD "deny"). */
-  | { type: "castFail"; reason: "mp" | "empty" | "meter"; slot: string }
+  /**
+   * A deck slot could not be used: not enough MP, no items of that kind left, (round 11) an empty magic slot, or
+   * (round 9) not enough Surge meter for a burst escape / (round 11) a burst pressed while staggered (HUD "deny").
+   * `deck` / `index` name the slot when its id alone cannot (an empty magic slot has id "").
+   */
+  | { type: "castFail"; reason: CastFailReason; slot: string; deck?: "magic" | "items"; index?: number }
   /** Burst escape connected (round 9: guard + heavy): the view shows a shockwave ring + flash, audio plays a boom. */
   | { type: "burst"; actor: number; pos: Vec3 }
   /** Gauntlets: a grabbed enemy was let go (thrown = it flies and hits others); `move` = the move that let go (round 9). */
@@ -74,10 +81,13 @@ export type GameEvent =
   | { type: "reflect"; id: number; kind: ProjectileKind; by: "guard" | "attack"; pos: Vec3; target: number }
   /** Gravity (round 9): the ball forms at `pos` ("pull", above the hero) and pulls the arena in, then crushes ("crush"). */
   | { type: "gravityWell"; phase: "pull" | "crush"; pos: Vec3 }
-  /** Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"), lets go ("release"). */
-  | { type: "magnetWell"; phase: "pull" | "tick" | "release"; pos: Vec3 }
-  /** Aero (round 9): the wind barrier starts around the hero at `pos`. */
-  | { type: "aero"; pos: Vec3 }
+  /**
+   * Magnet (round 9): the orb forms at `pos` ("pull"), ticks small damage on its held clump ("tick"), lets go
+   * ("release": a re-cast or Gravity taking over); round 11: the hold ends in a small crush that knocks the clump down ("crush").
+   */
+  | { type: "magnetWell"; phase: "pull" | "tick" | "release" | "crush"; pos: Vec3 }
+  /** Aero (round 9): the wind barrier starts around the hero at `pos`; round 11: with a shove pulse of `radius` m (the view draws its ring). */
+  | { type: "aero"; pos: Vec3; radius?: number }
   /** Wall kick-jump (field scene, round 9): `dir` = the wall's normal (unit, away from the wall). */
   | { type: "wallKick"; actor: number; pos: Vec3; dir: Vec3 }
   /** Ledge grab: the hero catches a reachable ledge top and hangs. */

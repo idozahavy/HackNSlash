@@ -48,7 +48,8 @@ describe("sandbox tools (headless World)", () => {
     const hitAt = r.events.find((e) => e.type === "hit")!.at;
     const impact = frames[hitAt]!;
     expect(impact.hits).toHaveLength(1);
-    expect(impact.hits[0]).toMatchObject({ kind: "arc", attacker: PLAYER_ID, move: "blade.s1", frame: 6, connected: true, rMax: 2.3, a0: -80, a1: 70 });
+    // round 11: s1 sweeps right to left, so on its first active frame the live band is the right end of its -80..70 arc
+    expect(impact.hits[0]).toMatchObject({ kind: "arc", attacker: PLAYER_ID, move: "blade.s1", frame: 6, connected: true, rMax: 2.3, a0: 15, a1: 70 });
     expect(impact.hits[0]!.center.z).toBeCloseTo(r.snaps[hitAt]!.player.pos[2], 2);
     expect(frames[hitAt + 1]!.hits[0]!.connected).toBe(false); // still active, already hit
     expect(frames[hitAt + 5]!.hits).toEqual([]); // window over

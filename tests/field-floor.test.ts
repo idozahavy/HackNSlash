@@ -67,7 +67,7 @@ describe("floor API on the round 9 weapons (field slopes)", () => {
     const y0 = w.enemyById(id)!.pos.y;
     w.drainEvents();
     let worst = 0;
-    const r = play(h, lockCmd([1, 0]), 40, Math.PI / 2, (_i, ww) => {
+    const r = play(h, lockCmd([1, 0], "heavy"), 40, Math.PI / 2, (_i, ww) => {
       const e = ww.enemyById(id)!;
       if (!e.hurt.airborne) worst = Math.max(worst, Math.abs(overFloor(ww, id)));
     });
@@ -86,7 +86,7 @@ describe("floor API on the round 9 weapons (field slopes)", () => {
     const id = w.spawn("imp", 1, { x: 36, z: -59.5 })[0]!;
     expect(w.enemyById(id)!.pos.y).toBeLessThan(-0.9);
     w.drainEvents();
-    const r = play(h, lockCmd([0, 1]), 50, Math.PI);
+    const r = play(h, lockCmd([0, 1], "heavy"), 50, Math.PI);
     expect(r.moves).toContain("whip.zip");
     const zip = r.hits.filter((e) => e.move === "whip.zip" && e.target === id);
     expect(zip.length).toBe(2); // the latch, then the arrival strike
@@ -103,7 +103,7 @@ describe("floor API on the round 9 weapons (field slopes)", () => {
     const id = w.spawn("imp", 1, { x: 36, z: -59.5 })[0]!;
     w.drainEvents();
     const feet: number[] = [];
-    const r = play(h, lockCmd([0, 1]), 50, Math.PI, (_i, ww) => feet.push(ww.player.pos.y - ww.floorAt(ww.player.pos.x, ww.player.pos.z, ww.player.pos.y)));
+    const r = play(h, lockCmd([0, 1], "heavy"), 50, Math.PI, (_i, ww) => feet.push(ww.player.pos.y - ww.floorAt(ww.player.pos.x, ww.player.pos.z, ww.player.pos.y)));
     const arrive = r.hits.filter((e) => e.move === "whip.zip" && e.target === id)[1]!;
     expect(arrive).toBeDefined();
     expect(feet[arrive.at]!).toBeLessThan(0.6); // was ~0.9 m up: the reel aimed at y = 0 over a floor at about -1.2
@@ -179,7 +179,7 @@ describe("floor API: whip pull on the arena is unchanged (flat floor)", () => {
     h.idle(2);
     const id = w.spawn("imp", 1, { x: 0, z: 0 })[0]!;
     w.drainEvents();
-    play(h, lockCmd([1, 0]), 34, 0);
+    play(h, lockCmd([1, 0], "heavy"), 34, 0);
     expect(w.enemyById(id)!.pos.y).toBe(0);
     h.dispose();
   });

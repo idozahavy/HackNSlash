@@ -369,6 +369,33 @@ export class MagnetFx {
     this.shake(0.05);
   }
 
+  /**
+   * Round 11 (KH2): the hold ends in a small crush (magnetWell "crush"): the orb implodes with a flash, a shock ring
+   * runs across the floor under the clump and the rings fling out as the victims are slammed down.
+   */
+  crush(at: Vec3): void {
+    this.at.set(at.x, at.y, at.z);
+    const vfx = this.vfx;
+    vfx.flare(this.at, this.white, 1.3, 0.08);
+    vfx.flare(this.at, this.magenta, 2.6, 0.2);
+    vfx.embers(this.at, this.magenta, 24, 0.6, -4);
+    for (const id of this.lastIds) {
+      if (!this.centerOf(id, this.c)) continue;
+      this.vel.copyFrom(this.c).subtractInPlace(this.at).scaleInPlace(6);
+      this.vel.y = -6;
+      vfx.streak(this.at, this.vel, 0.16, 0.06, 0.06, this.white);
+    }
+    this.c.set(at.x, vfx.floorY(at.x, at.z, at.y), at.z);
+    vfx.ring(this.c, { size: 2.2 + this.shell, life: 0.4, ground: true, floor: true, gain: 2, core: this.ringBase[0], edge: this.ringBase[1] });
+    vfx.dustBurst(this.c, 16, 1.6 + this.shell * 0.5, 4);
+    this.shake(0.25);
+    // the live orb fades from here without the softer "release" pop
+    if (this.mode === "live") {
+      this.mode = "fade";
+      this.tail = 0;
+    }
+  }
+
   /** The orb lets go (magnetWell "release"): the rings fling out, the orb pops. */
   release(): void {
     if (this.mode !== "live") return;
@@ -525,10 +552,14 @@ export class AeroFx {
     this.previewLeft = AERO.frames / 60;
   }
 
-  /** The cast (aero event): a gust ring and a flare so it reads at once. */
-  burst(at: Vec3): void {
+  /** The cast (aero event): a gust ring and a flare so it reads at once; round 11: a wide shove ring out to `pulse` m. */
+  burst(at: Vec3, pulse = 0): void {
     this.v.set(at.x, at.y + 0.05, at.z);
     this.vfx.ring(this.v, { size: this.radius * 1.6, life: 0.4, ground: true, gain: 2, core: hex(AERO_COLOR), edge: this.edge });
+    if (pulse > 0) {
+      this.vfx.ring(this.v, { size: pulse, life: 0.3, ground: true, gain: 2.4, core: this.edge, edge: hex(AERO_COLOR) });
+      this.vfx.dustBurst(at, 22, pulse * 0.8, 7);
+    }
     this.v.y = at.y + 1;
     this.vfx.flare(this.v, this.flash, 1.3, 0.14);
     for (let i = 0; i < 14; i++) {

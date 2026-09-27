@@ -1,5 +1,7 @@
 # Round 9: the whip
 
+> Round 11 changed the lock commands (lock + toward / side light = Comet Lash / Horizon Lash; the reel and the pull moved to lock + toward / side + heavy; Comet Reaver removed): see `design/round11/combat.md`. The tables below are the round 9 build.
+
 Scope: decision round 9 row "New weapons" (whip half: big set, ~14 moves, crowd-control focus; the user
 revises it after trying it) plus the whip's share of "Heavy strings" (H H H with a 360 ender, L/H mixes,
 heavy launcher, air heavy) and "Crowd control". Weapon id `whip`, third on Q (blade -> gauntlets -> whip).
