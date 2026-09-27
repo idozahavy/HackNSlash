@@ -146,9 +146,9 @@ Source: `playtest-1.md` (the user's first hands-on session).
 | 3D models | **Made with ChatGPT** (the hand-drawn SVG hero sheet was "not good enough"). One prompt per model that yields a file the game uses with no conversion: `design/models/` (contract, prompts, reference skeletons, `npm run model-check`). The game loads `public/models/<id>.glb` when present and keeps its primitive model otherwise. |
 | Heavy-hit freeze | **No freeze.** Heavy hits follow the hitstop setting like every other hit (default 0 ms); the builders' extra 3-6-frame impact stop (`HitDef.stop`) was removed. |
 
-### Round 9: game-logic decisions made WITHOUT the user (pending review)
+### Round 9: game-logic decisions made WITHOUT the user (reviewed 2026-09-27)
 
-Every rule or behaviour change taken during the round 9 build without asking. Visual-only choices (colours, names, poses, art) are in `round9/confirm.md`. Say "keep" or name a change; each is small to revert.
+Every rule or behaviour change taken during the round 9 build without asking. Visual-only choices (colours, names, poses, art) are in `round9/confirm.md`. **Reviewed in round 11:** all kept as built, except the changes listed in "Round 11" below.
 
 **Controls and input (lead)**
 - Gamepad: heavy = RB, lock-on moved RB -> R3 (right-stick click), gun cycle = d-pad down, previous melee weapon = d-pad left.
@@ -210,3 +210,59 @@ The user approved all 14 newly generated model concept sheets and explicitly aut
 | Next model quality step | **Image-to-3D + a conversion script**: the user generates each character from the approved concept images in an image-to-3D tool (their account); a project script turns that output into a contract file (scale, rest pose, rigid parts cut at the joints, colours mapped to the named materials, triangle budget). |
 | Model sources in git | **Sources only**: the 14 game files, Blender sources, build scripts, docs and one overview image are committed; the 82 MB of renders and the full-size concept PNGs stay on disk, ignored by git. |
 | Model polygon count | **Higher-polygon models** (user). Budgets raised to about 4x the v1 delivery (measured free in crowd30 / crowd60, `perf/baseline.md`), plus a quality floor at 40% of the maximum that the prompts' self-check enforces; the prompts now require smooth subdivided surfaces with no visible facets. |
+
+## Round 11: review of the round 9 choices (2026-09-27)
+
+The user went through `round9/confirm.md` and the builders' game-logic list section by section. Everything not listed here is **kept as built**.
+
+**Combat**
+
+| Topic | Decision |
+|-------|----------|
+| Burst escape | Keeps its cost (1 Trigger Surge bar) and invulnerability (frames 0-12), but **no longer breaks a flinch or guard-break stagger**: it only works while the hero is free to act. |
+| Gamepad | Kept: heavy = RB, lock-on = R3, guard = LB. |
+| Grapple input map | Kept as built. |
+| Whip / scythe commands | **Pulls, reel and hook move to lock + direction + heavy.** The light lock + direction commands become **blade-style strikes**: toward = gap-closing lunge strike, away = launcher, side = a wide sweep. |
+| Heavy strings | A heavy can branch off **every step** of any string (not only L H / L L H / L L L H / H L). **Magnetism also slides the hero into range for the lock-on heavies.** |
+| Splash | Splash **deals small damage** as well as the stagger, and it now also hits **juggled and knocked-down** enemies (the other exclusions stay). |
+| Grapple throws | **Stronger homing**: aimed throws almost always connect with their target. |
+| Grapple facing | **Track the lock**: the hero turns with the lock target during grapple moves. |
+| Sky toss | **Higher**: about 4 m above the release point (was 2.4 m). |
+
+**Magic**
+
+| Topic | Decision |
+|-------|----------|
+| Empty slot | Pressing an empty magic slot **flashes the slot with a short "empty" sound** (still no MP, no move). |
+| Gravity | Kept: 26 MP, slams everything it catches. **Training dummies are pulled too** (Gravity and Magnet). |
+| Magnet | The hold **ends in a small crush that knocks the whole clump down** (KH2). |
+| Aero | **Casting sends a shove pulse** that pushes every nearby enemy away; the 6 s wind barrier then runs as built. |
+
+**Guns**
+
+| Topic | Decision |
+|-------|----------|
+| Fire rates | **About 25% faster** for every gun (shorter gaps between shots and a shorter rocket cooldown). |
+| Shotgun | **Damage by distance**: no separate point-blank blast; pellets hit harder up close. |
+| Rocket | The enemy it touches takes the **direct hit plus the splash**. |
+| Spread burst | **Seeded random spread** instead of an even fan (shots still flinch). |
+
+**Whip and scythe**
+
+| Topic | Decision |
+|-------|----------|
+| Whip look | **Chain whip**: a segmented metal chain instead of the leather lash. |
+| Scythe throw | The thrown scythe **orbits the lock target** (not the hero). |
+| Scythe carry | **Always on the back** when not attacking. |
+| Sweeping arcs | **All melee weapons** sweep progressively across the swing (far side hit last), not only the scythe. |
+
+**Free-roam field**
+
+| Topic | Decision |
+|-------|----------|
+| Map | **Hand-made map with landmarks** replaces the wave-built terrain. |
+| Map edge | **Physical edge** (cliffs / walls) instead of the invisible 90 m ring. |
+| Encounter zones | **Enclosed ruin arenas**: each zone is a ruined courtyard whose openings are sealed by physical gates or falling rubble when the wave starts. The seal collides with everything (hero, enemies, thrown bodies: enemies can be slammed into it) and opens when the wave is cleared. No KH-style ring barrier. |
+| Zone count and waves | **About 8 zones, bigger waves** of 7-10 enemies arriving in two parts. |
+| Wall kick | **Full lift every time** (the 60% same-wall rule is removed). |
+| Ledges | **Build ledge shimmy** (move left / right while hanging). |

@@ -54,6 +54,8 @@ npm test             # Vitest: core + headless World with Havok (determinism, mo
 npm run lint         # tsc --noEmit (strict); also runs as part of npm run build
 ```
 
+`AGENTS.md` and `.agents/skills/` are generated copies of this file and `.claude/skills/` for other agent tools: after editing either, run `npm run agents-sync` (`-- --check` exits 1 when they drift).
+
 ## How to verify
 
 ```

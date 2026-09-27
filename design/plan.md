@@ -20,7 +20,7 @@ Scope comes from `decisions.md` rounds 1-4b. Parked ideas in `ideas.md` are out 
 4. **Arsenal + HUD**: gauntlets (fast fists + grapple), twin pistols (charged piercing shot), weapon swap, dual shortcut decks (Shift magic, Tab items), Trigger Surge (DT classic), reaction commands on E (incl. Counter after a perfect guard), HUD from `design/scheme.md` (Stack health, Cells option, style rank, decks, reaction prompt, lock plate, readout panel), SFX wired to events.
 5. **Sandbox tools + polish**: spawn menu, hitbox/frame-data view, settings menu, per-area lighting presets, perf baseline (`perf/`), playtest.
 
-Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`playtest-1.md`). Decision round 8 (KH mobility: lock switching, magnetism, high + double jump, glide, Quick Run, dodge + perfect dodge, air guard, swap any time, projectile parry, Gravity + spell loadout, Explosion ability with AP) is built on top. Perf fix rounds 1-2 are closed (`perf/state.md`). Round 9 phases 6-10 are done and merged; phase 11: the hero concept sheet in the chosen direction is being drawn.
+Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`playtest-1.md`). Decision round 8 (KH mobility: lock switching, magnetism, high + double jump, glide, Quick Run, dodge + perfect dodge, air guard, swap any time, projectile parry, Gravity + spell loadout, Explosion ability with AP) is built on top. Perf fix rounds 1-2 are closed (`perf/state.md`). Round 9 phases 6-11 are done and merged. Round 10 (3D models in the game) is built: ChatGPT's 14 placeholder models load from `public/models/`, per-look character light, and the image-to-3D converter (`npm run model-convert`, selftest 5/5). Next: the user generates each character in an image-to-3D tool from its approved concept; each file is converted and checked in the game.
 
 ## Round 9 build phases (from playtest 1, decisions round 9)
 
@@ -35,9 +35,23 @@ Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`pl
 10. **Free roam**: open field + ruins scene, encounter zones, wall kick-jump, ledge grab / hang / climb.
    Done, with an Opus pass (one floor API, climbable tower, field art, `fieldcrowd` perf); ledge shimmy not built (optional): `round9/field.md`.
 11. **Art direction**: 2D SVG concept sheets first (`concepts/art-directions.html`, 4 directions); 3D only after the user approves one (the 3D `mockups/art-lab.html` pass was rejected).
-   2D sheets for 4 directions were "not polished enough"; the user chose **DMC meets vinyl toy, anime feel (Fullmetal Alchemist 3D look), for 16-17-year-olds**. In progress: one polished hero sheet (`concepts/hero.html`), then the cast; 3D after approval.
+   2D sheets for 4 directions were "not polished enough"; the user chose **DMC meets vinyl toy, anime feel (Fullmetal Alchemist 3D look), for 16-17-year-olds**. Done: the hand-drawn hero sheet was not good enough, so the 3D models are made with ChatGPT through a drop-in contract (`models/README.md`); the 14 concept sheets are approved (`models/production/`).
 
-Open round 9 choices for the user: `round9/confirm.md`.
+## Round 10: 3D models in the game (decisions round 10)
+
+12. **Model loader**: `public/models/<id>.glb` drive the rigs, primitives stay the fallback (`?models=on|off|fixtures`, `npm run model-check`). Done.
+13. **ChatGPT model pack v1**: 14 contract models, placeholder quality; higher-polygon budgets with a quality floor. Done.
+14. **Per-look character light**: designed model colours hold in every look (`src/view/charLight.ts`, `npm run charlight-check`). Done.
+15. **Image-to-3D converter**: `npm run model-convert` turns a tool's one-piece mesh into a contract model (Blender). Done, selftest 5/5.
+16. **Real models**: the user generates each character from its concept in an image-to-3D tool, hero first; convert, check in the game (`md-live-*` screens), fix colours / pose. Waiting on the user's files.
+
+## Round 11 build phases (decisions round 11: review of the round 9 choices)
+
+17. **Combat rules**: burst without stagger break; whip / scythe pulls and hook on lock + direction + heavy, blade-style light commands; heavy branch from every string step; magnetism for lock-on heavies; splash damage + juggled / knocked-down victims; stronger throw homing, grapple tracks the lock, higher sky toss; Magnet end crush, Aero cast pulse, wells pull dummies, empty-slot flash + sound; guns 25% faster, shotgun damage by distance, rocket direct + splash, random spread; scythe throw orbits the lock target; progressive sweep for every melee weapon.
+18. **Weapon visuals**: chain whip, scythe carried on the back, sweep visuals for blade / gauntlets.
+19. **Field rebuild**: hand-made map with landmarks and a physical edge, about 8 enclosed ruin arenas sealed by gates / rubble during a wave (bigger two-part waves), full wall-kick lift, ledge shimmy.
+
+Round 9 choices: reviewed (`round9/confirm.md`, decisions round 11).
 
 Work split (parallel agents, one owner per folder): combat rules + sim (`src/combat`, `src/sim`), view (`src/view`), audio (`src/audio`), HUD (`src/hud`, after the scheme). The lead owns contracts (`src/combat/types.ts`, `src/combat/events.ts`), wiring (`src/game.ts`, `src/main.ts`), tools and docs.
 

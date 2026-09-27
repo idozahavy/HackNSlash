@@ -2,6 +2,8 @@
 
 The builders had to pick these details themselves while building round 9. This list collects them from the seven notes in this folder, without duplicates and without choices a later Opus pass replaced. Each line gives what was picked, then the obvious alternative ("or"). Say "keep" or name the change; anything you do not mention stays as it is.
 
+**Reviewed 2026-09-27:** every item was answered; the changes are in `design/decisions.md` "Round 11", everything else is kept as built. This file stays as the record of what was built in round 9.
+
 ## Worth your attention first (these change how the game feels)
 
 1. ~~Heavy hits freeze the action for a moment.~~ **Decided: no freeze** (removed; heavies follow the hitstop setting). Game-logic choices are also listed in `design/decisions.md` "game-logic decisions made without the user".

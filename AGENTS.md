@@ -1,0 +1,132 @@
+# HackNSlash
+
+Web hack-and-slash inspired by Devil May Cry 3/4/5 and Kingdom Hearts 1/2.
+Stack: Babylon.js 9 + Havok physics + TypeScript + Vite. Keyboard + mouse first, gamepad supported.
+
+## Working rules for this project
+
+- **Every game idea or feature is a user decision.** Offer options (recommended first) and record the answer in `design/decisions.md` before building it.
+- **`design/ideas.md` is a parked backlog.** Never implement anything listed there until the user explicitly says so. NieR: Automata mechanics need a full plain-language explanation first.
+- `design/plan.md` holds the milestone-1 (combat sandbox) phases; keep it current.
+- Combat rules (frame data, combos, damage, style meter) go in `src/combat/` as plain TypeScript with no Babylon imports, so they run headless in tests.
+- The sim (`src/sim/`) never reads the view; the view (`src/view/`) never changes the sim. Randomness goes through `Rng` (seeded).
+- Feel and fun beat load size: a ~30 s first load is acceptable.
+- Never bind Ctrl or Alt as hold modifiers: Ctrl+W / Ctrl+1-8 / Alt+F are browser shortcuts a page cannot block outside fullscreen.
+
+<!-- design-scheme:start -->
+## Design system (HUD and menus)
+
+Read `.agents/skills/design-system/SKILL.md` before any UI work. Tokens: `design/tokens.json` (source of truth) -> `src/ui/tokens.css` (generated); components: `design/components.json`; decisions: `design/scheme.md`; reference look: `design/references/chosen.html`. Rebuild with `node design/scripts/build.mjs`; check with `node design/scripts/verify-design.mjs --summary` (fails on hard-coded colors, off-scale spacing, fonts outside the scheme, contrast). Fonts: `@fontsource/big-shoulders-display` + `@fontsource/sofia-sans-condensed` (self-hosted via npm).
+<!-- design-scheme:end -->
+
+## Layout
+
+- `src/core/`: fixed-step loop (60 Hz), seeded RNG, URL launch options (validated)
+- `src/input/`: actions, default bindings, keyboard+mouse (pointer lock), gamepad, scripted input, input hub
+- `src/sim/`: world, player controller (Havok character controller; wall kick + ledge grab via `wallSense.ts`), lock-on, arena / field colliders, targets; field scene: `terrain.ts` (height, ruins, tower, zone layout), `zones.ts` (encounter waves + barrier), `ground.ts` (the one floor API, `World.floorAt(x, z, y?)`: use it, never assume y = 0)
+- `src/view/`: stage (engine, lights, post), Twilight looks, `charLight.ts` (per-look character light: characters' own three lights, exposure, bloom guard; numbers in `Look.character`), arena + field visuals (`field.ts`, `fieldArt.ts`), rigs (primitive hero, dummies, `whipRig`, `scytheMesh`, per-weapon pose tracks `rig/*Anims.ts`), `fx/` (shockwave, spells, particles), camera rig
+- `src/view/models/`: external 3D models (`public/models/<id>.glb`, design/models/README.md): `modelSet.ts` (preload before the View, `?models=`, refusal = one warning + primitives), `modelCheck.mjs` (the contract checker, shared with `npm run model-check`), `glb.ts` (bounds-checked GLB reader), `rebase.ts` (bakes the glTF X mirror, parts per joint + material), `modelMeshes.ts` (meshes / materials / anchors for the rigs); enemy parts go through `rig/enemy/modelParts.ts` (instanced per kind)
+- `src/combat/`: pure combat rules and data (`types.ts` and `events.ts` are the shared contract; `moves/` = blade, gauntlets + `grapple.ts`, whip, scythe, enemies; `movesets.ts` `MELEE` = Q order; `guns.ts` `GUN_ORDER` = R order; `decks.ts` spells; `wells.ts` Gravity / Magnet clumps; `burst.ts` burst escape)
+- `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound)
+- `src/core/settings.ts`: validated player settings in localStorage (shake, sparks, hitstop, HUD layout, volume, mouse)
+- `src/hud/`: combat HUD (`hudState.ts` reads the sim, `hud.ts` renders, `presets.ts` for captures), frame-data panel; `src/ui/`: fonts, generated `tokens.css`, area accent, `menus/` (pause menu, settings apply, binding list)
+- `src/debugview/`: hitbox / hurtbox overlay (`__game.hitboxes(true)`), fed by `world.debugShapes()`
+- `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
+- `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
+- `tools/capture.mjs` + `tools/screens.json` + `tools/screens/*.json`: named deterministic screens -> screenshots; `perf.mjs`, `input-check.mjs`, `sfx-check.mjs`, `concept-capture.mjs`
+- `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `concepts/` (2D art-direction sheets), `models/` (drop-in 3D model contract: `contract.json`, ChatGPT prompts, reference skeletons), mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
+
+## How to run
+
+```
+npm install
+npm run dev          # http://localhost:5190, click the canvas to capture the mouse
+```
+
+URL parameters (all validated): `?look=plaza|neon|golden|eclipse`, `scene=arena|field` (default arena), `seed=<1-9 digits>`, `paused=1`, `debug=1`, `script=<JSON input timeline>`, `models=on|off|fixtures` (external 3D models: `on` (default) = the files in `public/models/`, `off` = the built-in primitive rigs, `fixtures` = the test models in `design/models/fixtures/`, dev server only). Switching scene reloads the page: pause menu Sandbox tab "Scene" row, or `__game.gotoScene("field")` (no argument returns the current scene).
+
+Controls (keyboard + mouse / gamepad): LMB attack (hold = charge) / X; RMB heavy / RB; G lock-on (wheel switches target) / R3; Space jump / A; C or mouse back guard / LB; guard + heavy = burst escape (1 Trigger Surge bar); X dodge / Quick Run / L3; Q melee cycle blade -> gauntlets -> whip -> scythe / D-pad right; R gun cycle pistols -> shotgun -> rocket -> spread / D-pad down; MMB or V shoot (hold = auto fire, rocket: hold = charge) / B; F Trigger Surge / D-pad up; E reaction / Y; hold Shift / Tab + 1-4 magic / items / LT / RT + face buttons; Esc pause / Start. Grapple (gauntlets, grab = lock + side + attack): attack toss, away + attack suplex, heavy giant swing, away + heavy sky toss, toward + heavy bowling, side + heavy ground slam, guard human shield, air grab + heavy piledriver. Field: Jump next to a wall in the air = wall kick (same wall again keeps 60% lift); ledges grab automatically, Jump climbs, guard / push away drops.
+
+## How to test
+
+```
+npm test             # Vitest: core + headless World with Havok (determinism, movement, lock-on)
+npm run lint         # tsc --noEmit (strict); also runs as part of npm run build
+```
+
+`AGENTS.md` and `.agents/skills/` are generated copies of this file and `.agents/skills/` for other agent tools: after editing either, run `npm run agents-sync` (`-- --check` exits 1 when they drift).
+
+## How to verify
+
+```
+npm run capture                                   # all screens in tools/screens.json at 1600x900 + 1280x720
+npm run capture -- --screen run --burst 8 --interval 3   # frame burst (motion)
+npm run capture -- --screen lock --size 1920x1080
+```
+
+Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core on the real GPU (ANGLE / D3D11; `BROWSER_GPU=swiftshader` for the CPU software path). Browser tools (capture, input-check, sfx-check) take a machine-wide lock: one headless Edge at a time, parallel runs wait.
+Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
+```
+npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, G lock-on (RMB = heavy, must not lock), look while a button is held, chords, WASD
+```
+
+```
+npm run sfx-check                                 # renders every synthesized sound offline in headless Edge -> qa/audio/*.wav + peak/RMS/length table; fails on silence or clipping
+```
+
+With `npm run dev` running, http://localhost:5190/tools/sfx-check.html is a listening page. Which event plays which sound: `src/audio/eventSounds.ts`.
+
+Scripted screens bypass the device layer, so `input-check` is the check for anything in `src/input/keyboardMouse.ts`. Mouse buttons come from Pointer Events (`buttons` bitmask); Babylon's scene pointer handling is detached because it cancels `pointerdown`, which makes browsers drop mouse events while a button is held.
+
+Combat screens live in `tools/screens/combat.json` (`cb-string`, `cb-finisher`, `cb-launch`, `cb-air`, `cb-plunge`, `cb-thrust`, `cb-throw`, `cb-lunge`, `cb-wave`): `npm run capture -- --screen cb-launch --burst 8 --interval 3`.
+
+Mobility (round 8): X tap = dodge, hold while moving = Quick Run; Jump in the air = double jump, hold after it = glide; guard works in the air; wheel / right-stick flick switches the lock target; Q/R swap any time; perfect guard or a slash reflects enemy projectiles. `__game.equip("explosion")`, `__game.setSpells(["fire","ice","thunder","gravity"])`; screens `tools/screens/mobility.json` (`mo-*`, `reflect-*`); view previews `r8-*`, `lv-*` in `tools/screens/view.json`.
+
+Arsenal (controls under "How to run"): screens `tools/screens/arsenal.json` (`ar-*`); `__game.giveMeter(1-10)`, `__game.resetSandbox()`, `__game.weapon("whip")` / `__game.setWeapon("scythe")` (melee weapon in hand, like Q).
+
+Round 9 screens (all take `--burst 8 --interval 3 --size 1280x720` for motion; builder notes with every screen in `design/round9/<feature>.md`):
+- `tools/screens/playtest.json` (`pt-*`: lock halo, pause-branch ready pose, Quick Run while locked): `npm run capture -- --screen pt-halo,pt-rush-lock`
+- `tools/screens/heavies.json` (`hv-*`: H H H, L/H mixes, heavy launcher, air heavy, burst escape, splash): `npm run capture -- --screen hv-blade-hhh,hv-burst --burst 8 --interval 3`
+- `tools/screens/magic.json` (`mg-*`: Gravity, Aero, Magnet, deck picker per look, empty slot): `npm run capture -- --screen mg-gravity --burst 8 --interval 5`, `--screen mg-picker-plaza`
+- `tools/screens/guns.json` (`gn-*`: live shots, `gn-hud-<gun>` chip, `gn-pose-<gun>` holds): `npm run capture -- --screen gn-rocket-charged --burst 8 --interval 3`
+- `tools/screens/grapple.json` (`gr-*`: sky toss, giant swing, bowling, slam, shield, piledriver, aimed toss): `npm run capture -- --screen gr-swing,gr-shield --burst 8 --interval 7`
+- `tools/screens/whip.json` (`wh-*`, 28 moves): `npm run capture -- --screen wh-string,wh-gather,wh-zip --burst 8 --interval 3`
+- `tools/screens/scythe.json` (`sc-*`, 26 moves): `npm run capture -- --screen sc-hook,sc-throw,sc-hhh --burst 8 --interval 3`
+- `tools/screens/field.json` (`fd-*`, screens take `"scene": "field"`; `fd-overview-<look>`): `npm run capture -- --screen fd-overview,fd-zone-fight`, `--screen fd-tower-climb --burst 12 --interval 20` (the whole climb)
+
+Round 9 console: `__game.gotoScene("arena"|"field")`, `__game.setCameraDistance(1-120)`, `__game.setSpells(["fire", null, "thunder", "aero"])` (null = empty slot), `__game.spellPicker(0-3)`, `__game.hudDemo("deck-magic-empty")`, `__game.previewGuns(charge, "pistols"|"shotgun"|"rocket"|"spread")`, `__game.previewWeapon("whip"|"scythe")`, `__game.previewMove("scythe.reap", 20)`, `__game.frameData("burst.escape")` / `("gauntlets.giantSwing")` / `("whip.gather")` / `("scythe.hook")`; sim state: `world.zones.zones[i].state`, snapshot `pulls` / `reel`, `World.fields` (active wells / Aero).
+
+Pause menu: Esc / Start / lost mouse capture (live play only); `__game.menu("controls"|"video"|"audio"|"hud"|"abilities"|"spells"|"sandbox"|"closed")`, `__game.framePanel(true)`. Menu screens: `tools/screens/menus.json` (`menu-<tab>-<look>`, `frames-combo-<look>`). Enemy/arsenal visual screens: `tools/screens/view-enemies.json`, previews `pv-*` / `lv-*` in `tools/screens/view.json`.
+
+HUD screens: `tools/screens/hud.json` (`hud-<preset>-<look>`, `hud-live`, `hud-rankup`); `__game.hudDemo("full"|"cells"|"deck-magic"|"deck-magic-empty"|"deck-items"|"reaction"|"low-hp"|"sss"|"empty"|"error"|"live"|"hidden")`. Hitbox overlay screens: `tools/screens/debugview.json` (`dv-*`).
+
+Enemy screens live in `tools/screens/enemies.json` (`en-imps`, `en-wisp`, `en-brute-block`, `en-brute-launch`, `en-gunner`, `en-perfect`).
+
+External 3D models (design/models/README.md): screens `tools/screens/models.json` (`md-*`, all with `"models": "fixtures"`: hero back / front (with `-off` primitive twins and `-golden` / `-neon` looks), `md-blade-string`, `md-gauntlets`, `md-scythe`, `md-throw`, `md-scythe-throw`, `md-pistols`, `md-shotgun`, `md-imp(-claw)`, `md-wisp`, `md-brute(-bash)`, `md-gunner(-aim)`, `md-crowd`, `md-dummy`): `npm run capture -- --screen md-blade-string,md-gauntlets --burst 8 --interval 3 --size 1280x720`. A screen's `"models"` is a launch param; the capture fails when a fixture falls back to a primitive and `report.json` lists the model status. Fixtures: `npm run model-fixtures` (regenerate + check), `npm run model-check -- design/models/fixtures/hero.glb`. Console: `__game.models()` (loaded / failed + reason / absent). Perf with models: `npm run perf -- --scenario crowd30,crowd60 --models fixtures` (vs `--models off`).
+
+Character light (round 10, per look; `src/view/charLight.ts`, numbers in `Look.character` in `src/view/looks.ts`): characters (hero + weapons, enemies, dummies) take only their own hemi / sun / camera-side key, a per-group exposure, a saturation pull-back and a bloom guard; every other light skips them (`CHAR_LAYER`). Screens `tools/screens/charlight.json` (`cl-<hero|enemies|dummy>-<front|back>-<plaza|neon|golden|eclipse>`, real models): `npm run capture -- --screen cl-hero-front-plaza,cl-enemies-back-neon --size 1280x720`. Numbers: `npm run charlight-check` (all 24; `-- --look plaza --subject hero-front,hero-back`, `--ablate` adds what each light contributes, `--step 2` catches thin parts such as the brass trim, `--save <dir>` keeps the display / linear shots, `--json <file>`) prints per character material the displayed median colour vs the contract colour (CIE76 dE), linear luminance and the share of its pixels over the look's bloom threshold (must stay 0%). Environment-only check after a character-light change: `npm run capture -- --screen lock,neon,golden,eclipse` before / after, only the characters may differ.
+
+Image-to-3D conversion (Blender 4.2+, `BLENDER` or PATH or the default install): `npm run model-convert -- --id hero --in <tool export .glb/.obj/.fbx> --preview` writes `public/models/<id>.glb` only when it passes the contract check, plus `<id>.preview-{front,side,threequarter,parts}.png`; `npm run model-convert -- --selftest` (~5 min; `all` adds the other 11 models and a fused hero, ~15 min) converts T/A-pose image-to-3D-like inputs made from the v1 hero, imp and scythe back and scores them (files in `qa/model-convert/`); rules per model in `tools/model-convert/rules.mjs`, workflow and `--colors` in design/models/README.md "From an image-to-3D tool"; in-game look at what is in `public/models/`: `npm run capture -- --screen md-live-hero,md-live-imp,md-live-scythe`.
+
+Console: `__game.snapshot()`, `__game.camera()`, `__game.readout()`, `__game.style()`, `__game.resetDummies()`, `__game.placePlayer(x, z, yaw)`, `__game.spawn("imp"|"wisp"|"brute"|"gunner", 1-30, x?, z?)`, `__game.clearEnemies()`, `__game.setAi(false)`, `__game.hitboxes(true)`, `__game.frameData("blade.s1")`, `__game.setTimeScale(0.25)`, `__game.setHitstop(frames)`, `__game.enemyCounts()`, `__game.advance(60)`, `__game.runScript([{ "at": 0, "move": [0, 1] }], 60)`, `__game.perf()`, `__game.scene`.
+
+Mockup: `design/mockups/feel-lab.html` (standalone, Babylon from jsDelivr), deterministic views via `?look=...&step=N&t=S`.
+
+Art direction: chosen = DMC meets vinyl toy, anime feel (FMA 3D look), 16-17-year-olds. 3D models come from ChatGPT (user decision) through a drop-in contract: `design/models/README.md` (rules), `design/models/contract.json` (source of truth: node names, parents, translations in glTF file space with the character's right at -X, materials, budgets, size boxes), `design/models/prompts/<id>.md` (one self-contained prompt per model, with a Python self-check), `design/models/reference/<id>.reference.glb` (skeleton with placeholders, attach it in ChatGPT). Delivered files go to `public/models/<id>.glb` and the game uses them on the next page load (no conversion; a file failing the contract is refused with one console warning and the primitive rig stays; `src/view/models/`). `npm run model-check` checks every present file (or `-- path.glb [--as hero]`); `npm run model-prompts` regenerates prompts + references after editing the contract; `npm run model-fixtures` regenerates the test models; `npm run model-densify -- --dir public/models <out> 1` makes 4x-triangle stress copies for budget checks (numbers in `perf/baseline.md`); triangle budgets are min-max per model (min = quality floor: prompts fail under it, model-check warns, the game loads anyway); `tests/model-contract.test.ts` covers the checker, `tests/models-contract-sync.test.ts` fails when the contract drifts from the rigs, `tests/models-load.test.ts` loads the fixtures into a headless View. The contract mirrors the procedural rigs: change both together. The earlier four-direction sheets (2D SVG, rejected as not polished): figures are hand-drawn paths in `design/concepts/src/<kh|dmc|lowpoly|toy>.mjs`; `node design/concepts/build.mjs` writes `design/concepts/art-directions.html`, `node tools/concept-capture.mjs` screenshots it (`qa/captures/concept-<overview|kh|dmc|lowpoly|toy>.png`, full page at 1440 and 820, fails on horizontal scroll); `--zoom "#cast-kh" --frac x,y,w,h --scale 3 --out name` crops a region.
+
+## How to profile
+
+```
+npm run perf                                   # real-GPU frame timing (CPU/GPU p50/p95, draws, phases) for empty/crowd/fx -> prof/perf/last.json
+npm run perf -- --scenario crowd30,crowd60     # scaling; also spawn, startup, --ab <switches>, --profile, --dpr 2, --cpu-throttle 3
+npm run perf -- --scenario field,fieldcrowd     # field scene idle / encounter zone with 30 enemies on slopes
+npm run perf -- --scenario crowd30,crowd30whip  # crowd30 with the whip; any scenario: --weapon scythe (melee weapon in hand)
+npm run perf -- --scenario crowd30,crowd60 --models fixtures   # with the external-model test fixtures (--models off = primitives)
+npm run bench:sim                              # headless sim step cost at 0/16/30 enemies
+```
+
+Budgets, tradeoffs and current numbers: `perf/baseline.md` (numbers in `perf/baseline.json`); audit: `perf/report.md`, `perf/state.md`. Regression check: `/perf-fix check`.
+
+## How to deploy
+
+Not decided yet (`npm run build` produces a static `dist/`).

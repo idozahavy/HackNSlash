@@ -20,7 +20,8 @@
     "model-prompts": "node design/models/build-prompts.mjs",
     "model-fixtures": "node tools/model-fixtures.mjs",
     "model-densify": "node tools/model-densify.mjs",
-    "model-convert": "node tools/model-convert/cli.mjs"
+    "model-convert": "node tools/model-convert/cli.mjs",
+    "agents-sync": "node tools/sync-agents.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.28.0",
