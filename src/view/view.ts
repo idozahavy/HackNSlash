@@ -33,7 +33,7 @@ import { CAST_COLORS, castColor } from "./rig/heroGear";
 import { HeroRig, type HeroAct } from "./rig/heroRig";
 import { stabHit, type HurtPose } from "./rig/moveAnims";
 import { TargetRigs } from "./rig/targetRigs";
-import { hex, type Stage } from "./stage";
+import { hex, hex4, type Stage } from "./stage";
 import { WhipFx } from "./whipFx";
 
 const HURT_POSES: readonly HurtPose[] = ["flinch", "stagger", "blown", "down", "getUp", "ko"];
@@ -713,8 +713,12 @@ export class View {
       }
       case "wallSlam":
         // a knocked or thrown body hitting a wall / cliff / seal: grit off the wall and a thump
-        vfx.dustBurst(e.pos, Math.min(20, 6 + Math.round(e.speed)), 0.5, 2.5);
-        this.camera.addTrauma(Math.min(0.25, e.speed * 0.015));
+        // (round 11 review: the dust alone did not read) plus an impact ring at body height and bright chips
+        vfx.dustBurst(e.pos, Math.min(26, 10 + Math.round(e.speed)), 0.7, 3.5);
+        this.v.set(e.pos.x, e.pos.y + 0.8, e.pos.z);
+        vfx.ring(this.v, { size: 1.4 + Math.min(1.2, e.speed * 0.05), life: 0.28, ground: false, gain: 1.6, edge: hex(look.accent) });
+        vfx.embers(this.v, hex4(look.accent), 12, 0.3, 4);
+        this.camera.addTrauma(Math.min(0.3, e.speed * 0.018));
         break;
       default:
         this.feedback.onEvent(e);

@@ -10,7 +10,7 @@ export const SEAL = {
   /** The gate drops / the arch collapses into the doorway over this many frames (solid from the start). */
   closeFrames: 16,
   /** The gate winches up / the rubble is blasted clear over this many frames. */
-  openFrames: 42,
+  openFrames: 36,
   /** While opening, the collider stays until `shut` falls under this (the gate is above head height by then). */
   solidOpen: 0.45,
   /** A doorway with a body in it waits up to this many frames before the seal pushes the body out and closes. */
