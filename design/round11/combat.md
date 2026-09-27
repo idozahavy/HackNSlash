@@ -104,6 +104,11 @@ Fourth review:
 - The "baton" under the right fist in the scythe front views was the whip handle (whip.glb): `visible` started false, so the constructor's setVisible(false) returned early and the handle stayed shown under every other weapon. Fixed; `tests/weapon-carry.test.ts` checks it. The scythe butt is tucked behind the right hip (20 -> 10 deg off vertical).
 - Heavy-hit burst: fewer, smaller sparks and a dimmer ring on top of the smaller flare.
 
+Fifth review:
+- The chain started where the fist was a moment before: `handStart` forced only the lash anchor's world matrix, which reused its parent's (the handle's) cached one, and any shape blend moved the hand end too. The whole node chain is now recomputed top down and the hand end stays pinned through blends; `tests/whip-chain.test.ts` checks on every frame that the first chain point is the handle's lash anchor, the links run from it and the dart sits on the chain's end.
+- Rest look (final): the tip rests under the held-out right fist, just off the floor, so the chain hangs from the fist in a loop down to the floor and up to the dart.
+- Windups: the chain stays gathered (REST_LEN) until 4 frames before the first hit window, then pays out; the sweep windup is held up beside the hero. `wh-sweep` is filmed from the front so the swing's start (behind the hero) is not drawn across the HUD.
+
 ## Performance (chain whip)
 
 `npm run perf -- --scenario crowd30,crowd30whip --runs 3`, the old tube whip swapped back in for the "before"
