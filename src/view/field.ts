@@ -203,6 +203,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   // the tower: the look's lightest wall tone, a notch brighter (the darkest tone made it a black slab from afar)
   const towerTone = look.walls.reduce((a, c) => (hex(c).toLuminance() > hex(a).toLuminance() ? c : a), look.walls[0]!);
   const towerM = stoneM("fieldTowerM", towerTone, pal.wallLift * 1.15);
+  const towerCopeM = stoneM("fieldTowerCopeM", towerTone, pal.wallLift * 1.35); // its shelves, roof and corbels: the same stone, a lighter course
   const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean): Mesh => {
     const m = P(stoneBox(name, sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, scene));
     m.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
@@ -280,11 +281,11 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
       case "tower":
       case "shell":
         box(sd, sd.kind, towerM, true);
-        if (sd.kind === "shell") coping(sd, copeM(3));
+        if (sd.kind === "shell") coping(sd, towerCopeM);
         break;
       case "shelf":
       case "roof":
-        box(sd, sd.kind, copeM(3), true);
+        box(sd, sd.kind, towerCopeM, true);
         break;
       case "deck":
       case "pier":
@@ -324,7 +325,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
         corbels.push(loose(0.6, 1.2, 1.4, TOWER.x + u, tb + k.y0 - 2, TOWER.z - TOWER.half - 0.7, 0));
       }
     }
-    merged("towerCorbels", corbels, copeM(3), true);
+    merged("towerCorbels", corbels, towerCopeM, true);
   }
 
   // the tower's brazier beacon: seen from anywhere on the field

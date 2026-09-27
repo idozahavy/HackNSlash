@@ -527,6 +527,16 @@ export class View {
     a.gun = g.gun;
     a.gunCharge = g.level > 0 ? 1 : Math.min(1, g.charge / (GUNS.chargeFull - GUNS.chargeStart));
     a.gunsOut = since < GUNS_OUT_FRAMES || g.charge > 0 || g.level > 0;
+    // field (round 11): hanging from a ledge, the hands grip its lip
+    const ledge = p.ledge;
+    if (ledge.on) {
+      const l = (a.ledge ??= { top: 0, nx: 0, nz: 1, dir: 0, dist: 0 });
+      l.top = ledge.top;
+      l.nx = ledge.nx;
+      l.nz = ledge.nz;
+      l.dir = p.shimmy.dir;
+      l.dist = p.shimmy.dist;
+    } else a.ledge = null;
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
     else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
     this.castAct(c.move, a.f);
@@ -718,6 +728,9 @@ export class View {
         this.v.set(e.pos.x, e.pos.y + 0.8, e.pos.z);
         vfx.ring(this.v, { size: 1.4 + Math.min(1.2, e.speed * 0.05), life: 0.28, ground: false, gain: 1.6, edge: hex(look.accent) });
         vfx.embers(this.v, hex4(look.accent), 12, 0.3, 4);
+        // a short impact flash and a burst of sparks off the wall (fourth review: the slam still did not read)
+        vfx.flare(this.v, hex4("#fff4dc", 0.95), 2 + Math.min(1.2, e.speed * 0.06), 0.14);
+        vfx.radial(this.v, 16, 6 + Math.min(4, e.speed * 0.2), hex4(look.accent));
         this.camera.addTrauma(Math.min(0.3, e.speed * 0.018));
         break;
       default:
