@@ -1,5 +1,7 @@
 # Round 9: the scythe
 
+> Round 11 changed the lock commands (lock + side = Horizon Reap; the orbit throw moved to the s1 s2 pause branch and orbits the lock target; the hook is only lock + side + heavy): see `design/round11/combat.md`. The tables below are the round 9 build.
+
 Scope: decision round 9 row "New weapons" (scythe half: big set, crowd-control focus, "wide front arcs,
 full-circle reap, hook-and-drag a group toward you, spinning scythe throw orbiting the hero, air reap,
 plunge"), plus the "Heavy strings" row for the scythe. The user revises after trying it.
