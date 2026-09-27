@@ -26,7 +26,8 @@ export function buildSky(stage: Stage): void {
   if (look.stars) {
     const s = P(MeshBuilder.CreateSphere("stars", { diameter: 880, segments: 16, sideOrientation: Mesh.BACKSIDE }, scene));
     const sm = stage.emissive("starsM", "#000000", 0);
-    const st = starTexture(scene);
+    const st = starTexture(scene, look.stars === "breaks");
+    if (look.stars === "breaks") st.level = 1.4; // brighter than the clear-sky field: they must read between the rain streaks
     st.vScale = -1;
     st.uScale = 3;
     sm.emissiveTexture = st;

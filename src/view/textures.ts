@@ -37,14 +37,45 @@ export function skyTexture(look: Look, scene: Scene): DynamicTexture {
   }, scene, { mips: false, clamp: true });
 }
 
-export function starTexture(scene: Scene): DynamicTexture {
+/**
+ * Star field for the upper half of the sky dome. `breaks` (neon, user decision "Neon sky"): the rainy sky is
+ * overcast, so the stars sit only in a few ragged gaps in the cloud, larger and brighter so they read between
+ * the rain streaks; the sky gradient under them is untouched.
+ */
+export function starTexture(scene: Scene, breaks = false): DynamicTexture {
   const r = new Rng(7);
   return canvasTexture("stars", 1024, 512, (g, w, h) => {
     g.clearRect(0, 0, w, h);
-    for (let i = 0; i < 700; i++) {
-      const s = r.next() < 0.06 ? 1.6 : 0.8;
-      g.fillStyle = `rgba(255,255,255,${0.25 + r.next() * 0.75})`;
-      g.fillRect(r.next() * w, r.next() * h * 0.5, s, s);
+    if (!breaks) {
+      for (let i = 0; i < 700; i++) {
+        const s = r.next() < 0.06 ? 1.6 : 0.8;
+        g.fillStyle = `rgba(255,255,255,${0.25 + r.next() * 0.75})`;
+        g.fillRect(r.next() * w, r.next() * h * 0.5, s, s);
+      }
+      return;
+    }
+    // a few gaps: each a cluster of overlapping blobs, stars fading out toward the gap's ragged edge
+    for (let p = 0; p < 5; p++) {
+      const cx = (p + 0.2 + r.next() * 0.6) * (w / 5), cy = h * (0.12 + r.next() * 0.3);
+      const blobs = Array.from({ length: 4 }, () => [cx + (r.next() - 0.5) * 120, cy + (r.next() - 0.5) * 50, 35 + r.next() * 45] as const);
+      for (let i = 0; i < 60; i++) {
+        const [bx, by, br] = blobs[Math.floor(r.next() * blobs.length)]!;
+        const a = r.next() * Math.PI * 2, d = Math.sqrt(r.next()) * br;
+        const x = bx + Math.cos(a) * d, y = by + Math.sin(a) * d * 0.6;
+        const edge = 1 - (d / br) ** 2;
+        const big = r.next() < 0.12;
+        const s = big ? 3.2 : 1.8 + r.next() * 0.8;
+        g.fillStyle = `rgba(235,240,255,${(0.55 + r.next() * 0.45) * (0.35 + 0.65 * edge)})`;
+        g.beginPath();
+        g.arc(x, y, s / 2, 0, Math.PI * 2);
+        g.fill();
+        if (big) {
+          // a short cross glint on the brightest few
+          g.fillStyle = `rgba(235,240,255,${0.45 * edge})`;
+          g.fillRect(x - 5, y - 0.5, 10, 1);
+          g.fillRect(x - 0.5, y - 5, 1, 10);
+        }
+      }
     }
   }, scene, { alpha: true });
 }

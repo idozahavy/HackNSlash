@@ -367,22 +367,22 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      2.75,
-      0.5
+      2.9,
+      0.45
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -24.56,
-          -14.15,
-          2.75
+          -23.5,
+          -15.5,
+          2.9
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          8
+          7
         ]
       }
     ],
