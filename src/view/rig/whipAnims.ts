@@ -311,9 +311,9 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
 
 // ---------------------------------------------------------------------------------------------
 // Lash curves (tip path). Helpers build the common shapes from the hit arc they must cover.
-/** Where the tip rests between moves: on the floor behind the right hand (round 11 chain: 2.4 m out; 3.2 m left 3 m of the 6.2 m chain trailing across the floor). */
-export const REST_LASH: LashKey = [0, 155, 0, 2.4];
-const restFor = (ang: number): number => (ang < 0 ? -165 : 165);
+/** Where the tip rests between moves: on the floor beside the right hand (round 11 chain: 2.1 m out at the side; 3.2 m straight back left metres of chain trailing toward the chase camera). */
+export const REST_LASH: LashKey = [0, 115, 0, 2.1];
+const restFor = (ang: number): number => (ang < 0 ? -115 : 115);
 
 /** Horizontal sweep through one window: the tip runs `start` -> `end` at reach `r`, height `y`. */
 function sweep(start: number, end: number, y: number, r: number, o: { at?: number; wind?: number; y0?: number } = {}): LashKey[] {
@@ -321,7 +321,8 @@ function sweep(start: number, end: number, y: number, r: number, o: { at?: numbe
   const after = end - d * 70;
   return [
     // windup: the lash lies out behind the hero, lifts, and is hauled round into the sweep
-    ...(p === 1 ? [[0, start + d * 110 * w, 0.2, r * 0.8], [0.7, start + d * 70 * w, Math.max(0.4, y - 0.2), r * 0.88]] as LashKey[] : []),
+    // (round 11 chain: gathered close at the start, 2.6 m, not lying 4-5 m out across the floor)
+    ...(p === 1 ? [[0, start + d * 110 * w, 0.3, 2.6], [0.7, start + d * 70 * w, Math.max(0.6, y - 0.1), r * 0.7]] as LashKey[] : []),
     [p, start, y, r],
     [p + 1, end, y - 0.1, r],
     [p + 1.35, end - d * 32, y - 0.45, r * 0.86],
@@ -333,8 +334,8 @@ function sweep(start: number, end: number, y: number, r: number, o: { at?: numbe
 /** Overhead crack straight out along `ang`: behind the head, over the top, cracking at full reach. */
 function crackLash(ang: number, yHit: number, r: number): LashKey[] {
   return [
-    [0, ang, 0.2, -4.4],
-    [0.75, ang, 2.4, -3.4],
+    [0, ang, 0.4, -2.6],
+    [0.75, ang, 2.6, -2.8],
     [1, ang, 3.9, 0.6],
     [1.45, ang, yHit + 0.7, r * 1.02],
     [2, ang, yHit, r],
@@ -347,8 +348,8 @@ function crackLash(ang: number, yHit: number, r: number): LashKey[] {
 /** Straight throw at the target (reels, pulls): the tip flies out to `r` at chest height. */
 function throwLash(r: number, y = 1.2): LashKey[] {
   return [
-    [0, 150, 0.2, 4.2],
-    [1, 95, 1.8, 4.2],
+    [0, 150, 0.4, 2.6],
+    [1, 95, 1.8, 3.4],
     [1.4, 4, y + 0.2, r * 0.9],
     [2, 0, y, r],
   ];

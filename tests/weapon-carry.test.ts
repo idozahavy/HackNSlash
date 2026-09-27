@@ -70,6 +70,20 @@ describe("scythe carried on the back (round 11)", () => {
       expect(p.z, `${mode} ${n} ${p.toString()}`).toBeLessThan(-0.14); // behind the back
       expect(p.z, `${mode} ${n} ${p.toString()}`).toBeGreaterThan(-0.75); // but on it, not floating away
     }
+    // the shaft (radius included) never enters the chest volume (design/models/contract.json torso: 0.42 wide x
+    // 0.30 deep, from the torso joint up 0.66), sampled along its whole length in the torso's own frame
+    const torso = stage.scene.getTransformNodeByName("torso") as TransformNode;
+    const sc2 = stage.scene.getTransformNodeByName("heroScythe") as TransformNode;
+    torso.computeWorldMatrix(true);
+    const inv = new Matrix();
+    torso.getWorldMatrix().invertToRef(inv);
+    const R = 0.035;
+    for (let i = 0; i <= 40; i++) {
+      const y = SCYTHE.butt - (i / 40) * (SCYTHE.butt + SCYTHE.head);
+      const p = Vector3.TransformCoordinates(Vector3.TransformCoordinates(new Vector3(0, y, 0), sc2.getWorldMatrix()), inv);
+      const inside = Math.abs(p.x) < 0.21 + R && p.y > 0 && p.y < 0.66 && Math.abs(p.z) < 0.15 + R;
+      expect(inside, `${mode} shaft point ${i} ${p.toString()} inside the chest`).toBe(false);
+    }
     expect(pts.head.y).toBeGreaterThan(1.7); // above the shoulders
     expect(pts.head.x).toBeGreaterThan(0.1); // right shoulder
     expect(pts.butt.x).toBeLessThan(-0.1); // left hip

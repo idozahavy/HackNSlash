@@ -101,7 +101,7 @@ export class GravityFx {
   private readonly col: Color3;
   private readonly deep: Color3;
   /** The singularity's light, bleeding out between the bodies packed round it. */
-  private readonly core = new Color4(0.75, 0.55, 1, 1);
+  private readonly coreDim = new Color4(0.3, 0.2, 0.45, 1);
   private streakAcc = 0;
 
   constructor(private readonly stage: Stage, private readonly vfx: Vfx, private readonly shake: (amount: number) => void) {
@@ -236,8 +236,9 @@ export class GravityFx {
     // the ball grows in (as big as the crowd it holds), then throbs harder as the crush nears
     const size = Math.max(1, f.shell * 0.75);
     this.ball.scaling.setAll(this.grow * size * (1 + Math.sin(t * (9 + hk * 20)) * (0.03 + hk * 0.05)));
-    // its light shines out between the victims (additive: it reads through the dark bodies)
-    this.vfx.flare(this.at, this.core, (1.4 + hk * 0.8) * size * this.grow, 0.05);
+    // its light shines out between the victims (additive: it reads through the dark bodies); round 11: kept small
+    // and dim, a new flare every frame stacked into a white bloom ball that hid the pulled bodies
+    this.vfx.flare(this.at, this.coreDim, (0.7 + hk * 0.35) * size * this.grow, 0.05);
     this.ballMat.alpha = 0.92 * this.grow;
     for (let i = 0; i < this.rings.length; i++) {
       const ring = this.rings[i]!;
