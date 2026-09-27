@@ -215,6 +215,27 @@ away from the sun and sits in a tree's shadow); the low sun still draws long blu
 fd-court-rubble the wave's imps come close to the weapon chips in some frames; fd-edge shows the cliffs and
 the slope up to them but the mountains behind stay faint.
 
+## Third review round (last focused pass)
+
+Fixed:
+- Rubble seals: a solid core fills the doorway behind the blocks (no see-through gap), the heap is wider at
+  its foot and spills a few blocks out on both sides; when blasted clear each block arcs out and comes to
+  rest on the ground, where it stays (the debris of the fight) until the doorway seals again.
+- Dark faces: the field's stone materials take an ambient fill (`scene.ambientColor`, the look's sky colour
+  x 0.45, set by the field only; characters keep charLight) so walls away from the sun read as masonry.
+- Hands on the ledge: hang / shimmy arms reach forward onto the top (both hands at about the same height).
+- A real gorge under the broken bridge: `GORGE` cuts the valley bed 4.2 m deeper within 7-16 m of the
+  bridge (bed about -6.4 m; the whip-reel floor tests stand at x 36, outside it, and still pass).
+- The Giant Sword's blade was drawn 45 degrees off its axis (the 4-gon was turned twice): now a broad
+  4.2 m blade seen flat.
+- Corbels under the tower's south landing (it read as a slab floating off the shaft).
+- Reframed: fd-slam (behind the hero, the imp flying into the gate), fd-court-fight (high, no void),
+  fd-edge (the east rim from the Tower Rise; the old view faced the sunset sun disc: the "orange blob"),
+  fd-court-idle (highcourt's west gate with the sun behind the camera: no long shadow toward it),
+  fd-bridge (along the gorge, both spans and the gap).
+Left: fd-slam still has a wave imp near the bottom-left HUD in some frames; one dark boulder at the right
+of fd-avenue.
+
 ## Screens and calls
 
 ```

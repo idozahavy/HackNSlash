@@ -150,6 +150,9 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   // field-only haze and key (characters keep their own light: charLight.ts)
   scene.fogColor = hex(pal.fog);
   scene.fogDensity = pal.fogDensity;
+  // ambient fill for the field's stone (only its materials set ambientColor): walls turned away from both
+  // the sun and the sky fill read as masonry, not black slabs
+  scene.ambientColor = hex(pal.skyTint ?? look.hemi.sky).scale(0.45);
   stage.sun.intensity = look.sun.intensity * pal.sun;
   if (pal.skyTint) stage.hemi.diffuse = hex(pal.skyTint);
   if (pal.sunTint) stage.sun.diffuse = hex(pal.sunTint);
@@ -190,6 +193,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     const m = stage.mat(name, color, { spec: look.specular * 0.6 });
     m.diffuseTexture = stoneTex;
     m.diffuseColor = hex(color).scale(k);
+    m.ambientColor = m.diffuseColor.clone(); // takes the field's ambient fill (scene.ambientColor): faces away from the sun are not black
     return m;
   };
   const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, pal.wallLift));
@@ -308,6 +312,21 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   addRubble({ ...towerSolid, hx: towerSolid.hx + 0.6, hz: towerSolid.hz + 0.6 }, 22, look.walls[4 % look.walls.length]!);
   addRubble({ kind: "deck", x: BRIDGE.x, z: -48.7, yaw: 0, hx: 1.6, hz: 1.4, y0: 0, y1: 0, c: 1, s: 0, r: 2 }, 14, look.walls[1] ?? look.walls[0]!, 1.2);
 
+  // corbels under the tower's overhanging shelves (visual only, under the climbing route): the landing
+  // 9 m up no longer reads as a slab floating off the shaft
+  {
+    const tb = heightAt(TOWER.x, TOWER.z);
+    const corbels: Mesh[] = [];
+    for (const k of TOWER.blocks) {
+      if (k.kind !== "shelf" || k.v0 > -3.5) continue; // the south landing (it juts 3.4 m out of the shaft's south face)
+      for (const u of [-1.9, 0.1, 2.1]) {
+        corbels.push(loose(0.8, 1.4, 2.6, TOWER.x + u, tb + k.y0 - 0.7, TOWER.z - TOWER.half - 1.3, 0));
+        corbels.push(loose(0.6, 1.2, 1.4, TOWER.x + u, tb + k.y0 - 2, TOWER.z - TOWER.half - 0.7, 0));
+      }
+    }
+    merged("towerCorbels", corbels, copeM(3), true);
+  }
+
   // the tower's brazier beacon: seen from anywhere on the field
   const towerTop = heightAt(TOWER.x, TOWER.z) + TOWER.height + TOWER.topThick / 2;
   const bowl = P(MeshBuilder.CreateCylinder("brazier", { diameterTop: 1.4, diameterBottom: 0.7, height: 0.7, tessellation: 10 }, scene));
@@ -378,7 +397,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     return true;
   };
   const rocks: Scatter[] = [];
-  const rockBase = hex(pal.rock).scale(pal.lamps === "none" ? 0.9 : Math.min(1.35, Math.sqrt(pal.wallLift))); // dark looks: boulders a step lighter than the ground; lit looks: a little darker (pale plates read as placeholders)
+  const rockBase = hex(pal.rock).scale(pal.lamps === "none" ? 1.05 : Math.min(1.35, Math.sqrt(pal.wallLift))); // dark looks: boulders a step lighter than the ground; lit looks: a little darker (pale plates read as placeholders)
   for (let i = 0; i < 1200 && rocks.length < 190; i++) {
     const a = scatterRng.next() * Math.PI * 2, r = 6 + Math.sqrt(scatterRng.next()) * 84;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -532,7 +551,7 @@ function buildSword(stage: Stage, P: Parent, pal: (typeof FIELD)[LookName], acce
       // a diamond section: a flattened four-sided prism exactly as wide and thick as the collider box
       m = MeshBuilder.CreateCylinder("swordBlade", { diameter: 1, height: h, tessellation: 4 }, scene);
       m.scaling.set(sd.hx * 2, 1, sd.hz * 2);
-      m.rotation.y = sd.yaw + Math.PI / 4;
+      m.rotation.y = sd.yaw; // the 4-gon's corners already sit on its axes: width along the blade, thickness across
       m.bakeCurrentTransformIntoVertices();
       m.material = steel;
       // the fuller: a dark groove down both faces
@@ -755,29 +774,53 @@ function buildRubbleSeal(stage: Stage, P: Parent, sd: SealSolid, mat: StandardMa
   const { scene } = stage;
   const dw = COURT.doorWidth, dh = COURT.doorHeight;
   const ax = Math.cos(sd.yaw), az = -Math.sin(sd.yaw);
-  const blocks: { m: Mesh; rx: number; ry: number; rz: number; delay: number; out: number; spin: number; s: number }[] = [];
-  const layers = [4, 4, 3, 3];
-  let y = 0;
+  // the doorway's ground (the courtyard base sd.y0 is sunk under it)
+  const g = Math.max(heightAt(sd.x, sd.z), heightAt(sd.x + sd.inX, sd.z + sd.inZ), heightAt(sd.x - sd.inX, sd.z - sd.inZ));
+  // a solid core fills the doorway behind the blocks (no see-through gaps in the pile)
+  const core = P(stoneBox("rubbleCore", dw + 0.1, dh * 0.9, COURT.thick * 0.9, scene));
+  core.material = mat;
+  core.rotation.y = sd.yaw;
+  stage.outline(core);
+  type Block = { m: Mesh; rx: number; ry: number; rz: number; delay: number; out: number; spin: number; s: number; lx: number; lz: number; ly: number; lyaw: number };
+  const blocks: Block[] = [];
+  const add = (u: number, v: number, y: number, w: number, h: number, delay: number): void => {
+    const s = 0.85 + rng.next() * 0.45;
+    const m = P(stoneBox("rubbleSeal", w * s, h, COURT.thick * (0.8 + rng.next() * 0.4), scene));
+    m.material = mat;
+    m.rotation.set((rng.next() - 0.5) * 0.35, sd.yaw + (rng.next() - 0.5) * 0.5, (rng.next() - 0.5) * 0.45);
+    stage.outline(m);
+    const out = rng.next() < 0.5 ? -1 : 1;
+    // where it comes to rest when the pile is blasted clear: on the ground, out through the doorway
+    const d = out * (2.4 + rng.next() * 2.4);
+    const side = (rng.next() - 0.5) * (dw + 1.5);
+    const lx = sd.x + ax * side + sd.inX * d, lz = sd.z + az * side + sd.inZ * d;
+    blocks.push({
+      m, rx: sd.x + ax * u + sd.inX * v, ry: g + y, rz: sd.z + az * u + sd.inZ * v, delay, out, spin: (rng.next() - 0.5) * 6, s,
+      lx, lz, ly: heightAt(lx, lz) + h * 0.3, lyaw: rng.next() * 6.28,
+    });
+  };
+  // the collapse: a heap, wide and spilling out both sides at the foot, narrowing to the arch
+  const layers = [5, 4, 3, 3];
+  const lh = dh / layers.length;
   layers.forEach((n, L) => {
-    const lh = dh / layers.length;
     for (let k = 0; k < n; k++) {
-      const s = 0.85 + rng.next() * 0.45;
       const u = -dw / 2 + (dw * (k + 0.5)) / n + (rng.next() - 0.5) * 0.3;
-      const v = (rng.next() - 0.5) * 0.5;
-      const m = P(stoneBox("rubbleSeal", s * 1.1, lh * 1.25, COURT.thick * (0.9 + rng.next() * 0.35), scene));
-      m.material = mat;
-      m.rotation.set((rng.next() - 0.5) * 0.4, sd.yaw + (rng.next() - 0.5) * 0.5, (rng.next() - 0.5) * 0.5);
-      stage.outline(m);
-      blocks.push({
-        m, rx: sd.x + ax * u + sd.inX * v, ry: sd.y0 + y + lh * 0.55, rz: sd.z + az * u + sd.inZ * v,
-        delay: L * 0.14 + rng.next() * 0.08, out: rng.next() < 0.5 ? -1 : 1, spin: (rng.next() - 0.5) * 6, s,
-      });
+      add(u, (rng.next() - 0.5) * 0.4, L * lh + lh * 0.55, dw / n + 0.35, lh * 1.25, L * 0.14 + rng.next() * 0.08);
     }
-    y += lh;
   });
+  for (const v of [-1, 1]) {
+    for (let k = 0; k < 3; k++) add(-dw / 2 + (dw * (k + 0.5)) / 3, v * (COURT.thick / 2 + 0.45 + rng.next() * 0.4), 0.35, 1, 0.8, 0.05 + rng.next() * 0.1);
+  }
   void lift;
+  let everClosed = false;
   return (_t, shut, closed) => {
-    const hidden = shut <= 0 && !closed;
+    if (closed) everClosed = true;
+    const hidden = !everClosed;
+    core.setEnabled(!hidden && (closed || shut > 0));
+    // the core rises with the pile and crumbles down first when blasted
+    const ck = closed ? sat((shut - 0.2) / 0.8) : sat((shut - 0.55) / 0.45);
+    core.scaling.set(1, Math.max(0.001, ck), 1);
+    core.position.set(sd.x, g - 0.05 + (dh * 0.9 * ck) / 2, sd.z);
     for (const b of blocks) {
       b.m.setEnabled(!hidden);
       if (hidden) continue;
@@ -785,21 +828,18 @@ function buildRubbleSeal(stage: Stage, P: Parent, sd: SealSolid, mat: StandardMa
         // falling out of the arch above into its place
         const k = sat((shut - b.delay) / (1 - b.delay));
         const fall = k * k;
-        b.m.position.set(b.rx, b.ry + (1 - fall) * (dh + 1.5 - (b.ry - sd.y0)), b.rz);
+        b.m.position.set(b.rx, b.ry + (1 - fall) * (dh + 1.5 - (b.ry - g)), b.rz);
         b.m.scaling.setAll(k > 0 ? 1 : 0.001);
+        b.m.rotation.y = sd.yaw + b.spin * 0.05;
       } else {
-        // blasted clear: each block flies out through the doorway on an arc that lands on the ground (never
-        // hangs in the air), tumbles to a stop, then sinks away
-        const k = 1 - shut;
-        const fly = Math.min(1, k / 0.45);
-        const out = b.out * (2.2 + b.s * 1.6) * (1 - (1 - fly) * (1 - fly));
-        const px = b.rx + sd.inX * out, pz = b.rz + sd.inZ * out;
-        const land = heightAt(px, pz) + b.s * 0.35;
-        const y = b.ry + (land - b.ry) * fly * fly + Math.sin(fly * Math.PI) * (0.9 + b.s * 0.4);
-        const sink = Math.max(0, (k - 0.6) / 0.4);
-        b.m.position.set(px, y - sink * b.s * 0.9, pz);
-        b.m.scaling.setAll(Math.max(0.001, 1 - sink));
-        if (fly < 1) b.m.rotation.y += b.spin * 0.016;
+        // blasted clear: each block flies out on an arc and comes to rest on the ground, where it stays (the
+        // debris of the fight) until the doorway is sealed again
+        const fly = Math.min(1, (1 - shut) / 0.3);
+        const x = b.rx + (b.lx - b.rx) * fly, z = b.rz + (b.lz - b.rz) * fly;
+        const y = b.ry + (b.ly - b.ry) * fly * fly + Math.sin(fly * Math.PI) * (1 + b.s * 0.4);
+        b.m.position.set(x, y, z);
+        b.m.scaling.setAll(1);
+        b.m.rotation.y = sd.yaw + b.spin * 0.05 + (b.lyaw - sd.yaw) * fly;
       }
     }
   };
