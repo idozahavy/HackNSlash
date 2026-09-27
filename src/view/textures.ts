@@ -4,16 +4,27 @@ import { Rng } from "../core/rng";
 
 type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 
+/**
+ * A canvas-drawn texture. It REPEATS by default: Babylon's DynamicTexture clamps its UVs, so any surface
+ * whose UVs leave 0..1 (a tiled wall, `uScale` 3, a `vScale` -1 flip) drew the texture's edge row as a flat
+ * colour (round 11: the field's walls, the arena's sky dome and stars). Pass `clamp` only for a texture
+ * that must not bleed across its edges (the particle dot, the sky gradient) and keep its UVs inside 0..1.
+ */
 export function canvasTexture(name: string, w: number, h: number, draw: Draw, scene: Scene, opts: { mips?: boolean; alpha?: boolean; clamp?: boolean } = {}): DynamicTexture {
   const t = new DynamicTexture(name, { width: w, height: h }, scene, opts.mips ?? true);
   const g = t.getContext() as unknown as CanvasRenderingContext2D;
   draw(g, w, h);
   t.update(true);
   t.hasAlpha = !!opts.alpha;
-  if (opts.clamp) t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
+  t.wrapU = t.wrapV = opts.clamp ? Texture.CLAMP_ADDRESSMODE : Texture.WRAP_ADDRESSMODE;
   return t;
 }
 
+/**
+ * Vertical sky gradient (clamped: the zenith and horizon rows must not blend into each other). The dome
+ * flips it with `vScale` -1 AND `vOffset` 1 so its UVs stay in 0..1: a bare `vScale` -1 put every UV at
+ * v <= 0, which the clamp turned into one flat horizon colour over the whole sky.
+ */
 export function skyTexture(look: Look, scene: Scene): DynamicTexture {
   return canvasTexture("sky", 64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);

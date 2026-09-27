@@ -253,6 +253,36 @@ of fd-avenue.
 Seen in the recapture: the shell's inner face on the tower climb is still pale where the low sun hits it
 square (lighting, not a material mismatch); wave imps still reach the bottom-left HUD in fd-slam.
 
+## Leftovers (last visual pass)
+
+- **Canvas textures repeat by default** (`canvasTexture` in `src/view/textures.ts`; `clamp` only for the particle
+  dot and the sky gradient). Arena audit (UV range of every mesh using each texture): cobble floor (disc, UV 0..1:
+  no loss), particle dot (billboards, 0..1, stays clamped), sky dome (`vScale` -1 put every v at <= 0: the clamp
+  drew ONE flat horizon colour over the whole sky, in the arena and the field; now `vOffset` 1 keeps v in 0..1,
+  so the zenith-to-horizon gradient shows), stars (`uScale` 3 + `vScale` -1: clamped to one smeared row and
+  column, i.e. no stars; now repeating). `lock` / `neon` / `golden` / `eclipse` before / after: only the sky
+  differs (plus the unseeded rain / ember particles). The field's `tiled()` helper is gone (the default does it).
+- **HUD clearance** (`fd-court-seal`, `fd-court-rubble`, `fd-slam`): reframed so the wave stays in the middle
+  band over a 12 x 3 frame burst (checked by projecting every enemy to the screen against the HUD corner boxes):
+  the seal is seen from the courtyard's north-west corner (gate on the left, the south arch caving in behind
+  the imps), the rubble arch from the north-east (arch top left, the fight centre), the slam from high in the
+  south-west (imp flying into the gate on the right). The camera's wall pull-in was the trap: a camera behind a
+  courtyard wall is pulled in to the hero's back.
+- **Tower climb pale face**: not the sun. The roof brazier's point light (14, range 22, no shadows) shone
+  through the tower onto the shell's inner face, the shelves and the ground at the foot; StandardMaterial clamps
+  light x colour at 1 per channel, so the red stone went R = G (pale yellow-grey). The beacon now lights the roof
+  round the bowl only (2.5, range 6). The tower also has its own red stone per look (`FIELD[look].tower`,
+  `towerLift`): the lightest wall tone it used read khaki in golden, blue-violet in neon and magenta in eclipse.
+- **fd-avenue's dark block** is a low ruin wall in the look's darkest tone (plaza `#4a2e5a`), in soft shade; it
+  read as a flat black boulder. Field wall tones now have a brightness floor (0.9 x the look's mean). Checked
+  the other "boulders": rubble took the raw look tone (x 1.2, not the wall lift: near-black in the lifted looks)
+  and rocks and rubble had no ambient fill (black faces away from the sun); rubble now takes its wall's own
+  material colour (tower rubble the tower stone, was the darkest tone), and both take the field ambient fill.
+- Also seen and fixed: the stars never showed (above); the tower-foot rubble was purple next to a red tower.
+- Left: golden courtyard walls still read khaki / olive (the pastel wall tones clamp under golden's bright sun
+  and fill: the same R = G clamp; a golden palette change, not done here); in `fd-court-seal` the part-1 wisp
+  flies past the camera at the top right in the later frames.
+
 ## Screens and calls
 
 ```

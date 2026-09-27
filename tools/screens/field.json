@@ -367,22 +367,22 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      1.3,
-      0.3
+      2.75,
+      0.5
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -22.5,
-          -19.7,
-          1.3
+          -24.56,
+          -14.15,
+          2.75
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          6
+          8
         ]
       }
     ],
@@ -419,22 +419,22 @@
     "look": "eclipse",
     "scene": "field",
     "camera": [
-      3.7,
-      0.25
+      -2.2,
+      0.35
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -24.9,
-          -21.84,
-          3.7
+          -25.3,
+          -17.77,
+          -2.2
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          8
+          7
         ]
       }
     ],
@@ -477,8 +477,8 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      1.77,
-      0.8
+      0.2,
+      0.75
     ],
     "setup": [
       {

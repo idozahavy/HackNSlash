@@ -16,6 +16,7 @@ export function buildSky(stage: Stage): void {
   const skyM = stage.emissive("skyM", "#000000", 0);
   const skyTex = skyTexture(look, scene);
   skyTex.vScale = -1;
+  skyTex.vOffset = 1; // v' = 1 - v stays in 0..1 under the clamp (textures.ts skyTexture)
   skyM.emissiveTexture = skyTex;
   skyM.fogEnabled = false;
   skyM.backFaceCulling = false;
