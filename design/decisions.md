@@ -266,4 +266,6 @@ The user went through `round9/confirm.md` and the builders' game-logic list sect
 | Zone count and waves | **About 8 zones, bigger waves** of 7-10 enemies arriving in two parts. |
 | Wall kick | **Full lift every time** (the 60% same-wall rule is removed). |
 | Ledges | **Build ledge shimmy** (move left / right while hanging). |
+| Golden field stone | Under golden's strong low sun the field's sunlit stone clipped to pale khaki: **tone the golden field only** (less sun on stone, warmer stone base) so sunlit faces stay orange-red stone; the arena's golden look is unchanged (2026-09-27). |
+| Neon sky | Neon's near-black rainy sky hid its stars: **show a few stars through gaps** between the rain (brighter stars in neon only) (2026-09-27). |
 | Leaving a sealed courtyard | Full-lift wall kicks can climb the 9.2 m+ courtyard walls. **Climbing out resets the wave**: leaving a sealed courtyard aborts its wave and reopens the seals (asked after the field build, 2026-09-27). |
