@@ -53,12 +53,15 @@ describe("heavies audit: splash (crowd stagger)", () => {
     const r = play(h, [{ at: 0, tap: ["attack"] }, { at: 14, tap: ["attack"] }, { at: 28, tap: ["attack"] }, { at: 44, tap: ["attack"] }], 80);
     const fin = r.hits.filter((e) => e.move === "blade.s4");
     expect(new Set(fin.map((e) => e.target))).toEqual(new Set(ids));
-    const after = r.snaps[fin[0]!.at]!;
+    // round 11: s4 sweeps right to left, so the two are hit a frame apart; the one the blade has not reached yet is
+    // not splashed in between (no stagger, no splash damage just before the direct hit)
+    for (let f = fin[0]!.at; f <= fin.at(-1)!.at; f++) for (const id of ids) expect(r.snaps[f]!.enemies.find((e) => e.id === id)!.reaction).not.toBe("stagger");
+    const after = r.snaps[fin.at(-1)!.at]!;
     for (const id of ids) expect(after.enemies.find((e) => e.id === id)!.reaction).toBe("knockback"); // was "stagger" for the first one hit
     h.dispose();
   });
 
-  it("leaves airborne (juggled) enemies alone", async () => {
+  it("round 11: a juggled enemy is splashed too, but kept in the air (a juggle, not a stagger), and takes the splash damage", async () => {
     const h = await setup([0, 0]);
     parkDummies(h);
     h.world.setAi(false);
@@ -73,22 +76,68 @@ describe("heavies audit: splash (crowd stagger)", () => {
     expect(fin).toBeDefined();
     const s = r.snaps[fin!.at]!.enemies.find((x) => x.id === air)!;
     expect(s.airborne).toBe(true);
-    expect(s.reaction).not.toBe("stagger"); // a splash stagger gave a juggled imp a free hang + a grab window
+    expect(s.reaction).toBe("juggle"); // a splash stagger gave a juggled imp a free hang + a grab window: it juggles instead
+    const before = r.snaps[fin!.at - 1]!.enemies.find((x) => x.id === air)!;
+    expect(before.hp - s.hp).toBe(3); // blade.s4's splash damage
+    h.dispose();
+  });
+
+  it("round 11: a knocked-down enemy is splashed: it stays down, takes the splash damage, never stands up staggered", async () => {
+    const h = await setup([0, 0]);
+    parkDummies(h);
+    h.world.setAi(false);
+    const [near] = h.world.spawn("imp", 1, { x: 0, z: 1.6 });
+    const [down] = h.world.spawn("imp", 1, { x: -1, z: 5.2 }); // past the swing, inside the splash round the near imp
+    h.world.enemyById(near!)!.hp = h.world.enemyById(near!)!.hpMax = 999;
+    const e = h.world.enemyById(down!)!;
+    e.hp = e.hpMax = 999;
+    h.world.drainEvents();
+    // knocked down just before the finisher lands (a long down time so it is still lying there)
+    e.body.downFrames = 200;
+    e.body.applyHit({ damage: 0, reaction: "knockback", push: { x: 0, y: 4, z: 0 }, dir: { x: 0, y: 0, z: 1 }, stun: 30, style: 0, heavy: false, blocked: false }, h.world.frame);
+    const r = play(h, [{ at: 0, tap: ["attack"] }, { at: 14, tap: ["attack"] }, { at: 28, tap: ["attack"] }, { at: 44, tap: ["attack"] }], 80);
+    const fin = r.hits.find((x) => x.move === "blade.s4" && x.target === near)!;
+    expect(fin).toBeDefined();
+    const s = r.snaps[fin.at]!.enemies.find((x) => x.id === down)!;
+    expect(r.snaps[fin.at - 1]!.enemies.find((x) => x.id === down)!.down).toBe(true);
+    expect(s.down).toBe(true);
+    expect(s.reaction).not.toBe("stagger");
+    expect(999 - s.hp).toBe(3);
     h.dispose();
   });
 });
 
 describe("heavies audit: burst escape", () => {
-  it("breaks out of a flinch (hit stun): guard + heavy while reeling bursts", async () => {
+  it("round 11: no longer breaks a flinch (hit stun): refused with the deny feedback, no meter spent, not kept for later", async () => {
     const h = await setup();
     h.world.giveMeter(1);
+    const surge = h.world.surge.value;
     const p = h.world.player;
     p.takeHit({ damage: 5, reaction: "flinch", push: { x: 0, y: 0, z: -1 }, dir: { x: 0, y: 0, z: -1 }, stun: 28, style: 0, heavy: false, blocked: false }, h.world.frame);
     expect(p.hurtActive).toBe(true);
-    const r = play(h, [{ at: 1, press: ["guard"] }, { at: 2, tap: ["heavy"] }], 8);
-    expect(moves(r)).toContain("burst.escape");
-    expect(r.last.player.hurt.reaction).toBe(null);
-    expect(r.last.player.hurt.invuln).toBeGreaterThan(0);
+    const r = play(h, [{ at: 1, press: ["guard"] }, { at: 2, tap: ["heavy"] }], 50);
+    expect(moves(r)).not.toContain("burst.escape");
+    const denied = r.events.filter((e) => e.type === "castFail");
+    expect(denied).toMatchObject([{ reason: "stunned", slot: "burst" }]); // one deny per press
+    expect(r.snaps[4]!.player.hurt.reaction).toBe("flinch"); // still reeling
+    expect(h.world.surge.value).toBe(surge);
+    h.dispose();
+  });
+
+  it("round 11: no longer breaks a guard-break stagger either; once free again it works", async () => {
+    const h = await setup();
+    h.world.giveMeter(1);
+    const p = h.world.player;
+    p.guardBroken(h.world.frame, { x: 0, y: 0, z: -1 });
+    expect(p.hurt.reaction).toBe("stagger");
+    const r = play(h, [{ at: 1, press: ["guard"] }, { at: 2, tap: ["heavy"] }], 6);
+    expect(moves(r)).not.toContain("burst.escape");
+    expect(r.events.some((e) => e.type === "castFail" && e.reason === "stunned")).toBe(true);
+    // recovered: the same input bursts
+    for (let i = 0; i < 120 && p.hurtActive; i++) h.idle(1);
+    expect(p.hurtActive).toBe(false);
+    const ok = play(h, [{ at: 0, release: ["guard"] }, { at: 1, press: ["guard"] }, { at: 2, tap: ["heavy"] }], 8);
+    expect(moves(ok)).toContain("burst.escape");
     h.dispose();
   });
 

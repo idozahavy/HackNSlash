@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { directionCommand, Moveset, type ComboContext } from "../../src/combat/combo";
 import { COMBO_TIMING as T } from "../../src/combat/moves/blade";
-import { BLADE, GAUNTLETS } from "../../src/combat/movesets";
+import { BLADE, GAUNTLETS, SCYTHE, WHIP } from "../../src/combat/movesets";
 
 const ctx = (o: Partial<ComboContext> = {}): ComboContext => ({ air: false, current: null, cancellable: true, last: null, dir: null, far: false, ...o });
 const next = (o: Partial<ComboContext> = {}) => BLADE.resolve(ctx(o))?.move.id ?? null;
@@ -176,6 +176,31 @@ describe("combo graph: blade heavy string, mixes and heavy commands (round 9)", 
     expect(new Set(["blade.lh", "blade.llh", "blade.lllh", "blade.hl", "blade.h1", "blade.h2", "blade.h3"]).size).toBe(7); // all distinct ids
   });
 
+  it("round 11: a heavy branches off every light step (finisher, pause branches, the gap-closers) and H L H continues the heavy string", () => {
+    const h = (id: string) => next({ heavy: true, current: m(id) });
+    expect(h("blade.s4")).toBe("blade.h3");
+    expect(h("blade.sweep")).toBe("blade.llh");
+    expect(h("blade.flurry")).toBe("blade.lllh");
+    expect(h("blade.lunge")).toBe("blade.lh");
+    expect(h("blade.thrust")).toBe("blade.lh");
+    expect(h("blade.hl")).toBe("blade.h2");
+    expect(next({ heavy: true, air: true, current: m("blade.a2") })).toBe("blade.airHeavy");
+    // every ground string step and pause branch of every weapon has a heavy edge
+    for (const set of [BLADE, GAUNTLETS, WHIP, SCYTHE]) {
+      const lights = [...set.strings.ground, ...set.edges.filter((e) => e.on === "pause").map((e) => e.to)].filter((id) => !set.move(id).spawn);
+      for (const id of lights) expect(set.edges.some((e) => e.from === id && e.on === "heavy" && !e.air), id).toBe(true);
+    }
+  });
+
+  it("round 11: magnetism also slides the hero in for the lock-on heavies (never for a grab hold or a whip reel)", () => {
+    for (const id of ["blade.heavyToward", "blade.heavyLauncher", "gauntlets.heavyToward", "gauntlets.heavyLauncher", "scythe.hook", "scythe.heavyLauncher", "whip.heavyLauncher"]) {
+      expect([BLADE, GAUNTLETS, WHIP, SCYTHE].some((s) => s.magnet.has(id)), id).toBe(true);
+    }
+    for (const id of ["gauntlets.bowling", "gauntlets.skyToss", "gauntlets.groundSlam", "whip.zip", "whip.airZip"]) {
+      expect([BLADE, GAUNTLETS, WHIP, SCYTHE].some((s) => s.magnet.has(id)), id).toBe(false);
+    }
+  });
+
   it("lock + toward/away + heavy: a charging strike and a bigger launcher than the light one", () => {
     expect(next({ heavy: true, dir: "toward" })).toBe("blade.heavyToward");
     expect(next({ heavy: true, dir: "away" })).toBe("blade.heavyLauncher");
@@ -211,6 +236,10 @@ describe("combo graph: gauntlets heavy string, mixes and heavy commands (round 9
     expect(nextG({ heavy: true, current: mg("gauntlets.j2") })).toBe("gauntlets.llh");
     expect(nextG({ heavy: true, current: mg("gauntlets.j3") })).toBe("gauntlets.lllh");
     expect(nextG({ current: mg("gauntlets.h1") })).toBe("gauntlets.hl");
+    // round 11: the rest of the jab string, its finisher, the pause branches and the gap-closer branch too
+    for (const [from, to] of [["gauntlets.j4", "gauntlets.lllh"], ["gauntlets.j5", "gauntlets.lllh"], ["gauntlets.j6", "gauntlets.h3"], ["gauntlets.hundred", "gauntlets.llh"], ["gauntlets.backfist", "gauntlets.lllh"], ["gauntlets.straight", "gauntlets.lh"], ["gauntlets.hl", "gauntlets.h2"]] as const) {
+      expect(nextG({ heavy: true, current: mg(from) }), from).toBe(to);
+    }
   });
 
   it("lock + toward/away + heavy: a charging straight and a bigger launcher than Rising Sun", () => {

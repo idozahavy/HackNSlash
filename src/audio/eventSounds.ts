@@ -145,6 +145,7 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "magnetWell":
         if (e.phase === "tick") sfx.play("magnetTick", { pos: e.pos });
         else if (e.phase === "release") sfx.play("magnetTick", { pos: e.pos, pitch: -7, gain: 0.8 }); // the orb lets go: a lower, softer snap
+        else if (e.phase === "crush") sfx.play("gravity", { pos: e.pos, pitch: 3, gain: 0.9 }); // round 11: the end crush, a lighter Gravity thud
         break;
       case "aero":
         sfx.play("aero", { pos: e.pos });

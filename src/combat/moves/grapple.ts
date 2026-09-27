@@ -21,6 +21,10 @@ import type { ComboEdge, HitDef, HitShape, MoveDef, Vec3 } from "../types";
  *                                    victim under him and drives it head-first into the floor (landing shockwave)
  *
  * Frame data is a first pass, tuned by feel like every other move file. Anim keys = move ids (grappleAnims.ts).
+ *
+ * Round 11 (decisions "Grapple throws / facing", "Sky toss"): aimed throws home hard and keep their speed until
+ * they reach their mark (THROW_AIM), the hero turns with his lock target while holding (not the held victim, and
+ * not a lock that hopped by itself: sim/player.ts grappleLock), and the sky toss goes ~4 m above the release.
  */
 
 const arc = (rMax: number, a0: number, a1: number, y0 = 0.2, y1 = 2.1): HitShape => ({ kind: "arc", rMin: 0, rMax, a0, a1, y0, y1 });
@@ -68,9 +72,10 @@ export const GRAPPLE_MOVES: readonly MoveDef[] = [
   }),
   move({
     id: "gauntlets.skyToss", name: "Heaven's Toss", frames: 42, cancelFrom: 30, interruptFrom: 20, holds: true,
+    // round 11: up 15.5 = ~4 m above the release point (victim gravity 30); the follow jump rises ~5.1 m to meet it
     carry: [{ at: 6, to: at(0, 0.1, 0.95) }, { at: 14, to: at(0, 2.3, 0.35) }],
-    release: { at: 15, to: at(0, 2.4, 0.5), hit: onVictim(14, { reaction: "launch", push: { back: 0.3, up: 12.5 }, stun: 80, style: 22 }) },
-    follow: { at: 18, up: 15 },
+    release: { at: 15, to: at(0, 2.4, 0.5), hit: onVictim(14, { reaction: "launch", push: { back: 0.3, up: 15.5 }, stun: 90, style: 22 }) },
+    follow: { at: 18, up: 17.5 },
     hits: [],
   }),
   move({
@@ -129,5 +134,9 @@ export const GRAPPLE_COMBOS: readonly ComboEdge[] = [
 /** What a bowled enemy does to the ones it bowls over: they fly up like pins. */
 export const BOWL_HIT: HitDef = punch(0, 1, ball(0, 1, 0, 1), 14, { reaction: "knockback", push: { back: 6, up: 7.5 }, stun: 40, heavy: true, style: 16 });
 
-/** Aimed throws (round 9): the target search cone (half angle, deg), range (m) and homing turn rate (rad/s). */
-export const THROW_AIM = { cone: 35, range: 14, homing: 3.5 } as const;
+/**
+ * Aimed throws (round 9): the target search cone (half angle, deg), range (m) and homing turn rate (rad/s). Round 11
+ * ("almost always connect"): a much stronger turn (was 3.5 rad/s) and, while it has a mark it has not hit, the body
+ * keeps at least `minSpeed` m/s along the ground (no friction stall short of the mark; 14 m in the 60 throw frames).
+ */
+export const THROW_AIM = { cone: 35, range: 14, homing: 14, minSpeed: 14 } as const;

@@ -1,3 +1,4 @@
+import { heavyBranches } from "../combo";
 import type { ComboEdge, HitDef, HitShape, MoveDef, ProjectileDef } from "../types";
 import { GRAPPLE_COMBOS, GRAPPLE_MOVES } from "./grapple";
 
@@ -44,11 +45,11 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   jab("gauntlets.j1", "Dawn Jab", 16, punch(4, 7, arc(1.9, -40, 40), 6)),
   jab("gauntlets.j2", "Dusk Jab", 16, punch(4, 7, arc(1.9, -40, 40), 6)),
   jab("gauntlets.j3", "Cross", 18, punch(5, 8, arc(2, -45, 45), 7)),
-  jab("gauntlets.j4", "Hook", 20, punch(6, 9, arc(2.1, -80, 40), 8, { push: { back: 1.5, up: 0 } })),
+  jab("gauntlets.j4", "Hook", 20, punch(6, 9, arc(2.1, -80, 40), 8, { push: { back: 1.5, up: 0 }, sweep: "lr" })),
   jab("gauntlets.j5", "Body Blow", 22, punch(6, 9, arc(2, -45, 45, 0.1, 1.6), 8, { push: { back: 2, up: 0 }, stun: 18 })),
   move({
     id: "gauntlets.j6", name: "Rising Knuckle", frames: 36, cancelFrom: 24, motion: [{ from: 2, to: 8, forward: 5 }],
-    hits: [punch(9, 13, arc(2.3, -50, 50, 0.1, 2.6), 16, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 32, heavy: true, style: 18, splash: { radius: 3.5, stun: 22, push: 3.5 } })],
+    hits: [punch(9, 13, arc(2.3, -50, 50, 0.1, 2.6), 16, { reaction: "knockback", push: { back: 8, up: 3 }, stun: 32, heavy: true, style: 18, splash: { radius: 3.5, stun: 22, push: 3.5, damage: 3 } })],
   }),
   // pause branches
   move({
@@ -74,11 +75,11 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   // charge
   move({
     id: "gauntlets.haymaker", name: "Sunbreaker", frames: 50, cancelFrom: 36, motion: [{ from: 4, to: 12, forward: 5 }],
-    hits: [punch(12, 17, arc(2.4, -35, 35, 0, 2.6), 38, { reaction: "stagger", push: { back: 3, up: 0 }, stun: 60, heavy: true, breaksGuard: true, style: 30, splash: { radius: 4, stun: 26, push: 4 } })],
+    hits: [punch(12, 17, arc(2.4, -35, 35, 0, 2.6), 38, { reaction: "stagger", push: { back: 3, up: 0 }, stun: 60, heavy: true, breaksGuard: true, style: 30, splash: { radius: 4, stun: 26, push: 4, damage: 4 } })],
   }),
   move({
     id: "gauntlets.haymaker2", name: "Sunbreaker Max", anim: "gauntlets.haymaker", frames: 58, cancelFrom: 42, motion: [{ from: 4, to: 14, forward: 7 }],
-    hits: [punch(13, 18, arc(2.6, -40, 40, 0, 2.8), 48, { reaction: "knockback", push: { back: 12, up: 4 }, stun: 40, heavy: true, breaksGuard: true, style: 36, splash: { radius: 4, stun: 26, push: 4 } })],
+    hits: [punch(13, 18, arc(2.6, -40, 40, 0, 2.8), 48, { reaction: "knockback", push: { back: 12, up: 4 }, stun: 40, heavy: true, breaksGuard: true, style: 36, splash: { radius: 4, stun: 26, push: 4, damage: 5 } })],
   }),
   // grapple
   move({
@@ -107,7 +108,7 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   }),
   move({
     id: "gauntlets.a3", name: "Sky Hook", air: true, float: true, frames: 22, cancelFrom: 11, motion: [{ from: 0, to: 11, up: 0.3 }, { from: 11, to: 22, gravity: 0.25 }],
-    hits: [punch(5, 8, arc(2.1, -80, 40, -0.8, 2.2), 7, { reaction: "juggle", push: { back: 0.6, up: 2.5 }, stun: 26 })],
+    hits: [punch(5, 8, arc(2.1, -80, 40, -0.8, 2.2), 7, { reaction: "juggle", push: { back: 0.6, up: 2.5 }, stun: 26, sweep: "lr" })],
   }),
   move({
     id: "gauntlets.a4", name: "Sky Hammer", air: true, float: true, frames: 30, cancelFrom: 20, motion: [{ from: 0, to: 10, up: 0.3 }, { from: 10, to: 30, gravity: 0.6 }],
@@ -142,7 +143,7 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
     id: "gauntlets.h3", name: "Solar Maelstrom", frames: 50, cancelFrom: 38,
     hits: [
       punch(9, 14, arc(2.7, -180, 180), 16, { reaction: "knockback", push: { back: 6, up: 1.5 }, stun: 30, heavy: true, style: 20 }),
-      punch(22, 27, arc(2.9, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, style: 26, splash: { radius: 4.5, stun: 26, push: 4 } }),
+      punch(22, 27, arc(2.9, -180, 180), 20, { reaction: "knockback", push: { back: 9, up: 3 }, stun: 34, heavy: true, style: 26, splash: { radius: 4.5, stun: 26, push: 4, damage: 4 } }),
     ],
   }),
   // light / heavy mixes: each a distinct move with its own identity
@@ -165,7 +166,7 @@ export const GAUNTLET_MOVES: readonly MoveDef[] = [
   // heavy launcher (lock + away + heavy): bigger than Rising Sun, the hero follows the victim up
   move({
     id: "gauntlets.heavyLauncher", name: "Solar Ascension", frames: 42, cancelFrom: 28, follow: { at: 10, up: 17 },
-    hits: [punch(8, 12, arc(2.4, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, style: 22, splash: { radius: 3.5, stun: 20, push: 3 } })],
+    hits: [punch(8, 12, arc(2.4, -50, 50, 0, 2.8), 20, { reaction: "launch", push: { back: 0.4, up: 17 }, stun: 50, heavy: true, style: 22, splash: { radius: 3.5, stun: 20, push: 3, damage: 3 } })],
   }),
   // heavyToward (lock + toward + heavy): a charging heavy straight, bigger than Comet Straight
   move({
@@ -215,11 +216,16 @@ export const GAUNTLET_COMBOS: readonly ComboEdge[] = [
   { from: null, on: "heavy", to: "gauntlets.h1", air: false },
   { from: "gauntlets.h1", on: "heavy", to: "gauntlets.h2", air: false },
   { from: "gauntlets.h2", on: "heavy", to: "gauntlets.h3", air: false },
-  // light / heavy mixes: L H, L L H, L L L H, H L
-  { from: "gauntlets.j1", on: "heavy", to: "gauntlets.lh", air: false },
-  { from: "gauntlets.j2", on: "heavy", to: "gauntlets.llh", air: false },
-  { from: "gauntlets.j3", on: "heavy", to: "gauntlets.lllh", air: false },
+  // light / heavy mixes (round 11: a heavy branches off every light step): L H, L L H, L L L H (and after j4 / j5),
+  // the finisher into the heavy ender, the pause branches, Comet Straight; H L, and H L H back into the heavy string
+  ...heavyBranches({
+    "gauntlets.lh": ["gauntlets.j1", "gauntlets.straight"],
+    "gauntlets.llh": ["gauntlets.j2", "gauntlets.hundred"],
+    "gauntlets.lllh": ["gauntlets.j3", "gauntlets.j4", "gauntlets.j5", "gauntlets.backfist"],
+    "gauntlets.h3": ["gauntlets.j6"],
+  }),
   { from: "gauntlets.h1", on: "attack", to: "gauntlets.hl", air: false },
+  { from: "gauntlets.hl", on: "heavy", to: "gauntlets.h2", air: false },
   // lock-on heavy commands
   { from: "*", on: "heavyToward", to: "gauntlets.heavyToward", air: false },
   { from: "*", on: "heavyAway", to: "gauntlets.heavyLauncher", air: false },

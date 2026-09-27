@@ -53,10 +53,21 @@ export interface Resolved {
 }
 
 /**
- * Commands that get KH magnetism (round 8): plain attack/pause strings, and plain heavy presses (round 9). The
- * lock-on commands keep their own reach, light or heavy: toward is already a dash, away a launcher in place.
+ * Commands that get KH magnetism (round 8): plain attack/pause strings, plain heavy presses (round 9) and, round
+ * 11 (decision "Heavy strings"), the lock-on heavies too. The light lock-on commands keep their own reach
+ * (toward is already a dash, away a launcher in place). A whip reel never slides: it flies the hero itself.
  */
-const MAGNET_COMMANDS = new Set<Command>(["attack", "pause", "heavy"]);
+const MAGNET_COMMANDS = new Set<Command>(["attack", "pause", "heavy", "heavyToward", "heavyAway", "heavySide"]);
+
+/**
+ * Round 11 (decision "Heavy strings"): a heavy branches off every light step. `map` = heavy move -> the light
+ * moves it branches from (ground edges on "heavy").
+ */
+export function heavyBranches(map: Readonly<Record<string, readonly string[]>>): ComboEdge[] {
+  const out: ComboEdge[] = [];
+  for (const [to, froms] of Object.entries(map)) for (const from of froms) out.push({ from, on: "heavy", to, air: false });
+  return out;
+}
 
 /** A weapon's attack strings in order (combo steps), for swap continuation (round 8). */
 export interface ComboStrings {
@@ -88,7 +99,8 @@ export class Moveset {
     for (const e of edges) {
       if (!this.moves.has(e.to)) throw new Error(`combo edge to unknown move ${e.to}`);
       if (e.from !== null && e.from !== "*" && !this.moves.has(e.from)) throw new Error(`combo edge from unknown move ${e.from}`);
-      if (MAGNET_COMMANDS.has(e.on) && !this.moves.get(e.to)!.holds) this.magnet.add(e.to);
+      const to = this.moves.get(e.to)!;
+      if (MAGNET_COMMANDS.has(e.on) && !to.holds && !to.hits.some((h) => h.reel)) this.magnet.add(e.to);
     }
     for (const id of [...strings.ground, ...strings.air, ...(strings.heavy ?? [])]) if (!this.moves.has(id)) throw new Error(`combo string has unknown move ${id}`);
   }

@@ -19,8 +19,14 @@ export const PROJ = {
   spawnGround: { x: 0, y: 0, z: 1.2 },
 };
 
-/** Orbiting projectiles (round 9 scythe throw): frames to grow the ring out / back in, and its start size (share of the radius). */
-export const ORBIT = { grow: 10, minRadius: 0.3 } as const;
+/**
+ * Orbiting projectiles (round 9 scythe throw): frames to grow the ring out / back in, and its start size (share of
+ * the radius). Round 11 (orbit on the lock target): the ring's centre glides at `glide` m/s from the thrower to the
+ * target and back; it heads home `back` frames before the end (or as soon as the target is gone), is caught within
+ * `catch` m of the thrower's chest, and gives up after PROJ.maxReturn more frames. Round a target the ring tightens
+ * to `targetRing` m (the blade then passes through the target itself every turn, and whoever stands next to it).
+ */
+export const ORBIT = { grow: 10, minRadius: 0.3, glide: 22, back: 30, catch: 0.6, targetRing: 1.2 } as const;
 
 export type ProjectilePhase = "fly" | "hover" | "return";
 
@@ -58,8 +64,14 @@ export class Projectile {
   homing: number | null = null;
   private homeSpeed = 0;
   private homeLife = 0;
-  /** Orbiting projectiles (the thrown scythe): angle around the owner, radians (0 = +z). */
+  /** Orbiting projectiles (the thrown scythe): angle around the centre, radians (0 = +z). */
   private orbitAng = 0;
+  /** Round 11: the orbit's current centre when it circles a target (null = the owner's chest, exactly). */
+  private orbitC: Vec3 | null = null;
+  /** Round 11: the orbited target died or left: the ring goes home and stays with the owner. */
+  private orbitLost = false;
+  /** Round 11: the ring's full radius right now (eases between the def's radius and ORBIT.targetRing). */
+  private orbitR = -1;
 
   constructor(
     readonly id: number,
@@ -141,6 +153,11 @@ export class Projectile {
     if (this.phase === "fly" && !d.seek && (Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius || (w.blocked ? w.blocked(this.pos.x, this.pos.y, this.pos.z) : this.pos.y < 0))) this.done = true;
   }
 
+  /** Metres flown so far (round 11 shotgun: pellet damage by distance). */
+  get distance(): number {
+    return this.travelled;
+  }
+
   /** Hit sphere center (world). */
   hitCenter(): Vec3 {
     const s = this.def.hit.shape;
@@ -182,19 +199,50 @@ export class Projectile {
   }
 
   /**
-   * Orbit (the thrown scythe): circles the owner's chest, its ring growing out over ORBIT.grow frames and
-   * shrinking back over the last ORBIT.grow, then it is caught (done). The owner gone = done at once.
+   * Orbit (the thrown scythe): circles a centre, its ring growing out over ORBIT.grow frames and shrinking back
+   * over the last ORBIT.grow, then it is caught (done). The owner gone = done at once. With no target the centre
+   * is the owner's chest (round 9). With a target (round 11: the lock target when thrown) the centre glides to
+   * the target's chest and follows it, and heads back to the owner ORBIT.back frames before the end, or at once
+   * if the target dies / leaves; it is caught when the ring is done and the centre is back on the owner.
    */
   private stepOrbit(dt: number, w: ProjectileWorld): void {
     const o = this.def.orbit!;
-    const c = w.ownerCenter(this.owner);
-    if (!c || this.age >= o.frames) {
+    const home = w.ownerCenter(this.owner);
+    if (!home) {
+      this.done = true;
+      return;
+    }
+    let c: Vec3 = home;
+    let ring = o.radius;
+    if (this.target !== null) {
+      const tc = this.orbitLost || this.age >= o.frames - ORBIT.back ? null : w.targetCenter(this.target);
+      if (!tc && this.age < o.frames - ORBIT.back) this.orbitLost = true;
+      const want = tc ?? home;
+      if (tc) ring = Math.min(o.radius, ORBIT.targetRing);
+      const oc = (this.orbitC ??= { ...home });
+      const dx = want.x - oc.x, dy = want.y - oc.y, dz = want.z - oc.z;
+      const d = Math.hypot(dx, dy, dz);
+      const stepLen = ORBIT.glide * dt;
+      if (d <= stepLen) {
+        oc.x = want.x;
+        oc.y = want.y;
+        oc.z = want.z;
+      } else {
+        oc.x += (dx / d) * stepLen;
+        oc.y += (dy / d) * stepLen;
+        oc.z += (dz / d) * stepLen;
+      }
+      c = oc;
+    }
+    const homeGap = c === home ? 0 : Math.hypot(c.x - home.x, c.y - home.y, c.z - home.z);
+    if ((this.age >= o.frames && homeGap <= ORBIT.catch) || this.age >= o.frames + PROJ.maxReturn) {
       this.done = true;
       return;
     }
     this.orbitAng += o.spin * dt;
-    const k = Math.min(1, this.age / ORBIT.grow, (o.frames - this.age) / ORBIT.grow);
-    const r = o.radius * (ORBIT.minRadius + (1 - ORBIT.minRadius) * (1 - (1 - k) * (1 - k)));
+    const k = Math.max(0, Math.min(1, this.age / ORBIT.grow, (o.frames - this.age) / ORBIT.grow));
+    this.orbitR = this.orbitR < 0 ? ring : this.orbitR + (ring - this.orbitR) * 0.15;
+    const r = this.orbitR * (ORBIT.minRadius + (1 - ORBIT.minRadius) * (1 - (1 - k) * (1 - k)));
     this.pos.x = c.x + Math.sin(this.orbitAng) * r;
     this.pos.z = c.z + Math.cos(this.orbitAng) * r;
     // never under the floor it passes over (a slope rising beside the hero on the field; y = 0 on the arena)

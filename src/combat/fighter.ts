@@ -57,6 +57,8 @@ export interface FighterMotion {
   moveScale: number;
   /** Facing turn rate (deg/s) from the move's root motion (giant swing); 0 / missing = none. */
   turn?: number;
+  /** Round 11: a holding move with its victim in hand turns with the lock target (the body decides which, if any). */
+  trackLock?: boolean;
 }
 
 export interface ActiveHit {
@@ -176,11 +178,12 @@ export class Fighter {
       return out;
     }
     const f = this.frame;
-    // a holding move with its victim already in hand (throws, grapple follow-ups) keeps the facing: turning to
-    // the aim target would swing the victim round; aimed throws pick their direction at the release
+    // a holding move with its victim already in hand (throws, grapple follow-ups) does not snap to the aim target;
+    // round 11 (decision "Grapple facing"): it turns with the lock target instead, rate-limited (sim/player.ts)
     const inHand = holdsVictim(m);
     out.snap = f === 0 && !inHand;
     out.track = !inHand && f < trackUntil(m);
+    out.trackLock = inHand;
     // an air hang move whose budget is spent falls normally
     const hang = !m.float || (air && this.floatLeft > 0);
     for (const seg of m.motion ?? []) {

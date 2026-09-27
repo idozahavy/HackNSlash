@@ -413,9 +413,23 @@ const airHeavy: TrackDef = { // [0, 9, 14, 38] Eclipse Fall: raised overhead, th
   ],
 };
 
+const sweep: TrackDef = { // [0, 10, 17, 40] Horizon Reap (round 11, lock + side): coiled deep right, one flat 260 degree reap right to left
+  keys: [
+    K(0, [6, 52, -4], A(112, 0.05), { crouch: 0.16, grip: 0.8 }),
+    K(0.7, [4, 82, -8], A(146, 0.08), { crouch: 0.3 }),
+    K(1, [3, 88, -9], A(154, 0.06), { crouch: 0.32 }),
+    K(1.3, [12, 50, -2], A(92, LOW), { crouch: 0.36, fwd: 0.06, feet: STANCE.lunge }),
+    K(1.65, [18, -4, 2], A(0, LOW), { crouch: 0.4, fwd: 0.1, feet: STANCE.lunge }),
+    K(2, [22, -66, 5], A(-124, LOW), { crouch: 0.4, fwd: 0.12, feet: STANCE.lunge }),
+    K(2.35, [24, -82, 6], A(-148, -0.12), { ease: "out", crouch: 0.4, fwd: 0.12, feet: STANCE.lunge }),
+    K(2.7, [18, -72, 4], A(-138, -0.2), { crouch: 0.3, fwd: 0.06, grip: 0.8, feet: STANCE.lunge }),
+    { p: 3, loco: "idle" },
+  ],
+};
+
 export const SCYTHE_TRACKS: Record<string, TrackDef> = Object.fromEntries(
   Object.entries({
-    "scythe.s1": s1, "scythe.s2": s2, "scythe.s3": s3, "scythe.s4": s4, "scythe.lunge": lunge, "scythe.reap": reap, "scythe.hook": hook,
+    "scythe.s1": s1, "scythe.s2": s2, "scythe.s3": s3, "scythe.s4": s4, "scythe.lunge": lunge, "scythe.reap": reap, "scythe.hook": hook, "scythe.sweep": sweep,
     "scythe.launcher": launcher, "scythe.throw": throwT, "scythe.charge": charge, "scythe.charge2": charge2,
     "scythe.a1": a1, "scythe.a2": a2, "scythe.a3": a3, "scythe.airSpin": airSpin, "scythe.plunge": plunge,
     "scythe.h1": h1, "scythe.h2": h2, "scythe.h3": h3, "scythe.hl": hl, "scythe.lh": lh, "scythe.llh": llh, "scythe.lllh": lllh,
@@ -425,7 +439,7 @@ export const SCYTHE_TRACKS: Record<string, TrackDef> = Object.fromEntries(
 
 /** Trail history (frames) per scythe move: long sweeps leave a long crescent, spins a short one, dashes stretch. */
 export const SCYTHE_TRAIL_HIST: Record<string, number> = {
-  "scythe.s1": 5.5, "scythe.s2": 5.5, "scythe.s3": 5.5, "scythe.s4": 6.5, "scythe.hook": 5, "scythe.lunge": 6,
+  "scythe.s1": 5.5, "scythe.s2": 5.5, "scythe.s3": 5.5, "scythe.s4": 6.5, "scythe.hook": 5, "scythe.lunge": 6, "scythe.sweep": 6.5,
   "scythe.reap": 3.2, "scythe.h3": 3.2, "scythe.charge2": 3.2, "scythe.airSpin": 3,
   "scythe.h1": 6, "scythe.h2": 6, "scythe.lh": 6, "scythe.lllh": 6, "scythe.heavyToward": 7, "scythe.plunge": 7,
 };

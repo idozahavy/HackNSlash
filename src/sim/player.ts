@@ -67,6 +67,8 @@ export const HERO = {
   guardBrake: 12,
   /** Turn rate while guarding (rad/s): guard turns toward the lock target or the stick, never walks. */
   guardTurnRate: 10,
+  /** Round 11: how fast a holding move (throws, grapple follow-ups) turns the hero with his lock target (rad/s). */
+  grappleTurnRate: 7,
   /** Gauntlets: an attack on a staggered enemy within this reach (plus its radius) grabs it. */
   grabReach: 1.6,
   /** A deck slot pressed while the hero is busy is used within this many frames, if he frees up. */
@@ -206,6 +208,8 @@ export interface PlayerStepCtx {
   frame: number;
   /** Burst escape (round 9): spend one Trigger Surge bar; false = not enough meter (refused). */
   burst(): boolean;
+  /** The target in the hero's grip (round 11: grapple moves never turn toward it), or null. */
+  heldId?: number | null;
 }
 
 /**
@@ -279,6 +283,12 @@ export class Player {
   private airHangUsed = false;
   /** KH magnetism: sliding into reach of `target` (stop at `stop` m) before the swing. */
   private magnet: { target: Target; stop: number } | null = null;
+  /**
+   * Round 11 grapple facing: the lock target the hero turns with while a holding move runs, fixed when the hold
+   * starts and changed only by a lock press or a deliberate switch (wheel / flick), never by the lock hopping to a
+   * bystander when its target dies. undefined = not holding; null = no lock. The world's aimed throws use it too.
+   */
+  grappleLock: number | null | undefined = undefined;
   /** Whip reel (round 9): flying to `target` on the lash, stopping `gap` m from its body; the move holds its frame meanwhile. */
   private reel: { target: Target; gap: number; dist: number } | null = null;
   private pendingSlot: { deck: DeckName; slot: number; left: number } | null = null;
@@ -464,9 +474,15 @@ export class Player {
       this.stepGuns(input, ctx, false);
       return;
     }
-    if (this.burstBuffer > 0 && input.held.guard && this.tryBurst(ctx)) {
-      // burst out of a flinch / guard-break stagger (the combo breaker), or cut through any move
-    } else if (this.hurtActive) {
+    if (this.hurtActive) {
+      // round 11: the burst no longer breaks a flinch / guard-break stagger (or a knockdown): a press is refused
+      // with the deny feedback (once per press, also one pressed during the hitstop) and not kept for later
+      if (this.burstBuffer > 0) ctx.emit({ type: "castFail", reason: "stunned", slot: "burst" });
+      this.burstBuffer = 0;
+    } else if (this.burstBuffer > 0 && input.held.guard && this.tryBurst(ctx)) {
+      // burst escape: cuts through any of the hero's own moves
+    }
+    if (this.hurtActive) {
       this.stepHurt(dt, ctx);
       this.stepGuns(input, ctx, false);
       writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
@@ -616,6 +632,9 @@ export class Player {
     const mo = guarding ? GUARD_MOTION : f.motion(!this.grounded);
     this.stepGlideRush(input, wishLen, jumped, guarding, ctx);
 
+    // round 11 grapple facing: the lock the hero holds on to while a holding move runs (see grappleLock)
+    if (!f.move?.holds) this.grappleLock = undefined;
+    else if (this.grappleLock === undefined || input.pressed.lock || input.pressed.lockNext || input.pressed.lockPrev) this.grappleLock = lock?.id ?? null;
     // facing: attacks snap to the lock / auto target (or the stick) on their first frame, then track
     const aim = lock ?? ctx.auto;
     const sliding = this.dodgeVelocity(lock, dt) || this.magnetVelocity(dt) || this.reelVelocity(dt);
@@ -627,6 +646,9 @@ export class Player {
     } else if (mo.rooted) {
       if (mo.turn) {
         this.yaw += (mo.turn * Math.PI * dt) / 180; // a spinning hold (giant swing) turns the whole hero
+      } else if (mo.trackLock) {
+        // round 11: a holding move turns with the lock target (never toward the victim in hand, never a lock that hopped)
+        if (lock && lock.alive && lock.id === this.grappleLock && lock.id !== ctx.heldId) this.yaw += clampAngle(angleDiff(this.yaw, yawTo(this.pos, lock.pos)), HERO.grappleTurnRate * dt);
       } else if (mo.snap) {
         if (aim) this.yaw = yawTo(this.pos, aim.pos);
         else if (wishLen > 0.1) this.yaw = Math.atan2(wishX, wishZ);
@@ -946,7 +968,11 @@ export class Player {
     let move: MoveDef;
     if (s.deck === "magic") {
       const id = this.spellLoadout[s.slot];
-      if (!id) return; // empty slot (round 9 picker's "None"): nothing happens, no MP spent
+      if (!id) {
+        // empty slot (round 9 picker's "None"): no MP, no move; round 11: the slot flashes with the deny sound
+        ctx.emit({ type: "castFail", reason: "empty", slot: "", deck: "magic", index: s.slot });
+        return;
+      }
       const spell = SPELLS[id];
       if (!this.mp.spend(spell.cost)) {
         ctx.emit({ type: "castFail", reason: "mp", slot: spell.id });
@@ -969,23 +995,20 @@ export class Player {
   /**
    * Burst escape (round 9, decision round 9 crowd control): guard held + a heavy press. Costs one
    * Trigger Surge bar (ctx.burst()); refused with a "meter" castFail event (HUD / deny sound) if short.
-   * It is the escape button (Opus pass): it breaks out of a flinch or a guard-break stagger (a combo
-   * breaker), cuts through any of the hero's own moves, and a press during hitstop is kept (burstBuffer)
-   * until the freeze ends. Not while knocked down / getting up / KO (already untouchable), rolling,
-   * holding a grab or in an invulnerable move. Works in the air too (the move hangs the hero briefly).
-   * Its invulnerability is Player.invuln for the first BURST.invuln frames, not the whole move.
+   * It cuts through any of the hero's own moves, and a press during hitstop is kept (burstBuffer) until
+   * the freeze ends. Round 11 (decision "Burst escape"): it only works while the hero is free to act: it no
+   * longer breaks a flinch or a guard-break stagger (the caller refuses it there with a "stunned" castFail).
+   * Not while knocked down / getting up / KO, rolling, holding a grab or in an invulnerable move. Works in
+   * the air too (the move hangs the hero briefly). Its invulnerability is Player.invuln for the first
+   * BURST.invuln frames, not the whole move.
    */
   private tryBurst(ctx: PlayerStepCtx): boolean {
     const m = this.fighter.move;
-    if (this.ko || this.knocked || this.hurt.down || this.getUpLeft > 0 || this.dodge.active || m?.holds || m?.invuln) return false;
+    if (this.hurtActive || this.ko || this.knocked || this.hurt.down || this.getUpLeft > 0 || this.dodge.active || m?.holds || m?.invuln) return false;
     this.burstBuffer = 0;
     if (!ctx.burst()) {
       ctx.emit({ type: "castFail", reason: "meter", slot: "burst" });
       return false;
-    }
-    if (this.hurtActive) {
-      this.clearHurt();
-      this.fighter.dropBuffer();
     }
     this.endMagnet();
     this.forceMove(BURST_MOVE, ctx.emit);

@@ -117,8 +117,8 @@ describe("round 9 review: wells (Gravity, Magnet)", () => {
   });
 });
 
-describe("round 9 review: wells leave the training dummies alone", () => {
-  it("Gravity pulls the enemies in but a training dummy stays planted where it is", async () => {
+describe("round 11: wells pull the training dummies too (round 9 left them alone)", () => {
+  it("Gravity pulls the enemies and a training dummy in the reach into its clump", async () => {
     const h = await headlessWorld(1);
     h.world.player.place(new Vector3(0, 0, -1), 0); // the dummies stand at (0,2), (-4,5), (4,5)
     h.idle(2);
@@ -129,13 +129,14 @@ describe("round 9 review: wells leave the training dummies alone", () => {
     h.world.setSpellLoadout(["gravity", "ice", "thunder", "heal"]);
     const r = play(h, 16 + GRAVITY.pullFrames + 4, cast(0, 1));
     expect(enemyAt(r.snaps.at(-1)!, imp!).pos[1]).toBeGreaterThan(1); // the imp is up in the clump
-    expect(Vector3.Distance(dummy.pos, at)).toBeLessThan(1e-6);
+    expect(Vector3.Distance(dummy.pos, at)).toBeGreaterThan(1); // and so is the dummy
+    expect(dummy.pos.y).toBeGreaterThan(1);
     h.dispose();
   });
 });
 
 describe("round 9 review: guns", () => {
-  it("the shotgun's point-blank blast only hits what is in front of the muzzle, not an enemy right behind the hero", async () => {
+  it("round 11: the shotgun (no point-blank blast now) hits what is in front of the muzzle harder up close, not an enemy right behind the hero", async () => {
     const h = await arena();
     h.world.setAi(false);
     const [front] = h.world.spawn("imp", 1, { x: 0, z: -6.5 });
@@ -143,7 +144,10 @@ describe("round 9 review: guns", () => {
     h.world.player.guns.view.gun = "shotgun";
     const r = play(h, 30, [{ at: 0, tap: ["lock"] }, { at: 2, tap: ["shoot"] }]);
     expect(r.snaps[1]!.lock).toBe(front);
-    expect(r.byHero.some((e) => e.target === front && e.reaction === "stagger")).toBe(true);
+    const onFront = r.byHero.filter((e) => e.target === front);
+    expect(onFront.length).toBeGreaterThan(2);
+    expect(onFront.every((e) => e.reaction === "knockback" && e.move === "guns.shotgun")).toBe(true); // pellets only: no stagger blast
+    expect(onFront.every((e) => e.damage >= 4)).toBe(true); // 1.5 m away: near full pellet damage
     expect(r.byHero.filter((e) => e.target === behind)).toEqual([]);
     h.dispose();
   });

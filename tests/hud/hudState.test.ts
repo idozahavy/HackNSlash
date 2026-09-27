@@ -84,6 +84,15 @@ describe("buildHudState: decks, surge, reaction", () => {
     expect(out.deniedSerial).toBe(2);
   });
 
+  it("round 11: an empty magic slot's castFail (id \"\") flashes the slot it names by index; a stunned burst flashes nothing", () => {
+    const out = createHudState();
+    buildHudState(source(), ctx([{ type: "castFail", reason: "empty", slot: "", deck: "magic", index: 3 }]), out);
+    expect(out.deniedSerial).toBe(1);
+    expect([out.deniedDeck, out.deniedSlot, out.deniedReason]).toEqual(["magic", 3, "empty"]);
+    buildHudState(source(), ctx([{ type: "castFail", reason: "stunned", slot: "burst" }]), out);
+    expect(out.deniedSerial).toBe(1);
+  });
+
   it("reads costs, counts, usability and the casting slot", () => {
     const src = source();
     src.player.deck.open = "magic";

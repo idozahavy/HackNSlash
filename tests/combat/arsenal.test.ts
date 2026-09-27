@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { continuation, type ComboContext } from "../../src/combat/combo";
 import { Decks, freshDeckView, ItemBag, ITEMS, MP, MpMeter, SPELLS, writeDeckView } from "../../src/combat/decks";
 import { Fighter, type FighterInput } from "../../src/combat/fighter";
-import { GUN_DEFS, GUN_MOVES, GUN_ORDER, GUN_PROJECTILES, GUNS, Guns, type GunDef } from "../../src/combat/guns";
+import { GUN_DEFS, GUN_MOVES, GUN_ORDER, GUN_PROJECTILES, GUNS, Guns, pelletDamage, randomSpreadDirs, SHOTGUN, SPREAD, type GunDef } from "../../src/combat/guns";
+import { Rng } from "../../src/core/rng";
 import { GAUNTLET_MOVES } from "../../src/combat/moves/gauntlets";
 import { BLADE, GAUNTLETS } from "../../src/combat/movesets";
 import { pickReaction, REACTIONS, type ReactionCandidate } from "../../src/combat/reactions";
@@ -171,13 +172,57 @@ describe("guns (round 9: pistols, shotgun, rocket launcher, spread burst)", () =
 
   it("GUN_ORDER lists all four, each with its own trigger and fire-rate interval", () => {
     expect(GUN_ORDER).toEqual(["pistols", "shotgun", "rocket", "spread"]);
-    expect(GUN_DEFS.pistols).toMatchObject({ trigger: "auto", interval: 7 });
+    expect(GUN_DEFS.pistols).toMatchObject({ trigger: "auto", interval: 5 });
     expect(GUN_DEFS.shotgun).toMatchObject({ trigger: "auto" });
     expect(GUN_DEFS.rocket).toMatchObject({ trigger: "charge" });
     expect(GUN_DEFS.spread).toMatchObject({ trigger: "auto" });
     // shotgun (crowd control) fires slower than the pistols; spread burst faster than the shotgun
     expect(GUN_DEFS.shotgun.interval).toBeGreaterThan(GUN_DEFS.pistols.interval);
     expect(GUN_DEFS.spread.interval).toBeLessThan(GUN_DEFS.shotgun.interval);
+  });
+
+  it("round 11: every gun fires about 25% faster than round 9 (7 / 26 / 40 / 14 frames)", () => {
+    const before = { pistols: 7, shotgun: 26, rocket: 40, spread: 14 } as const;
+    for (const id of GUN_ORDER) {
+      const k = GUN_DEFS[id].interval / before[id];
+      expect(k, id).toBeGreaterThanOrEqual(0.7);
+      expect(k, id).toBeLessThanOrEqual(0.8);
+    }
+  });
+
+  it("round 11 shotgun: pellets hit harder up close (7 x 5 = 35 point blank, about the old pellets + blast) and fall off to the range", () => {
+    expect(pelletDamage(0)).toBe(SHOTGUN.nearDamage);
+    expect(pelletDamage(SHOTGUN.near)).toBe(SHOTGUN.nearDamage);
+    expect(pelletDamage(SHOTGUN.range)).toBe(SHOTGUN.farDamage);
+    expect(pelletDamage(99)).toBe(SHOTGUN.farDamage);
+    expect(pelletDamage(4.5)).toBeLessThan(pelletDamage(3));
+    expect(SHOTGUN.pellets * pelletDamage(1)).toBeGreaterThanOrEqual(7 * 3 + 12 - 2); // round 9: 7 pellets x 3 + the 12 blast
+    expect(SHOTGUN.pellets * pelletDamage(1)).toBeLessThanOrEqual(7 * 3 + 12 + 4);
+    expect(pelletDamage(Number.NaN)).toBe(SHOTGUN.farDamage);
+    expect("blastHit" in SHOTGUN).toBe(false); // the point-blank blast is gone
+  });
+
+  it("round 11 spread burst: seeded random angles inside the fan (one per slice), the same seed gives the same spray", () => {
+    const dir = { x: 0, y: 0, z: 1 };
+    const a = randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, new Rng(7));
+    const b = randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, new Rng(7));
+    const c = randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, new Rng(8));
+    expect(a).toEqual(b);
+    expect(a).not.toEqual(c);
+    const half = SPREAD.spreadDeg / 2;
+    const slice = SPREAD.spreadDeg / SPREAD.shots;
+    a.forEach((d, i) => {
+      expect(Math.hypot(d.x, d.z)).toBeCloseTo(1, 9);
+      const ang = (Math.atan2(d.x, d.z) * 180) / Math.PI;
+      expect(Math.abs(ang)).toBeLessThanOrEqual(half + 1e-9);
+      // stratified: shot i stays in slice i
+      const lo = -half + slice * i;
+      expect(ang).toBeGreaterThanOrEqual(lo - 1e-9);
+      expect(ang).toBeLessThanOrEqual(lo + slice + 1e-9);
+    });
+    // not the old even fan
+    const even = Array.from({ length: SPREAD.shots }, (_, i) => -half + (SPREAD.spreadDeg * i) / (SPREAD.shots - 1));
+    expect(a.map((d) => (Math.atan2(d.x, d.z) * 180) / Math.PI)).not.toEqual(even);
   });
 
   it("a tap fires one shot; mashing fires at most every `interval` frames; a press during the interval is buffered", () => {

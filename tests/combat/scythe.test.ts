@@ -37,9 +37,10 @@ describe("scythe moveset (round 9): combo graph", () => {
     expect(next({ air: true, current: m("scythe.a2") })).toBe("scythe.a3");
   });
 
-  it("pause branches: s1 . attack = the full-circle Eclipse Reap, s1 s2 . attack = the Harvest Hook", () => {
+  it("pause branches: s1 . attack = the full-circle Eclipse Reap, s1 s2 . attack = (round 11) the thrown Orbit Reaper", () => {
     expect(after("scythe.s1", T.pauseMin)).toBe("scythe.reap");
-    expect(after("scythe.s2", T.pauseMin + 5)).toBe("scythe.hook");
+    expect(after("scythe.s2", T.pauseMin + 5)).toBe("scythe.throw");
+    expect(SCYTHE.pauseBranch("scythe.s2")?.id).toBe("scythe.throw"); // the ready pose leans into the throw
     expect(after("scythe.s1", T.chainGrace)).toBe("scythe.s2"); // inside the chain grace: the string goes on
     expect(after("scythe.s1", T.pauseMax + 1)).toBe("scythe.s1"); // too late: a fresh string
   });
@@ -48,7 +49,11 @@ describe("scythe moveset (round 9): combo graph", () => {
     expect(next({ dir: "toward" })).toBe("scythe.lunge");
     expect(next({ far: true })).toBe("scythe.lunge");
     expect(next({ dir: "away" })).toBe("scythe.launcher");
-    expect(next({ dir: "side" })).toBe("scythe.throw");
+    expect(next({ dir: "side" })).toBe("scythe.sweep"); // round 11: a wide sweep (the throw moved to the pause branch)
+    expect(next({ current: m("scythe.sweep") })).toBe("scythe.s2");
+    const sw = m("scythe.sweep").hits[0]!;
+    expect(sw.shape.kind === "arc" && sw.shape.a1 - sw.shape.a0).toBeGreaterThanOrEqual(240);
+    expect(sw.sweep).toBe("rl");
     expect(next({ dir: "toward", current: m("scythe.s2") })).toBe("scythe.lunge"); // "*" from a cancellable scythe move
     expect(next({ current: m("scythe.lunge") })).toBe("scythe.s2");
     expect(next({ air: true, dir: "toward" })).toBe("scythe.airSpin");
@@ -70,7 +75,16 @@ describe("scythe moveset (round 9): combo graph", () => {
     expect(heavy({ current: m("scythe.s1") })).toBe("scythe.lh");
     expect(heavy({ current: m("scythe.s2") })).toBe("scythe.llh");
     expect(heavy({ current: m("scythe.s3") })).toBe("scythe.lllh");
+    // round 11: a heavy off every light step
+    expect(heavy({ current: m("scythe.s4") })).toBe("scythe.h3");
+    expect(heavy({ current: m("scythe.reap") })).toBe("scythe.llh");
+    expect(heavy({ current: m("scythe.lunge") })).toBe("scythe.lh");
+    expect(heavy({ current: m("scythe.sweep") })).toBe("scythe.lh");
+    expect(heavy({ air: true, current: m("scythe.a2") })).toBe("scythe.airHeavy");
     expect(next({ current: m("scythe.h1") })).toBe("scythe.hl");
+    expect(heavy({ current: m("scythe.hl") })).toBe("scythe.h2");
+    // the hook is only lock + side + heavy now (no pause slot)
+    expect(SCYTHE.edges.filter((e) => e.to === "scythe.hook").map((e) => e.on)).toEqual(["heavySide"]);
     expect(heavy({ dir: "toward" })).toBe("scythe.heavyToward");
     expect(heavy({ dir: "away" })).toBe("scythe.heavyLauncher");
     expect(heavy({ dir: "side" })).toBe("scythe.hook");
@@ -244,10 +258,43 @@ describe("orbiting projectile (thrown scythe)", () => {
     owner.x = 0;
   });
 
+  it("round 11: thrown at a lock target it glides there, circles the target (following it), then comes home and is caught", () => {
+    const tgt: Vec3 = { x: 0, y: 0, z: 8 };
+    let alive = true;
+    const tw: ProjectileWorld = { ...w, targetCenter: () => (alive ? { x: tgt.x, y: tgt.y + 0.8, z: tgt.z } : null) };
+    const p = new Projectile(1, def, 0, "scythe.throw", 1, owner, 0, 7);
+    const o = def.orbit!;
+    let onTarget = 0;
+    let steps = 0;
+    for (; steps < o.frames + 60 && !p.done; steps++) {
+      if (steps === 70) tgt.x = 1.5; // the target is knocked aside: the ring follows
+      p.step(1 / 60, tw);
+      const d = Math.hypot(p.pos.x - tgt.x, p.pos.z - tgt.z);
+      if (steps > 40 && steps < o.frames - ORBIT.back - 1 && (steps < 70 || steps > 76)) {
+        expect(d, `step ${steps}`).toBeCloseTo(ORBIT.targetRing, 1); // circling the target (a tight ring through it), not the hero 8 m away
+        onTarget++;
+      }
+    }
+    expect(onTarget).toBeGreaterThan(60);
+    expect(p.done).toBe(true);
+    expect(Math.hypot(p.pos.x - owner.x, p.pos.z - owner.z)).toBeLessThan(o.radius); // caught back at the hero
+    expect(steps).toBeLessThanOrEqual(o.frames + 10);
+
+    // the target dies mid-orbit: the ring heads home at once and orbits the hero until it is caught
+    alive = true;
+    const q = new Projectile(2, def, 0, "scythe.throw", 1, owner, 0, 7);
+    for (let i = 0; i < 50; i++) q.step(1 / 60, tw);
+    alive = false;
+    for (let i = 0; i < 40; i++) q.step(1 / 60, tw);
+    expect(Math.hypot(q.pos.x - owner.x, q.pos.z - owner.z)).toBeCloseTo(o.radius, 1);
+    for (let i = 0; i < o.frames && !q.done; i++) q.step(1 / 60, tw);
+    expect(q.done).toBe(true);
+  });
+
   it("the throw puts the scythe away until it is caught; the blade still works meanwhile", () => {
     const f = new Fighter(SCYTHE, freshFighterView());
     const base = (): FighterInput => ({ attackPressed: false, attackHeld: false, grounded: true, landed: false, dir: null, far: false });
-    f.step({ ...base(), attackPressed: true, attackHeld: true, dir: "side" });
+    f.forceMove(SCYTHE.move("scythe.throw")); // (round 11: the s1 s2 pause branch; forced here)
     expect(f.move?.id).toBe("scythe.throw");
     for (let i = 0; i < 40; i++) f.step(base());
     expect(f.scytheOut).toBe(false);

@@ -2,7 +2,7 @@ import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
 import { AttackTokens, type Sense } from "../combat/ai";
 import type { EquipResult } from "../combat/abilities";
 import {
-  AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_TICK_HIT,
+  AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, AERO_PULSE_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_CRUSH_HIT, MAGNET_TICK_HIT,
   SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId,
 } from "../combat/decks";
 import { MIND } from "../combat/enemy";
@@ -10,7 +10,7 @@ import type { GameEvent } from "../combat/events";
 import { activeShape, arcScratch, contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
 import { BURST } from "../combat/burst";
-import { GUN_MOVES, GUN_PROJECTILES, GUNS, SHOTGUN, SPREAD, spreadDirs } from "../combat/guns";
+import { GUN_MOVES, GUN_PROJECTILES, GUNS, pelletDamage, randomSpreadDirs, SHOTGUN, SPREAD, spreadDirs } from "../combat/guns";
 import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
@@ -69,6 +69,8 @@ const SWEEP_SCRATCH = arcScratch();
 
 /** Scratch result for splash staggers (VictimBody.applyHit copies what it keeps). */
 const SPLASH_HIT: HitResult = { damage: 0, reaction: "stagger", push: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 1 }, stun: 0, style: 0, heavy: false, blocked: false };
+/** Round 11: a splash on a juggled enemy lifts it this much (m/s) instead of staggering it, so it stays in the air. */
+const SPLASH_AIR_LIFT = 3;
 /** A splash is as light as a flinch against armor (an armored brute attack shrugs it off). */
 const SPLASH_ARMOR_PROBE = { reaction: "flinch" } as HitDef;
 /** Human shield (round 9): blows from within this half angle of the hero's front land on the held enemy; its style per catch. */
@@ -259,6 +261,8 @@ export class World {
   private nextId = 1;
   private nextShotId = 1;
   private gunUse = 0;
+  /** Round 11 spread burst angles: their own seeded stream, so firing it never shifts the AI's rolls. */
+  private readonly gunRng: Rng;
   private regenAcc = 0;
   private lastLock: number | null = null;
   private events: GameEvent[] = [];
@@ -270,6 +274,7 @@ export class World {
 
   constructor(readonly scene: Scene, havok: HavokInstance, readonly seed: number, opts: WorldOptions = {}) {
     this.rng = new Rng(seed);
+    this.gunRng = new Rng((seed ^ 0x5eed5) >>> 0);
     const hs = opts.hitstopFrames ?? 0;
     this.hitstopFrames = Number.isInteger(hs) ? Math.max(0, Math.min(MAX_HITSTOP, hs)) : 0;
     this.sceneKind = opts.scene === "field" ? "field" : "arena";
@@ -331,6 +336,7 @@ export class World {
       effect: (id, move) => this.effect(id, move),
       release: (move) => this.release(move),
       heldHit: (move, index) => this.heldHit(move, index),
+      heldId: this.held?.id ?? null,
       burst: () => this.surge.spend(BURST.cost),
     });
     if (this.sceneKind === "field") this.stepZones();
@@ -638,7 +644,10 @@ export class World {
       reaction: t.hurt.reaction ?? r.reaction, pos: contactPoint(h.source, t), dir: r.dir, heavy: r.heavy, killed,
     });
     this.rankChanged(rank);
-    if (def.splash) this.applySplash(def, t.pos, h.melee && move === this.player.fighter.move ? this.player.fighter.tracker : null);
+    if (def.splash) {
+      const own = h.melee && move === this.player.fighter.move;
+      this.applySplash(def, t.pos, own ? this.player.fighter.tracker : null, own && def.sweep ? this.player : null);
+    }
     if ((def.pull || def.reel) && h.melee && !killed) this.lash(def, t, armored);
     // hitstop comes only from the player's setting (default 0 ms); heavy hits have no extra freeze (user, round 9)
     const stop = this.hitstopFrames;
@@ -648,35 +657,43 @@ export class World {
       t.body.freeze = Math.max(t.body.freeze, stop + 1);
       if (h.melee) this.player.freeze = Math.max(this.player.freeze, stop);
     }
-    if (killed) {
-      if (this.held?.id === t.id) this.held = null;
-      if (e) {
-        e.mind.cancel(this.tokens, 0);
-        e.kill();
-      } else {
-        t.kill(RESPAWN_FRAMES);
-      }
-      this.emit({ type: "death", actor: t.id, kind: t.kind, pos: xyz(t.pos) });
+    if (killed) this.killTarget(t);
+  }
+
+  /** A target reached 0 HP: out of the grip, an enemy dies (corpse), a dummy breaks (respawn timer); death event. */
+  private killTarget(t: Target): void {
+    if (this.held?.id === t.id) this.held = null;
+    if (t instanceof Enemy) {
+      t.mind.cancel(this.tokens, 0);
+      t.kill();
+    } else {
+      t.kill(RESPAWN_FRAMES);
     }
+    this.emit({ type: "death", actor: t.id, kind: t.kind, pos: xyz(t.pos) });
   }
 
   /**
    * Crowd control (round 9, decision round 9): a landed hit with `splash` staggers every OTHER live
    * enemy within `radius` of `origin` (the primary victim) - stagger reaction, the given stun, pushed
-   * away from `origin`; no damage, no style. A shielded brute facing `origin` blocks it unless the
-   * HitDef also breaks guards (mirrors the frontal guard rule in combat/guard.ts).
+   * away from `origin`, no style - and (round 11) deals it `splash.damage`. Round 11 also reaches juggled
+   * enemies (a small juggle keeps them up instead of a stagger) and knocked-down ones (they stay down, nudged).
+   * A shielded brute facing `origin` blocks it unless the HitDef also breaks guards (mirrors the frontal
+   * guard rule in combat/guard.ts).
    */
-  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null): void {
+  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null, sweeper: { pos: Vec3; yaw: number } | null = null): void {
     const s = def.splash!;
     const r = SPLASH_HIT;
     for (const t of this.targets) {
-      // only standing, free enemies: never the ones this move use already hit or splashed (a direct knockback
-      // must not turn into a stagger), nor juggled / downed / held / thrown / well-pinned ones, nor an armored attack
+      // free enemies only: never the ones this move use already hit or splashed (a direct knockback must not
+      // turn into a stagger), nor held / thrown / well-pinned ones, nor an armored attack
       if (!(t instanceof Enemy) || !t.alive || t.id === this.held?.id || this.splashSeen.has(t.id)) continue;
       // a direct hit this step wins (any source), and so does any hit of this swing on any of its hit slots:
       // one wide swing hitting a whole group must not re-stagger the victims it already knocked back
       if (t.hurt.lastHitFrame === this.frame || spare?.hasHit(t.id)) continue;
-      if (t.hurt.airborne || t.down || this.inWell(t.id) || this.isThrown(t.id)) continue;
+      // round 11: a sweeping swing reaches the rest of its arc a frame or two later: whoever stands in it is left
+      // to the direct hit (no stagger and splash damage just before the blade gets there)
+      if (sweeper && shapeHits(def.shape, sweeper.pos, sweeper.yaw, t)) continue;
+      if (this.inWell(t.id) || this.isThrown(t.id)) continue;
       if (!def.breaksGuard && t.mind.armored(SPLASH_ARMOR_PROBE)) continue;
       const dx = t.pos.x - origin.x;
       const dz = t.pos.z - origin.z;
@@ -685,11 +702,23 @@ export class World {
       if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
       this.splashSeen.add(t.id);
       const l = d || 1;
+      // a juggled victim stays juggled (a small lift, the push halved so the combo can follow it); a downed one
+      // stays down (VictimBody keeps a non-knockdown reaction on the floor); a standing one staggers
+      const air = t.hurt.airborne;
+      const push = air ? s.push * 0.5 : s.push;
+      r.reaction = air ? "juggle" : "stagger";
+      r.push.y = air ? SPLASH_AIR_LIFT : 0;
       r.dir.x = dx / l;
       r.dir.z = dz / l;
-      r.push.x = r.dir.x * s.push;
-      r.push.z = r.dir.z * s.push;
+      r.push.x = r.dir.x * push;
+      r.push.z = r.dir.z * push;
       r.stun = s.stun;
+      r.damage = s.damage;
+      t.hp = Math.max(0, t.hp - s.damage);
+      if (t.hp <= 0) {
+        this.killTarget(t);
+        continue;
+      }
       t.body.applyHit(r, this.frame);
       t.yaw = Math.atan2(-r.dir.x, -r.dir.z);
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
@@ -909,10 +938,12 @@ export class World {
       }
       const mark = th.aim >= 0 ? this.targetById(th.aim) : null;
       if (mark && mark.alive && !th.hits.has(mark.id) && speed > 1) {
-        // aimed throw: bend the flight toward the mark, a limited turn per step (a slight home-in, not a seeker)
+        // aimed throw (round 11: almost always connects): bend the flight hard toward the mark and keep the body
+        // moving at THROW_AIM.minSpeed so friction cannot stop it short (a steered missile, not a seeker: the
+        // turn is still rate-limited, a mark that dodges far aside can be missed)
         const cur = Math.atan2(v.x, v.z);
         const turn = Math.max(-THROW_AIM.homing * dt, Math.min(THROW_AIM.homing * dt, angleDiff(cur, yawTo(t.pos, mark.pos))));
-        const s = Math.hypot(v.x, v.z);
+        const s = Math.max(Math.hypot(v.x, v.z), THROW_AIM.minSpeed);
         v.x = Math.sin(cur + turn) * s;
         v.z = Math.cos(cur + turn) * s;
       }
@@ -937,7 +968,9 @@ export class World {
       const dx = o.pos.x - p.x, dz = o.pos.z - p.z, d = Math.hypot(dx, dz);
       return d > 0.5 && d <= THROW_AIM.range && (dx * fx + dz * fz) / d >= wide ? d : -1;
     };
-    const lock = this.lock.target;
+    // round 11: only the lock the hero grappled with (or switched to on purpose); a lock that hopped by itself to a
+    // bystander (its target died) is not a mark, the cone search ahead decides instead
+    const lock = this.lock.target && this.lock.target.id === this.player.grappleLock ? this.lock.target : null;
     if (lock && inCone(lock, anyLock ? -1.01 : Math.cos((THROW_AIM.cone * 1.5 * Math.PI) / 180)) >= 0) return lock;
     let best: Target | null = null;
     let bestD = Infinity;
@@ -1316,7 +1349,9 @@ export class World {
       }
       return;
     }
-    const target = def.seek ? (this.lock.target ?? this.lock.auto) : null;
+    // seekers fly to the lock / auto target; the thrown scythe (round 11) orbits the lock target only (unlocked: the hero)
+    const lockT = this.lock.target && this.lock.target.alive && this.lock.target.id !== this.held?.id ? this.lock.target : null;
+    const target = def.seek ? (this.lock.target ?? this.lock.auto) : def.orbit ? lockT : null;
     this.addShot(new Projectile(this.nextShotId++, def, PLAYER_ID, move.id, use, p.pos, p.yaw, target?.id ?? null), move, "player");
   }
 
@@ -1334,9 +1369,10 @@ export class World {
 
   /**
    * Fires the current gun: aims at the lock / soft / auto target's chest (else straight ahead), the
-   * hero turns to it from neutral. Pistols: one bullet. Shotgun: a pellet cone plus a point-blank
-   * stagger. Rocket: one rocket (bigger, slower when `charged`); it splashes on contact or at max
-   * range (Projectile.burst, applied in stepProjectiles like the Fire spell). Spread: a wide fan.
+   * hero turns to it from neutral. Pistols: one bullet. Shotgun: a pellet cone, each pellet's damage by
+   * the distance it flew (round 11, pelletDamage). Rocket: one rocket (bigger, slower when `charged`); it
+   * splashes on contact or at max range (Projectile.burst, applied in stepProjectiles like the Fire spell),
+   * the enemy it touched included (round 11). Spread: a spray at seeded random angles (round 11).
    */
   private shoot(charged: boolean): void {
     const p = this.player;
@@ -1357,13 +1393,12 @@ export class World {
         break;
       case "shotgun":
         for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) this.fireGun("pellet", GUN_MOVES.shotgun, use, from, d);
-        this.shotgunBlast(from, dir);
         break;
       case "rocket":
         this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, from, dir);
         break;
       case "spread":
-        for (const d of spreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots)) this.fireGun("spreadShot", GUN_MOVES.spread, use, from, d);
+        for (const d of randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng)) this.fireGun("spreadShot", GUN_MOVES.spread, use, from, d);
         break;
     }
     const aim = p.guns.view.aim;
@@ -1377,29 +1412,6 @@ export class World {
   private fireGun(kind: ProjectileKind, move: MoveDef, use: number, from: Vec3, dir: Vec3): void {
     const p = this.player;
     this.addShot(new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir }), move, "player");
-  }
-
-  /**
-   * Shotgun, point blank: any target within `SHOTGUN.blastRange` of the muzzle and inside the blast's
-   * arc round the aim (`SHOTGUN.blastArcDeg`, flat) also takes a stagger hit. Nothing behind the muzzle.
-   */
-  private shotgunBlast(from: Vec3, dir: Vec3): void {
-    const p = this.player;
-    const fl = Math.hypot(dir.x, dir.z) || 1;
-    const fx = dir.x / fl, fz = dir.z / fl;
-    const cosArc = Math.cos((SHOTGUN.blastArcDeg * Math.PI) / 360);
-    for (const t of this.targets) {
-      if (!t.alive || t.id === this.held?.id) continue;
-      const c = centerOf(t);
-      const dx = c.x - from.x, dz = c.z - from.z;
-      const d = Math.hypot(dx, c.y - from.y, dz);
-      if (d > SHOTGUN.blastRange) continue;
-      // measured from a little behind the muzzle, so a body pressed against the barrel still counts
-      const bx = dx + fx * 0.6, bz = dz + fz * 0.6;
-      const bl = Math.hypot(bx, bz);
-      if (bl > 1e-4 && (bx * fx + bz * fz) / bl < cosArc) continue;
-      this.applyHit({ move: GUN_MOVES.shotgun, use: this.gunUse, def: SHOTGUN.blastHit, from: p.pos, fromYaw: p.yaw, source: c, melee: false, guardFrom: p.pos }, t);
-    }
   }
 
   /** Orb / bullet from an enemy's muzzle along its aim. */
@@ -1444,7 +1456,9 @@ export class World {
             // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
             const from = pushFrom(t.pos, shot.vel, player.pos);
             const r = s.reflected;
-            this.applyHit({ move: s.move, use: r?.use ?? shot.use, def: r?.hit ?? shot.def.hit, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
+            // round 11: a shotgun pellet hits harder the closer it was fired
+            const def = r?.hit ?? (shot.def.kind === "pellet" ? { ...shot.def.hit, damage: pelletDamage(shot.distance) } : shot.def.hit);
+            this.applyHit({ move: s.move, use: r?.use ?? shot.use, def, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
             if (r && !t.alive) {
               const rank = this.style.rank;
               this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
@@ -1515,13 +1529,17 @@ export class World {
     }
   }
 
-  /** Fire's burst: every other target near where it ended takes the burst hit, pushed outward. */
+  /**
+   * Burst where a shot ended (Fire, rockets): every target near it takes the burst hit, pushed outward. Fire's
+   * burst spares the one its orb hit; a rocket's (round 11) hits the enemy it touched too (direct hit + splash).
+   */
   private burst(s: Shot): void {
     const shot = s.p;
     const b = shot.def.burst!;
     const c = shot.pos;
+    const rocket = shot.def.kind === "rocket" || shot.def.kind === "rocketCharged";
     for (const t of this.targets) {
-      if (!t.alive || t.id === this.held?.id || !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age)) continue;
+      if (!t.alive || t.id === this.held?.id || (!rocket && !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age))) continue;
       const d = Math.hypot(t.pos.x - c.x, t.pos.z - c.z);
       if (d > b.radius + t.radius || c.y < t.pos.y - 1 || c.y > t.pos.y + t.height + 1) continue;
       this.applyHit({ move: s.move, use: shot.use, def: b.hit, from: { x: c.x, y: t.pos.y, z: c.z }, fromYaw: shot.yaw, source: c, melee: false, guardFrom: c }, t);
@@ -1542,11 +1560,12 @@ export class World {
   }
 
   /**
-   * Living, ungrabbed enemies within `radius` m of `at` (flat distance) and not in `skip`, in id order.
-   * Training dummies stay put: they are posts in the floor, and a well lifts and tumbles its victims.
+   * Living, ungrabbed targets within `radius` m of `at` (flat distance) and not in `skip`, in id order. Round 11
+   * (decision "Gravity"): training dummies are pulled too; a well lifts them like any victim, the crush / the
+   * Magnet's end crush knocks them down and they get up where they land, like after any other knockdown.
    */
   private nearby(at: Vec3, radius: number, skip: Well | null): Target[] {
-    return this.targets.filter((t) => t instanceof Enemy && t.alive && t.id !== this.held?.id && !skip?.ids.has(t.id) && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
+    return this.targets.filter((t) => t.alive && t.id !== this.held?.id && !skip?.ids.has(t.id) && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
   }
 
   /**
@@ -1714,21 +1733,54 @@ export class World {
         if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: MAGNET_TICK_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
       }
     }
-    if (w.t >= MAGNET.holdFrames) this.releaseMagnetWell(w);
+    if (w.t >= MAGNET.holdFrames) this.crushMagnetWell(w);
   }
 
-  /** Magnet lets go: the victims fall from wherever they are (fliers catch themselves at their hover height). */
+  /**
+   * Round 11 (decision "Magnet", KH2): the hold ends in a small crush that knocks the whole clump down: every victim
+   * takes MAGNET_CRUSH_HIT (a slam, pushed out from the orb) and lands knocked down.
+   */
+  private crushMagnetWell(w: Well): void {
+    this.magnetWell = null;
+    World.writeWellView(w.view, null, 0);
+    this.emit({ type: "magnetWell", phase: "crush", pos: xyz(w.center) });
+    for (const s of w.slots) {
+      if (!w.ids.has(s.id)) continue;
+      const t = this.targetById(s.id);
+      if (t && t.alive) this.applyHit({ move: w.move, use: w.use, def: MAGNET_CRUSH_HIT, from: w.center, fromYaw: 0, source: w.center, melee: false, guardFrom: w.center }, t);
+    }
+  }
+
+  /** Magnet lets go early (a re-cast, Gravity taking over): the victims fall from wherever they are (fliers catch themselves at their hover height). */
   private releaseMagnetWell(w: Well): void {
     this.magnetWell = null;
     World.writeWellView(w.view, null, 0);
     this.emit({ type: "magnetWell", phase: "release", pos: xyz(w.center) });
   }
 
-  /** Aero spawn frame: the wind barrier starts around the hero. */
+  /**
+   * Aero spawn frame: round 11 (decision "Aero") a shove pulse first pushes every target within AERO.pulseRadius m
+   * away from the hero (AERO_PULSE_HIT, once; the barrier's own contact ticks then wait AERO.tickEvery for them),
+   * then the wind barrier starts around the hero.
+   */
   private startAero(): void {
     this.aeroLeft = AERO.frames;
     this.aeroHitAt.clear();
-    this.emit({ type: "aero", pos: xyz(this.player.pos) });
+    const p = this.player;
+    this.emit({ type: "aero", pos: xyz(p.pos), radius: AERO.pulseRadius });
+    const use = ++this.aeroUse;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
+      const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > AERO.pulseRadius + t.radius) continue;
+      this.aeroHitAt.set(t.id, this.frame);
+      const l = d || 1;
+      this.applyHit({
+        move: SPELLS.aero.move, use, def: AERO_PULSE_HIT,
+        from: p.pos, fromYaw: Math.atan2(dx / l, dz / l), source: p.pos, melee: false, guardFrom: p.pos,
+      }, t);
+    }
   }
 
   /** Knocks back (or launches an airborne / light one) whoever is touching the barrier, at most once every AERO.tickEvery frames per target. */
