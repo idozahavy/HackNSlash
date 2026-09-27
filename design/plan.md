@@ -50,6 +50,7 @@ Status (2026-09-26): phases 1-5 done, including the first hands-on playtest (`pl
 17. **Combat rules**: burst without stagger break; whip / scythe pulls and hook on lock + direction + heavy, blade-style light commands; heavy branch from every string step; magnetism for lock-on heavies; splash damage + juggled / knocked-down victims; stronger throw homing, grapple tracks the lock, higher sky toss; Magnet end crush, Aero cast pulse, wells pull dummies, empty-slot flash + sound; guns 25% faster, shotgun damage by distance, rocket direct + splash, random spread; scythe throw orbits the lock target; progressive sweep for every melee weapon.
 18. **Weapon visuals**: chain whip, scythe carried on the back, sweep visuals for blade / gauntlets.
 19. **Field rebuild**: hand-made map with landmarks and a physical edge, about 8 enclosed ruin arenas sealed by gates / rubble during a wave (bigger two-part waves), full wall-kick lift, ledge shimmy.
+   Built (branch of the field builder, review before merge): authored terrain on a shared 1 m height grid, landmarks (tower on the Tower Rise, Giant Sword, Moon Gate, broken bridge, colonnade avenue, rampart), rim cliffs, 8 ruin courtyards with gate / rubble seals owned by the sim, 7-10 enemy waves in two parts, full-lift kicks, shimmy. Improvised choices to review: `round11/field.md`.
 
 Round 9 choices: reviewed (`round9/confirm.md`, decisions round 11).
 
