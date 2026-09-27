@@ -251,6 +251,23 @@ export function installDebugApi(game: Game): void {
       game.world.player.fighter.swap(set);
       return { weapon: set.weapon };
     },
+    /** Field (round 11): every courtyard's state, wave part and seal shut values (0 open .. 1 shut). */
+    zones: () => game.world.zones.snapshot(),
+    /**
+     * Knocks enemy `id` away at (vx, vy, vz) m/s, as a knockback hit (no damage): captures use it to slam a
+     * body into a wall or a zone seal. Speeds are clamped to +-40 m/s.
+     */
+    knock(id: unknown, vx: unknown, vy: unknown, vz: unknown) {
+      if (typeof id !== "number" || ![vx, vy, vz].every((v) => typeof v === "number" && Number.isFinite(v))) throw new Error("knock(id, vx, vy, vz) takes an enemy id and finite speeds");
+      const e = game.world.enemyById(id);
+      if (!e || !e.alive) throw new Error(`no living enemy ${id}`);
+      const c = (v: unknown) => Math.max(-40, Math.min(40, v as number));
+      const push = { x: c(vx), y: c(vy), z: c(vz) };
+      const l = Math.hypot(push.x, push.z) || 1;
+      e.body.applyHit({ damage: 0, reaction: "knockback", push, dir: { x: push.x / l, y: 0, z: push.z / l }, stun: 40, style: 0, heavy: true, blocked: false }, game.world.frame);
+      game.loop.advance(0);
+      return game.world.snapshot();
+    },
     placePlayer(x: unknown, z: unknown, yaw: unknown = 0) {
       if (typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number" || ![x, z, yaw].every(Number.isFinite)) throw new Error("placePlayer(x, z, yaw?) takes finite numbers");
       const b = game.world.bounds;

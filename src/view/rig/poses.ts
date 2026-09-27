@@ -81,6 +81,10 @@ export const POSES = {
   rush: { torso: [36, 0, 0], head: [-28, 0, 0], shR: { d: [0.3, -0.45, -0.85], r: -20 }, elR: [-15], shL: { d: [-0.3, -0.45, -0.85] }, elL: [-15], crouch: 0.16 },
   // ledge hang (field scene, round 9): both arms straight up gripping the edge, body hanging, knees bent
   hang: { torso: [-4, 0, 0], head: [8, 0, 0], shR: { d: [0.35, 1, 0.1], r: 10 }, elR: [-8], shL: { d: [-0.35, 1, 0.1] }, elL: [-8], hipR: { d: [0.1, -0.9, 0.25] }, knR: [45], hipL: { d: [-0.1, -0.95, 0.15] }, knL: [30], crouch: 0.1 },
+  // ledge shimmy (round 11), hand over hand: the lead hand reaches along the edge, the other shuffles in
+  // under the head, the body swings a little toward the move; the view alternates reach and `hang`
+  shimmyR: { torso: [-4, 8, -7], head: [6, -14, 0], shR: { d: [0.8, 0.78, 0.12], r: 10 }, elR: [-4], shL: { d: [-0.08, 1, 0.1] }, elL: [-16], hipR: { d: [0.28, -0.88, 0.2] }, knR: [38], hipL: { d: [0.04, -0.95, 0.18] }, knL: [40], crouch: 0.1 },
+  shimmyL: { torso: [-4, -8, 7], head: [6, 14, 0], shR: { d: [0.08, 1, 0.1], r: 10 }, elR: [-16], shL: { d: [-0.8, 0.78, 0.12] }, elL: [-4], hipR: { d: [-0.04, -0.95, 0.18] }, knR: [40], hipL: { d: [-0.28, -0.88, 0.2] }, knL: [38], crouch: 0.1 },
   // wall kick-jump: a compact push-off crouch, both arms and legs braced against the wall behind
   wallKick: { torso: [-10, 0, 0], head: [-4, 0, 0], shR: { d: [0.4, 0.2, -0.85], r: -10 }, elR: [-40], shL: { d: [-0.4, 0.2, -0.85] }, elL: [-40], hipR: { d: [0.14, -0.3, -0.9] }, knR: [110], hipL: { d: [-0.14, -0.35, -0.9] }, knL: [110], crouch: 0.05 },
 } satisfies Record<string, PoseDef>;

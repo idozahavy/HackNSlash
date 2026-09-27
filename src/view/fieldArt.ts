@@ -4,7 +4,7 @@ import { canvasTexture } from "./textures";
 
 /**
  * Art helpers for the free-roam field (Opus pass, round 9): procedural canvas textures (masonry, ground
- * detail, the encounter sigil, the barrier's light wall), world-scaled box UVs so stone courses keep one
+ * detail), world-scaled box UVs so stone courses keep one
  * size on every wall, deterministic value noise for the ground colours, and thin-instance scattering.
  * Everything stays inside the game's primitive stylised look: flat-shaded shapes, outlines, vertex
  * colour and look accents, no photo textures.
@@ -88,83 +88,6 @@ export function groundDetailTexture(scene: Scene): DynamicTexture {
     }
   }, scene);
 }
-
-/**
- * The encounter sigil (KH ambush circle): concentric rings, tick marks, an eight-point star and rune
- * dashes, white on transparent (tinted by the material). Drawn once.
- */
-export function sigilTexture(scene: Scene): DynamicTexture {
-  const r = new Rng(5);
-  return canvasTexture("sigil", 512, 512, (g, w) => {
-    const c = w / 2;
-    g.clearRect(0, 0, w, w);
-    g.strokeStyle = "#ffffff";
-    g.fillStyle = "#ffffff";
-    const ring = (rad: number, lw: number, a = 1) => { g.globalAlpha = a; g.lineWidth = lw; g.beginPath(); g.arc(c, c, rad, 0, Math.PI * 2); g.stroke(); };
-    ring(c * 0.97, 14);
-    ring(c * 0.9, 4, 0.8);
-    ring(c * 0.62, 6, 0.9);
-    ring(c * 0.56, 2, 0.6);
-    ring(c * 0.2, 5, 0.9);
-    // ticks between the outer rings
-    g.globalAlpha = 0.9;
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * Math.PI * 2, long = i % 6 === 0;
-      g.lineWidth = long ? 6 : 3;
-      g.beginPath();
-      g.moveTo(c + Math.cos(a) * c * 0.9, c + Math.sin(a) * c * 0.9);
-      g.lineTo(c + Math.cos(a) * c * (long ? 0.8 : 0.85), c + Math.sin(a) * c * (long ? 0.8 : 0.85));
-      g.stroke();
-    }
-    // rune dashes in the band between 0.62 and 0.8
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2 + 0.07;
-      g.save();
-      g.translate(c + Math.cos(a) * c * 0.71, c + Math.sin(a) * c * 0.71);
-      g.rotate(a + Math.PI / 2);
-      g.globalAlpha = 0.85;
-      for (let k = 0; k < 3; k++) {
-        const bx = (r.next() - 0.5) * 30, by = (r.next() - 0.5) * 30;
-        g.fillRect(bx - 3, by - 12, 6 + r.next() * 10, 5);
-        g.fillRect(bx - 3, by - 12, 5, 12 + r.next() * 14);
-      }
-      g.restore();
-    }
-    // eight-point star
-    g.globalAlpha = 1;
-    g.lineWidth = 7;
-    for (const off of [0, Math.PI / 8]) {
-      g.beginPath();
-      for (let i = 0; i <= 8; i++) {
-        const a = off + (i * 3 * Math.PI * 2) / 8;
-        const x = c + Math.cos(a) * c * 0.56, y = c + Math.sin(a) * c * 0.56;
-        if (i === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.globalAlpha = off === 0 ? 0.95 : 0.45;
-      g.stroke();
-    }
-  }, scene, { alpha: true, clamp: true });
-}
-
-/** The barrier's light wall: bright at its foot fading up, with soft vertical bars (scrolls in u). */
-export function barrierTexture(scene: Scene): DynamicTexture {
-  return canvasTexture("barrier", 512, 128, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    for (let x = 0; x < w; x++) {
-      const bar = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin((x / w) * Math.PI * 2 * 24), 6);
-      const grad = g.createLinearGradient(0, h, 0, 0);
-      grad.addColorStop(0, `rgba(255,255,255,${0.95 * bar})`);
-      grad.addColorStop(0.15, `rgba(255,255,255,${0.75 * bar})`);
-      grad.addColorStop(0.6, `rgba(255,255,255,${0.28 * bar})`);
-      grad.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = grad;
-      g.fillRect(x, 0, 1, h);
-    }
-  }, scene, { alpha: true });
-}
-
-// ---------------------------------------------------------------- meshes
 
 /**
  * A box whose UVs are in world metres / STONE_TILE on every face, so masonry courses keep one size on
@@ -257,6 +180,11 @@ const AX = new Vector3();
  * its material must be white (the instance colour multiplies it).
  */
 export function scatter(mesh: Mesh, items: readonly Scatter[], mat: StandardMaterial): void {
+  // no instances: hide the mesh (a thin-instance mesh without any draws its source once at the origin)
+  if (items.length === 0) {
+    mesh.setEnabled(false);
+    return;
+  }
   const m = new Float32Array(items.length * 16);
   const c = new Float32Array(items.length * 4);
   items.forEach((it, i) => {

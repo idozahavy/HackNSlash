@@ -18,6 +18,8 @@ const easeOut3 = (t: number) => 1 - Math.pow(1 - t, 3);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const DEG = Math.PI / 180;
 const SIDES = ["R", "L"] as const;
+/** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
+const STOW_POSES: ReadonlySet<string> = new Set(["glide", "hang", "shimmyR", "shimmyL"]);
 
 /**
  * How each two-handed gun is held (round 9, HeroRig.gunLayer): torso turn and pitch (degrees; a
@@ -514,7 +516,7 @@ export class HeroRig {
       blendPose(T, this.readyTo, READY_LEAN * easeOut3(Math.min(1, ready.since / READY_EASE_FRAMES)), T, true);
     } else copyPose(POSE_QUATS[this.pose], T);
     // scythe (round 9): outside moves the reaper holds it upright at his side instead of the sword's low carry
-    const scy = act.weapon === "scythe" && act.scytheOut !== false && !act.gunsOut && !(!acting && this.pose === "glide");
+    const scy = act.weapon === "scythe" && act.scytheOut !== false && !act.gunsOut && !(!acting && STOW_POSES.has(this.pose));
     if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
@@ -563,7 +565,7 @@ export class HeroRig {
     this.kick = Math.max(0, this.kick - dt * (this.kickGun === "rocket" ? 3.5 : this.kickGun === "shotgun" ? 5 : 9));
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
     const castK = act.cast ? act.cast.k : 0;
-    this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
+    this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && STOW_POSES.has(this.pose));
     this.scytheShown = scy;
     this.gear.showScythe(scy);
     if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);

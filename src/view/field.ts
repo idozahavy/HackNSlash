@@ -1,10 +1,10 @@
-import { Color3, Constants, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMaterial, Vector3, VertexData, type DynamicTexture } from "@babylonjs/core";
+import { Color3, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { Rng } from "../core/rng";
-import { FIELD_SOLIDS, FieldGround, type Solid } from "../sim/ground";
-import { FIELD_BOUNDS, heightAt, riverbedDepth, TOWER, ZONES } from "../sim/terrain";
+import { FIELD_SEALS, FIELD_SOLIDS, FieldGround, type SealSolid, type Solid } from "../sim/ground";
+import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
 import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
-import { barrierTexture, fbm, groundDetailTexture, heightfieldMesh, scatter, sigilTexture, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
+import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
 import type { LookName } from "./looks";
 import { hex, type Stage } from "./stage";
 
@@ -12,12 +12,16 @@ import { hex, type Stage } from "./stage";
  * Field palette per look: the Twilight presets have no ground colours of their own, so the field owns a
  * small set tuned against each look's sky, fog and accent. `hemi` scales the look's sky light (the
  * neon and eclipse looks were tuned for a lamp-lit plaza; an open field under them was near black).
+ * `metal` / `brass` dress the Giant Sword, `iron` the courtyard gates.
  */
-const FIELD: Record<LookName, { grass: string; grass2: string; dirt: string; wet: string; sand: string; rock: string; bark: string; leaf: string; hemi: number; bounce: number; wallLift: number; lamps: "none" | "neon" | "braziers" }> = {
-  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none" },
-  neon: { grass: "#3a5a66", grass2: "#46507a", dirt: "#5a4e66", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", hemi: 3.4, bounce: 0.45, wallLift: 1.9, lamps: "neon" },
-  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none" },
-  eclipse: { grass: "#6a3848", grass2: "#7a4440", dirt: "#8a5646", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers" },
+const FIELD: Record<LookName, {
+  grass: string; grass2: string; dirt: string; wet: string; sand: string; rock: string; bark: string; leaf: string;
+  metal: string; brass: string; iron: string; hemi: number; bounce: number; wallLift: number; lamps: "none" | "neon" | "braziers";
+}> = {
+  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none" },
+  neon: { grass: "#3a5a66", grass2: "#46507a", dirt: "#5a4e66", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 1.9, lamps: "neon" },
+  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none" },
+  eclipse: { grass: "#6a3848", grass2: "#7a4440", dirt: "#8a5646", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers" },
 };
 
 type RGB = [number, number, number];
@@ -27,25 +31,53 @@ const scale = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 const sat = (v: number) => Math.max(0, Math.min(1, v));
 const smooth = (a: number, b: number, v: number) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-/** Worn dirt paths between the landmarks (spawn, the ruins, every zone, the tower). */
-const PATHS: [number, number][][] = [
-  [[0, 12], [5, 3], [10, -8], [6, -24], [0, -38]],
-  [[0, 12], [12, 16], [26, 24]],
-  [[10, -8], [22, -18], [30, -26], [40, -27]],
-  [[0, 12], [-10, 15], [-22, 17], [-35, 18]],
-  [[5, 3], [-6, -8], [-18, -18], [-28, -28]],
-];
+/** A doorway's outside point (m past its seal, away from the courtyard): where the paths arrive. */
+function doorOutside(sd: SealSolid, d: number): [number, number] {
+  return [sd.x - sd.inX * d, sd.z - sd.inZ * d];
+}
 
-/** The view terrain extends past the play bound into a rising rim (the bowl's walls hide the square edge). */
-const RIM0 = FIELD_BOUNDS + 1;
+/**
+ * Worn dirt paths between the landmarks: spawn down the colonnade avenue to the bridge and on to the
+ * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate.
+ */
+const PATHS: [number, number][][] = (() => {
+  const out: [number, number][][] = [
+    [[0, 12], [0, -12], [0, -36]],
+    [[0, -62], [0, -64]],
+    [[0, 12], [14, 8], [30, 4], [48, 4], [TOWER.x + 7, TOWER.z - 1]],
+    [[0, 12], [10, 22], [SWORD.x - 3, SWORD.z - 4]],
+    [[0, 12], [-10, 18], [-24, 26], [-33, 28.5]],
+    [[0, 12], [2, 30], [4, 44]],
+    [[4, 60], [-2, 70], [MOON_GATE.x, MOON_GATE.z - 3]],
+    [[-4, 2], [-14, -4]],
+  ];
+  const hubs: [number, number][] = [[0, 12], [-4, 2], [4, 44], [SWORD.x, SWORD.z - 6], [48, 4], [-24, 26], [0, -64], [-18, -36]];
+  for (const sd of FIELD_SEALS) {
+    if (sd.sealKind !== "gate") continue;
+    const door = doorOutside(sd, 2);
+    let best = hubs[0]!, bd = Infinity;
+    for (const h of hubs) {
+      const d = Math.hypot(h[0] - door[0], h[1] - door[1]);
+      if (d < bd) {
+        bd = d;
+        best = h;
+      }
+    }
+    out.push([best, doorOutside(sd, 7), door]);
+  }
+  return out;
+})();
+
+/**
+ * The visible ground: the sim's height grid inside the field square (so what the hero stands on is what
+ * is drawn), the authored shapes past it with extra ridges as the mountains climb away from the rim.
+ */
 function viewHeight(x: number, z: number): number {
-  const h = heightAt(x, z);
-  const r = Math.hypot(x, z);
-  if (r <= RIM0) return h;
-  const d = r - RIM0;
+  if (Math.abs(x) <= FIELD_HALF && Math.abs(z) <= FIELD_HALF) return heightAt(x, z);
+  const out = smooth(FIELD_HALF, FIELD_HALF + 30, Math.max(Math.abs(x), Math.abs(z)));
   const a = Math.atan2(z, x);
   const ridge = fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 - 4, 21);
-  return h + Math.pow(d, 1.3) * 0.12 * (0.7 + ridge * 0.9) + smooth(0, 30, d) * ridge * 6;
+  return designHeight(x, z) + out * (ridge * 22 + fbm(x * 0.03, z * 0.03, 5) * 8);
 }
 
 function distToPaths(x: number, z: number): number {
@@ -61,36 +93,38 @@ function distToPaths(x: number, z: number): number {
   return best;
 }
 
-/** Distance from (x, z) to the nearest ruin footprint (for ambient-occlusion darkening at wall feet). */
-function distToSolids(x: number, z: number): number {
-  let best = Infinity;
-  for (const sd of FIELD_SOLIDS) {
+/** Distance (capped at SOLID_NEAR) from (x, z) to the nearest standing solid's footprint: AO at wall feet, prop clearance. */
+const SOLID_NEAR = 4.5;
+function distToSolids(ground: FieldGround, x: number, z: number): number {
+  let best = SOLID_NEAR;
+  for (const sd of ground.near(x, z)) {
+    if (sd.kind === "cliff" || sd.seal !== undefined || sd.y0 > heightAt(sd.x, sd.z) + 0.5) continue;
     const dx = x - sd.x, dz = z - sd.z;
-    if (dx * dx + dz * dz > (sd.r + 3) * (sd.r + 3)) continue;
     const lx = Math.abs(dx * sd.c - dz * sd.s) - sd.hx, lz = Math.abs(dx * sd.s + dz * sd.c) - sd.hz;
     best = Math.min(best, Math.hypot(Math.max(0, lx), Math.max(0, lz)));
   }
   return best;
 }
 
+type Parent = <T extends Mesh>(m: T) => T;
+
 /**
- * The field scene (round 9 phase 10, art pass by Opus): rolling terrain with mottled grass, worn paths,
- * a dry riverbed with wet banks and a sandy bed, ambient occlusion at wall feet, a rising rim and a
- * mountain horizon; ruins in coursed masonry with coping, rubble, a stepped stair and a wall walk; the
- * climbing tower with its shelves, chimney shell and a brazier beacon on the roof; rocks, grass tufts
- * and trees scattered as thin instances; KH-style encounter sigils, menhirs and a light-wall barrier.
- * Pure visuals; collision lives in sim/fieldColliders.ts and sim/ground.ts, built from the same data
- * (FIELD_SOLIDS), so nothing here can float or clip through what the hero walks on. Returns a per-frame
- * ambient updater (zone sigils and barrier, brazier flicker), like view/arena.ts.
+ * The field scene (round 11 map): authored terrain with the Tower Rise, the north ridge and a dry river
+ * valley; ruins in coursed masonry; landmarks seen from anywhere (the climbable tower with its brazier,
+ * the Giant Sword, the Moon Gate ring, the broken bridge, the colonnade avenue, the rampart); eight ruin
+ * courtyards whose doorways are sealed during a wave by a dropping portcullis or a collapsing arch (the
+ * sim owns the colliders, this animates `shut`); a rim of crags and mountains as the physical edge.
+ * Pure visuals built from the same data as the colliders (FIELD_SOLIDS). Returns a per-frame updater.
  */
 export function buildField(stage: Stage, world: World): (t: number) => void {
   const { scene, look } = stage;
   const root = stage.root;
-  const P = <T extends Mesh>(m: T): T => { m.parent = root; m.isPickable = false; return m; };
+  const P: Parent = (m) => { m.parent = root; m.isPickable = false; return m; };
   const ambient: Array<(t: number) => void> = [];
   const pal = FIELD[stage.lookName];
   const rng = new Rng(7);
-  const ground = new FieldGround();
+  // a solids hash padded to SOLID_NEAR: distance queries up to that far see every solid (the sim's pads 1.6 m)
+  const ground = new FieldGround(FIELD_SOLIDS, SOLID_NEAR);
 
   buildSky(stage);
   buildHorizon(stage, P);
@@ -99,25 +133,26 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);
-  const accent = rgb(look.accent);
-  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 220, viewHeight, (x, z, h, slope) => {
-    const r = Math.hypot(x, z);
+  // 1 m vertices inside the field square: exactly the collider's grid
+  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, _h, slope) => {
     const n1 = fbm(x * 0.045, z * 0.045, 3), n2 = valueNoise(x * 0.35, z * 0.35, 9);
+    const rim = Math.abs(x) <= FIELD_HALF + 2 && Math.abs(z) <= FIELD_HALF + 2 ? rimDistance(x, z) : -30;
+    if (rim < -2) return scale(rock, 0.72 + 0.35 * n1 - 0.12 * smooth(-2, -40, rim)); // the mountains behind the cliffs
     let c = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
     c = mix(c, dirt, smooth(0.16, 0.34, slope) * 0.8);
     const path = distToPaths(x, z) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
     c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, path)) * 0.85);
     const bed = riverbedDepth(x, z);
     c = mix(c, wet, smooth(0.35, 1.2, bed) * 0.85);
-    c = mix(c, scale(sand, 0.9 + 0.2 * n2), smooth(1.55, 2.2, bed));
-    for (const zn of ZONES) {
-      const d = Math.hypot(x - zn.x, z - zn.z);
-      if (d < zn.radius + 1.5) c = mix(scale(c, 0.85), accent, 0.06 * (1 - smooth(zn.radius - 1, zn.radius + 1.5, d)));
-    }
-    const ao = distToSolids(x, z);
+    c = mix(c, scale(sand, 0.9 + 0.2 * n2), smooth(1.55, 2.1, bed));
+    // trampled ground round every courtyard, cracked earth round the sword
+    for (const zn of ZONES) if (insideZone(zn, x, z, -(COURT.thick + 3))) c = mix(c, scale(dirt, 0.95 + 0.1 * n2), 0.45);
+    const sw = Math.hypot(x - SWORD.x, z - SWORD.z);
+    if (sw < 7) c = mix(c, scale(dirt, 0.7 + 0.2 * n2), (1 - smooth(2.5, 7, sw)) * 0.8);
+    const ao = distToSolids(ground, x, z);
     if (ao < 3) c = scale(c, 0.62 + 0.38 * smooth(0, 3, ao));
-    if (r > RIM0 - 4) c = mix(c, scale(rock, 0.85 + 0.3 * n1), smooth(RIM0 - 4, RIM0 + 24, r) * (0.6 + 0.4 * smooth(0.2, 0.6, slope)));
-    void h;
+    // scree at the cliff foot
+    if (rim < 7) c = mix(c, scale(rock, 0.85 + 0.3 * n1), (1 - smooth(-2, 7, rim)) * 0.85);
     return c;
   }, 3));
   const groundM = stage.mat("fieldGroundM", "#ffffff", { spec: 0.02, power: 20, rim: false });
@@ -126,7 +161,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   terrain.receiveShadows = true;
   stage.noGlow(terrain);
 
-  // ---------------------------------------------------------------- ruins (same boxes as the colliders)
+  // ---------------------------------------------------------------- materials
   const stoneTex = stoneTexture(scene, 11);
   const stoneM = (name: string, color: string, k = 1): StandardMaterial => {
     const m = stage.mat(name, color, { spec: look.specular * 0.6 });
@@ -136,6 +171,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   };
   const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, pal.wallLift));
   const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, pal.wallLift * 1.25));
+  const wallM = (i: number) => wallMats[i % wallMats.length]!;
+  const copeM = (i: number) => copeMats[i % copeMats.length]!;
   const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean): Mesh => {
     const m = P(stoneBox(name, sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, scene));
     m.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
@@ -154,56 +191,98 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     m.material = mat;
     stage.outline(m);
   };
+  /** Merges loose boxes (world transforms baked) into one mesh: one draw call for a whole courtyard's masonry. */
+  const merged = (name: string, parts: Mesh[], mat: StandardMaterial, cast: boolean): Mesh | null => {
+    if (parts.length === 0) return null;
+    const m = Mesh.MergeMeshes(parts, true, true);
+    if (!m) return null;
+    m.name = name;
+    P(m);
+    m.material = mat;
+    m.receiveShadows = true;
+    stage.outline(m);
+    if (cast) stage.caster(m);
+    return m;
+  };
+  const loose = (w: number, h: number, d: number, x: number, y: number, z: number, yaw: number): Mesh => {
+    const m = stoneBox("part", w, h, d, scene);
+    m.position.set(x, y, z);
+    m.rotation.y = yaw;
+    return m;
+  };
+
+  // ---------------------------------------------------------------- ruins (same boxes as the colliders)
   const rubble: Scatter[] = [];
-  const addRubble = (sd: Solid, n: number, color: string): void => {
+  const addRubble = (sd: Solid, n: number, color: string, spread = 1.1): void => {
     const base = hex(color);
     for (let i = 0; i < n; i++) {
-      const along = (rng.next() * 2 - 1) * (sd.hx + 0.6), side = (rng.next() < 0.5 ? -1 : 1) * (sd.hz + 0.25 + rng.next() * 1.1);
+      const along = (rng.next() * 2 - 1) * (sd.hx + 0.6), side = (rng.next() < 0.5 ? -1 : 1) * (sd.hz + 0.25 + rng.next() * spread);
       const x = sd.x + along * sd.c + side * sd.s, z = sd.z - along * sd.s + side * sd.c;
+      if (rimDistance(x, z) < 0.5) continue;
       const s = 0.18 + rng.next() * 0.32;
       const k = 0.85 + rng.next() * 0.35;
       rubble.push({ x, y: heightAt(x, z) + s * 0.3, z, yaw: rng.next() * 6.28, tilt: (rng.next() - 0.5) * 0.9, sx: s * (1 + rng.next()), sy: s, sz: s * (0.8 + rng.next() * 0.6), color: base.scale(k * 1.2) });
     }
   };
   let wi = 0;
+  const courtParts: Mesh[][] = wallMats.map(() => []);
+  const courtCaps: Mesh[] = [];
+  const bridgeParts: Mesh[] = [];
+  const beamParts: Mesh[] = [];
   for (const sd of FIELD_SOLIDS) {
     const mi = wi % wallMats.length;
-    if (sd.kind === "wall") {
-      box(sd, "ruinWall", wallMats[mi]!, sd.y1 - sd.y0 > 3.2);
-      coping(sd, copeMats[mi]!);
-      addRubble(sd, 5 + Math.round(sd.hx * 1.5), look.walls[mi]!);
-      wi++;
-    } else if (sd.kind === "walk") {
-      box(sd, "wallWalk", copeMats[1 % copeMats.length]!, false);
-    } else if (sd.kind === "pillar") {
-      buildPillar(stage, P, sd, wallMats[2 % wallMats.length]!, copeMats[2 % copeMats.length]!);
-    } else if (sd.kind === "tower" || sd.kind === "shell") {
-      box(sd, sd.kind, wallMats[4 % wallMats.length]!, true);
-      if (sd.kind === "shell") coping(sd, copeMats[4 % copeMats.length]!);
-    } else if (sd.kind === "shelf" || sd.kind === "roof") {
-      box(sd, sd.kind, copeMats[4 % copeMats.length]!, true);
+    switch (sd.kind) {
+      case "wall":
+        box(sd, "ruinWall", wallMats[mi]!, sd.y1 - sd.y0 > 3.2);
+        coping(sd, copeMats[mi]!);
+        addRubble(sd, 5 + Math.round(sd.hx * 1.5), look.walls[mi]!);
+        wi++;
+        break;
+      case "walk":
+        box(sd, "wallWalk", copeM(1), false);
+        break;
+      case "pillar":
+        buildPillar(stage, P, sd, wallM(2), copeM(2));
+        break;
+      case "beam":
+        beamParts.push(loose(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
+        break;
+      case "tower":
+      case "shell":
+        box(sd, sd.kind, wallM(4), true);
+        if (sd.kind === "shell") coping(sd, copeM(4));
+        break;
+      case "shelf":
+      case "roof":
+        box(sd, sd.kind, copeM(4), true);
+        break;
+      case "deck":
+      case "pier":
+      case "rail":
+        bridgeParts.push(loose(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
+        if (sd.kind === "deck") addRubble({ ...sd, hz: 0.3 }, 6, look.walls[1] ?? look.walls[0]!, 2.5);
+        break;
+      default:
+        break; // court / lintel / seal: per courtyard below; cliff: crags; blade...pommel: the sword; ring: the Moon Gate
     }
   }
+  merged("colonnadeBeams", beamParts, copeM(2), true);
+  merged("bridge", bridgeParts, wallM(1), true);
   buildStair(stage, P, stoneM("fieldStairM", look.walls[1] ?? look.walls[0]!, pal.wallLift * 1.05));
-  // fallen column drums by the colonnade, rubble at the tower foot
-  for (let i = 0; i < 3; i++) {
-    const x = -4 + i * 8.5 + rng.next(), z = -26.2 - rng.next() * 1.5;
+  // fallen column drums along the avenue, rubble at the tower foot and under the bridge's gap
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2 ? 6.5 : -6.5) + (rng.next() - 0.5), z = -16 - i * 5.5 - rng.next() * 2;
     const drum = P(MeshBuilder.CreateCylinder("drum", { diameter: 1.05, height: 1.2 + rng.next() * 0.6, tessellation: 12 }, scene));
     drum.position.set(x, heightAt(x, z) + 0.42, z);
     drum.rotation.set(Math.PI / 2, rng.next() * 3, 0);
-    drum.material = wallMats[2 % wallMats.length]!;
+    drum.material = wallM(2);
     stage.outline(drum);
   }
   const towerSolid = FIELD_SOLIDS.find((s) => s.kind === "tower")!;
   addRubble({ ...towerSolid, hx: towerSolid.hx + 0.6, hz: towerSolid.hz + 0.6 }, 22, look.walls[4 % look.walls.length]!);
-  const rubbleMesh = P(MeshBuilder.CreateBox("rubble", { size: 1 }, scene));
-  const rubbleM = stage.mat("rubbleM", "#ffffff", { spec: 0.02 });
-  rubbleM.diffuseTexture = stoneTex;
-  scatter(rubbleMesh, rubble, rubbleM);
-  stage.outline(rubbleMesh);
-  rubbleMesh.receiveShadows = true;
+  addRubble({ kind: "deck", x: BRIDGE.x, z: -48.7, yaw: 0, hx: 1.6, hz: 1.4, y0: 0, y1: 0, c: 1, s: 0, r: 2 }, 14, look.walls[1] ?? look.walls[0]!, 1.2);
 
-  // the tower's brazier beacon: a landmark visible from anywhere on the field
+  // the tower's brazier beacon: seen from anywhere on the field
   const towerTop = heightAt(TOWER.x, TOWER.z) + TOWER.height + TOWER.topThick / 2;
   const bowl = P(MeshBuilder.CreateCylinder("brazier", { diameterTop: 1.4, diameterBottom: 0.7, height: 0.7, tessellation: 10 }, scene));
   bowl.position.set(TOWER.x + 1.6, towerTop + 0.35, TOWER.z + 1.6);
@@ -224,24 +303,64 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     beacon.intensity = 14 * f;
   });
 
+  // ---------------------------------------------------------------- landmarks
+  buildSword(stage, P, pal, look.accent);
+  buildMoonGate(stage, P, wallM(3), copeM(3), look.accent);
+  const crags = buildRim(pal.rock, Math.min(2, pal.wallLift)); // lifted like the walls: the dark looks lost the edge in the night
+  const cragMesh = P(MeshBuilder.CreateIcoSphere("crag", { radius: 1, subdivisions: 1, flat: true }, scene));
+  scatter(cragMesh, crags, stage.mat("cragM", "#ffffff", { spec: 0.03 }));
+  stage.outline(cragMesh);
+  cragMesh.receiveShadows = true;
+
+  // ---------------------------------------------------------------- courtyards
+  const accent = hex(look.accent);
+  const cleared = hex("#9fb8a8");
+  const ironM = stage.mat("gateIronM", pal.iron, { spec: 0.5, power: 64 });
+  // paved courtyard floors: the look's sand tone in the masonry texture, lifted so a walled-in floor is not a black hole
+  const floorM = stoneM("courtFloorM", pal.sand, Math.min(1.5, 0.8 * pal.wallLift));
+  const zoneViews = ZONES.map((_zn, zi) => buildCourtyard(stage, P, zi, wallMats, floorM, courtParts, courtCaps, ironM, rng, pal.wallLift));
+  // no shadow casting: 9-11 m walls under a low twilight sun left every courtyard floor in black shade
+  courtParts.forEach((parts, i) => merged(`courtWalls${i}`, parts, wallMats[i]!, false));
+  merged("courtCaps", courtCaps, copeM(0), false);
+  const zs = world.zones.zones;
+  ambient.push((t) => {
+    for (let i = 0; i < zoneViews.length; i++) {
+      const z = zs[i]!;
+      const active = z.state === "active";
+      const pulse = active ? 1.6 + Math.sin(t * 6) * 0.5 : 0.55 + Math.sin(t * 1.3 + i) * 0.08;
+      zoneViews[i]!.runes.emissiveColor = z.state === "cleared" ? cleared.scale(0.45) : accent.scale(pulse);
+      for (let k = 0; k < z.seals.length; k++) zoneViews[i]!.seals[k]!(t, z.seals[k]!.shut, z.seals[k]!.closed);
+    }
+  });
+
+  // rubble scattered at the ruins, the tower, the bridge (one thin-instanced mesh)
+  const rubbleMesh = P(MeshBuilder.CreateBox("rubble", { size: 1 }, scene));
+  const rubbleM = stage.mat("rubbleM", "#ffffff", { spec: 0.02 });
+  rubbleM.diffuseTexture = stoneTex;
+  scatter(rubbleMesh, rubble, rubbleM);
+  stage.outline(rubbleMesh);
+  rubbleMesh.receiveShadows = true;
+
   // ---------------------------------------------------------------- props: rocks, grass, trees
   const scatterRng = new Rng(23);
   const free = (x: number, z: number, clear: number): boolean => {
-    if (Math.hypot(x, z) > FIELD_BOUNDS - 2 && Math.hypot(x, z) < RIM0 + 2) return true; // the rim foot is fine
-    if (distToSolids(x, z) < clear) return false;
-    for (const zn of ZONES) if (Math.hypot(x - zn.x, z - zn.z) < zn.radius + 1.2) return false;
-    if (Math.hypot(x - TOWER.x, z - TOWER.z) < 9) return false; // keep the climb start clear
+    if (rimDistance(x, z) < 1) return false;
+    if (distToSolids(ground, x, z) < clear) return false;
+    for (const zn of ZONES) if (insideZone(zn, x, z, -(COURT.thick + 1.5))) return false;
+    if (Math.hypot(x - TOWER.x, z - TOWER.z) < 10) return false; // keep the climb start clear
+    if (Math.abs(x - BRIDGE.x) < 4 && z < -32 && z > -66) return false;
     return true;
   };
   const rocks: Scatter[] = [];
   const rockBase = hex(pal.rock);
-  for (let i = 0; i < 900 && rocks.length < 170; i++) {
-    const a = scatterRng.next() * Math.PI * 2, r = 6 + Math.sqrt(scatterRng.next()) * 112;
+  for (let i = 0; i < 1200 && rocks.length < 190; i++) {
+    const a = scatterRng.next() * Math.PI * 2, r = 6 + Math.sqrt(scatterRng.next()) * 84;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!free(x, z, 1.2) || distToPaths(x, z) < 1.6) continue;
-    const big = scatterRng.next() < 0.12 || r > FIELD_BOUNDS;
-    const s = big ? 0.9 + scatterRng.next() * 1.8 : 0.2 + scatterRng.next() * 0.45;
-    rocks.push({ x, y: viewHeight(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.55 + scatterRng.next() * 0.4), sz: s, color: rockBase.scale(0.8 + scatterRng.next() * 0.5) });
+    const nearRim = rimDistance(x, z) < 6;
+    if ((!nearRim && !free(x, z, 1.2)) || rimDistance(x, z) < 1 || distToPaths(x, z) < 1.6) continue;
+    const big = scatterRng.next() < 0.12 || nearRim;
+    const s = big ? 0.9 + scatterRng.next() * 1.6 : 0.2 + scatterRng.next() * 0.45;
+    rocks.push({ x, y: heightAt(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.55 + scatterRng.next() * 0.4), sz: s, color: rockBase.scale(0.8 + scatterRng.next() * 0.5) });
   }
   const rockMesh = P(MeshBuilder.CreateIcoSphere("rock", { radius: 1, subdivisions: 1, flat: true }, scene));
   scatter(rockMesh, rocks, stage.mat("rockM", "#ffffff", { spec: 0.04 }));
@@ -250,10 +369,10 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   const tufts: Scatter[] = [];
   const gA = hex(pal.grass), gB = hex(pal.grass2);
-  for (let i = 0; i < 14000 && tufts.length < 4000; i++) {
-    const a = scatterRng.next() * Math.PI * 2, r = Math.sqrt(scatterRng.next()) * (FIELD_BOUNDS - 1);
+  for (let i = 0; i < 16000 && tufts.length < 4500; i++) {
+    const a = scatterRng.next() * Math.PI * 2, r = Math.sqrt(scatterRng.next()) * 88;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (fbm(x * 0.06, z * 0.06, 12) < 0.42 || riverbedDepth(x, z) > 1.2 || distToPaths(x, z) < 1.4 || !free(x, z, 0.6)) continue;
+    if (fbm(x * 0.06, z * 0.06, 12) < 0.42 || riverbedDepth(x, z) > 1.2 || distToPaths(x, z) < 1.4 || !free(x, z, 0.6) || rimDistance(x, z) < 5) continue;
     const s = 0.75 + scatterRng.next() * 0.7;
     tufts.push({ x, y: heightAt(x, z) - 0.02, z, yaw: scatterRng.next() * 6.28, tilt: 0, sx: s, sy: s * (0.8 + scatterRng.next() * 0.7), sz: s, color: Color3.Lerp(gA, gB, scatterRng.next()).scale(0.95 + scatterRng.next() * 0.35) });
   }
@@ -262,10 +381,10 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   const trunks: Scatter[] = [], crowns: Scatter[] = [];
   const bark = hex(pal.bark), leaf = hex(pal.leaf);
-  for (let i = 0; i < 400 && trunks.length < 26; i++) {
-    const a = scatterRng.next() * Math.PI * 2, r = 14 + Math.sqrt(scatterRng.next()) * 72;
+  for (let i = 0; i < 600 && trunks.length < 34; i++) {
+    const a = scatterRng.next() * Math.PI * 2, r = 14 + Math.sqrt(scatterRng.next()) * 70;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!free(x, z, 4) || distToPaths(x, z) < 3 || riverbedDepth(x, z) > 0.8) continue;
+    if (!free(x, z, 4) || distToPaths(x, z) < 3 || riverbedDepth(x, z) > 0.8 || rimDistance(x, z) < 4) continue;
     const s = 0.8 + scatterRng.next() * 0.7, y = heightAt(x, z) - 0.1, yaw = scatterRng.next() * 6.28, lean = (scatterRng.next() - 0.5) * 0.18;
     trunks.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: bark.scale(0.9 + scatterRng.next() * 0.3) });
     crowns.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: leaf.scale(0.8 + scatterRng.next() * 0.45) });
@@ -295,17 +414,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   skyFill.intensity = 0.32 * pal.hemi;
   skyFill.parent = root;
 
-  // ---------------------------------------------------------------- encounter zones
-  // one sigil / barrier texture per zone: each spins at its own state's speed (a cloned DynamicTexture never reports ready)
-  const zoneViews = ZONES.map((zn) => buildZone(stage, P, ground, zn, sigilTexture(scene), barrierTexture(scene), rng, pal.wallLift));
-  ambient.push((t) => {
-    for (let i = 0; i < ZONES.length; i++) zoneViews[i]!(t, world.zones.zones[i]!.state);
-  });
-
   return (t) => { for (const f of ambient) f(t); };
 }
-
-type Parent = <T extends Mesh>(m: T) => T;
 
 /** Two mountain ridges far outside the play area, fog-free silhouettes graded toward the horizon sky. */
 function buildHorizon(stage: Stage, P: Parent): void {
@@ -346,8 +456,320 @@ function buildHorizon(stage: Stage, P: Parent): void {
     m.material = mat;
     stage.noGlow(m);
   };
-  ridge("ridgeFar", 420, 6, 26, 3, 0.55);
-  ridge("ridgeNear", 330, 2, 14, 8, 0.25);
+  ridge("ridgeFar", 420, 14, 40, 3, 0.55);
+  ridge("ridgeNear", 330, 8, 26, 8, 0.25);
+}
+
+/**
+ * The rim: tall faceted crags standing along every cliff edge, their inner faces on the edge (the cliff
+ * collider's face), in two ranks so the wall reads solid; the terrain behind them climbs into mountains.
+ */
+function buildRim(rockColor: string, lift: number): Scatter[] {
+  const r = new Rng(31);
+  const out: Scatter[] = [];
+  const base = hex(rockColor).scale(lift);
+  for (let i = 0; i < RIM.length; i++) {
+    const [ax, az] = RIM[i]!, [bx, bz] = RIM[(i + 1) % RIM.length]!;
+    const len = Math.hypot(bx - ax, bz - az);
+    let ox = (bz - az) / len, oz = -(bx - ax) / len;
+    if (ox * (ax + bx) + oz * (az + bz) < 0) {
+      ox = -ox;
+      oz = -oz;
+    }
+    const n = Math.ceil(len / 3);
+    for (let k = 0; k < n; k++) {
+      const t = (k + r.next() * 0.6) / n;
+      for (const rank of [0, 1]) {
+        const sx = 2.4 + r.next() * 1.8, sy = rank === 0 ? 7 + r.next() * 9 : 14 + r.next() * 12, sz = 2.2 + r.next();
+        const off = rank === 0 ? sz * 0.95 : sz * 2.2 + 2;
+        const x = ax + (bx - ax) * t + ox * off, z = az + (bz - az) * t + oz * off;
+        out.push({ x, y: heightAt(x, z) - 1, z, yaw: Math.atan2(ox, oz) + (r.next() - 0.5) * 0.5, tilt: (r.next() - 0.5) * 0.25, sx, sy, sz, color: base.scale(0.75 + r.next() * 0.45 - rank * 0.1) });
+      }
+    }
+  }
+  return out;
+}
+
+/** The Giant Sword: blade, crossguard, grip, pommel, in the colliders' boxes (sim/ground.ts). */
+function buildSword(stage: Stage, P: Parent, pal: (typeof FIELD)[LookName], accent: string): void {
+  const { scene } = stage;
+  const S = SWORD;
+  const parts = FIELD_SOLIDS.filter((s) => s.kind === "blade" || s.kind === "guard" || s.kind === "grip" || s.kind === "pommel");
+  const steel = stage.mat("swordSteelM", pal.metal, { spec: 0.45, power: 96 });
+  steel.diffuseColor = steel.diffuseColor.scale(0.62); // steel reads as metal, not a white light column
+  const brass = stage.mat("swordBrassM", pal.brass, { spec: 0.7, power: 64 });
+  const leather = stage.mat("swordGripM", "#3a2230", { spec: 0.1 });
+  for (const sd of parts) {
+    const h = sd.y1 - sd.y0, y = (sd.y0 + sd.y1) / 2;
+    let m: Mesh;
+    if (sd.kind === "blade") {
+      // a diamond section: a flattened four-sided prism exactly as wide and thick as the collider box
+      m = MeshBuilder.CreateCylinder("swordBlade", { diameter: 1, height: h, tessellation: 4 }, scene);
+      m.scaling.set(sd.hx * 2, 1, sd.hz * 2);
+      m.rotation.y = sd.yaw + Math.PI / 4;
+      m.bakeCurrentTransformIntoVertices();
+      m.material = steel;
+      // the fuller: a dark groove down both faces
+      const fuller = P(MeshBuilder.CreateBox("swordFuller", { width: 0.34, height: h * 0.8, depth: sd.hz * 2 + 0.06 }, scene));
+      fuller.position.set(sd.x, sd.y0 + h * 0.55, sd.z);
+      fuller.rotation.y = sd.yaw;
+      fuller.material = stage.mat("swordFullerM", pal.iron, { spec: 0.6 });
+      // the dark looks (neon, eclipse): both cutting edges glow, so the landmark reads across the field at night
+      if (pal.lamps !== "none") {
+        for (const side of [-1, 1]) {
+          const edge = P(MeshBuilder.CreateBox("swordEdge", { width: 0.1, height: h * 0.96, depth: 0.1 }, scene));
+          edge.position.set(sd.x + side * sd.hx * sd.c, sd.y0 + h * 0.5, sd.z - side * sd.hx * sd.s);
+          edge.rotation.y = sd.yaw;
+          edge.material = stage.emissive("swordEdgeM", accent, 1.5);
+        }
+      }
+    } else if (sd.kind === "grip") {
+      m = MeshBuilder.CreateCylinder("swordGrip", { diameter: sd.hx * 2, height: h, tessellation: 10 }, scene);
+      m.material = leather;
+      for (let k = 1; k < 4; k++) {
+        const ring = P(MeshBuilder.CreateTorus("gripRing", { diameter: sd.hx * 2 + 0.04, thickness: 0.09, tessellation: 12 }, scene));
+        ring.position.set(sd.x, sd.y0 + (h * k) / 4, sd.z);
+        ring.material = brass;
+      }
+    } else if (sd.kind === "pommel") {
+      m = MeshBuilder.CreateIcoSphere("swordPommel", { radius: sd.hx * 1.05, subdivisions: 2, flat: true }, scene);
+      m.material = brass;
+      const gem = P(MeshBuilder.CreateIcoSphere("swordGem", { radius: 0.32, subdivisions: 1, flat: true }, scene));
+      gem.position.set(sd.x, y + 0.1, sd.z);
+      gem.material = stage.emissive("swordGemM", accent, 2);
+    } else {
+      m = stoneBox("swordGuard", sd.hx * 2, h, sd.hz * 2, scene);
+      m.rotation.y = sd.yaw;
+      m.material = brass;
+      // flared ends
+      for (const side of [-1, 1]) {
+        const cap = P(MeshBuilder.CreateBox("guardCap", { size: 1.05 }, scene));
+        cap.position.set(sd.x + side * (sd.hx + 0.1) * Math.cos(sd.yaw), y, sd.z - side * (sd.hx + 0.1) * Math.sin(sd.yaw));
+        cap.rotation.set(0, sd.yaw, Math.PI / 4);
+        cap.material = brass;
+        stage.outline(cap);
+      }
+    }
+    P(m);
+    m.position.set(sd.x, y, sd.z);
+    if (sd.kind !== "blade" && sd.kind !== "guard") m.rotation.y = sd.yaw;
+    m.receiveShadows = true;
+    stage.outline(m);
+    stage.caster(m);
+  }
+  void S;
+}
+
+/** The Moon Gate: a stone ring standing on the ridge, footing blocks, a glowing inner band. */
+function buildMoonGate(stage: Stage, P: Parent, stone: StandardMaterial, cope: StandardMaterial, accent: string): void {
+  const { scene } = stage;
+  const G = MOON_GATE;
+  const base = heightAt(G.x, G.z) - 0.1;
+  const ring = P(MeshBuilder.CreateTorus("moonGate", { diameter: G.R * 2, thickness: G.tube * 2, tessellation: 56 }, scene));
+  ring.position.set(G.x, base + G.lift, G.z);
+  ring.rotation.x = Math.PI / 2;
+  ring.scaling.set(1, G.depth / (G.tube * 2), 1); // the ring's depth along z (the torus axis, turned onto z)
+  ring.material = stone;
+  ring.receiveShadows = true;
+  stage.outline(ring);
+  stage.caster(ring);
+  // keystone and voussoir joints: blocks proud of the ring at its crown and shoulders
+  for (const a of [0, 0.7, -0.7, 1.4, -1.4]) {
+    const k = P(stoneBox("moonKey", a === 0 ? 1.3 : 0.9, G.tube * 2 + 0.3, G.depth + 0.25, scene));
+    k.position.set(G.x + Math.sin(a) * G.R, base + G.lift + Math.cos(a) * G.R, G.z);
+    k.rotation.z = -a;
+    k.material = cope;
+    stage.outline(k);
+  }
+  // footings where the ring meets the ground
+  for (const side of [-1, 1]) {
+    const f = P(stoneBox("moonFoot", 3.2, 1.2, G.depth + 1.2, scene));
+    f.position.set(G.x + side * Math.sqrt(G.R * G.R - G.lift * G.lift), base + 0.4, G.z);
+    f.material = cope;
+    f.receiveShadows = true;
+    stage.outline(f);
+  }
+  // the glowing inner band on both faces, only the arc above the ground (the glow layer draws through the terrain)
+  const ri = G.R - G.tube - 0.02, a0 = Math.acos(Math.min(1, (G.lift - 0.3) / ri));
+  const bandM = stage.emissive("moonBandM", accent, 1.6);
+  for (const dz of [-G.depth / 2 - 0.02, G.depth / 2 + 0.02]) {
+    const arc: Vector3[] = [];
+    for (let k = 0; k <= 64; k++) {
+      const a = a0 + ((2 * Math.PI - 2 * a0) * k) / 64; // from the ground on one side, over the top, to the other
+      arc.push(new Vector3(G.x + Math.sin(a) * ri, base + G.lift - Math.cos(a) * ri, G.z + dz));
+    }
+    const band = P(MeshBuilder.CreateTube("moonBand", { path: arc, radius: 0.09, tessellation: 6 }, scene));
+    band.material = bandM;
+  }
+}
+
+/**
+ * One courtyard: its wall and lintel boxes (pushed into the merged per-material lists), broken merlons,
+ * jamb pilasters and keystones (the caps list), a paved floor slab, rune strips over every doorway
+ * (lit by the zone state), and per doorway its seal: an iron portcullis dropping out of the arch, or
+ * the arch collapsing into a rubble plug. Returns the rune material and one animator per seal.
+ */
+function buildCourtyard(
+  stage: Stage, P: Parent, zi: number, wallMats: StandardMaterial[], floorM: StandardMaterial, courtParts: Mesh[][], caps: Mesh[], ironM: StandardMaterial, rng: Rng, lift: number,
+): { runes: StandardMaterial; seals: ((t: number, shut: number, closed: boolean) => void)[] } {
+  const { scene, look } = stage;
+  const zn = ZONES[zi]!;
+  const mi = (zi + 1) % wallMats.length;
+  const pieces = FIELD_SOLIDS.filter((s) => (s.kind === "court" || s.kind === "lintel") && insideZone(zn, s.x, s.z, -(COURT.thick + 0.5)));
+  const floor = heightAt(zn.x, zn.z);
+  const stoneBoxAt = (w: number, h: number, d: number, x: number, y: number, z: number, yaw: number, roll = 0): Mesh => {
+    const m = stoneBox("cp", w, h, d, scene);
+    m.position.set(x, y, z);
+    m.rotation.set(0, yaw, roll);
+    return m;
+  };
+  for (const sd of pieces) {
+    courtParts[mi]!.push(stoneBoxAt(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
+    // coping + broken merlons along the top
+    caps.push(stoneBoxAt(sd.hx * 2 + 0.14, 0.2, sd.hz * 2 + 0.14, sd.x, sd.y1 - 0.1, sd.z, sd.yaw));
+    const n = Math.floor((sd.hx * 2) / 1.7);
+    for (let k = 0; k < n; k++) {
+      if (rng.next() < 0.4) continue;
+      const u = -sd.hx + 0.85 + k * 1.7 + (rng.next() - 0.5) * 0.2;
+      const h = 0.5 + rng.next() * 0.5;
+      caps.push(stoneBoxAt(0.9, h, sd.hz * 2 - 0.1, sd.x + u * sd.c, sd.y1 + h / 2, sd.z - u * sd.s, sd.yaw));
+    }
+  }
+  // paved floor
+  const slab = P(stoneBox(`courtFloor_${zn.id}`, zn.hx * 2, 0.14, zn.hz * 2, scene));
+  slab.position.set(zn.x, floor - 0.04, zn.z);
+  slab.rotation.y = zn.yaw;
+  slab.material = floorM;
+  slab.receiveShadows = true;
+  // doorways
+  const runes = stage.emissive(`courtRunesM_${zn.id}`, look.accent, 0.6);
+  const runeParts: Mesh[] = [];
+  const seals: ((t: number, shut: number, closed: boolean) => void)[] = [];
+  for (const sd of FIELD_SEALS) {
+    if (sd.zone !== zi) continue;
+    const base = sd.y0, dw = COURT.doorWidth, dh = COURT.doorHeight;
+    const ax = Math.cos(sd.yaw), az = -Math.sin(sd.yaw); // along the doorway
+    for (const face of [-1, 1]) {
+      const fx = sd.inX * face * (COURT.thick / 2 + 0.12), fz = sd.inZ * face * (COURT.thick / 2 + 0.12);
+      // jamb pilasters and the keystone, proud of both faces
+      for (const side of [-1, 1]) {
+        const u = side * (dw / 2 + 0.3);
+        caps.push(stoneBoxAt(0.6, dh + 0.5, 0.3, sd.x + ax * u + fx, base + (dh + 0.5) / 2, sd.z + az * u + fz, sd.yaw));
+      }
+      caps.push(stoneBoxAt(0.9, 0.9, 0.34, sd.x + fx, base + dh + 0.35, sd.z + fz, sd.yaw));
+      // rune strip across the arch, over the keystone
+      const rune = MeshBuilder.CreateBox("rune", { width: dw + 1.2, height: 0.12, depth: 0.05 }, scene);
+      rune.position.set(sd.x + fx * 1.25, base + dh + 1.05, sd.z + fz * 1.25);
+      rune.rotation.y = sd.yaw;
+      runeParts.push(rune);
+    }
+    seals.push(sd.sealKind === "gate" ? buildGate(stage, P, sd, ironM) : buildRubbleSeal(stage, P, sd, wallMats[mi]!, rng, lift));
+  }
+  const runeMesh = Mesh.MergeMeshes(runeParts, true, true);
+  if (runeMesh) {
+    P(runeMesh);
+    runeMesh.material = runes;
+  }
+  return { runes, seals };
+}
+
+/**
+ * An iron portcullis: it hangs inside the arch above the doorway while open; when the seal closes it
+ * drops (accelerating) and bounces once on the threshold; when it opens it winches back up.
+ */
+function buildGate(stage: Stage, P: Parent, sd: SealSolid, ironM: StandardMaterial): (t: number, shut: number, closed: boolean) => void {
+  const { scene } = stage;
+  const dw = COURT.doorWidth, dh = COURT.doorHeight;
+  const parts: Mesh[] = [];
+  const bars = 8;
+  for (let k = 0; k < bars; k++) {
+    const u = -dw / 2 + 0.15 + (k * (dw - 0.3)) / (bars - 1);
+    const bar = MeshBuilder.CreateBox("bar", { width: 0.13, height: dh, depth: 0.13 }, scene);
+    bar.position.set(u, dh / 2, 0);
+    parts.push(bar);
+    const spike = MeshBuilder.CreateCylinder("spike", { diameterTop: 0, diameterBottom: 0.2, height: 0.35, tessellation: 4 }, scene);
+    spike.position.set(u, -0.12, 0);
+    spike.rotation.x = Math.PI;
+    parts.push(spike);
+  }
+  for (const y of [0.55, dh * 0.45, dh - 0.35]) {
+    const rail = MeshBuilder.CreateBox("crossbar", { width: dw, height: 0.16, depth: 0.2 }, scene);
+    rail.position.set(0, y, 0);
+    parts.push(rail);
+  }
+  const gate = P(Mesh.MergeMeshes(parts, true, true)!);
+  gate.name = "portcullis";
+  gate.material = ironM;
+  gate.rotation.y = sd.yaw;
+  stage.outline(gate);
+  let landed = -1;
+  return (t, shut, closed) => {
+    const hidden = shut <= 0 && !closed;
+    gate.setEnabled(!hidden);
+    if (hidden) {
+      landed = -1;
+      return;
+    }
+    // closing: a free fall (ease-in); opening: a steady winch (linear)
+    let drop = closed ? shut * shut : shut;
+    if (closed && shut >= 1) {
+      if (landed < 0) landed = t;
+      const k = t - landed;
+      drop = 1 - Math.max(0, Math.sin(k * 18) * Math.exp(-k * 9) * 0.06);
+    }
+    gate.position.set(sd.x, sd.y0 + (1 - drop) * (dh + 0.2), sd.z);
+  };
+}
+
+/**
+ * A rubble plug: the arch's masonry falls into the doorway in layers (bottom first) when the seal
+ * closes; when it opens the blocks burst out both ways and shrink away.
+ */
+function buildRubbleSeal(stage: Stage, P: Parent, sd: SealSolid, mat: StandardMaterial, rng: Rng, lift: number): (t: number, shut: number, closed: boolean) => void {
+  const { scene } = stage;
+  const dw = COURT.doorWidth, dh = COURT.doorHeight;
+  const ax = Math.cos(sd.yaw), az = -Math.sin(sd.yaw);
+  const blocks: { m: Mesh; rx: number; ry: number; rz: number; delay: number; out: number; spin: number; s: number }[] = [];
+  const layers = [4, 4, 3, 3];
+  let y = 0;
+  layers.forEach((n, L) => {
+    const lh = dh / layers.length;
+    for (let k = 0; k < n; k++) {
+      const s = 0.85 + rng.next() * 0.45;
+      const u = -dw / 2 + (dw * (k + 0.5)) / n + (rng.next() - 0.5) * 0.3;
+      const v = (rng.next() - 0.5) * 0.5;
+      const m = P(stoneBox("rubbleSeal", s * 1.1, lh * 1.25, COURT.thick * (0.9 + rng.next() * 0.35), scene));
+      m.material = mat;
+      m.rotation.set((rng.next() - 0.5) * 0.4, sd.yaw + (rng.next() - 0.5) * 0.5, (rng.next() - 0.5) * 0.5);
+      stage.outline(m);
+      blocks.push({
+        m, rx: sd.x + ax * u + sd.inX * v, ry: sd.y0 + y + lh * 0.55, rz: sd.z + az * u + sd.inZ * v,
+        delay: L * 0.14 + rng.next() * 0.08, out: rng.next() < 0.5 ? -1 : 1, spin: (rng.next() - 0.5) * 6, s,
+      });
+    }
+    y += lh;
+  });
+  void lift;
+  return (_t, shut, closed) => {
+    const hidden = shut <= 0 && !closed;
+    for (const b of blocks) {
+      b.m.setEnabled(!hidden);
+      if (hidden) continue;
+      if (closed) {
+        // falling out of the arch above into its place
+        const k = sat((shut - b.delay) / (1 - b.delay));
+        const fall = k * k;
+        b.m.position.set(b.rx, b.ry + (1 - fall) * (dh + 1.5 - (b.ry - sd.y0)), b.rz);
+        b.m.scaling.setAll(k > 0 ? 1 : 0.001);
+      } else {
+        // blasted clear: out through the doorway both ways, up then down, shrinking away
+        const k = 1 - shut;
+        b.m.position.set(b.rx + sd.inX * b.out * k * 5, b.ry + Math.sin(k * Math.PI) * 1.6 - k * 1.5, b.rz + sd.inZ * b.out * k * 5);
+        b.m.scaling.setAll(Math.max(0.001, 1 - k));
+        b.m.rotation.y += b.spin * 0.016;
+      }
+    }
+  };
 }
 
 /** A column: shaft, plinth, capital (the collider is the square box of the same height). */
@@ -422,12 +844,21 @@ function treeMeshes(stage: Stage): [Mesh, Mesh] {
   return [Mesh.MergeMeshes(trunk, true)!, Mesh.MergeMeshes(crown, true)!];
 }
 
-/** Neon lamp posts (neon look) or fire braziers (eclipse) at the ruin clusters: the field's own light pools. */
+/**
+ * Neon lamp posts (neon look) or fire braziers (eclipse): at spawn, the bridge, the tower foot and the
+ * gates of the nearest courtyards: the field's own light pools.
+ */
 function buildLamps(stage: Stage, P: Parent, kind: "neon" | "braziers"): void {
   const { scene, look } = stage;
+  const gates = FIELD_SEALS.filter((s) => s.sealKind === "gate");
+  const gateSpot = (id: string): [number, number] => {
+    const sd = gates.find((s) => ZONES[s.zone]!.id === id)!;
+    const [x, z] = doorOutside(sd, 2.2);
+    return [x + Math.cos(sd.yaw) * 2.6, z - Math.sin(sd.yaw) * 2.6];
+  };
   const spots: [number, number][] = kind === "neon"
-    ? [[3.5, 9.5], [23, 20.5], [-15.5, 18.5], [6, -25], [36, -24.5]]
-    : [[9.5, 1.5], [-15.5, 18.5], [36, -24.5], [-25, -24]];
+    ? [[3.5, 9.5], [3, -36], [TOWER.x + 6, TOWER.z + 4], gateSpot("wellspring"), gateSpot("moonward")]
+    : [[3.5, 9.5], [-3, -35], [TOWER.x + 6, TOWER.z + 4], gateSpot("wellspring")];
   const colors = kind === "neon" ? ["#ff3d9a", "#4de8ff"] : [look.accent];
   const postM = stage.mat("lampPostM", look.walls[1] ?? look.walls[0]!, { spec: 0.2 });
   spots.forEach(([x, z], i) => {
@@ -452,153 +883,29 @@ function buildLamps(stage: Stage, P: Parent, kind: "neon" | "braziers"): void {
 }
 
 /**
- * Neon look: glowing strips along every wall under its coping (both faces, magenta / cyan in turn), the
- * field's version of the plaza's neon signs; the ruins read as lit shapes in the rain instead of black.
+ * Neon look: glowing strips along every free-standing wall and courtyard wall under the coping (both
+ * faces, magenta / cyan in turn, two merged meshes); the ruins read as lit shapes in the rain.
  */
 function buildNeonStrips(stage: Stage, P: Parent): void {
   const mats = [stage.emissive("neonStripA", "#ff3d9a", 2.2), stage.emissive("neonStripB", "#4de8ff", 2.2)];
+  const parts: Mesh[][] = [[], []];
   let i = 0;
   for (const sd of FIELD_SOLIDS) {
-    if (sd.kind !== "wall" && sd.kind !== "tower" && sd.kind !== "shell") continue;
+    if (sd.kind !== "wall" && sd.kind !== "tower" && sd.kind !== "shell" && sd.kind !== "court") continue;
     const y = sd.y1 - 0.34;
     for (const side of [-1, 1]) {
-      const s = P(MeshBuilder.CreateBox("neonStrip", { width: sd.hx * 2 - 0.3, height: 0.07, depth: 0.04 }, stage.scene));
+      const s = MeshBuilder.CreateBox("neonStrip", { width: Math.max(0.2, sd.hx * 2 - 0.3), height: 0.07, depth: 0.04 }, stage.scene);
       const off = side * (sd.hz + 0.03);
       s.position.set(sd.x + off * sd.s, y, sd.z + off * sd.c);
       s.rotation.y = sd.yaw;
-      s.material = mats[i % 2]!;
+      parts[i % 2]!.push(s);
     }
     i++;
   }
-}
-
-/**
- * One encounter zone: a sigil laid on the terrain (a disc mesh that follows the ground, so it never
- * clips into a slope), six menhirs with rune strips facing in, and the barrier: a ring of light rising
- * from the ground, additive and fading upward (the translucent cylinder it replaces tinted the whole
- * screen from inside). Returns its per-frame updater.
- */
-function buildZone(
-  stage: Stage, P: Parent, ground: FieldGround, zn: (typeof ZONES)[number], sigilTex: DynamicTexture, barrierTex: DynamicTexture, rng: Rng, lift: number,
-): (t: number, state: "idle" | "active" | "cleared") => void {
-  const { scene, look } = stage;
-  // sigil: a polar grid on the terrain
-  const R = zn.radius + 0.4, rings = 10, seg = 72;
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
-  const n = { x: 0, y: 1, z: 0 };
-  pos.push(zn.x, heightAt(zn.x, zn.z) + 0.05, zn.z);
-  uv.push(0.5, 0.5);
-  ground.normalAt(zn.x, zn.z, n);
-  nor.push(n.x, n.y, n.z);
-  for (let k = 1; k <= rings; k++) {
-    for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * Math.PI * 2, r = (k / rings) * R;
-      const x = zn.x + Math.cos(a) * r, z = zn.z + Math.sin(a) * r;
-      pos.push(x, heightAt(x, z) + 0.05, z);
-      uv.push(0.5 + (Math.cos(a) * r) / (2 * R), 0.5 + (Math.sin(a) * r) / (2 * R));
-      ground.normalAt(x, z, n);
-      nor.push(n.x, n.y, n.z);
-    }
-  }
-  for (let i = 0; i < seg; i++) idx.push(0, 1 + ((i + 1) % seg), 1 + i);
-  for (let k = 1; k < rings; k++) {
-    const a0 = 1 + (k - 1) * seg, b0 = 1 + k * seg;
-    for (let i = 0; i < seg; i++) {
-      const i1 = (i + 1) % seg;
-      idx.push(a0 + i, a0 + i1, b0 + i, a0 + i1, b0 + i1, b0 + i);
-    }
-  }
-  const sigil = P(new Mesh(`zoneSigil_${zn.id}`, scene));
-  const vd = new VertexData();
-  vd.positions = pos;
-  vd.uvs = uv;
-  vd.indices = idx;
-  vd.normals = nor;
-  vd.applyToMesh(sigil, false);
-  const sigilM = new StandardMaterial(`zoneSigilM_${zn.id}`, scene);
-  const tex = sigilTex;
-  // colour from emissiveColor, shape from the texture's alpha only (an emissive texture is ADDED to the
-  // emissive colour: white lines came out white-hot whatever the state)
-  sigilM.opacityTexture = tex;
-  sigilM.diffuseColor = Color3.Black();
-  sigilM.specularColor = Color3.Black();
-  sigilM.disableLighting = true;
-  sigilM.alphaMode = Constants.ALPHA_ADD;
-  sigilM.disableDepthWrite = true;
-  sigilM.backFaceCulling = false;
-  sigil.material = sigilM;
-  const accent = hex(look.accent);
-  const cleared = hex("#9fb8a8");
-
-  // menhirs
-  const stoneM = stage.mat(`menhirM_${zn.id}`, look.walls[3] ?? look.walls[0]!, { spec: look.specular });
-  stoneM.diffuseColor = stoneM.diffuseColor.scale(lift);
-  const runeM = stage.emissive(`runeM_${zn.id}`, look.accent, 0.6);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.26;
-    const x = zn.x + Math.cos(a) * (zn.radius + 0.9), z = zn.z + Math.sin(a) * (zn.radius + 0.9);
-    const h = 1.7 + rng.next() * 0.8;
-    const y = heightAt(x, z) - 0.25;
-    const st = P(MeshBuilder.CreateCylinder(`menhir_${zn.id}_${i}`, { diameterTop: 0.34, diameterBottom: 0.78, height: h, tessellation: 4 }, scene));
-    st.position.set(x, y + h / 2, z);
-    st.rotation.set((rng.next() - 0.5) * 0.12, -a + Math.PI / 4, (rng.next() - 0.5) * 0.12);
-    st.material = stoneM;
-    stage.outline(st);
-    stage.caster(st);
-    const rune = P(MeshBuilder.CreateBox(`rune_${zn.id}_${i}`, { width: 0.1, height: h * 0.55, depth: 0.04 }, scene));
-    const ix = zn.x + Math.cos(a) * (zn.radius + 0.62), iz = zn.z + Math.sin(a) * (zn.radius + 0.62);
-    rune.position.set(ix, y + h * 0.5, iz);
-    rune.rotation.y = -a + Math.PI / 2;
-    rune.material = runeM;
-  }
-
-  // barrier: a ribbon of light standing on the terrain round the edge
-  const bpos: number[] = [], buv: number[] = [], bidx: number[] = [];
-  const bseg = 96, H = 3.4;
-  for (let i = 0; i <= bseg; i++) {
-    const a = (i / bseg) * Math.PI * 2;
-    const x = zn.x + Math.cos(a) * zn.radius, z = zn.z + Math.sin(a) * zn.radius;
-    const y = heightAt(x, z) - 0.05;
-    bpos.push(x, y, z, x, y + H, z);
-    buv.push((i / bseg) * 8, 0, (i / bseg) * 8, 1);
-    if (i < bseg) { const b = i * 2; bidx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
-  }
-  const barrier = P(new Mesh(`zoneBarrier_${zn.id}`, scene));
-  const bvd = new VertexData();
-  bvd.positions = bpos;
-  bvd.uvs = buv;
-  bvd.indices = bidx;
-  bvd.normals = bpos.map((_, k) => (k % 3 === 1 ? 1 : 0));
-  bvd.applyToMesh(barrier, false);
-  const bm = new StandardMaterial(`zoneBarrierM_${zn.id}`, scene);
-  const btex = barrierTex;
-  bm.opacityTexture = btex;
-  bm.emissiveColor = accent.scale(1.4);
-  bm.diffuseColor = Color3.Black();
-  bm.specularColor = Color3.Black();
-  bm.disableLighting = true;
-  bm.alphaMode = Constants.ALPHA_ADD;
-  bm.disableDepthWrite = true;
-  bm.backFaceCulling = false;
-  barrier.material = bm;
-  barrier.setEnabled(false);
-  stage.noGlow(barrier);
-
-  let rise = 0;
-  let last = -1;
-  return (t, state) => {
-    const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, t - last));
-    last = t;
-    const active = state === "active";
-    tex.wAng = t * (active ? 0.5 : 0.08);
-    const pulse = active ? 0.5 + Math.sin(t * 5) * 0.12 : 0.28 + Math.sin(t * 1.3) * 0.04;
-    sigilM.emissiveColor = state === "cleared" ? cleared.scale(0.28) : accent.scale(pulse);
-    runeM.emissiveColor = state === "cleared" ? cleared.scale(0.4) : accent.scale(active ? 2.2 : 0.7);
-    rise = Math.max(0, Math.min(1, rise + (active ? dt * 3 : -dt * 2)));
-    barrier.setEnabled(rise > 0.001);
-    barrier.scaling.y = 1;
-    bm.alpha = rise;
-    btex.uOffset = t * 0.12;
-    bm.emissiveColor = accent.scale(3.2 * rise);
-  };
+  parts.forEach((ps, k) => {
+    const m = Mesh.MergeMeshes(ps, true, true);
+    if (!m) return;
+    P(m);
+    m.material = mats[k]!;
+  });
 }

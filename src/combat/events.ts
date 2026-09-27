@@ -86,8 +86,14 @@ export type GameEvent =
   | { type: "ledgeClimb"; actor: number; pos: Vec3 }
   /** Moved away or guarded while hanging: drops off the ledge. */
   | { type: "ledgeDrop"; actor: number; pos: Vec3 }
-  /** Encounter zone lifecycle (field scene): entered (wave spawned, barrier closes) or cleared (barrier drops). */
+  /** Encounter zone lifecycle (field scene): entered (wave part 1 spawned, the courtyard seals) or cleared (the seals open). */
   | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 }
+  /** Field (round 11): part 2 of a zone's wave arrived. */
+  | { type: "reinforce"; zone: string; pos: Vec3 }
+  /** Field (round 11): a courtyard seal slammed shut, or starts opening; gate = a dropped portcullis, rubble = a collapsed arch. */
+  | { type: "seal"; zone: string; phase: "shut" | "open"; kind: "gate" | "rubble"; pos: Vec3 }
+  /** Field (round 11): a knocked or thrown body hit a wall, a cliff or a zone seal at `speed` m/s (seal = it was a seal). */
+  | { type: "wallSlam"; actor: number; pos: Vec3; speed: number; seal: boolean }
   /** Whip (round 9): the lash caught `target` and drags it in ("pull") or reels the hero to it ("reel"); `pos` = the victim. */
   | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 }
   /** Scythe hook (round 9): `target` is being dragged from `pos` to `to` (the hook-and-drag yank). */
