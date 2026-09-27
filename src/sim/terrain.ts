@@ -86,6 +86,9 @@ export const VALLEY = {
   bed: -2.2,
 };
 
+/** A gorge under the broken bridge (x 0): the valley bed drops `extra` m deeper within `half` m of it, easing out over `blend`. */
+export const GORGE = { x: 0, half: 8, blend: 10, extra: 1.8 };
+
 /**
  * The rim: a closed ring of cliffs round the play area (radius per 10 degrees, starting north and turning
  * toward +x). Cliff solids stand on its edges (sim/ground.ts); outside it the ground climbs into mountains.
@@ -159,7 +162,9 @@ export function valleyWeight(x: number, z: number): number {
 function baseHeight(x: number, z: number): number {
   const roll = 0.22 * Math.sin(x * 0.11 + 0.7) * Math.sin(z * 0.09 - 1.1) + 0.12 * Math.sin((x - z) * 0.05);
   const w = valleyWeight(x, z);
-  let h = (roll + hillHeight(x, z)) * (1 - w) + VALLEY.bed * w;
+  // the gorge: under the broken bridge the bed drops GORGE.extra deeper, easing out along the valley
+  const gorge = GORGE.extra * (1 - smooth(GORGE.half, GORGE.half + GORGE.blend, Math.abs(x - GORGE.x)));
+  let h = (roll + hillHeight(x, z)) * (1 - w) + (VALLEY.bed - gorge) * w;
   // a scree rise at the cliff foot (pads, applied after, flatten it where a courtyard comes close)
   const rim = rimDistance(x, z);
   if (rim > 0) h += 1.4 * (1 - smooth(0, 8, rim));
@@ -328,10 +333,10 @@ export const TOWER: TowerDef = {
  */
 export const SWORD = {
   x: 24, z: 32, yaw: 0.35,
-  blade: { w: 2.4, d: 0.6, h: 11 },
-  guard: { w: 7, d: 1.1, h: 0.9 },
-  grip: { w: 0.7, h: 2.6 },
-  pommel: { w: 1.3, h: 1.3 },
+  blade: { w: 3.4, d: 0.8, h: 11 },
+  guard: { w: 9, d: 1.5, h: 1.2 },
+  grip: { w: 1.1, h: 3 },
+  pommel: { w: 1.9, h: 1.9 },
 };
 
 /**

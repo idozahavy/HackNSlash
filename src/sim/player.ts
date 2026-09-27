@@ -127,8 +127,8 @@ export const LEDGE = {
    *  controller walks up those). Above reachHi it is out of reach from a jump. */
   reachLo: 0.7,
   reachHi: 2.5,
-  /** How far below the ledge top the hero hangs (feet position), so the hands read at the edge. */
-  hangDrop: 1.55,
+  /** How far below the ledge top the hero hangs (feet position): arms up, the hands on the top (round 11 review: at 1.55 they floated half a metre over it). */
+  hangDrop: 1.9,
   /** Frames the climb-up root motion takes. */
   climbFrames: 18,
   /** How far past the edge the climb ends (m, feet), unless the ledge is shallower (then short of its back wall). */
@@ -1121,7 +1121,7 @@ export class Player {
       this.shimmy.dir = 0;
       this.shimmy.dist = 0;
       this.climbTo.set(fx - nx * depth, top + 0.02, fz - nz * depth);
-      this.pos.set(fx + nx * (RADIUS + 0.05), top - LEDGE.hangDrop, fz + nz * (RADIUS + 0.05));
+      this.pos.set(fx + nx * (RADIUS + 0.05), this.hangY(fx + nx * (RADIUS + 0.05), top, fz + nz * (RADIUS + 0.05)), fz + nz * (RADIUS + 0.05));
       this.prevPos.copyFrom(this.pos);
       this.yaw = Math.atan2(-nx, -nz);
       this.vel.setAll(0);
@@ -1206,7 +1206,7 @@ export class Player {
     if (castRay(this.scene, PROBE_FROM, PROBE_DIR, RADIUS + 0.85)) return false;
     n.x = nx;
     n.z = nz;
-    this.pos.set(fx + nx * (RADIUS + 0.05), this.hangTop - LEDGE.hangDrop, fz + nz * (RADIUS + 0.05));
+    this.pos.set(fx + nx * (RADIUS + 0.05), this.hangY(fx + nx * (RADIUS + 0.05), this.hangTop, fz + nz * (RADIUS + 0.05)), fz + nz * (RADIUS + 0.05));
     this.yaw = Math.atan2(-nx, -nz);
     this.climbTo.set(fx - nx * this.hangDepth, this.hangTop + 0.02, fz - nz * this.hangDepth);
     this.cc.setPosition(CENTER.set(this.pos.x, this.pos.y + HEIGHT / 2, this.pos.z));
@@ -1214,6 +1214,14 @@ export class Player {
   }
 
   /** Off the ledge (dropped, or knocked off by a hit): falling, and no re-grab for LEDGE.regrab frames. */
+  /**
+   * Feet height while hanging from a ledge top at `top`: LEDGE.hangDrop under it (arms up, hands on the top),
+   * but never into the floor under a low ledge.
+   */
+  private hangY(x: number, top: number, z: number): number {
+    return Math.max(top - LEDGE.hangDrop, this.ground.floorAt(x, z, top - LEDGE.hangDrop) + 0.1);
+  }
+
   private letGo(): void {
     this.shimmy.dir = 0;
     this.hanging = false;

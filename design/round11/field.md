@@ -184,13 +184,45 @@ beside him); the eclipse overview was muddy (brighter haze and sun).
 Remaining: `fd-court-idle` has a large boulder in its foreground; neon stays a night look (dark by design,
 now readable); the seal slam effect is small at 1280x720.
 
+## Second review round
+
+Root cause of most "placeholder surface" notes: Babylon's `DynamicTexture` clamps UVs by default, so every
+field surface past one texture tile (walls above 2.4 m, the terrain detail past 3 m, courtyard floors) showed
+the texture's edge row as a flat colour: the "untextured" wall faces, the olive slab over a brick band, the
+grey floor strip and the flat orange panel in a doorway (the courtyard floor seen through it). The field's
+stone and ground-detail textures now repeat (`tiled` in `fieldArt.ts`). The arena's own canvas textures were
+not touched (they may have the same clamp; not checked in this pass).
+
+Fixed:
+- fd-tower reframed from below (whole tower against the sky, bricks readable); the roof brazier's flame is
+  under the bloom threshold (emissive 0.85, was 2.2: a white blob).
+- fd-court-idle: rocks kept 12 m off every doorway approach (the foreground boulder); the floor is now a
+  textured paving in the look's rock tone.
+- Seals open faster (36 frames, was 42; solid until 45 % open) and fd-court-open is captured at interval 6 so
+  the whole opening is in the burst. Rubble blasted out of an arch now flies on an arc that lands on the
+  ground, then sinks away (it used to hang mid-air while shrinking).
+- Overviews pitched lower (0.26) so the horizon, mountains and sky show; the rim crags' back rank is lower
+  (9-17 m, was 14-26) so the mountains behind show over them. fd-edge / fd-edge-neon reframed on the rim.
+- Hanging hands: the hero hangs 1.9 m under the ledge top (was 1.55, the hands floated half a metre over
+  it; never under the floor there) with the arms reaching slightly forward onto the top (hang / shimmy poses).
+- Wall slam: a ring at body height and accent chips on top of the dust; fd-slam / fd-court-seal /
+  fd-court-rubble reframed away from the HUD.
+- Eclipse field: thinner, darker haze, a stronger sun and a less red ground palette (plum / olive-brown).
+- The broken bridge spans a gorge: the valley bed drops 1.8 m more within ~8-18 m of the bridge (`GORGE`).
+- The Giant Sword is thicker (blade 3.4 x 0.8 m, guard 9 m, grip 1.1 m, pommel 1.9 m).
+Not fixed (seen in the final captures): the shimmy wall's face toward the camera is still near black (it faces
+away from the sun and sits in a tree's shadow); the low sun still draws long blurry hero shadows; in
+fd-court-rubble the wave's imps come close to the weapon chips in some frames; fd-edge shows the cliffs and
+the slope up to them but the mountains behind stay faint.
+
 ## Screens and calls
 
 ```
 npm run capture -- --screen fd-overview,fd-overview-neon,fd-overview-golden,fd-overview-eclipse --size 1280x720
 npm run capture -- --screen fd-avenue,fd-ruins,fd-sword,fd-moongate,fd-bridge,fd-rampart,fd-tower,fd-edge,fd-edge-neon --size 1280x720
 npm run capture -- --screen fd-court-idle,fd-court-fight --size 1280x720
-npm run capture -- --screen fd-court-seal,fd-court-rubble,fd-court-open,fd-slam --burst 8 --interval 2 --size 1280x720
+npm run capture -- --screen fd-court-seal,fd-court-rubble,fd-slam --burst 8 --interval 2 --size 1280x720
+npm run capture -- --screen fd-court-open --burst 8 --interval 6 --size 1280x720
 npm run capture -- --screen fd-shimmy --burst 8 --interval 8 --size 1280x720
 npm run capture -- --screen fd-tower-climb --burst 12 --interval 20 --size 1280x720
 ```

@@ -29,7 +29,7 @@ const FIELD: Record<LookName, {
   plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none", fog: "#7a3a66", fogDensity: 0.0085, sun: 1.1 },
   neon: { grass: "#3e6a6e", grass2: "#4e5a86", dirt: "#6a5a76", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 2.5, lamps: "neon", fog: "#3a3a78", fogDensity: 0.0095, sun: 2.8, skyTint: "#8088c8", sunTint: "#b0b8ff" },
   golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1 },
-  eclipse: { grass: "#6a3848", grass2: "#7a4440", dirt: "#8a5646", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#7a2c48", fogDensity: 0.009, sun: 2.2 },
+  eclipse: { grass: "#5a4450", grass2: "#6e5a44", dirt: "#9a6040", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#5a2038", fogDensity: 0.007, sun: 2.6 },
 };
 
 type RGB = [number, number, number];
@@ -86,6 +86,15 @@ function viewHeight(x: number, z: number): number {
   const a = Math.atan2(z, x);
   const ridge = fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 - 4, 21);
   return designHeight(x, z) + out * (ridge * 22 + fbm(x * 0.03, z * 0.03, 5) * 8);
+}
+
+/** (x, z) is within `r` m of any courtyard doorway's outside approach (props stay off the way in). */
+function nearDoor(x: number, z: number, r: number): boolean {
+  for (const sd of FIELD_SEALS) {
+    const [dx, dz] = doorOutside(sd, r * 0.5);
+    if (Math.hypot(x - dx, z - dz) < r) return true;
+  }
+  return false;
 }
 
 function distToPaths(x: number, z: number): number {
@@ -305,7 +314,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   bowl.position.set(TOWER.x + 1.6, towerTop + 0.35, TOWER.z + 1.6);
   bowl.material = stage.mat("brazierM", look.walls[0]!, { spec: 0.1 });
   stage.outline(bowl);
-  const flameM = stage.emissive("flameM", look.accent, 2.2);
+  const flameM = stage.emissive("flameM", look.accent, 0.85); // under the bloom threshold: a coloured flame, not a white blob
   const flame = P(MeshBuilder.CreateCylinder("flame", { diameterTop: 0, diameterBottom: 1.1, height: 1.6, tessellation: 7 }, scene));
   flame.position.set(bowl.position.x, towerTop + 1.4, bowl.position.z);
   flame.material = flameM;
@@ -334,7 +343,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const cleared = hex("#9fb8a8");
   const ironM = stage.mat("gateIronM", pal.iron, { spec: 0.5, power: 64 });
   // paved courtyard floors: the look's sand tone in the masonry texture, lifted so a walled-in floor is not a black hole
-  const floorM = stoneM("courtFloorM", pal.sand, Math.min(1.5, 0.8 * pal.wallLift));
+  const floorM = stoneM("courtFloorM", pal.rock, Math.min(1.6, 0.9 * pal.wallLift));
   const zoneViews = ZONES.map((_zn, zi) => buildCourtyard(stage, P, zi, wallMats, floorM, courtParts, courtCaps, ironM, rng, pal.wallLift));
   // no shadow casting: 9-11 m walls under a low twilight sun left every courtyard floor in black shade
   courtParts.forEach((parts, i) => merged(`courtWalls${i}`, parts, wallMats[i]!, false));
@@ -374,8 +383,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     const a = scatterRng.next() * Math.PI * 2, r = 6 + Math.sqrt(scatterRng.next()) * 84;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const nearRim = rimDistance(x, z) < 6;
-    if ((!nearRim && !free(x, z, 1.2)) || rimDistance(x, z) < 1 || distToPaths(x, z) < 1.6 || ZONES.some((zn) => insideZone(zn, x, z, -(COURT.thick + 3.5)))) continue;
-    const big = scatterRng.next() < 0.08 || nearRim;
+    if ((!nearRim && !free(x, z, 1.2)) || rimDistance(x, z) < 1 || distToPaths(x, z) < 1.6 || ZONES.some((zn) => insideZone(zn, x, z, -(COURT.thick + 3.5))) || nearDoor(x, z, 12)) continue;
+    const big = (scatterRng.next() < 0.08 && distToPaths(x, z) > 5) || nearRim;
     const s = big ? 0.7 + scatterRng.next() * 0.8 : 0.2 + scatterRng.next() * 0.45;
     rocks.push({ x, y: heightAt(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.75 + scatterRng.next() * 0.45), sz: s * (0.8 + scatterRng.next() * 0.4), color: rockBase.scale(0.85 + scatterRng.next() * 0.5) });
   }
@@ -497,7 +506,7 @@ function buildRim(rockColor: string, lift: number): Scatter[] {
     for (let k = 0; k < n; k++) {
       const t = (k + r.next() * 0.6) / n;
       for (const rank of [0, 1]) {
-        const sx = 2.4 + r.next() * 1.8, sy = rank === 0 ? 7 + r.next() * 9 : 14 + r.next() * 12, sz = 2.2 + r.next();
+        const sx = 2.4 + r.next() * 1.8, sy = rank === 0 ? 6 + r.next() * 7 : 9 + r.next() * 8, sz = 2.2 + r.next();
         const off = rank === 0 ? sz * 0.95 : sz * 2.2 + 2;
         const x = ax + (bx - ax) * t + ox * off, z = az + (bz - az) * t + oz * off;
         out.push({ x, y: heightAt(x, z) - 1, z, yaw: Math.atan2(ox, oz) + (r.next() - 0.5) * 0.5, tilt: (r.next() - 0.5) * 0.25, sx, sy, sz, color: base.scale(0.75 + r.next() * 0.45 - rank * 0.1) });
@@ -779,11 +788,18 @@ function buildRubbleSeal(stage: Stage, P: Parent, sd: SealSolid, mat: StandardMa
         b.m.position.set(b.rx, b.ry + (1 - fall) * (dh + 1.5 - (b.ry - sd.y0)), b.rz);
         b.m.scaling.setAll(k > 0 ? 1 : 0.001);
       } else {
-        // blasted clear: out through the doorway both ways, up then down, shrinking away
+        // blasted clear: each block flies out through the doorway on an arc that lands on the ground (never
+        // hangs in the air), tumbles to a stop, then sinks away
         const k = 1 - shut;
-        b.m.position.set(b.rx + sd.inX * b.out * k * 5, b.ry + Math.sin(k * Math.PI) * 1.6 - k * 1.5, b.rz + sd.inZ * b.out * k * 5);
-        b.m.scaling.setAll(Math.max(0.001, 1 - k));
-        b.m.rotation.y += b.spin * 0.016;
+        const fly = Math.min(1, k / 0.45);
+        const out = b.out * (2.2 + b.s * 1.6) * (1 - (1 - fly) * (1 - fly));
+        const px = b.rx + sd.inX * out, pz = b.rz + sd.inZ * out;
+        const land = heightAt(px, pz) + b.s * 0.35;
+        const y = b.ry + (land - b.ry) * fly * fly + Math.sin(fly * Math.PI) * (0.9 + b.s * 0.4);
+        const sink = Math.max(0, (k - 0.6) / 0.4);
+        b.m.position.set(px, y - sink * b.s * 0.9, pz);
+        b.m.scaling.setAll(Math.max(0.001, 1 - sink));
+        if (fly < 1) b.m.rotation.y += b.spin * 0.016;
       }
     }
   };

@@ -51,8 +51,9 @@ describe("field map (round 11): the authored terrain", () => {
     expect(heightAt(TOWER.x, TOWER.z)).toBeGreaterThan(4);
     expect(heightAt(MOON_GATE.x, MOON_GATE.z)).toBeGreaterThan(5);
     expect(heightAt(SWORD.x, SWORD.z)).toBeGreaterThan(1.5);
-    const [vx, vz] = VALLEY.points[3]!;
+    const [vx, vz] = VALLEY.points[5]!;
     expect(heightAt(vx, vz)).toBeCloseTo(VALLEY.bed, 1);
+    expect(heightAt(0, -48.5)).toBeLessThan(VALLEY.bed - 1.5); // the gorge under the broken bridge
     for (const z of ZONES) {
       const c = heightAt(z.x, z.z);
       for (const [u, v] of [[-1, -1], [1, 1], [-1, 1], [1, -1]] as const) {
