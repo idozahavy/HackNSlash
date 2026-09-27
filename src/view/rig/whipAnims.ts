@@ -312,11 +312,11 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
 // ---------------------------------------------------------------------------------------------
 // Lash curves (tip path). Helpers build the common shapes from the hit arc they must cover.
 /**
- * Where the tip rests between moves (round 11 chain, decided look): a short loop hanging from the right hand, the
- * tip just off the floor beside the right leg, all of it within ~2 m of the hand (whipRig REST_LEN). Round 9's
- * leather lash trailed 3.2 m across the floor.
+ * Where the tip rests between moves (round 11 chain, decided look): under the right hand (held out front-right at
+ * rest), just off the floor, so the chain hangs from the fist in a loop that dips to the floor and rises to the
+ * dart, all of it within ~2 m of the hand (whipRig REST_LEN). Round 9's leather lash trailed 3.2 m across the floor.
  */
-export const REST_LASH: LashKey = [0, 100, 0.3, 0.75];
+export const REST_LASH: LashKey = [0, 50, 0.35, 0.85];
 const restFor = (ang: number): number => (ang < 0 ? -115 : 115);
 
 /** Horizontal sweep through one window: the tip runs `start` -> `end` at reach `r`, height `y`. */
@@ -326,7 +326,8 @@ function sweep(start: number, end: number, y: number, r: number, o: { at?: numbe
   return [
     // windup: the lash lies out behind the hero, lifts, and is hauled round into the sweep
     // (round 11 chain: gathered close at the start, 2.6 m, not lying 4-5 m out across the floor)
-    ...(p === 1 ? [[0, start + d * 110 * w, 0.3, 2.6], [0.7, start + d * 70 * w, Math.max(0.6, y - 0.1), r * 0.7]] as LashKey[] : []),
+    // (round 11 chain: gathered and held up beside the hero for the windup, not lying out behind him)
+    ...(p === 1 ? [[0, start + d * 60 * w, 0.9, 1.4], [0.7, start + d * 40 * w, Math.max(0.9, y), r * 0.55]] as LashKey[] : []),
     [p, start, y, r],
     [p + 1, end, y - 0.1, r],
     [p + 1.35, end - d * 32, y - 0.45, r * 0.86],

@@ -16,6 +16,8 @@ export const WHIP_LENGTH = 6.2;
  */
 export const REST_LEN = 2.0;
 const REEL_IN = 60;
+/** Frames before a move's first hit window over which the gathered chain pays out to its full length. */
+const PAY_OUT_FRAMES = 4;
 /** Where the lash leaves the handle, in the handle's frame (grip at the origin, collar down -y). contract.json (whip) mirrors it. */
 export const WHIP_LASH_START = [0, -0.3, 0] as const;
 /** Points along the whip (handle end to tip) and sides of the glowing core tube around them. */
@@ -303,7 +305,8 @@ export class WhipRig {
       // an unfurl rolls out from the hand: points further along the whip start later
       for (let i = 0; i < N; i++) {
         const s = i / (N - 1);
-        const k = this.unfurling ? Math.max(0, Math.min(1, u * 1.6 - s * 0.6)) : u;
+        // the hand end stays pinned to the fist through any blend (it used to lag where the hand was, off the fist)
+        const k = Math.max(this.unfurling ? Math.max(0, Math.min(1, u * 1.6 - s * 0.6)) : u, (1 - s) ** 4);
         Vector3.LerpToRef(this.from[i]!, this.pts[i]!, 1 - (1 - k) ** 3, this.pts[i]!);
       }
     }
@@ -428,7 +431,11 @@ export class WhipRig {
     const reel = (since: number) => Math.max(REST_LEN, WHIP_LENGTH - (REEL_IN * since) / 60);
     if (whipMove !== this.caughtMove) {
       const end = lastHitEnd(whipMove);
-      return f <= end ? WHIP_LENGTH : reel(f - end);
+      if (f > end) return reel(f - end);
+      // the windup keeps the chain gathered (REST_LEN) and pays it out over the PAY_OUT_FRAMES before the first hit
+      const first = firstHitFrom(whipMove);
+      const k = Math.max(0, Math.min(1, (f - (first - PAY_OUT_FRAMES)) / PAY_OUT_FRAMES));
+      return REST_LEN + (WHIP_LENGTH - REST_LEN) * k;
     }
     let len = REST_LEN;
     for (const h of whipMove.hits) {
@@ -463,9 +470,13 @@ export class WhipRig {
 
   /** Hand end of the lash and the handle direction, world space (forces the arm chain's matrices). */
   private handStart(): void {
-    this.lashStart.computeWorldMatrix(true);
+    // the whole chain root -> hand -> handle -> lash start, top down: forcing only the leaf reused its parents'
+    // world matrices from the previous frame, so the chain started where the fist WAS (up to 0.7 m off mid-swing,
+    // and off the fist at rest while the arm settled)
+    const chain: TransformNode[] = [];
+    for (let n: TransformNode | null = this.lashStart; n; n = n.parent as TransformNode | null) chain.push(n);
+    for (let i = chain.length - 1; i >= 0; i--) chain[i]!.computeWorldMatrix(true);
     this.H.copyFrom(this.lashStart.absolutePosition);
-    this.handle.computeWorldMatrix(true);
     this.hd.copyFrom(this.H).subtractInPlace(this.handle.absolutePosition).normalize();
   }
 
@@ -561,6 +572,15 @@ function lastHitEnd(m: MoveDef): number {
     endCache.set(m, e);
   }
   return e;
+}
+const startCache = new Map<MoveDef, number>();
+function firstHitFrom(m: MoveDef): number {
+  let s = startCache.get(m);
+  if (s === undefined) {
+    s = m.hits.length ? Math.min(...m.hits.map((h) => h.from)) : 0;
+    startCache.set(m, s);
+  }
+  return s;
 }
 const REST_TMP: Lash = { ang: 0, y: 0, r: 0 };
 /** Blends a lash toward the rest lash by `k` (0..1, smoothstep; the angle takes the short way round). */

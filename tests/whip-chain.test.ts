@@ -36,9 +36,19 @@ describe("chain whip slack (round 11)", () => {
     view.render(0, 1 / 60, { dx: 0, dy: 0 }, world.drainEvents());
   };
   const chain = (): ChainProbe => (view as unknown as { hero: { whip: ChainProbe } }).hero.whip;
-  /** Farthest chain point from the hand (m) and the lowest point's height over the floor (m). */
+  /** Farthest chain point from the hand (m) and the lowest point's height over the floor (m); also checks the drawn parts agree. */
   const measure = () => {
     const c = chain();
+    // the chain starts at the handle's lash anchor, the links run hand to tip, the dart sits on the chain's end
+    const anchor = stage.scene.getTransformNodeByName("whipLashStart")!;
+    anchor.computeWorldMatrix(true);
+    expect(Vector3.Distance(c.pts[0]!, anchor.absolutePosition)).toBeLessThan(0.02);
+    const m = (stage.scene.getMeshByName("whipLink") as unknown as { _thinInstanceDataStorage: { matrixData: Float32Array } })._thinInstanceDataStorage.matrixData;
+    const at = (o: number) => new Vector3(m[o + 12], m[o + 13], m[o + 14]);
+    expect(Vector3.Distance(at(0), c.pts[0]!)).toBeLessThan(0.15);
+    expect(Vector3.Distance(at(m.length - 16), c.pts[c.pts.length - 1]!)).toBeLessThan(0.15);
+    const dart = stage.scene.getMeshByName("whipPopper")!;
+    expect(Vector3.Distance(dart.position, c.pts[c.pts.length - 1]!)).toBeLessThan(0.1);
     let far = 0, low = Infinity;
     for (const p of c.pts) {
       far = Math.max(far, Vector3.Distance(p, c.H));
