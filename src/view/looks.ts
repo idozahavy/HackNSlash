@@ -8,7 +8,8 @@ export const LOOK_NAMES: readonly LookName[] = ["plaza", "neon", "golden", "ecli
 export interface Look {
   accent: string;
   sky: [string, string, string];
-  stars: boolean;
+  /** true = a clear star field; "breaks" = a few larger stars in gaps of an overcast (rainy) sky. */
+  stars: boolean | "breaks";
   sunDisc: string | null;
   eclipse: boolean;
   fog: string;
@@ -104,6 +105,7 @@ export const LOOKS: Record<LookName, Look> = {
     ...plaza,
     accent: "#ff3d9a",
     sky: ["#03040a", "#0e0c26", "#3a1840"],
+    stars: "breaks", // rain: stars only through a few gaps in the cloud (user decision "Neon sky")
     sunDisc: null,
     fog: "#0c0a1e",
     fogDensity: 0.032,
