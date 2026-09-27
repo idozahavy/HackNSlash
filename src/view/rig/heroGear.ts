@@ -6,7 +6,7 @@ import type { Look } from "../looks";
 import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import type { V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
-import { buildScythe, type ScytheParts } from "./scytheMesh";
+import { buildScythe, SCYTHE, type ScytheParts } from "./scytheMesh";
 
 const DEG = Math.PI / 180;
 
@@ -50,6 +50,10 @@ export function castColor(look: Look, id: string): string {
   if (id === "gravity") return GRAVITY_COLOR;
   return CAST_COLORS[id] ?? "#ffffff";
 }
+
+/** Round 11 scythe on the back: roll of its frame on the torso (deg; local -y, the head, points up and right) and where its shaft's middle sits. */
+const SCYTHE_BACK_ROLL = 154;
+const SCYTHE_BACK_MID: V3 = [0.02, 0.32, -0.27];
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -271,18 +275,38 @@ export class HeroGear {
     make(MeshBuilder.CreateSphere("castCore", { diameter: 0.1, segments: 8 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
     this.castRing = make(MeshBuilder.CreateTorus("castRing", { diameter: 0.3, thickness: 0.018, tessellation: 20 }, scene), this.castGlow, this.castMat, [0, 0, 0], { outline: false, shadow: false });
     this.castGlow.setEnabled(false);
-    // scythe (round 9): in the right hand while it is the weapon (hidden while a gun is out or it is thrown)
+    // scythe (round 9): in the right hand while it is the weapon (hidden while a gun is out or it is thrown);
+    // round 11 (decision "Scythe carry"): on the back whenever it is not attacking
     this.scythe = buildScythe(stage, "heroScythe");
     this.scythe.root.parent = handR;
     this.scythe.root.setEnabled(false);
+    this.scytheBack = new TransformNode("heroScytheBack", scene);
+    this.scytheBack.parent = torso;
+    // shaft diagonal across the back, the head up behind the right shoulder and the crescent curving over the
+    // head to the left (the reaper silhouette from the chase camera), the butt down by the left hip; the blade
+    // lies flat against the back. The shaft's middle sits mid-back.
+    this.scytheBack.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, 0, SCYTHE_BACK_ROLL * DEG);
+    const mid = (SCYTHE.butt - SCYTHE.head) / 2; // shaft middle, local y
+    const up = SCYTHE_BACK_ROLL * DEG; // local -y after the roll: (sin(180 - roll), cos(180 - roll))
+    this.scytheBack.position.set(SCYTHE_BACK_MID[0] + mid * Math.sin(Math.PI - up), SCYTHE_BACK_MID[1] + mid * Math.cos(Math.PI - up), SCYTHE_BACK_MID[2]);
   }
 
-  /** The scythe in the right hand (round 9), its trail anchors and its edge glow material. */
+  /** The scythe (round 9): in the right hand or on the back, its trail anchors and its edge glow material. */
   readonly scythe: ScytheParts;
+  /** Where the scythe hangs on the back (round 11). */
+  private readonly scytheBack: TransformNode;
+  private scytheWhere: "hand" | "back" | "off" = "off";
 
-  /** Shows / hides the scythe in the hand. */
-  showScythe(on: boolean): void {
-    if (this.scythe.root.isEnabled() !== on) this.scythe.root.setEnabled(on);
+  /** The scythe in the right hand, on the back (round 11: not attacking) or not shown (another weapon, thrown). */
+  placeScythe(where: "hand" | "back" | "off"): void {
+    if (where === this.scytheWhere) return;
+    this.scytheWhere = where;
+    const r = this.scythe.root;
+    r.setEnabled(where !== "off");
+    if (where === "off") return;
+    r.parent = where === "hand" ? this.handR : this.scytheBack;
+    r.position.set(0, 0, 0);
+    r.rotationQuaternion = Quaternion.Identity();
   }
 
   /**

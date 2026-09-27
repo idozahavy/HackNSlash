@@ -104,6 +104,8 @@ const TRAIL_MAX = 60;
 const TRAIL_FOLLOW = 2; // frames past a window's end that still extend the trail
 const TRAIL_FADE = 6; // frames for the finished trail to fade
 /** Whip trail: history in frames (the tip covers a wide arc fast), and where along the lash the band starts (0 = handle, 1 = tip). */
+/** Round 11: the scythe stays in hand this long (s) after an attack (combo gaps, the chain grace) before it goes onto the back. */
+const SCYTHE_STOW = 0.45;
 const WHIP_TRAIL_HIST = 3.5;
 const WHIP_TRAIL_BASE = 0.8;
 
@@ -158,6 +160,8 @@ export class HeroRig {
   private chainScythe: TransformNode[] = [];
   /** The scythe is in the hand this frame. */
   private scytheShown = false;
+  /** Round 11: seconds the scythe stays in hand after its last use before it goes onto the back. */
+  private scyHold = 0;
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -513,8 +517,13 @@ export class HeroRig {
       sampleMove(ready.to, anchorsOf(ready.to)[1] ?? 0, this.readyTo);
       blendPose(T, this.readyTo, READY_LEAN * easeOut3(Math.min(1, ready.since / READY_EASE_FRAMES)), T, true);
     } else copyPose(POSE_QUATS[this.pose], T);
-    // scythe (round 9): outside moves the reaper holds it upright at his side instead of the sword's low carry
-    const scy = act.weapon === "scythe" && act.scytheOut !== false && !act.gunsOut && !(!acting && this.pose === "glide");
+    // scythe: in hand while it attacks (its moves, the charge stance, the guard, a pause-branch ready pose) and for
+    // SCYTHE_STOW s after, held upright at his side (round 9 carry); otherwise (round 11, decision "Scythe carry")
+    // it goes onto the back: running, jumping, gliding, casting, shooting, hurt
+    const scyEquipped = act.weapon === "scythe" && act.scytheOut !== false;
+    const scyUse = scyEquipped && !act.gunsOut && ((m !== null && m.weapon === "scythe") || act.state === "charge" || act.state === "guard" || ready !== null);
+    this.scyHold = scyUse ? SCYTHE_STOW : Math.max(0, this.scyHold - dt);
+    const scy = scyEquipped && !act.gunsOut && (scyUse || (this.scyHold > 0 && !m && !(airborne && !acting)));
     if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
@@ -565,7 +574,7 @@ export class HeroRig {
     const castK = act.cast ? act.cast.k : 0;
     this.gear.update(t, act.weapon, act.gun, act.gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, !acting && this.pose === "glide");
     this.scytheShown = scy;
-    this.gear.showScythe(scy);
+    this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off");
     if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);
     else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut, this.swordGripL);
     // a blocked hit shoves the guard back toward the body, then it springs out again
