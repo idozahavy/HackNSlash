@@ -59,6 +59,8 @@ describe("scythe carried on the back (round 11)", () => {
     if (mode === "run") expect(Math.hypot(world.player.vel.x, world.player.vel.z)).toBeGreaterThan(3);
     const sc = stage.scene.getTransformNodeByName("heroScythe") as TransformNode;
     expect(sc.isEnabled()).toBe(true);
+    // nothing else in the empty right fist: the whip handle stays hidden unless the whip is the weapon
+    expect(stage.scene.getTransformNodeByName("whipHandle")!.isEnabled()).toBe(false);
     expect(sc.parent?.name).toBe("heroScytheBack");
     const pts = {
       head: heroSpace(new Vector3(0, -SCYTHE.head, 0)),
@@ -88,7 +90,8 @@ describe("scythe carried on the back (round 11)", () => {
     // round 11 second review: head behind the LEFT shoulder, butt at the right hip, so the shaft crosses the model's
     // harness strap (right shoulder -> left hip) in an X instead of lining up with it; the crescent curls to the right
     expect(pts.head.x).toBeLessThan(-0.1);
-    expect(pts.butt.x).toBeGreaterThan(0.1);
+    expect(pts.butt.x).toBeGreaterThan(0.03);
+    expect(pts.butt.x).toBeLessThan(0.2); // tucked behind the right hip, clear of the hanging right hand (it read as a baton in the fist)
     expect(pts.blade.x).toBeGreaterThan(pts.head.x + 0.4);
     expect(pts.butt.y).toBeGreaterThan(0.25); // off the floor
   });

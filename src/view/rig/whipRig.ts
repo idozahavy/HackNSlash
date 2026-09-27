@@ -10,13 +10,12 @@ export const WHIP_LENGTH = 6.2;
 /**
  * Round 11 chain: the drawn chain has a length of its own. It pays out to WHIP_LENGTH for a move's windup and hit
  * windows (and the charge twirl, or to reach a caught victim), and is reeled back in to REST_LEN (m) as soon as
- * the last hit window is over, at REEL_IN m/s (6.2 -> 2 m in ~8 frames; PAY_OUT m/s going out). No part of the
+ * the last hit window is over, at REEL_IN m/s (6.2 -> 2 m in ~4 frames), counted in move frames. No part of the
  * chain is ever farther from the hand than that length, and the slack that sags is measured against it, so a
  * finished lash never lies metres out along the floor. tests/whip-chain.test.ts measures it for every move.
  */
 export const REST_LEN = 2.0;
-const REEL_IN = 32;
-const PAY_OUT = 90;
+const REEL_IN = 60;
 /** Where the lash leaves the handle, in the handle's frame (grip at the origin, collar down -y). contract.json (whip) mirrors it. */
 export const WHIP_LASH_START = [0, -0.3, 0] as const;
 /** Points along the whip (handle end to tip) and sides of the glowing core tube around them. */
@@ -219,6 +218,9 @@ export class WhipRig {
     stage.chars.tag(m, "hero");
     stage.chars.tag(link, "hero");
     stage.chars.tag(this.popper, "hero");
+    // starts hidden: `visible` starts false, so setVisible(false) returned early and the handle (whip.glb in the
+    // right fist) stayed shown under every other weapon (round 11 review: a "baton" in the empty hand)
+    this.visible = true;
     this.setVisible(false);
   }
 
@@ -272,16 +274,7 @@ export class WhipRig {
     this.anchorK = anchor ? Math.min(1, this.anchorK + dt / ANCHOR_IN) : Math.max(0, this.anchorK - dt / ANCHOR_OUT);
     const anchorAt = anchor ?? (this.anchorK > 0 ? this.anchorLast : null);
     this.anchored = anchor !== null;
-    // the chain's drawn length: out for the windup / hit windows (and to a caught victim), reeled in after
-    // once a move's lash has caught something (a reel / pull), the chain only pays out again for a later strike
-    // window: the move resumes inside the latch window after the flight, whose curve throws the tip 8 m out
-    if (anchor) this.caughtMove = whipMove;
-    else if (whipMove !== this.caughtMove) this.caughtMove = null;
-    const out = whipMove
-      ? whipMove === this.caughtMove ? whipMove.hits.some((h) => !h.reel && !h.pull && f >= h.from - 2 && f < h.to + 1) : f <= lastHitEnd(whipMove)
-      : state === "charge";
-    const wantLen = anchor ? Math.max(REST_LEN, Vector3.Distance(this.H, anchor) + 0.2) : out ? WHIP_LENGTH : REST_LEN;
-    this.len = wantLen > this.len ? Math.min(wantLen, this.len + PAY_OUT * dt) : Math.max(wantLen, this.len - REEL_IN * dt);
+    this.len = this.chainLength(whipMove, f, state, anchor);
 
     // the shape this frame
     for (let i = 0; i < N; i++) {
@@ -416,6 +409,34 @@ export class WhipRig {
       M[o + 12] = c.x; M[o + 13] = c.y; M[o + 14] = c.z; M[o + 15] = 1;
     }
     this.links.thinInstanceBufferUpdated("matrix");
+  }
+
+  /**
+   * The chain's drawn length this frame, a pure function of the move frame (never of the render rate: a capture
+   * burst draws once per 3 sim steps). Out (WHIP_LENGTH) for the windup and hit windows, the charge twirl and to a
+   * caught victim; reeled in at REEL_IN m/s from the end of the last hit window; REST_LEN otherwise. Once a lash
+   * has caught something (a reel / pull) it only pays out again for a later strike window: the move resumes
+   * inside the latch window after the flight, whose curve throws the tip 8 m out.
+   */
+  private chainLength(whipMove: MoveDef | null, f: number, state: FighterView["state"], anchor: Vector3 | null): number {
+    if (anchor) {
+      this.caughtMove = whipMove;
+      return Math.max(REST_LEN, Vector3.Distance(this.H, anchor) + 0.2);
+    }
+    if (whipMove !== this.caughtMove) this.caughtMove = null;
+    if (!whipMove) return state === "charge" ? WHIP_LENGTH : REST_LEN;
+    const reel = (since: number) => Math.max(REST_LEN, WHIP_LENGTH - (REEL_IN * since) / 60);
+    if (whipMove !== this.caughtMove) {
+      const end = lastHitEnd(whipMove);
+      return f <= end ? WHIP_LENGTH : reel(f - end);
+    }
+    let len = REST_LEN;
+    for (const h of whipMove.hits) {
+      if (h.reel || h.pull) continue;
+      if (f >= h.from - 2 && f <= h.to) return WHIP_LENGTH;
+      if (f > h.to) len = Math.max(len, reel(f - h.to));
+    }
+    return len;
   }
 
   /**

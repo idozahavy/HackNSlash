@@ -59,10 +59,10 @@ export function castColor(look: Look, id: string): string {
  * long head end clears the head, where the shaft's middle sits relative to the torso joint, and how much of the
  * torso's lean / twist it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
  */
-const SCYTHE_BACK_ROLL = -160;
+const SCYTHE_BACK_ROLL = -170;
 const SCYTHE_BACK_FLIP = Quaternion.RotationAxis(Vector3.Up(), Math.PI);
 const SCYTHE_BACK_TILT = -9;
-const SCYTHE_BACK_MID: V3 = [-0.02, 0.42, -0.36];
+const SCYTHE_BACK_MID: V3 = [-0.08, 0.5, -0.36];
 const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.35 } as const;
 
 /**

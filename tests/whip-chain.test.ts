@@ -18,7 +18,7 @@ import { headlessWorld } from "./helpers/headlessWorld";
  * chain is reeled back in: within RECOIL_FRAMES every chain point is within REST_REACH of the hand, and stays
  * there (and never under the floor) until 20 frames after the move ends. At rest likewise. Every ground whip move.
  */
-const RECOIL_FRAMES = 10;
+const RECOIL_FRAMES = 5;
 const REST_REACH = 2.4;
 
 interface ChainProbe {
@@ -97,13 +97,18 @@ describe("chain whip slack (round 11)", () => {
   });
 
   const ground = [...WHIP.moves.values()].filter((m) => !m.air);
-  test.each(ground.map((m) => [m.id, m] as [string, MoveDef]))("%s: reeled back in after its last hit", (_id, m) => {
+  // every = 1: a render per sim step (the game); every = 3: one render per 3 steps, like a capture burst
+  // (`--interval 3`, FixedLoop.advance draws once with dt = 1 step): the chain must not depend on the render rate
+  const cases = ground.flatMap((m) => [1, 3].map((every) => [`${m.id} (render every ${every})`, m, every] as [string, MoveDef, number]));
+  test.each(cases)("%s: reeled back in after its last hit", (_id, m, every) => {
     for (let i = 0; i < 40; i++) step(); // settle
     world.player.forceMove(m, (e) => world.emit(e));
     const lastEnd = Math.max(...m.hits.map((x) => x.to));
     const bad: string[] = [];
     for (let f = 1; f <= m.frames + 20; f++) {
-      step();
+      world.step(emptyFrame(0), 1 / 60);
+      if (f % every !== 0) continue;
+      view.render(0, 1 / 60, { dx: 0, dy: 0 }, world.drainEvents());
       const r = measure();
       if (r.low < -0.01) bad.push(`f${f} under the floor ${r.low.toFixed(2)}`);
       if (f >= lastEnd + RECOIL_FRAMES && r.far > REST_REACH) bad.push(`f${f} ${r.far.toFixed(2)} m out`);

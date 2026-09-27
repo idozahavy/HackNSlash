@@ -92,7 +92,7 @@ export class Vfx {
    */
   hit(at: Vec3, dir: Vec3, heavy: boolean, rings = true, amount = 1): void {
     const r = this.rng, k = this.settings.sparks;
-    const n = Math.round((heavy ? 46 : 22) * k * amount);
+    const n = Math.round((heavy ? 30 : 22) * k * amount);
     const [white, warm, tint] = this.spark;
     const F = this.cam.fwd;
     const cx = at.x - F.x * 0.45, cy = at.y - F.y * 0.45, cz = at.z - F.z * 0.45;
@@ -104,18 +104,19 @@ export class Vfx {
       this.p.set(cx + r.range(-0.08, 0.08), cy + r.range(-0.08, 0.08), cz + r.range(-0.08, 0.08));
       const c = r.next();
       this.c0.copyFrom(c < 0.35 ? white : c < 0.75 ? warm : tint);
-      this.sparks.spawn(this.p, this.v, r.range(0.12, heavy ? 0.42 : 0.3), r.range(0.05, heavy ? 0.12 : 0.09), 0.045, 16, 3, -0.4, this.c0, this.sparkDead);
+      this.sparks.spawn(this.p, this.v, r.range(0.12, heavy ? 0.42 : 0.3), r.range(0.05, heavy ? 0.09 : 0.08), 0.045, 16, 3, -0.4, this.c0, this.sparkDead);
     }
     this.p.set(cx, cy, cz);
     // `amount` < 1 (a pellet or a spell tick among several landing at once): fewer sparks, smaller flashes,
     // so a burst of simultaneous hits does not stack into one white blob over the victims
     const fl = Math.sqrt(amount);
     // heavy flashes kept small enough that the victim stays visible through them (round 11 review)
-    this.flare(this.p, warm, (heavy ? 0.85 : 0.65) * fl, heavy ? 0.1 : 0.06);
-    this.flare(this.p, white, (heavy ? 0.32 : 0.28) * fl, heavy ? 0.1 : 0.07);
+    // (round 11 review: at most about the victim's head size, so the body always reads through the flash)
+    this.flare(this.p, warm, (heavy ? 0.6 : 0.5) * fl, heavy ? 0.08 : 0.06);
+    this.flare(this.p, white, (heavy ? 0.24 : 0.2) * fl, heavy ? 0.07 : 0.06);
     if (!rings) return;
     // small, quick rings: camera-facing rings grow into bubbles that hide the victim on multi-hits
-    this.ring(this.p, { size: heavy ? 0.55 : 0.42, life: heavy ? 0.16 : 0.1, gain: heavy ? 1.8 : 1.3 });
+    this.ring(this.p, { size: heavy ? 0.5 : 0.42, life: heavy ? 0.14 : 0.1, gain: heavy ? 1.2 : 1.1 });
     if (heavy) this.ring(this.p, { size: 0.75, life: 0.2, gain: 0.5, edge: hex(this.look.spark[2]) });
   }
 
