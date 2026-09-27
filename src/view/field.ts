@@ -30,10 +30,16 @@ const FIELD: Record<LookName, {
    * tone, which read khaki in golden, blue-violet in neon and magenta in eclipse; the landmark stays a red tower.
    */
   tower: string; towerLift: number;
+  /**
+   * Optional warm-up of the ruin stone (walls, copes, stair) for a look whose sun clips it (user decision "Golden
+   * field stone"): `tint` multiplies the stone colour per channel (a warmer base), `sun` scales only its diffuse
+   * (the sun and sky light it takes) while the ambient fill keeps the tinted colour, so shaded faces stay lit.
+   */
+  stone?: { tint: [number, number, number]; sun: number };
 }> = {
   plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none", fog: "#7a3a66", fogDensity: 0.0085, sun: 1.1, tower: "#9a5a48", towerLift: 1.44 },
   neon: { grass: "#3e6a6e", grass2: "#4e5a86", dirt: "#6a5a76", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 2.5, lamps: "neon", fog: "#3a3a78", fogDensity: 0.0095, sun: 2.8, skyTint: "#8088c8", sunTint: "#b0b8ff", tower: "#9a2a28", towerLift: 2.2 },
-  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1, tower: "#8a4038", towerLift: 1.265 },
+  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1, tower: "#8a4038", towerLift: 1.265, stone: { tint: [1, 0.7, 0.55], sun: 0.3 } },
   eclipse: { grass: "#5a4450", grass2: "#6e5a44", dirt: "#9a6040", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#5a2038", fogDensity: 0.007, sun: 2.6, tower: "#7a3a38", towerLift: 2 },
 };
 
@@ -194,11 +200,15 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // ---------------------------------------------------------------- materials
   const stoneTex = stoneTexture(scene, 11);
-  const stoneM = (name: string, color: string, k = 1): StandardMaterial => {
+  const stoneM = (name: string, color: string, k = 1, ruin = false): StandardMaterial => {
     const m = stage.mat(name, color, { spec: look.specular * 0.6 });
     m.diffuseTexture = stoneTex;
     m.diffuseColor = hex(color).scale(k);
+    const warm = ruin ? pal.stone : undefined;
+    if (warm) m.diffuseColor.set(m.diffuseColor.r * warm.tint[0], m.diffuseColor.g * warm.tint[1], m.diffuseColor.b * warm.tint[2]);
     m.ambientColor = m.diffuseColor.clone(); // takes the field's ambient fill (scene.ambientColor): faces away from the sun are not black
+    // less sun on this stone (the clamp at 1 per channel turned sunlit faces khaki); the fill above keeps its colour
+    if (warm) m.diffuseColor.scaleInPlace(warm.sun);
     return m;
   };
   // A floor on each wall tone's brightness (0.9 x the look's mean): the darkest tone (plaza #4a2e5a) made
@@ -206,8 +216,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const toneLum = look.walls.map((c) => hex(c).toLuminance());
   const lumFloor = 0.9 * toneLum.reduce((a, b) => a + b, 0) / toneLum.length;
   const toneLift = toneLum.map((l) => pal.wallLift * Math.max(1, lumFloor / Math.max(l, 1e-3)));
-  const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, toneLift[i]!));
-  const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, toneLift[i]! * 1.25));
+  const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, toneLift[i]!, true));
+  const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, toneLift[i]! * (pal.stone ? 1.1 : 1.25), true)); // a lighter course (less so where the sun clips)
   const wallM = (i: number) => wallMats[i % wallMats.length]!;
   const copeM = (i: number) => copeMats[i % copeMats.length]!;
   // the tower: its own red stone in every look (pal.tower), lifted per look so it never reads as a black slab
@@ -308,7 +318,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   }
   merged("colonnadeBeams", beamParts, copeM(2), true);
   merged("bridge", bridgeParts, wallM(1), true);
-  buildStair(stage, P, stoneM("fieldStairM", look.walls[1] ?? look.walls[0]!, pal.wallLift * 1.05));
+  buildStair(stage, P, stoneM("fieldStairM", look.walls[1] ?? look.walls[0]!, pal.wallLift * 1.05, true));
   // fallen column drums along the avenue, rubble at the tower foot and under the bridge's gap
   for (let i = 0; i < 4; i++) {
     const x = (i % 2 ? 6.5 : -6.5) + (rng.next() - 0.5), z = -16 - i * 5.5 - rng.next() * 2;

@@ -279,9 +279,21 @@ square (lighting, not a material mismatch); wave imps still reach the bottom-lef
   and rocks and rubble had no ambient fill (black faces away from the sun); rubble now takes its wall's own
   material colour (tower rubble the tower stone, was the darkest tone), and both take the field ambient fill.
 - Also seen and fixed: the stars never showed (above); the tower-foot rubble was purple next to a red tower.
-- Left: golden courtyard walls still read khaki / olive (the pastel wall tones clamp under golden's bright sun
-  and fill: the same R = G clamp; a golden palette change, not done here); in `fd-court-seal` the part-1 wisp
-  flies past the camera at the top right in the later frames.
+- **Golden field stone** (user decision): golden's sunlit courtyard walls, copes and jambs clipped to khaki /
+  lime (the pastel tones clamp R at 1 while G keeps rising under golden's strong sun + sky). Field only:
+  `FIELD.golden.stone` = a warmer base (`tint` [1, 0.7, 0.55] on wall / cope / stair colour) and `sun` 0.3 on
+  their diffuse (the sun and sky light they take); the ambient fill keeps the tinted colour so shaded faces stay
+  lit, and golden copes are 1.1x the wall (not 1.25x). A milder 0.75 still left square-lit jambs lime: R clamps
+  first, so G has to stay under ~0.6 of it. The arena's golden capture is identical (differences = the
+  capture's own run-to-run noise, 0.7 % of one band).
+- **Neon stars** (user decision): `Look.stars` = `"breaks"` in neon: the star texture then draws five ragged
+  gaps in the cloud with larger (1.8-3.2 px) stars, a few cross glints, fading toward each gap's edge, at
+  emissive level 1.4; the sky gradient is untouched, plaza / eclipse keep the clear-sky field. Screens
+  `sky-plaza`, `sky-neon`, `sky-eclipse` in `tools/screens/view.json` (arena, camera pitched up).
+- `fd-court-seal` reframed again (yaw 2.9, pitch 0.45, 7 m, hero at (-23.5, -15.5)): the part-1 wisp spawns
+  about 3 m from the old camera and flew past it cut off at the top right; now it stays out of frame and the
+  imps enter from the right edge at mid height.
+- Left: the golden stone now reads red-orange and flatter (less sun / shade contrast) than the other looks.
 
 ## Screens and calls
 
