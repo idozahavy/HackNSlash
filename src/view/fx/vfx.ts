@@ -111,8 +111,8 @@ export class Vfx {
     // so a burst of simultaneous hits does not stack into one white blob over the victims
     const fl = Math.sqrt(amount);
     // heavy flashes kept small enough that the victim stays visible through them (round 11 review)
-    this.flare(this.p, warm, (heavy ? 1.15 : 0.75) * fl, heavy ? 0.1 : 0.06);
-    this.flare(this.p, white, (heavy ? 0.55 : 0.38) * fl, heavy ? 0.12 : 0.07);
+    this.flare(this.p, warm, (heavy ? 0.85 : 0.65) * fl, heavy ? 0.1 : 0.06);
+    this.flare(this.p, white, (heavy ? 0.32 : 0.28) * fl, heavy ? 0.1 : 0.07);
     if (!rings) return;
     // small, quick rings: camera-facing rings grow into bubbles that hide the victim on multi-hits
     this.ring(this.p, { size: heavy ? 0.55 : 0.42, life: heavy ? 0.16 : 0.1, gain: heavy ? 1.8 : 1.3 });

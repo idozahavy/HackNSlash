@@ -311,8 +311,12 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
 
 // ---------------------------------------------------------------------------------------------
 // Lash curves (tip path). Helpers build the common shapes from the hit arc they must cover.
-/** Where the tip rests between moves: on the floor beside the right hand (round 11 chain: 2.1 m out at the side; 3.2 m straight back left metres of chain trailing toward the chase camera). */
-export const REST_LASH: LashKey = [0, 115, 0, 2.1];
+/**
+ * Where the tip rests between moves (round 11 chain, decided look): a short loop hanging from the right hand, the
+ * tip just off the floor beside the right leg, all of it within ~2 m of the hand (whipRig REST_LEN). Round 9's
+ * leather lash trailed 3.2 m across the floor.
+ */
+export const REST_LASH: LashKey = [0, 120, 0.15, 1.35];
 const restFor = (ang: number): number => (ang < 0 ? -115 : 115);
 
 /** Horizontal sweep through one window: the tip runs `start` -> `end` at reach `r`, height `y`. */
