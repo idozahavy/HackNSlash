@@ -50,10 +50,12 @@ export class WhipFx {
     const w = this.hero.whip;
     if (!w.crack) return;
     const heavy = w.crackHeavy;
-    this.vfx.flare(w.crackAt, this.core, heavy ? 0.75 : 0.5, 0.05);
-    this.vfx.flare(w.crackAt, this.slash, heavy ? 1.5 : 1.0, 0.09);
+    // round 11: a small snap; a crack that lands on a victim coincides with the hit's own flash, and the two
+    // added up to one white-pink ball over the target (the chain's sparks and ring carry the crack)
+    this.vfx.flare(w.crackAt, this.core, heavy ? 0.4 : 0.3, 0.04);
+    this.vfx.flare(w.crackAt, this.slash, heavy ? 0.7 : 0.5, 0.07);
     this.vfx.embers(w.crackAt, this.spark, heavy ? 8 : 5, 0.08, 2.6, 0.8);
-    this.vfx.ring(w.crackAt, { size: heavy ? 0.9 : 0.6, life: 0.12, gain: 2, core: Color3.White(), edge: this.edge });
+    this.vfx.ring(w.crackAt, { size: heavy ? 0.7 : 0.5, life: 0.12, gain: 1.4, core: Color3.White(), edge: this.edge });
     this.shake(heavy ? CRACK_SHAKE.heavy : CRACK_SHAKE.light);
   }
 

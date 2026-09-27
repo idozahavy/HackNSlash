@@ -88,6 +88,11 @@ Removed / changed: `wh-zip`, `wh-snatch`, `wh-reel-brute` press heavy; `sc-throw
 - Empty magic slot: `.hud-slot.empty` came after `.hud-slot.denied` in hud.css and overrode its red flash; the denied rules now come last.
 - Not bugs: the magenta / cyan glows in the neon screens are the neon look's own lamps (`neonLights` at (3, 2.5, -9) and (8, 2.5, 6), next to those screens' spawn points: the screens moved to the eclipse look); the stray letter by the style meter is the rank-up word ("Blazing") wiping in mid-animation.
 
+Second review:
+- The dark diagonal bar across the chest in the scythe front view is hero.glb's own harness strap (contract: "harness strap across the chest", material `heroStrap`); `sc-strap-ref` (gauntlets, no scythe) shows the same bar. The model's colours stay as designed (decision round 10), so it was left as is. `tests/weapon-carry.test.ts` also checks the shaft never enters the chest volume. The free right hand now swings when running (it bobbed like a sword arm and read as stiff).
+- Chain slack: after a move's last hit the chain is reeled back to the rest loop within 9 frames; windups start gathered (2.6 m, not 4-5 m out on the floor); the rest loop lies beside the right hand (115 deg, 2.1 m) instead of straight back toward the chase camera.
+- Bloom: the Gravity ball's light is a small dim flare (a full-size one every frame stacked into a white ball over the victims); whip crack flashes and the generic heavy-hit flash / rings are smaller, so the victim stays visible.
+
 ## Performance (chain whip)
 
 `npm run perf -- --scenario crowd30,crowd30whip --runs 3`, the old tube whip swapped back in for the "before"

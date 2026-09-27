@@ -262,7 +262,14 @@ export class WhipRig {
     // the shape this frame
     for (let i = 0; i < N; i++) {
       const s = i / (N - 1);
-      if (whipMove) lashAt(WHIP_LASH[whipMove.anim]!, whipMove, f + LASH_LAG * (1 - s), this.l);
+      if (whipMove) {
+        const fs = f + LASH_LAG * (1 - s);
+        lashAt(WHIP_LASH[whipMove.anim]!, whipMove, fs, this.l);
+        // round 11 chain: after the last hit the chain is reeled back to the rest loop within RECOIL frames instead
+        // of lying metres out along the floor for the whole recovery
+        const end = lastHitEnd(whipMove);
+        if (fs > end) recoil(this.l, Math.min(1, (fs - end) / RECOIL));
+      }
       else if (state === "charge") this.twirl(t - (LASH_LAG * (1 - s)) / 60, chargeLevel);
       else restLash(this.l);
       this.place(this.l, rootPos, yaw, this.T);
@@ -493,6 +500,30 @@ export class WhipRig {
     this.mesh.updateVerticesData(VertexBuffer.PositionKind, pos, false, false);
     this.mesh.updateVerticesData(VertexBuffer.NormalKind, nrm, false, false);
   }
+}
+
+/** Round 11: frames after a whip move's last hit window to reel the chain back to its rest loop. */
+const RECOIL = 9;
+const endCache = new Map<MoveDef, number>();
+function lastHitEnd(m: MoveDef): number {
+  let e = endCache.get(m);
+  if (e === undefined) {
+    e = 0;
+    for (const h of m.hits) e = Math.max(e, h.to);
+    endCache.set(m, e);
+  }
+  return e;
+}
+const REST_TMP: Lash = { ang: 0, y: 0, r: 0 };
+/** Blends a lash toward the rest lash by `k` (0..1, smoothstep; the angle takes the short way round). */
+function recoil(l: Lash, k: number): void {
+  restLash(REST_TMP);
+  const u = k * k * (3 - 2 * k);
+  let da = REST_TMP.ang - l.ang;
+  da -= Math.round(da / 360) * 360;
+  l.ang += da * u;
+  l.y += (REST_TMP.y - l.y) * u;
+  l.r += (REST_TMP.r - l.r) * u;
 }
 
 const SRC_CHARGE = {};

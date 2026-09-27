@@ -167,6 +167,8 @@ export class HeroRig {
   private scytheShown = false;
   /** Round 11: seconds the scythe stays in hand after its last use before it goes onto the back. */
   private scyHold = 0;
+  /** Round 11: the right hand is empty (the scythe is on the back), so the run layer swings it too. */
+  private freeRight = false;
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -534,6 +536,8 @@ export class HeroRig {
     const scy = scyEquipped && !act.gunsOut && !stowed && (scyUse || (this.scyHold > 0 && !m && !(airborne && !acting)));
     if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
     else if (scyEquipped && !scy && !m && !acting && !ready && !act.gunsOut) scytheStowedArm(T, this.pose);
+    // round 11: with the scythe on the back the right hand is empty: it swings when running like the left one
+    this.freeRight = scyEquipped && !scy && !m && !act.gunsOut;
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
     const guardAir = act.state === "guard" && airborne;
@@ -760,6 +764,10 @@ export class HeroRig {
     if (this.pose !== "rush") {
       aimQuatToRef([-0.3, -1, swing * 0.8], 0, undefined, q); mix(J.shL);
       eulerQuatToRef(-40 - Math.max(0, swing) * 40, 0, 0, q); mix(J.elL);
+      if (this.freeRight) {
+        aimQuatToRef([0.3, -1, -swing * 0.8], 0, undefined, q); mix(J.shR);
+        eulerQuatToRef(-40 - Math.max(0, -swing) * 40, 0, 0, q); mix(J.elR);
+      }
     }
     J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * 8 * s, 0, this.q2));
     this.hips.position.y += Math.abs(Math.sin(ph)) * 0.06 * s;
