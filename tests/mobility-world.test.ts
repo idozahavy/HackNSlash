@@ -516,6 +516,13 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     expect(crush.every((e) => e.reaction === "slam" && e.damage <= 10)).toBe(true);
     const after = r.snaps.slice(crushAt);
     for (const id of imps) expect(after.some((s) => s.enemies.find((e) => e.id === id)!.down), `imp ${id} knocked down`).toBe(true);
+    // the slam's bounce is a short hop at full gravity (the hold ticks' air hang used to float it back up ~1 m)
+    for (const id of imps) {
+      const ys = after.map((s) => s.enemies.find((e) => e.id === id)!.pos[1]!);
+      const touch = ys.findIndex((y) => y < 0.02);
+      expect(touch, `imp ${id} lands`).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...ys.slice(touch)), `imp ${id} bounce`).toBeLessThan(0.6);
+    }
     h.dispose();
   });
 

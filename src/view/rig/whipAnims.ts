@@ -311,9 +311,8 @@ export const WHIP_TRACKS: Record<string, TrackDef> = {
 
 // ---------------------------------------------------------------------------------------------
 // Lash curves (tip path). Helpers build the common shapes from the hit arc they must cover.
-
-/** Where the tip rests between moves: trailing on the floor behind the right hand. */
-export const REST_LASH: LashKey = [0, 160, 0, 3.2];
+/** Where the tip rests between moves: on the floor behind the right hand (round 11 chain: 2.4 m out; 3.2 m left 3 m of the 6.2 m chain trailing across the floor). */
+export const REST_LASH: LashKey = [0, 155, 0, 2.4];
 const restFor = (ang: number): number => (ang < 0 ? -165 : 165);
 
 /** Horizontal sweep through one window: the tip runs `start` -> `end` at reach `r`, height `y`. */
@@ -327,7 +326,7 @@ function sweep(start: number, end: number, y: number, r: number, o: { at?: numbe
     [p + 1, end, y - 0.1, r],
     [p + 1.35, end - d * 32, y - 0.45, r * 0.86],
     [p + 1.75, end - d * 55, 0.2, r * 0.55],
-    [p + 2, restFor(after), 0, 3.2],
+    [p + 2, restFor(after), 0, 2.4],
   ];
 }
 
@@ -341,7 +340,7 @@ function crackLash(ang: number, yHit: number, r: number): LashKey[] {
     [2, ang, yHit, r],
     [2.4, ang, 0.15, r * 0.92],
     [2.8, ang + 22, 0.02, r * 0.62],
-    [3, 150, 0, 3.2],
+    [3, 150, 0, 2.4],
   ];
 }
 
@@ -371,14 +370,14 @@ export const WHIP_LASH: Record<string, LashKey[]> = {
     [0, 170, 0.2, 4.4], [0.7, 130, 0.9, 4.4],
     [1, 80, 1.1, 4.8], [2, 20, 1.0, 4.8],
     [2.5, -40, 1.5, 3.4], [3, -20, 1.1, 4.8],
-    [4, 80, 1.0, 4.8], [4.35, 110, 0.6, 4.1], [4.75, 135, 0.2, 2.6], [5, 165, 0, 3.2],
+    [4, 80, 1.0, 4.8], [4.35, 110, 0.6, 4.1], [4.75, 135, 0.2, 2.6], [5, 165, 0, 2.4],
   ],
   "whip.l5": sweep(120, -120, 1.0, 5.8, { wind: 0.7 }),
   "whip.spin": [
     [0, -100, 0.2, 4.2], [0.8, -140, 0.8, 4.4],
     ...spinLash(1, 2, 2, 1.0, 4.8, -120),
     [3, 690, 1.1, 5.1], [4, 960, 1.0, 5.3],
-    [4.4, 1000, 0.5, 4.4], [4.8, 1030, 0.1, 3], [5, 1060, 0, 3.2],
+    [4.4, 1000, 0.5, 4.4], [4.8, 1030, 0.1, 3], [5, 1060, 0, 2.4],
   ],
   "whip.gather": [
     [0, 175, 0.2, 4.6], [0.8, 160, 0.9, 5],
@@ -386,20 +385,22 @@ export const WHIP_LASH: Record<string, LashKey[]> = {
     [2.3, -60, 0.6, 3.6], [2.6, -20, 0.4, 2.6],
     [3, 0, 3.6, -1.6],
     [3.4, 0, 1.2, 3.4], [4, 0, 0.3, 3.3],
-    [4.4, 0, 0.05, 3.0], [4.8, 30, 0, 2.4], [5, 150, 0, 3.2],
+    [4.4, 0, 0.05, 3.0], [4.8, 30, 0, 2.4], [5, 150, 0, 2.4],
   ],
-  "whip.zip": [...throwLash(8.2), [3, -110, 1.4, 1.6], [4, 80, 1.0, 2.3], [4.4, 110, 0.4, 1.9], [4.8, 140, 0.05, 2.2], [5, 165, 0, 3.2]],
-  "whip.snatch": [...throwLash(7.4), [2.3, 0, 0.8, 4], [2.7, 10, 0.3, 2.6], [3, 150, 0, 3.2]],
+  "whip.zip": [...throwLash(8.2), [3, -110, 1.4, 1.6], [4, 80, 1.0, 2.3], [4.4, 110, 0.4, 1.9], [4.8, 140, 0.05, 2.2], [5, 165, 0, 2.4]],
+  "whip.snatch": [...throwLash(7.4), [2.3, 0, 0.8, 4], [2.7, 10, 0.3, 2.6], [3, 150, 0, 2.4]],
   // round 11: Comet Lash cracks straight ahead through the dash (held at full reach until it lands), Horizon Lash is one wide flat sweep
-  "whip.lunge": crackLash(0, 1.0, 4.2),
+  // the chain is flung straight out ahead and held there, taut, through the dash (an overhead roll-out smeared a
+  // bright arc across the whole dash)
+  "whip.lunge": [[0, 150, 0.2, 2.6], [0.8, 60, 1.4, 3.4], [1, 8, 1.2, 4.0], [2, 0, 1.0, 4.2], [2.4, 0, 0.4, 3.9], [2.8, 25, 0.05, 2.6], [3, 150, 0, 2.4]],
   "whip.sweep": sweep(110, -110, 1.0, 5.6, { wind: 0.8 }),
   "whip.launcher": [
     [0, 130, 0.1, 4.2], [0.8, 60, 0.2, 4],
     [1, 20, 0.5, 4.3], [2, -5, 2.8, 4.1],
-    [2.4, 0, 3.2, 0.8], [2.75, 0, 1.6, -2.4], [3, 170, 0, 3.2],
+    [2.4, 0, 3.2, 0.8], [2.75, 0, 1.6, -2.4], [3, 170, 0, 2.4],
   ],
   "whip.charge": crackLash(0, 0.9, 6.8),
-  "whip.charge2": [[0, -110, 0.2, 4.4], [1, -160, 0.9, 5], ...spinLash(1, 2, 1, 1.0, 6.2, -130), [2.35, 250, 0.6, 5.4], [2.7, 280, 0.15, 3.4], [3, 300, 0, 3.2]],
+  "whip.charge2": [[0, -110, 0.2, 4.4], [1, -160, 0.9, 5], ...spinLash(1, 2, 1, 1.0, 6.2, -130), [2.35, 250, 0.6, 5.4], [2.7, 280, 0.15, 3.4], [3, 300, 0, 2.4]],
   "whip.a1": sweep(60, -40, -0.3, 4.8),
   "whip.a2": sweep(-60, 40, -0.3, 4.8),
   "whip.a3": crackLash(0, -1.4, 5.3),
@@ -413,20 +414,20 @@ export const WHIP_LASH: Record<string, LashKey[]> = {
     ...spinLash(1, 2, 1, 1.0, 5.3, -130),
     [2.5, 300, 1.4, 3.6], [3, 250, 1.2, 4.2],
     ...spinLash(3, 4, 1, 1.0, 5.8, 250),
-    [4.4, 650, 0.5, 4.6], [4.8, 680, 0.1, 3], [5, 700, 0, 3.2],
+    [4.4, 650, 0.5, 4.6], [4.8, 680, 0.1, 3], [5, 700, 0, 2.4],
   ],
-  "whip.lh": [...throwLash(5.3, 1.0), [2.3, 0, 0.3, 3.2], [2.7, 10, 0.05, 2.2], [3, 150, 0, 3.2]],
+  "whip.lh": [...throwLash(5.3, 1.0), [2.3, 0, 0.3, 3.2], [2.7, 10, 0.05, 2.2], [3, 150, 0, 2.4]],
   "whip.llh": [
     [0, 130, 0.1, 4.4], [0.8, 50, 0.2, 4.2],
     [1, 20, 0.5, 4.8], [2, -5, 3.2, 4.4],
-    [2.4, 0, 3.3, 0.8], [2.75, 0, 1.6, -2.4], [3, 170, 0, 3.2],
+    [2.4, 0, 3.3, 0.8], [2.75, 0, 1.6, -2.4], [3, 170, 0, 2.4],
   ],
   "whip.lllh": crackLash(0, 0.8, 6.3),
   "whip.hl": sweep(-45, 45, 0.9, 5.2),
   "whip.heavyLauncher": [
     [0, 130, 0.1, 4.4], [0.8, 50, 0.2, 4.2],
     [1, 20, 0.5, 4.8], [2, -5, 3.4, 4.2],
-    [2.4, 0, 3.4, 0.8], [2.75, 0, 1.7, -2.4], [3, 170, 0, 3.2],
+    [2.4, 0, 3.4, 0.8], [2.75, 0, 1.7, -2.4], [3, 170, 0, 2.4],
   ],
   "whip.airHeavy": crackLash(0, -1.8, 5.3),
 };

@@ -106,6 +106,8 @@ export class VictimBody {
         h.reaction = "launch";
         break;
       case "slam":
+        // no air hang left over from earlier juggle / flinch hits (a Magnet clump's ticks): the bounce falls at full gravity
+        this.hang = 0;
         if (air) {
           this.vel.y = Math.min(up, -VICTIM.slamDown);
           this.slamPending = true;

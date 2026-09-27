@@ -468,3 +468,18 @@ export function scytheCarry(out: PoseQuats, pose: PoseName): void {
   for (const j of CARRY_JOINTS) (out[j] as Quaternion).copyFrom(q[j]);
   out.grip = 0;
 }
+
+/** Round 11: the scythe on the back leaves the right hand free: standing, it hangs relaxed instead of the sword carry held out. */
+const STOWED_ARM: Pick<KeyDef, "shR" | "elR" | "wrR"> = { shR: { d: [0.28, -0.95, 0.12] }, elR: [-28], wrR: [0, 0, 0] };
+const stowCache = new Map<PoseName, PoseQuats>();
+
+/** Replaces the right arm of a standing pose (idle / strafe) with a relaxed empty hand; other poses keep their arm swing. */
+export function scytheStowedArm(out: PoseQuats, pose: PoseName): void {
+  if (!UPRIGHT_POSES.has(pose)) return;
+  let q = stowCache.get(pose);
+  if (!q) {
+    q = toQuats({ torso: POSES[pose].torso, ...STOWED_ARM }, true);
+    stowCache.set(pose, q);
+  }
+  for (const j of CARRY_JOINTS) (out[j] as Quaternion).copyFrom(q[j]);
+}

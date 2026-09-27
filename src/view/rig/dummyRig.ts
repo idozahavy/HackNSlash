@@ -1,4 +1,4 @@
-import { MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Color3, type Mesh, type Quaternion } from "@babylonjs/core";
+import { Color3, MeshBuilder, TransformNode, Vector3, type AbstractMesh, type Mesh, type Quaternion } from "@babylonjs/core";
 import type { HitReaction, Vec3 } from "../../combat/types";
 import type { Target } from "../../sim/actors";
 import { makeBlob, placeBlob } from "../fx/blobShadow";
@@ -43,6 +43,9 @@ export class DummyRig implements TargetRig {
   private readonly blob: Mesh;
   target: Target | null = null;
   stamp = 0;
+  /** Round 11: held in a Gravity / Magnet well this frame (wells pull dummies now): tint strength and colour. */
+  private caughtK = 0;
+  private readonly caughtC = new Color3();
 
   constructor(stage: Stage) {
     const { scene, look } = stage;
@@ -106,6 +109,12 @@ export class DummyRig implements TargetRig {
     this.react.press();
   }
 
+  /** Round 11: caught in a well: tinted and drifting like an enemy (an upright post in the clump read as untouched). */
+  caught(k: number, color: Color3): void {
+    this.caughtK = k;
+    this.caughtC.copyFrom(color);
+  }
+
   holdPose(q: Quaternion, k: number): void {
     this.react.holdPose(q, k);
   }
@@ -127,6 +136,12 @@ export class DummyRig implements TargetRig {
     Vector3.LerpToRef(tg.prevPos, tg.pos, alpha, this.root.position);
     this.facing.rotation.y = tg.yaw;
     this.react.update(dt, t, tg.hurt);
+    if (this.caughtK > 0) {
+      const c = this.caughtC, k = this.caughtK * 0.45;
+      this.react.tint(c.r * k, c.g * k, c.b * k);
+      this.react.drift(2.2);
+      this.caughtK = 0;
+    }
     const r = this.root.position;
     placeBlob(this.blob, r.x, r.z, r.y, 0.5);
   }

@@ -40,6 +40,11 @@ const BLEND = 0.09;
 const UNFURL = 0.24;
 /** The whip draws taut to a latched target over this long (s). */
 const ANCHOR_IN = 0.05;
+/**
+ * Round 11: and lets go of it over this long (s): right after a reel lands the move resumes inside its latch window,
+ * whose curve has the tip 8 m out, and the chain shot out past the victim for a few frames.
+ */
+const ANCHOR_OUT = 0.22;
 /** Charge stance: the whip twirls overhead like a lasso (turns per second at level 0 / 1 / 2). */
 const TWIRL = [1.1, 1.8, 2.8];
 /** The twirl is flung out taut: only this share of the slack sags. */
@@ -99,6 +104,8 @@ export class WhipRig {
   crack = false;
   crackHeavy = false;
   readonly crackAt = new Vector3();
+  /** Where the last caught victim was (the chain lets go of it over ANCHOR_OUT). */
+  private readonly anchorLast = new Vector3();
   private unfurlNext = false;
   /** The whip is drawn taut to a caught victim (no trail). */
   anchored = false;
@@ -247,7 +254,9 @@ export class WhipRig {
       this.src = src;
       this.lastF = -1;
     }
-    this.anchorK = anchor ? Math.min(1, this.anchorK + dt / ANCHOR_IN) : Math.max(0, this.anchorK - dt / ANCHOR_IN);
+    if (anchor) this.anchorLast.copyFrom(anchor);
+    this.anchorK = anchor ? Math.min(1, this.anchorK + dt / ANCHOR_IN) : Math.max(0, this.anchorK - dt / ANCHOR_OUT);
+    const anchorAt = anchor ?? (this.anchorK > 0 ? this.anchorLast : null);
     this.anchored = anchor !== null;
 
     // the shape this frame
@@ -257,7 +266,7 @@ export class WhipRig {
       else if (state === "charge") this.twirl(t - (LASH_LAG * (1 - s)) / 60, chargeLevel);
       else restLash(this.l);
       this.place(this.l, rootPos, yaw, this.T);
-      if (anchor && this.anchorK > 0) Vector3.LerpToRef(this.T, anchor, this.anchorK, this.T);
+      if (anchorAt && this.anchorK > 0) Vector3.LerpToRef(this.T, anchorAt, this.anchorK, this.T);
       this.point(s, this.T, this.pts[i]!);
     }
     this.sag(this.pts, (1 - this.anchorK) * (src === SRC_CHARGE ? TWIRL_SAG : 1));
