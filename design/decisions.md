@@ -222,7 +222,7 @@ The user went through `round9/confirm.md` and the builders' game-logic list sect
 | Burst escape | Keeps its cost (1 Trigger Surge bar) and invulnerability (frames 0-12), but **no longer breaks a flinch or guard-break stagger**: it only works while the hero is free to act. |
 | Gamepad | Kept: heavy = RB, lock-on = R3, guard = LB. |
 | Grapple input map | Kept as built. |
-| Whip / scythe commands | **Pulls, reel and hook move to lock + direction + heavy.** The light lock + direction commands become **blade-style strikes**: toward = gap-closing lunge strike, away = launcher, side = a wide sweep. |
+| Whip / scythe commands | **Pulls, reel and hook move to lock + direction + heavy.** The light lock + direction commands become **blade-style strikes**: toward = gap-closing lunge strike, away = launcher, side = a wide sweep. Whip: lock + toward + heavy = reel to the enemy (zip), lock + side + heavy = pull it to you (snatch); the whip's heavy dash (heavyToward) is dropped. Scythe: the hook stays on lock + side + heavy; the orbiting throw moves to the pause branch s1 s2 (pause) attack, the hook's old pause slot. |
 | Heavy strings | A heavy can branch off **every step** of any string (not only L H / L L H / L L L H / H L). **Magnetism also slides the hero into range for the lock-on heavies.** |
 | Splash | Splash **deals small damage** as well as the stagger, and it now also hits **juggled and knocked-down** enemies (the other exclusions stay). |
 | Grapple throws | **Stronger homing**: aimed throws almost always connect with their target. |
