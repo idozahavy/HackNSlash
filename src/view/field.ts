@@ -17,11 +17,19 @@ import { hex, type Stage } from "./stage";
 const FIELD: Record<LookName, {
   grass: string; grass2: string; dirt: string; wet: string; sand: string; rock: string; bark: string; leaf: string;
   metal: string; brass: string; iron: string; hemi: number; bounce: number; wallLift: number; lamps: "none" | "neon" | "braziers";
+  /**
+   * Field-only distance haze and key light (round 11 review): the looks' fog was tuned for a 30 m plaza (at 0.02-0.03
+   * EXP2 density and a near-black colour everything past ~40 m turned into black cut-outs). The field fogs thinner,
+   * toward a lit haze near the horizon colour, and the sun / moon is stronger in the dark looks so relief reads.
+   */
+  fog: string; fogDensity: number; sun: number;
+  /** Optional field tints for the sky light and the sun / moon (neon: its saturated blue flooded the whole field). */
+  skyTint?: string; sunTint?: string;
 }> = {
-  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none" },
-  neon: { grass: "#3a5a66", grass2: "#46507a", dirt: "#5a4e66", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 1.9, lamps: "neon" },
-  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none" },
-  eclipse: { grass: "#6a3848", grass2: "#7a4440", dirt: "#8a5646", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers" },
+  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none", fog: "#7a3a66", fogDensity: 0.0085, sun: 1.1 },
+  neon: { grass: "#3e6a6e", grass2: "#4e5a86", dirt: "#6a5a76", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 2.5, lamps: "neon", fog: "#3a3a78", fogDensity: 0.0095, sun: 2.8, skyTint: "#8088c8", sunTint: "#b0b8ff" },
+  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1 },
+  eclipse: { grass: "#6a3848", grass2: "#7a4440", dirt: "#8a5646", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#7a2c48", fogDensity: 0.009, sun: 2.2 },
 };
 
 type RGB = [number, number, number];
@@ -130,6 +138,12 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   buildHorizon(stage, P);
   if (look.weather !== "none") buildWeather(stage, look.weather, { x: 0, z: 12 }, true);
   stage.hemi.intensity = look.hemi.intensity * pal.hemi;
+  // field-only haze and key (characters keep their own light: charLight.ts)
+  scene.fogColor = hex(pal.fog);
+  scene.fogDensity = pal.fogDensity;
+  stage.sun.intensity = look.sun.intensity * pal.sun;
+  if (pal.skyTint) stage.hemi.diffuse = hex(pal.skyTint);
+  if (pal.sunTint) stage.sun.diffuse = hex(pal.sunTint);
 
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);
@@ -173,6 +187,9 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, pal.wallLift * 1.25));
   const wallM = (i: number) => wallMats[i % wallMats.length]!;
   const copeM = (i: number) => copeMats[i % copeMats.length]!;
+  // the tower: the look's lightest wall tone, a notch brighter (the darkest tone made it a black slab from afar)
+  const towerTone = look.walls.reduce((a, c) => (hex(c).toLuminance() > hex(a).toLuminance() ? c : a), look.walls[0]!);
+  const towerM = stoneM("fieldTowerM", towerTone, pal.wallLift * 1.15);
   const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean): Mesh => {
     const m = P(stoneBox(name, sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, scene));
     m.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
@@ -249,12 +266,12 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
         break;
       case "tower":
       case "shell":
-        box(sd, sd.kind, wallM(4), true);
-        if (sd.kind === "shell") coping(sd, copeM(4));
+        box(sd, sd.kind, towerM, true);
+        if (sd.kind === "shell") coping(sd, copeM(3));
         break;
       case "shelf":
       case "roof":
-        box(sd, sd.kind, copeM(4), true);
+        box(sd, sd.kind, copeM(3), true);
         break;
       case "deck":
       case "pier":
@@ -352,15 +369,15 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     return true;
   };
   const rocks: Scatter[] = [];
-  const rockBase = hex(pal.rock);
+  const rockBase = hex(pal.rock).scale(pal.lamps === "none" ? 0.9 : Math.min(1.35, Math.sqrt(pal.wallLift))); // dark looks: boulders a step lighter than the ground; lit looks: a little darker (pale plates read as placeholders)
   for (let i = 0; i < 1200 && rocks.length < 190; i++) {
     const a = scatterRng.next() * Math.PI * 2, r = 6 + Math.sqrt(scatterRng.next()) * 84;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const nearRim = rimDistance(x, z) < 6;
-    if ((!nearRim && !free(x, z, 1.2)) || rimDistance(x, z) < 1 || distToPaths(x, z) < 1.6) continue;
-    const big = scatterRng.next() < 0.12 || nearRim;
-    const s = big ? 0.9 + scatterRng.next() * 1.6 : 0.2 + scatterRng.next() * 0.45;
-    rocks.push({ x, y: heightAt(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.55 + scatterRng.next() * 0.4), sz: s, color: rockBase.scale(0.8 + scatterRng.next() * 0.5) });
+    if ((!nearRim && !free(x, z, 1.2)) || rimDistance(x, z) < 1 || distToPaths(x, z) < 1.6 || ZONES.some((zn) => insideZone(zn, x, z, -(COURT.thick + 3.5)))) continue;
+    const big = scatterRng.next() < 0.08 || nearRim;
+    const s = big ? 0.7 + scatterRng.next() * 0.8 : 0.2 + scatterRng.next() * 0.45;
+    rocks.push({ x, y: heightAt(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.75 + scatterRng.next() * 0.45), sz: s * (0.8 + scatterRng.next() * 0.4), color: rockBase.scale(0.85 + scatterRng.next() * 0.5) });
   }
   const rockMesh = P(MeshBuilder.CreateIcoSphere("rock", { radius: 1, subdivisions: 1, flat: true }, scene));
   scatter(rockMesh, rocks, stage.mat("rockM", "#ffffff", { spec: 0.04 }));
@@ -384,7 +401,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   for (let i = 0; i < 600 && trunks.length < 34; i++) {
     const a = scatterRng.next() * Math.PI * 2, r = 14 + Math.sqrt(scatterRng.next()) * 70;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!free(x, z, 4) || distToPaths(x, z) < 3 || riverbedDepth(x, z) > 0.8 || rimDistance(x, z) < 4) continue;
+    if (!free(x, z, 4) || ZONES.some((zn) => insideZone(zn, x, z, -(COURT.thick + 6))) || distToPaths(x, z) < 3 || riverbedDepth(x, z) > 0.8 || rimDistance(x, z) < 4) continue;
     const s = 0.8 + scatterRng.next() * 0.7, y = heightAt(x, z) - 0.1, yaw = scatterRng.next() * 6.28, lean = (scatterRng.next() - 0.5) * 0.18;
     trunks.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: bark.scale(0.9 + scatterRng.next() * 0.3) });
     crowns.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: leaf.scale(0.8 + scatterRng.next() * 0.45) });
@@ -409,7 +426,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   // sky fill from opposite the sun (no shadows): walls turned away from the sun were flat black voids
   const sd = stage.sun.direction;
   const skyFill = new DirectionalLight("fieldSkyFill", new Vector3(-sd.x, sd.y * 0.6, -sd.z), scene);
-  skyFill.diffuse = hex(look.hemi.sky);
+  skyFill.diffuse = hex(pal.skyTint ?? look.hemi.sky);
   skyFill.specular = Color3.Black();
   skyFill.intensity = 0.32 * pal.hemi;
   skyFill.parent = root;
@@ -853,12 +870,12 @@ function buildLamps(stage: Stage, P: Parent, kind: "neon" | "braziers"): void {
   const gates = FIELD_SEALS.filter((s) => s.sealKind === "gate");
   const gateSpot = (id: string): [number, number] => {
     const sd = gates.find((s) => ZONES[s.zone]!.id === id)!;
-    const [x, z] = doorOutside(sd, 2.2);
+    const [x, z] = doorOutside(sd, 7);
     return [x + Math.cos(sd.yaw) * 2.6, z - Math.sin(sd.yaw) * 2.6];
   };
   const spots: [number, number][] = kind === "neon"
-    ? [[3.5, 9.5], [3, -36], [TOWER.x + 6, TOWER.z + 4], gateSpot("wellspring"), gateSpot("moonward")]
-    : [[3.5, 9.5], [-3, -35], [TOWER.x + 6, TOWER.z + 4], gateSpot("wellspring")];
+    ? [[-3, 15], [4.5, -33], [TOWER.x + 8, TOWER.z + 6], gateSpot("wellspring"), gateSpot("moonward")]
+    : [[-3, 15], [-4.5, -33], [TOWER.x + 8, TOWER.z + 6], gateSpot("wellspring")];
   const colors = kind === "neon" ? ["#ff3d9a", "#4de8ff"] : [look.accent];
   const postM = stage.mat("lampPostM", look.walls[1] ?? look.walls[0]!, { spec: 0.2 });
   spots.forEach(([x, z], i) => {
@@ -876,8 +893,8 @@ function buildLamps(stage: Stage, P: Parent, kind: "neon" | "braziers"): void {
     const l = new PointLight("fieldLamp" + i, new Vector3(x, y + 3, z), scene);
     l.diffuse = hex(col);
     l.specular = hex(col).scale(0.4);
-    l.intensity = kind === "neon" ? 14 : 9;
-    l.range = 22;
+    l.intensity = kind === "neon" ? 6 : 7;
+    l.range = 18;
     l.parent = stage.root;
   });
 }

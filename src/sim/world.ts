@@ -295,6 +295,7 @@ export class World {
       spawn: (kind, count, near) => this.spawn(kind, count, near),
       isAlive: (id) => this.targetById(id)?.alive ?? false,
       sealBlocked: (seal) => this.sealBlocked(seal),
+      despawn: (ids) => this.despawnEnemies(ids),
       sealClear: (seal) => this.sealClear(seal),
       setSeal: (i, solid) => {
         this.fieldGround?.setSeal(i, solid);
@@ -554,6 +555,24 @@ export class World {
     this.counter = null;
   }
 
+  /**
+   * Removes the living enemies among `ids` without a death (no kill, style or drop): a courtyard's wave
+   * reset because the hero climbed out. Each leaves a `despawn` event for the view's effect.
+   */
+  private despawnEnemies(ids: readonly number[]): void {
+    for (const id of ids) {
+      const e = this.enemyById(id);
+      if (!e || !e.alive) continue;
+      if (this.held?.id === id) this.held = null;
+      if (this.counter?.target === id) this.counter = null;
+      this.tokens.release(id);
+      this.emit({ type: "despawn", actor: id, kind: e.kind, pos: xyz(e.pos) });
+      e.dispose();
+      this.enemies.splice(this.enemies.indexOf(e), 1);
+      this.targets.splice(this.targets.indexOf(e), 1);
+    }
+  }
+
   /** Sandbox AI toggle. Off: enemies drop their attacks and stand idle (they still react to hits). */
   setAi(on: boolean): void {
     this.ai = on;
@@ -574,8 +593,9 @@ export class World {
   private emitZoneChanges(): void {
     const zs = this.zones;
     for (const z of zs.changed) {
-      if (z.state === "idle") continue; // aborted by a sandbox clear / reset: nothing to announce
-      this.emit({ type: "zone", id: z.def.id, state: z.state, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
+      // aborted by a sandbox clear / reset: nothing to announce; reset because the hero climbed out: "reset"
+      const state = z.state !== "idle" ? z.state : zs.escaped.includes(z) ? "reset" : null;
+      if (state) this.emit({ type: "zone", id: z.def.id, state, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
     }
     for (const z of zs.reinforced) this.emit({ type: "reinforce", zone: z.def.id, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
     for (const c of zs.sealChanges) {
@@ -585,6 +605,7 @@ export class World {
     zs.changed.length = 0;
     zs.reinforced.length = 0;
     zs.sealChanges.length = 0;
+    zs.escaped.length = 0;
   }
 
   /** A body stands in a seal's doorway (the hero or any live target, their capsule against the seal's box). */

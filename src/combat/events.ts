@@ -97,7 +97,9 @@ export type GameEvent =
   /** Moved away or guarded while hanging: drops off the ledge. */
   | { type: "ledgeDrop"; actor: number; pos: Vec3 }
   /** Encounter zone lifecycle (field scene): entered (wave part 1 spawned, the courtyard seals) or cleared (the seals open). */
-  | { type: "zone"; id: string; state: "active" | "cleared"; pos: Vec3 }
+  | { type: "zone"; id: string; state: "active" | "cleared" | "reset"; pos: Vec3 }
+  /** Field (round 11): an enemy sent away without dying (its courtyard's wave reset because the hero climbed out). */
+  | { type: "despawn"; actor: number; kind: string; pos: Vec3 }
   /** Field (round 11): part 2 of a zone's wave arrived. */
   | { type: "reinforce"; zone: string; pos: Vec3 }
   /** Field (round 11): a courtyard seal slammed shut, or starts opening; gate = a dropped portcullis, rubble = a collapsed arch. */
