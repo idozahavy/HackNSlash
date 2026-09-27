@@ -211,22 +211,22 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      2.36,
-      0.3
+      1.5708,
+      0.15
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -10,
-          -37,
-          2.36
+          -14,
+          -47,
+          1.5708
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          12
+          10
         ]
       }
     ],
@@ -289,16 +289,16 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      -1.5708,
+      1.5708,
       0.1
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -44,
-          20,
-          -1.5708
+          72,
+          22,
+          1.5708
         ]
       },
       {
@@ -341,22 +341,22 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      -1.37,
-      0.3
+      2.02,
+      0.4
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -11,
-          -19.4,
-          -1.37
+          37.76,
+          49.9,
+          2.02
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          8
+          7
         ]
       }
     ],
@@ -393,8 +393,8 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      1.2,
-      0.5
+      1.77,
+      0.62
     ],
     "setup": [
       {
@@ -402,13 +402,13 @@
         "args": [
           -28,
           -16,
-          1.2
+          1.77
         ]
       },
       {
         "call": "setCameraDistance",
         "args": [
-          15
+          9
         ]
       }
     ],
@@ -477,16 +477,16 @@
     "look": "plaza",
     "scene": "field",
     "camera": [
-      0.55,
-      0.3
+      1.77,
+      0.5
     ],
     "setup": [
       {
         "call": "placePlayer",
         "args": [
-          -23.31,
-          -21.03,
-          0.55
+          -25.45,
+          -16.51,
+          1.77
         ]
       },
       {
@@ -516,7 +516,7 @@
       {
         "call": "setCameraDistance",
         "args": [
-          11
+          7
         ]
       }
     ],

@@ -87,7 +87,7 @@ export const VALLEY = {
 };
 
 /** A gorge under the broken bridge (x 0): the valley bed drops `extra` m deeper within `half` m of it, easing out over `blend`. */
-export const GORGE = { x: 0, half: 8, blend: 10, extra: 1.8 };
+export const GORGE = { x: 0, half: 7, blend: 9, extra: 4.2 };
 
 /**
  * The rim: a closed ring of cliffs round the play area (radius per 10 degrees, starting north and turning
@@ -333,7 +333,7 @@ export const TOWER: TowerDef = {
  */
 export const SWORD = {
   x: 24, z: 32, yaw: 0.35,
-  blade: { w: 3.4, d: 0.8, h: 11 },
+  blade: { w: 4.2, d: 0.9, h: 11 },
   guard: { w: 9, d: 1.5, h: 1.2 },
   grip: { w: 1.1, h: 3 },
   pommel: { w: 1.9, h: 1.9 },
