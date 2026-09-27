@@ -255,6 +255,82 @@ describe("field zones (round 11): enclosed ruin courtyards sealed during a wave"
   });
 });
 
+describe("field zones (round 11): climbing out of a sealed courtyard resets its wave", () => {
+  it("wall kicks up the inside of a courtyard wall, a climb over the top and a drop outside abort the wave; walking back in starts a fresh one", async () => {
+    const h = await headlessWorld(12, "field");
+    const zi = zoneIndex("hollow"); // one doorway (south): its north wall is solid
+    const zone = ZONES[zi]!;
+    h.world.setAi(false);
+    placeIn(h, zi, 0, 0); // the wave starts
+    h.idle(2);
+    // then at the north wall's inner face, facing it
+    placeIn(h, zi, 0, zone.hz - 0.7, zone.yaw);
+    h.idle(3);
+    const z = h.world.zones.zones[zi]!;
+    expect(z.state).toBe("active");
+    const ids = [...z.enemyIds];
+    const cam = zone.yaw; // stick up = toward the north wall
+    let last = -100;
+    const r = play(h, 420, [{ at: 0, move: [0, 1] }, { at: 0, tap: ["jump"] }], (i, inp, w) => {
+      inp.cameraYaw = cam;
+      const p = w.player;
+      // kick whenever the wall is in reach in the air; climb as soon as a ledge is held
+      if (p.motion === "hang" && i - last > 4) {
+        inp.pressed.jump = inp.held.jump = true;
+        last = i;
+      } else if (i > 3 && !p.grounded && p.motion !== "climb" && i - last > 12) {
+        inp.pressed.jump = inp.held.jump = true;
+        last = i;
+      }
+    });
+    const kicks = of(r, "wallKick");
+    expect(kicks.length).toBeGreaterThanOrEqual(2); // it really was a climb up the wall
+    expect(of(r, "ledgeClimb").length).toBeGreaterThanOrEqual(1);
+    const p = h.world.player.pos;
+    expect(insideZone(zone, p.x, p.z, -COURT.thick)).toBe(false); // over the wall and down outside
+    const reset = of(r, "zone").find((e) => e.state === "reset");
+    expect(reset).toMatchObject({ id: zone.id });
+    expect(z.state).toBe("idle");
+    // the wave's enemies were sent away (despawn, not killed), the seal opens
+    expect(of(r, "despawn").map((e) => e.actor).sort()).toEqual(ids.filter((id) => ids.includes(id)).sort());
+    expect(of(r, "death")).toHaveLength(0);
+    for (const id of ids) expect(h.world.enemyById(id)).toBeNull();
+    expect(of(r, "seal").some((e) => e.phase === "open")).toBe(true);
+    h.idle(SEAL.openFrames + 2);
+    expect(z.seals.every((s) => !s.solid && s.shut === 0)).toBe(true);
+    // back in: a fresh wave
+    placeIn(h, zi, 0, 0);
+    const r2 = play(h, 3);
+    expect(of(r2, "zone")[0]).toMatchObject({ id: zone.id, state: "active" });
+    expect(z.enemyIds.length).toBeGreaterThanOrEqual(3);
+    h.dispose();
+  });
+
+  it("standing in a doorway or on a wall top is still inside; only past the outer wall face counts as out", async () => {
+    const h = await headlessWorld(12, "field");
+    const zi = zoneIndex("hollow");
+    const zone = ZONES[zi]!;
+    const sd = sealsOf(zi)[0]!;
+    h.world.setAi(false);
+    placeIn(h, zi, 0, 0);
+    h.idle(2);
+    const z = h.world.zones.zones[zi]!;
+    expect(z.state).toBe("active");
+    // the outer edge of the doorway (still within the wall's thickness)
+    const out = COURT.thick / 2 - 0.1;
+    h.world.player.place(new Vector3(sd.x - sd.inX * out, sd.y0 + 0.15, sd.z - sd.inZ * out), 0);
+    h.idle(1);
+    expect(z.state).toBe("active");
+    // on top of the north wall
+    const top = zoneWorld(zone, 0, zone.hz + COURT.thick / 2, P);
+    const wallTop = h.world.floorAt(top.x, top.z, 20);
+    h.world.player.place(new Vector3(top.x, wallTop, top.z), 0);
+    h.idle(1);
+    expect(z.state).toBe("active");
+    h.dispose();
+  });
+});
+
 describe("field waves (round 11): 7-10 enemies in two seeded parts", () => {
   it("every tier rolls 7-10 enemies of the tier's mix, split into two parts", () => {
     const rng = new Rng(42);

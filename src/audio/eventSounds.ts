@@ -93,6 +93,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
       case "death":
         sfx.play("enemyDeath", { pos: e.pos });
         break;
+      case "despawn":
+        sfx.play("enemyDeath", { pos: e.pos, pitch: 6, gain: 0.35 });
+        break;
       case "playerHurt":
         sfx.play("playerHurt", { pos: e.pos });
         break;

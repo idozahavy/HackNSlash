@@ -74,6 +74,8 @@ export interface ZoneHost {
   sealBlocked(seal: SealSolid): boolean;
   /** Moves every body out of the doorway (the hero into the courtyard, others to the side they stand on). */
   sealClear(seal: SealSolid): void;
+  /** Removes the living enemies among `ids` (a wave reset: the hero climbed out), with a despawn effect. */
+  despawn(ids: readonly number[]): void;
   /** Makes seal `i`'s collider solid or not (the floor API's box and the Havok box). */
   setSeal(i: number, solid: boolean): void;
 }
@@ -105,6 +107,12 @@ export function rollWave(rng: Rng, tier: 1 | 2 | 3): { first: WaveGroup[]; secon
   return { first: first.filter((g) => g.count > 0), second: second.filter((g) => g.count > 0) };
 }
 
+/**
+ * The hero counts as out of a running courtyard once he is this far (m) past its outer wall faces: standing
+ * on a wall top or in a doorway is still in.
+ */
+export const ESCAPE_OUT = 0.6;
+
 /** Part 1 groups spawn round the courtyard's centre at this share of its smaller half extent. */
 const GROUP_RING = 0.45;
 /** Part 2 comes in at the courtyard's inner corners and wall middles, this far in from the walls (m). */
@@ -130,6 +138,8 @@ export class ZoneSystem {
   readonly reinforced: ZoneRuntime[] = [];
   /** Seals that slammed shut or started opening in the last step. */
   readonly sealChanges: SealChange[] = [];
+  /** Zones whose wave was reset in the last step because the hero climbed out (decision round 11). */
+  readonly escaped: ZoneRuntime[] = [];
 
   constructor(private readonly host: ZoneHost | null = null) {}
 
@@ -138,10 +148,14 @@ export class ZoneSystem {
     this.changed.length = 0;
     this.reinforced.length = 0;
     this.sealChanges.length = 0;
+    this.escaped.length = 0;
     for (const z of this.zones) {
       if (z.state === "idle") {
         if (!insideZone(z.def, playerX, playerZ, -COURT.thick)) z.armed = true;
         else if (z.armed && insideZone(z.def, playerX, playerZ, COURT.triggerInset)) this.startWave(host, z);
+      } else if (z.state === "active" && !insideZone(z.def, playerX, playerZ, -(COURT.thick + ESCAPE_OUT))) {
+        // climbed out over the walls (or slipped out of a doorway before its seal closed): the wave resets
+        this.escape(host, z);
       } else if (z.state === "active") {
         if (z.pending) {
           let standing = 0;
@@ -204,6 +218,25 @@ export class ZoneSystem {
       this.openSeals(z);
       this.changed.push(z);
     }
+  }
+
+  /**
+   * The hero left a sealed courtyard (decision round 11 "Leaving a sealed courtyard"): the wave is aborted
+   * like a sandbox clear inside it (idle, seals open), and its living enemies are sent away (the host
+   * despawns them with an effect). The zone re-arms as soon as the hero is outside, so walking back in
+   * starts a fresh wave.
+   */
+  private escape(host: ZoneHost, z: ZoneRuntime): void {
+    host.despawn(z.enemyIds);
+    z.state = "idle";
+    z.enemyIds = [];
+    z.first = [];
+    z.pending = null;
+    z.part = 0;
+    z.armed = true;
+    this.openSeals(z);
+    this.changed.push(z);
+    this.escaped.push(z);
   }
 
   snapshot(): { id: string; state: ZoneLifecycle; x: number; z: number; hx: number; hz: number; yaw: number; part: number; seals: number[] }[] {

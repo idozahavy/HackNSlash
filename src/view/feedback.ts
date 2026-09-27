@@ -292,6 +292,15 @@ export class Feedback {
         } else vfx.dustBurst(e.pos, 8, 0.4, 2);
         break;
       }
+      case "despawn": {
+        // field (round 11): a wave reset (the hero climbed out) sends its enemies away: an ink puff rising
+        // off the ground and a ring, no death burst
+        this.v.set(e.pos.x, e.pos.y + 0.05, e.pos.z);
+        vfx.ring(this.v, { size: 1.3, life: 0.45, ground: true, gain: 1.2, edge: hex(this.look.enemy.eye) });
+        this.v.y += 0.7;
+        vfx.embers(this.v, this.inkGlow, 12, 0.4, 2);
+        break;
+      }
       case "death": {
         this.v.set(e.pos.x, e.pos.y + 0.8, e.pos.z);
         if (e.kind === "dummy") {

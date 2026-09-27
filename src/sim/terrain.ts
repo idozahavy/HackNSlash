@@ -254,7 +254,7 @@ export interface TowerDef {
 export const RUIN_WALLS: WallSeg[] = [
   // 0, 1: wall-kick corridor east of spawn: two facing panels ~2.6 m apart
   { x: 6, z: 6, yaw: Math.PI / 2, length: 7, height: 5, thick: 0.5 },
-  { x: 8.6, z: 6, yaw: Math.PI / 2, length: 7, height: 5, thick: 0.5 },
+  { x: 8.6, z: 5.4, yaw: Math.PI / 2, length: 6.2, height: 5.8, thick: 0.5 },
   // 2, 3: a second, shorter corridor west of the colonnade avenue
   { x: -12, z: -8, yaw: 0, length: 6, height: 4.4, thick: 0.5 },
   { x: -12, z: -5.2, yaw: 0, length: 6, height: 4.4, thick: 0.5 },

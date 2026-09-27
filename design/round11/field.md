@@ -92,11 +92,9 @@ slope's r * (1 / cos - 1).
 
 ## Decisions made without the user (please review)
 
-- **Leaving a sealed courtyard over its walls**: with full-lift wall kicks any wall can be climbed. The
-  courtyard walls are 9.2 m+ (above jump + air jump + one kick + ledge reach, ~8.4 m), so leaving takes a
-  deliberate chain of kicks; if the hero does climb out, the wave keeps running and the seals stay shut
-  (he can climb back in). Options: keep this; or make sealed courtyards unclimbable (for example the walls
-  refuse wall kicks and ledge grabs while their wave runs).
+- **Leaving a sealed courtyard over its walls**: decided by the user after the build: climbing out resets
+  the wave (see "Review round" below). The walls stay 9.2 m+ (above jump + air jump + one kick + ledge
+  reach, ~8.4 m), so leaving takes a deliberate chain of kicks.
 - **Seals**: gate = an iron portcullis dropping from the arch; rubble = the arch masonry falling into the
   doorway in four layers and blasting out both ways when the wave is cleared. Closing takes 16 frames
   (solid from the first), opening 42 frames (solid until 45 % open). Each courtyard's rune strips over its
@@ -145,10 +143,46 @@ small on screen at 1280x720; the Moon Gate's stepped collider is up to ~0.3 m in
 
 | scenario | before cpu p50 / p95 | after cpu p50 / p95 | before gpu p95 | after gpu p95 | draws before / after |
 |---|---|---|---|---|---|
-| field (idle at spawn) | 3.08 / 4.31 | 3.42 / 4.26 | 4.51 | 4.52 | 364 / 418 |
-| fieldcrowd (30 enemies; now inside the sealed towerfoot courtyard) | 7.11 / 8.58 | 7.39 / 8.99 | 7.62 | 7.78 | 705 / 670 |
+| field (idle at spawn) | 3.08 / 4.31 | 3.45 / 4.16 | 4.51 | 4.50 | 364 / 420 |
+| fieldcrowd (30 enemies; now inside the sealed towerfoot courtyard) | 7.11 / 8.58 | 7.67 / 10.13 (review round, one run at 11 % system load; 8.99 on the first build) | 7.62 | 8.60 | 705 / 674 |
 
 All well inside the 16.7 ms frame budget; `perf/baseline.*` unchanged (the budgeted field numbers did not move).
+
+## Review round (after the merge)
+
+**Leaving a sealed courtyard** (user decision, decisions.md Round 11): once the hero is 0.6 m past a running
+courtyard's outer wall faces (`ESCAPE_OUT`; a wall top or a doorway still counts as inside) its wave is
+aborted like a sandbox clear: state idle, seals open (animated), a `zone` event with state `reset`. The zone
+re-arms at once (he is outside), so walking back in starts a fresh wave. This also covers slipping out of a
+doorway during the seal's 30-frame wait. Test: `tests/field-zones.test.ts` (a real wall-kick climb up the
+hollow's north wall, over the top and down outside).
+
+Decisions made without the user:
+- **The wave's living enemies despawn** (a `despawn` event: an ink puff and ground ring, a soft high blip, no
+  death burst, no kill or style credit) rather than staying: leftovers that lost aggro would stack with the
+  fresh wave on re-entry and read as a bug; an emptied courtyard reads as "reset".
+- Out = 0.6 m past the outer wall face, checked every step, no delay.
+
+**Look fixes** (independent review + my own pass on the recaptures):
+1. Far too dark neon / eclipse fields, distant geometry as black cut-outs: the field now sets its own EXP2
+   haze per look (density 0.0065-0.0095 instead of 0.011-0.032, a lit haze colour instead of near black) and
+   a stronger sun / moon (neon x2.8 with a paler tint, eclipse x2.2); neon's saturated blue sky light is
+   tinted toward grey-blue, its ground palette and wall lift raised. Arena looks and characters (charLight)
+   are untouched.
+2. The overviews were close views of one wall: `fd-overview-<look>` is now a vista from the valley's north
+   bank, camera 50 m back and high: tower, Giant Sword, Moon Gate, colonnade and a courtyard in one frame.
+3. The "doubled" wall: the wall-kick corridor's two panels had identical size and alignment; the east one is
+   now shorter, taller and offset. The lamp blob: neon / eclipse lamps moved off the walls (7 m out of the
+   gates, 3+ m from any wall) and dimmed (6-7 instead of 9-14).
+4. The dark foreground block: the old overview camera sat behind the west corridor; the new vista has none.
+5. Edge: crags lifted per look; boulders less flat, fewer and smaller big ones, darker in the lit looks and
+   lighter in the dark ones, kept off courtyard approaches.
+Own findings on the recaptures: the tower was the darkest wall tone (a black slab from afar; now the look's
+lightest tone, lifted); a tree crown filled the `fd-court-idle` camera (trees kept 6 m off courtyard walls,
+the screen re-framed); `fd-court-seal` had the hero standing in front of the gate (re-framed so the drop is
+beside him); the eclipse overview was muddy (brighter haze and sun).
+Remaining: `fd-court-idle` has a large boulder in its foreground; neon stays a night look (dark by design,
+now readable); the seal slam effect is small at 1280x720.
 
 ## Screens and calls
 
