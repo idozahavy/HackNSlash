@@ -25,11 +25,16 @@ const FIELD: Record<LookName, {
   fog: string; fogDensity: number; sun: number;
   /** Optional field tints for the sky light and the sun / moon (neon: its saturated blue flooded the whole field). */
   skyTint?: string; sunTint?: string;
+  /**
+   * The tower's own red stone and its brightness (round 11 leftovers): it used to take the look's lightest wall
+   * tone, which read khaki in golden, blue-violet in neon and magenta in eclipse; the landmark stays a red tower.
+   */
+  tower: string; towerLift: number;
 }> = {
-  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none", fog: "#7a3a66", fogDensity: 0.0085, sun: 1.1 },
-  neon: { grass: "#3e6a6e", grass2: "#4e5a86", dirt: "#6a5a76", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 2.5, lamps: "neon", fog: "#3a3a78", fogDensity: 0.0095, sun: 2.8, skyTint: "#8088c8", sunTint: "#b0b8ff" },
-  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1 },
-  eclipse: { grass: "#5a4450", grass2: "#6e5a44", dirt: "#9a6040", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#5a2038", fogDensity: 0.007, sun: 2.6 },
+  plaza: { grass: "#5f8a4c", grass2: "#94985a", dirt: "#a07652", wet: "#5a4a5a", sand: "#c79a72", rock: "#6e5a70", bark: "#4a3040", leaf: "#5a7a48", metal: "#b9c3d6", brass: "#c08a3e", iron: "#3a3440", hemi: 1.15, bounce: 0.15, wallLift: 1.25, lamps: "none", fog: "#7a3a66", fogDensity: 0.0085, sun: 1.1, tower: "#9a5a48", towerLift: 1.44 },
+  neon: { grass: "#3e6a6e", grass2: "#4e5a86", dirt: "#6a5a76", wet: "#1e2a40", sand: "#626484", rock: "#44446a", bark: "#2a2038", leaf: "#345a6a", metal: "#8a9cc8", brass: "#9a6aa8", iron: "#262238", hemi: 3.4, bounce: 0.45, wallLift: 2.5, lamps: "neon", fog: "#3a3a78", fogDensity: 0.0095, sun: 2.8, skyTint: "#8088c8", sunTint: "#b0b8ff", tower: "#9a2a28", towerLift: 2.2 },
+  golden: { grass: "#a8b066", grass2: "#c2b86a", dirt: "#cc9f66", wet: "#8a8a8a", sand: "#e8c890", rock: "#b89a8a", bark: "#7a5a4a", leaf: "#9aaa5a", metal: "#e2dccc", brass: "#d8a040", iron: "#4a3a30", hemi: 1, bounce: 0, wallLift: 1.1, lamps: "none", fog: "#f0b890", fogDensity: 0.0065, sun: 1, tower: "#8a4038", towerLift: 1.265 },
+  eclipse: { grass: "#5a4450", grass2: "#6e5a44", dirt: "#9a6040", wet: "#2a1428", sand: "#9a6652", rock: "#5a3444", bark: "#2a1418", leaf: "#5a2a38", metal: "#a08a98", brass: "#a86a3a", iron: "#2a1a22", hemi: 3.8, bounce: 0.55, wallLift: 3.2, lamps: "braziers", fog: "#5a2038", fogDensity: 0.007, sun: 2.6, tower: "#7a3a38", towerLift: 2 },
 };
 
 type RGB = [number, number, number];
@@ -196,14 +201,18 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     m.ambientColor = m.diffuseColor.clone(); // takes the field's ambient fill (scene.ambientColor): faces away from the sun are not black
     return m;
   };
-  const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, pal.wallLift));
-  const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, pal.wallLift * 1.25));
+  // A floor on each wall tone's brightness (0.9 x the look's mean): the darkest tone (plaza #4a2e5a) made
+  // walls in soft shade read as flat near-black blocks (fd-avenue's right edge).
+  const toneLum = look.walls.map((c) => hex(c).toLuminance());
+  const lumFloor = 0.9 * toneLum.reduce((a, b) => a + b, 0) / toneLum.length;
+  const toneLift = toneLum.map((l) => pal.wallLift * Math.max(1, lumFloor / Math.max(l, 1e-3)));
+  const wallMats = look.walls.map((c, i) => stoneM(`fieldWall${i}`, c, toneLift[i]!));
+  const copeMats = look.walls.map((c, i) => stoneM(`fieldCope${i}`, c, toneLift[i]! * 1.25));
   const wallM = (i: number) => wallMats[i % wallMats.length]!;
   const copeM = (i: number) => copeMats[i % copeMats.length]!;
-  // the tower: the look's lightest wall tone, a notch brighter (the darkest tone made it a black slab from afar)
-  const towerTone = look.walls.reduce((a, c) => (hex(c).toLuminance() > hex(a).toLuminance() ? c : a), look.walls[0]!);
-  const towerM = stoneM("fieldTowerM", towerTone, pal.wallLift * 1.15);
-  const towerCopeM = stoneM("fieldTowerCopeM", towerTone, pal.wallLift * 1.35); // its shelves, roof and corbels: the same stone, a lighter course
+  // the tower: its own red stone in every look (pal.tower), lifted per look so it never reads as a black slab
+  const towerM = stoneM("fieldTowerM", pal.tower, pal.towerLift);
+  const towerCopeM = stoneM("fieldTowerCopeM", pal.tower, pal.towerLift * (1.35 / 1.15)); // its shelves, roof and corbels: the same stone, a lighter course
   const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean): Mesh => {
     const m = P(stoneBox(name, sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, scene));
     m.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
@@ -244,15 +253,15 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // ---------------------------------------------------------------- ruins (same boxes as the colliders)
   const rubble: Scatter[] = [];
-  const addRubble = (sd: Solid, n: number, color: string, spread = 1.1): void => {
-    const base = hex(color);
+  const addRubble = (sd: Solid, n: number, base: Color3, spread = 1.1): void => {
+    // base = the wall material's own (lifted) colour: raw look tones made near-black flat blocks in the lifted looks
     for (let i = 0; i < n; i++) {
       const along = (rng.next() * 2 - 1) * (sd.hx + 0.6), side = (rng.next() < 0.5 ? -1 : 1) * (sd.hz + 0.25 + rng.next() * spread);
       const x = sd.x + along * sd.c + side * sd.s, z = sd.z - along * sd.s + side * sd.c;
       if (rimDistance(x, z) < 0.5) continue;
       const s = 0.18 + rng.next() * 0.32;
       const k = 0.85 + rng.next() * 0.35;
-      rubble.push({ x, y: heightAt(x, z) + s * 0.3, z, yaw: rng.next() * 6.28, tilt: (rng.next() - 0.5) * 0.9, sx: s * (1 + rng.next()), sy: s, sz: s * (0.8 + rng.next() * 0.6), color: base.scale(k * 1.2) });
+      rubble.push({ x, y: heightAt(x, z) + s * 0.3, z, yaw: rng.next() * 6.28, tilt: (rng.next() - 0.5) * 0.9, sx: s * (1 + rng.next()), sy: s, sz: s * (0.8 + rng.next() * 0.6), color: base.scale(k) });
     }
   };
   let wi = 0;
@@ -266,7 +275,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
       case "wall":
         box(sd, "ruinWall", wallMats[mi]!, sd.y1 - sd.y0 > 3.2);
         coping(sd, copeMats[mi]!);
-        addRubble(sd, 5 + Math.round(sd.hx * 1.5), look.walls[mi]!);
+        addRubble(sd, 5 + Math.round(sd.hx * 1.5), wallMats[mi]!.diffuseColor);
         wi++;
         break;
       case "walk":
@@ -291,7 +300,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
       case "pier":
       case "rail":
         bridgeParts.push(loose(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
-        if (sd.kind === "deck") addRubble({ ...sd, hz: 0.3 }, 6, look.walls[1] ?? look.walls[0]!, 2.5);
+        if (sd.kind === "deck") addRubble({ ...sd, hz: 0.3 }, 6, wallM(1).diffuseColor, 2.5);
         break;
       default:
         break; // court / lintel / seal: per courtyard below; cliff: crags; blade...pommel: the sword; ring: the Moon Gate
@@ -310,8 +319,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     stage.outline(drum);
   }
   const towerSolid = FIELD_SOLIDS.find((s) => s.kind === "tower")!;
-  addRubble({ ...towerSolid, hx: towerSolid.hx + 0.6, hz: towerSolid.hz + 0.6 }, 22, look.walls[4 % look.walls.length]!);
-  addRubble({ kind: "deck", x: BRIDGE.x, z: -48.7, yaw: 0, hx: 1.6, hz: 1.4, y0: 0, y1: 0, c: 1, s: 0, r: 2 }, 14, look.walls[1] ?? look.walls[0]!, 1.2);
+  addRubble({ ...towerSolid, hx: towerSolid.hx + 0.6, hz: towerSolid.hz + 0.6 }, 22, towerM.diffuseColor); // fallen tower stone
+  addRubble({ kind: "deck", x: BRIDGE.x, z: -48.7, yaw: 0, hx: 1.6, hz: 1.4, y0: 0, y1: 0, c: 1, s: 0, r: 2 }, 14, wallM(1).diffuseColor, 1.2);
 
   // corbels under the tower's overhanging shelves (visual only, under the climbing route): the landing
   // 9 m up no longer reads as a slab floating off the shaft
@@ -338,15 +347,19 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const flame = P(MeshBuilder.CreateCylinder("flame", { diameterTop: 0, diameterBottom: 1.1, height: 1.6, tessellation: 7 }, scene));
   flame.position.set(bowl.position.x, towerTop + 1.4, bowl.position.z);
   flame.material = flameM;
+  // Its light warms the roof round the bowl only. Point lights cast no shadows here, so the old 22 m / 14
+  // light shone through the roof onto the climb's shell face and shelves (and the ground at the foot) and
+  // clamped their red stone to a pale yellow-grey (StandardMaterial clamps light x colour at 1 per channel).
+  const BEACON = 2.5;
   const beacon = new PointLight("towerBeacon", new Vector3(bowl.position.x, towerTop + 2.2, bowl.position.z), scene);
   beacon.diffuse = hex(look.accent);
-  beacon.intensity = 14;
-  beacon.range = 22;
+  beacon.intensity = BEACON;
+  beacon.range = 6;
   beacon.parent = root;
   ambient.push((t) => {
     const f = 1 + Math.sin(t * 13) * 0.08 + Math.sin(t * 7.3) * 0.06;
     flame.scaling.set(1, f, 1);
-    beacon.intensity = 14 * f;
+    beacon.intensity = BEACON * f;
   });
 
   // ---------------------------------------------------------------- landmarks
@@ -383,6 +396,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const rubbleMesh = P(MeshBuilder.CreateBox("rubble", { size: 1 }, scene));
   const rubbleM = stage.mat("rubbleM", "#ffffff", { spec: 0.02 });
   rubbleM.diffuseTexture = stoneTex;
+  rubbleM.ambientColor = Color3.White(); // the field's ambient fill (x the instance colour), like the walls: no black shaded faces
   scatter(rubbleMesh, rubble, rubbleM);
   stage.outline(rubbleMesh);
   rubbleMesh.receiveShadows = true;
@@ -409,7 +423,9 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     rocks.push({ x, y: heightAt(x, z) + s * 0.15, z, yaw: scatterRng.next() * 6.28, tilt: (scatterRng.next() - 0.5) * 0.5, sx: s * (1 + scatterRng.next() * 0.6), sy: s * (0.75 + scatterRng.next() * 0.45), sz: s * (0.8 + scatterRng.next() * 0.4), color: rockBase.scale(0.85 + scatterRng.next() * 0.5) });
   }
   const rockMesh = P(MeshBuilder.CreateIcoSphere("rock", { radius: 1, subdivisions: 1, flat: true }, scene));
-  scatter(rockMesh, rocks, stage.mat("rockM", "#ffffff", { spec: 0.04 }));
+  const rockM = stage.mat("rockM", "#ffffff", { spec: 0.04 });
+  rockM.ambientColor = Color3.White(); // ambient fill like the stone: boulders turned from the sun were flat dark blobs
+  scatter(rockMesh, rocks, rockM);
   stage.outline(rockMesh);
   rockMesh.receiveShadows = true;
 
