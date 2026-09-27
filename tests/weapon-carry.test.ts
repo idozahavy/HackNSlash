@@ -54,7 +54,7 @@ describe("scythe carried on the back (round 11)", () => {
     return Vector3.TransformCoordinates(Vector3.TransformCoordinates(local, sc.getWorldMatrix()), inv);
   };
 
-  test.each(["idle", "run"] as const)("%s: shaft, head, butt and blade are behind the torso; head high on the right, butt low on the left", (mode) => {
+  test.each(["idle", "run"] as const)("%s: shaft, head, butt and blade are behind the torso; head high on the left, butt low on the right", (mode) => {
     for (let i = 0; i < 40; i++) frame(mode === "run" ? 1 : 0);
     if (mode === "run") expect(Math.hypot(world.player.vel.x, world.player.vel.z)).toBeGreaterThan(3);
     const sc = stage.scene.getTransformNodeByName("heroScythe") as TransformNode;
@@ -85,8 +85,11 @@ describe("scythe carried on the back (round 11)", () => {
       expect(inside, `${mode} shaft point ${i} ${p.toString()} inside the chest`).toBe(false);
     }
     expect(pts.head.y).toBeGreaterThan(1.7); // above the shoulders
-    expect(pts.head.x).toBeGreaterThan(0.1); // right shoulder
-    expect(pts.butt.x).toBeLessThan(-0.1); // left hip
+    // round 11 second review: head behind the LEFT shoulder, butt at the right hip, so the shaft crosses the model's
+    // harness strap (right shoulder -> left hip) in an X instead of lining up with it; the crescent curls to the right
+    expect(pts.head.x).toBeLessThan(-0.1);
+    expect(pts.butt.x).toBeGreaterThan(0.1);
+    expect(pts.blade.x).toBeGreaterThan(pts.head.x + 0.4);
     expect(pts.butt.y).toBeGreaterThan(0.25); // off the floor
   });
 });

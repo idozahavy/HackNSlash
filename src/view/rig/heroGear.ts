@@ -53,14 +53,17 @@ export function castColor(look: Look, id: string): string {
 
 /**
  * Round 11 scythe on the back, in the hero root's frame (x right, y up, z forward): the roll that tips the shaft
- * off vertical (deg; local -y, the head, points up and right), a backward tilt (deg) so the long head end clears
- * the head, where the shaft's middle sits relative to the torso joint, and how much of the torso's lean / twist
- * it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
+ * off vertical (deg; local -y, the head, points up and LEFT: the shaft crosses hero.glb's harness strap, which runs
+ * from the right shoulder to the left hip, in an X instead of continuing its line), the scythe turned about its own
+ * shaft (SCYTHE_BACK_FLIP) so the crescent still curls over the head (to the right), a backward tilt (deg) so the
+ * long head end clears the head, where the shaft's middle sits relative to the torso joint, and how much of the
+ * torso's lean / twist it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
  */
-const SCYTHE_BACK_ROLL = 154;
+const SCYTHE_BACK_ROLL = -160;
+const SCYTHE_BACK_FLIP = Quaternion.RotationAxis(Vector3.Up(), Math.PI);
 const SCYTHE_BACK_TILT = -9;
-const SCYTHE_BACK_MID: V3 = [0.02, 0.42, -0.31];
-const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.5 } as const;
+const SCYTHE_BACK_MID: V3 = [-0.02, 0.42, -0.36];
+const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.35 } as const;
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -319,6 +322,7 @@ export class HeroGear {
     const fw = Vector3.TransformNormalToRef(Vector3.Forward(), this.tm2, this.tv);
     const twist = Math.atan2(fw.x, fw.z) * SCYTHE_BACK_FOLLOW.twist;
     Quaternion.RotationYawPitchRollToRef(twist, lean * SCYTHE_BACK_FOLLOW.lean + SCYTHE_BACK_TILT * DEG, SCYTHE_BACK_ROLL * DEG, this.scytheBack.rotationQuaternion!);
+    this.scytheBack.rotationQuaternion!.multiplyInPlace(SCYTHE_BACK_FLIP);
     // the shaft's middle at the torso joint + the offset turned by the followed twist
     const c = Math.cos(twist), s = Math.sin(twist), [ox, oy, oz] = SCYTHE_BACK_MID;
     this.tm2.getTranslationToRef(this.tv);
