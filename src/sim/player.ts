@@ -162,10 +162,13 @@ export const LEDGE = {
 export const DODGE = {
   frames: 21,
   invuln: 15,
-  /** Dash speed (m/s) for `dashFrames`, then `recoverSpeed` until the end. */
-  dash: 14,
+  /**
+   * Dash speed (m/s) for `dashFrames`, then `recoverSpeed` until the end. Decision 12a: 50% faster with the run
+   * (14 / 3 -> 21 / 4.5, 3.8 -> 5.7 m a roll), so a roll out of a run (11.25 m/s) does not brake: 1.87x the run again.
+   */
+  dash: 21,
   dashFrames: 15,
-  recoverSpeed: 3,
+  recoverSpeed: 4.5,
   /** Perfect dodge: slow-mo frames signalled to the loop (World.slowMo) and style points. */
   slowMo: 30,
   style: 30,

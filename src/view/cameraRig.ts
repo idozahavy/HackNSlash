@@ -126,7 +126,9 @@ export class CameraRig {
     this.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.pitch + look.dy));
     if (lockTarget) {
       const want = Math.atan2(lockTarget.x - hero.x, lockTarget.z - hero.z);
-      this.yaw += angleDiff(this.yaw, want) * (1 - Math.exp(-3.5 * dt));
+      // 5.25/s (3.5 before decision #13's 50% faster run): a strafe round the target at 11.25 m/s kept it 43-52 %
+      // across the screen as the 7.5 m/s strafe did
+      this.yaw += angleDiff(this.yaw, want) * (1 - Math.exp(-5.25 * dt));
     }
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
     if (this.snap) {

@@ -9,7 +9,9 @@ import { probeCamera, type CameraRow } from "./helpers/cameraProbe";
  */
 
 const TOWARD = [{ at: 0, move: [0, -1] }];
-const TOWARD_RUSH = [{ at: 0, move: [0, -1] }, { at: 0, press: ["rush"] }];
+// Quick Run held from the start (left Shift): the sustained speed, not X's roll burst into it (21 m/s since
+// decision 12a; the roll has its own test below)
+const TOWARD_RUSH = [{ at: 0, move: [0, -1] }, { at: 0, press: ["quickRun"] }];
 
 const settled = (rows: CameraRow[]) => rows.slice(3);
 const tail = (rows: CameraRow[], n = 20) => rows.slice(-n);

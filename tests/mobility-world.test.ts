@@ -186,7 +186,8 @@ describe("KH mobility (round 8, headless World)", () => {
     const r = play(h, 200, [], (i, inp, w) => {
       if (pressed >= 0) return;
       const p = w.player.pos;
-      const bullet = w.projectiles.find((x) => x.kind === "bullet" && Math.hypot(x.pos.x - p.x, x.pos.z - p.z) < 1.2);
+      // close in: at 21 m/s (decision 12a) a roll started 1.2 m out leaves the bullet's line before it arrives
+      const bullet = w.projectiles.find((x) => x.kind === "bullet" && Math.hypot(x.pos.x - p.x, x.pos.z - p.z) < 0.8);
       if (bullet) {
         pressed = i;
         inp.pressed.rush = inp.held.rush = true;

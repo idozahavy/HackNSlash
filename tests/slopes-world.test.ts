@@ -249,7 +249,7 @@ describe("slopes and steps (round 12): steps, walls and fences on the field", ()
         for (const yaw of [Math.PI / 2, Math.PI - 0.35, Math.PI - 0.6, Math.PI - 0.8, Math.PI - 1, Math.PI - 1.2]) {
           w.player.place(new Vector3(0.6, deck.y1, -37), yaw);
           h.idle(2);
-          for (let i = 0; i < 30; i++) {
+          for (let i = 0; i < 20; i++) { // at 1.5x a longer run leaves the span's south end into the gap
             w.step(forward(yaw, i, true), 1 / 60);
             expect(w.player.pos.y).toBeLessThan(deck.y1 + 0.05);
             expect(w.player.pos.x).toBeLessThan(rail.x - rail.hx - 0.3);
