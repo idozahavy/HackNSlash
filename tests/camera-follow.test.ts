@@ -34,9 +34,10 @@ describe("camera follow: running straight at the camera (playtest-2 #8)", () => 
     expect(last.footY).toBeLessThan(0.74);
   });
 
-  for (const [label, speed, rush] of [["run 7.5", 7.5, false], ["run 11.25", 11.25, false], ["Quick Run 12", 12, true], ["Quick Run 18", 18, true]] as const) {
-    it(`field, ${label} m/s: the camera keeps its distance (its ray never meets the hero's own capsule)`, async () => {
-      const rows = await probeCamera({ ...FIELD, script: rush ? TOWARD_RUSH : TOWARD, speed, rush });
+  const runs = [["run 7.5", 7.5, false], ["run 11.25", 11.25, false], ["Quick Run 12", 12, true], ["Quick Run 18", 18, true]] as const;
+  for (const [label, speed, rush, hz] of runs.flatMap(([l, v, r]) => [60, 144, 240].map((z) => [l, v, r, z] as const))) {
+    it(`field, ${label} m/s at ${hz} Hz: the camera keeps its distance (its ray never meets the hero's own capsule)`, async () => {
+      const rows = await probeCamera({ ...FIELD, script: rush ? TOWARD_RUSH : TOWARD, speed, rush, hz });
       expect(avg(tail(rows), (r) => r.speed)).toBeGreaterThan(speed * 0.97); // the run really reached its speed
       const closest = min(settled(rows), (r) => r.chest);
       expect(closest, `closest camera-to-chest ${r2(closest)} m`).toBeGreaterThan(5.5);
@@ -49,10 +50,12 @@ describe("camera follow: running straight at the camera (playtest-2 #8)", () => 
     expect(closest, `closest camera-to-chest ${r2(closest)} m`).toBeGreaterThan(5.5);
   });
 
-  for (const [speed, rush] of [[7.5, false], [12, true], [18, true]] as const) {
-    it(`arena, ${speed} m/s: the hero keeps his size (within ~6 %) and his feet stay at 72-75 % of the screen height`, async () => {
-      const idle = (await probeCamera({ ...ARENA, script: [], frames: 30 })).at(-1)!;
-      const rows = await probeCamera({ ...ARENA, script: rush ? TOWARD_RUSH : TOWARD, speed, rush });
+  // per display refresh rate: the rig updates once per rendered frame with the hero interpolated between sim
+  // steps, and its follow must give the same framing at 60, 144 and 240 Hz
+  for (const [speed, rush, hz] of [7.5, 12, 18].flatMap((v) => [60, 144, 240].map((r) => [v, v > 8, r] as const))) {
+    it(`arena, ${speed} m/s at ${hz} Hz: the hero keeps his size (within ~6 %) and his feet stay at 72-75 % of the screen height`, async () => {
+      const idle = (await probeCamera({ ...ARENA, script: [], frames: 30, hz })).at(-1)!;
+      const rows = await probeCamera({ ...ARENA, script: rush ? TOWARD_RUSH : TOWARD, speed, rush, hz });
       expect(avg(tail(rows), (r) => r.speed)).toBeGreaterThan(speed * 0.97);
       const grow = max(settled(rows), (r) => r.heroPx) / idle.heroPx;
       const feet = max(settled(rows), (r) => r.footY);

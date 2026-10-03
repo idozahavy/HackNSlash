@@ -28,6 +28,11 @@ export interface CameraProbe {
   ray?: boolean;
   /** Called once after the hero is placed (spawn enemies, ...). */
   setup?: (w: World) => void;
+  /**
+   * Display refresh rate: the rig updates this often between the fixed 60 Hz sim steps with the hero
+   * interpolated, as the game loop renders. Default: one update right after each step, at the hero's position.
+   */
+  hz?: number;
 }
 
 export interface CameraRow {
@@ -59,8 +64,8 @@ function screen(cam: UniversalCamera, x: number, y: number, z: number): { sx: nu
 /**
  * The third-person camera driven headless next to the real World (Havok on a NullEngine) the way the view
  * drives it: sample the input with the camera's yaw, step the sim, update the rig with the hero and the lock
- * target's centre; the obstruction ray is on where the view turns it on. One row per frame. MOVE.runSpeed /
- * MOBILITY.rushRun are restored afterwards.
+ * target's centre; the obstruction ray is on where the view turns it on. One row per rig update (per sim
+ * frame, or per display frame with `hz`). MOVE.runSpeed / MOBILITY.rushRun are restored afterwards.
  */
 export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
   const h = await headlessWorld(1, p.scene);
@@ -86,11 +91,23 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
     hub.setScript(new ScriptInput(parseScript(p.script)));
     const hero = new Vector3();
     const rows: CameraRow[] = [];
-    for (let f = 0; f < p.frames; f++) {
-      w.step(hub.sample(rig.yaw), 1 / 60);
-      hero.copyFrom(w.player.pos);
+    const renders = p.hz ? Math.round((p.frames * p.hz) / 60) : p.frames;
+    let acc = 0, lastGt = w.frame + (p.hz ? 0 : 1);
+    for (let f = 0; f < renders; f++) {
+      // game time of this render = sim frame + interpolation alpha (View.render)
+      let alpha = 1;
+      if (p.hz) {
+        acc += 1 / p.hz;
+        for (; acc >= 1 / 60 - 1e-9; acc -= 1 / 60) w.step(hub.sample(rig.yaw), 1 / 60);
+        alpha = Math.max(0, acc * 60);
+      } else {
+        w.step(hub.sample(rig.yaw), 1 / 60);
+      }
+      const gt = w.frame + alpha;
+      Vector3.LerpToRef(w.player.prevPos, w.player.pos, alpha, hero);
       const lock = w.lock.target ? centerOf(w.lock.target) : null;
-      rig.update(1 / 60, f / 60, { dx: 0, dy: 0 }, hero, lock);
+      rig.update((gt - lastGt) / 60, gt / 60, { dx: 0, dy: 0 }, hero, lock);
+      lastGt = gt;
       const c = cam.position;
       const foot = screen(cam, hero.x, hero.y, hero.z), head = screen(cam, hero.x, hero.y + 1.8, hero.z);
       rows.push({
