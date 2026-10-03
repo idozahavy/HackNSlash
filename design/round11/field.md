@@ -295,6 +295,42 @@ square (lighting, not a material mismatch); wave imps still reach the bottom-lef
   imps enter from the right edge at mid height.
 - Left: the golden stone now reads red-orange and flatter (less sun / shade contrast) than the other looks.
 
+## Playtest 2: what you see is solid (#6, #12, #17, the moonward exit, the ramp kerbs)
+
+User decision: the courtyard dressing and the trees collide as they look; the wall tops stop flickering.
+
+- **Merlons, jamb pilasters, keystones are solids** (`terrain.ts` `COURT_TRIM` + `courtTrim(zi)`, built into
+  `FIELD_SOLIDS` as kinds `merlon` / `pilaster` / `keystone` with their `zone`; the view draws exactly those boxes).
+  Merlons: a row centred on every wall / lintel top, 1.95 m apart (+-6 cm), 0.8 m wide, 5 cm in from both faces,
+  0.5-1 m tall, 40 % fallen, rolled per courtyard (`Rng(701 + zone)`, no longer the view's shared stream): every gap
+  is at least 1 m, so the hero (0.8 m) stands between them on the wall walk, hops them, hangs from a merlon top and
+  climbs onto it. A ledge climb never ends inside a solid: `Player.fitClimb` slides its end along the ledge (up to
+  `LEDGE.fitSlide` 0.6 m) or shortens it to where `Ground.capsuleClear` holds, else there is no grab there.
+- **Wall tops**: every wall (ruin walls, courtyard walls and lintels, the tower's shell) is drawn `COURT_TRIM.coping`
+  (0.2 m) short and its coping runs from there to the collider's top: the visible top is where he stands and the two
+  meshes share no face (their coplanar tops z-fought red / pink and inked navy).
+- **Pilasters** stand 2 cm back from the doorway's opening (their sides lay on the wall's end-face plane: z-fight
+  patches and ink lines), their backs 3 cm inside the wall face; the remaining ink line is the doorway's own corner.
+- **Trees** (`sim/fieldProps.ts`): the placement moved into the sim with the paths and ramps the props keep clear of;
+  the trees continue the scatter's stream at draw `TREE_DRAW` (where the rocks and grass left it), so the layout is
+  the round 11 one bit for bit (rocks, grass, crags, rubble too) and no longer moves when grass changes. Each trunk is
+  a `round` solid (an upright cylinder of the trunk's base radius, where the leaning trunk is 1 m up; Havok cylinder,
+  circle pushes in `Ground`); a trunk's top is never a ledge (`Ground.roundTop`). The camera keeps out of the crowns
+  (ellipsoids) and 0.25 m off the bark (`cameraRig.ts` `sceneTrees`).
+- **Moonward exit**: the camera's lintel spread fanned out of the orbit centre, so passing under a lintel it kept a
+  few cm (the soffit crept into the frame top), then its ray met the lintel and the climb (over the wall beyond)
+  pulled it in 22 % for a frame. The spread rays now run parallel to the camera ray, a lintel within 0.55 m over it
+  (or a ray meeting an underside) ducks the camera at its distance first (`DUCK`, eased in fast), and it stays ducked
+  through the doorway.
+- **Ramp kerbs**: a neutral grey divided by the tint of the look's light on them, no rim light: saturation 12 / 10 /
+  11 / 3 % (plaza / neon / golden / eclipse) from 42 / 44 / 10 / 36 %.
+
+Tests: `tests/field-solid-dressing.test.ts`. Screens: `fd-walltop` (the climb of image 3), `fd-tree-run`,
+`fd-door-exit` (burst). Cost (277 more static solids, two runs each, machine contended 20-43 %): draws unchanged
+(332 / 532); `npm run perf -- --scenario field,fieldcrowd` cpu p95 9.3-10.3 -> 10.5-10.7 ms and 17.8-18.8 ->
+16.2-17.3 ms (run-to-run noise), gpu p95 unchanged; `bench/sim-step.mjs --scene field` p95 within +0.1 ms at 0 / 16 /
+30 enemies; the field World builds in ~277 ms instead of ~224 ms (headless median).
+
 ## Screens and calls
 
 ```
@@ -305,6 +341,8 @@ npm run capture -- --screen fd-court-seal,fd-court-rubble,fd-slam --burst 8 --in
 npm run capture -- --screen fd-court-open --burst 8 --interval 6 --size 1280x720
 npm run capture -- --screen fd-shimmy --burst 8 --interval 8 --size 1280x720
 npm run capture -- --screen fd-tower-climb --burst 12 --interval 20 --size 1280x720
+npm run capture -- --screen fd-walltop,fd-tree-run --size 1280x720
+npm run capture -- --screen fd-door-exit --burst 8 --interval 2 --size 1280x720
 ```
 
 Console: `__game.zones()` (state, wave part, seal shut values per courtyard), `__game.knock(id, vx, vy, vz)`
