@@ -11,18 +11,18 @@ may be parked for their own session so each fix gets a clear context.
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Fixed (merged) |
-| 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Fixes built (1bb5824); re-check running |
+| 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Fixed (merged) |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); 11a built, review PASS WITH NOTES, smoothing fixes in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed (merged) |
 | 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Done (merged); brute walk-round speed follow-up running |
-| 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Fixes built (1bb5824); re-check running |
+| 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Fixed (merged) |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Done (merged): run 11.25 m/s, dodge 21 m/s |
 | 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Done (merged) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed (merged) |
-| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Fixes built (1bb5824); re-check running |
+| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Fixed (merged) |
 | 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
 | 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
