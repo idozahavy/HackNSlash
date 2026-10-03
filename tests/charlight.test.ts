@@ -49,7 +49,7 @@ describe.each(LOOK_NAMES)("%s look: character light numbers", (name) => {
 });
 
 /** Roots whose meshes are characters (rigs by kind, the hero, the enemy part sources, thrown weapons, the lash). */
-const CHAR_ROOT = /^(hero|imp|wisp|brute|gunner|dummy|enemyPartSources|thrownBlade\d+|thrownScythe\d+|whipLash|whipLink|whipPopper)$/;
+const CHAR_ROOT = /^(hero|imp|wisp|brute|gunner|dummy|enemyPartSources|enemyThinParts|thrownBlade\d+|thrownScythe\d+|whipLash|whipLink|whipPopper)$/;
 const isCharacter = (m: Node): boolean => {
   for (let n: Node | null = m; n; n = n.parent) if (CHAR_ROOT.test(n.name)) return true;
   return false;

@@ -121,6 +121,13 @@ called twice per mesh.
   (arenaColliders.ts `ignoreBodies`); the hero's capsule moved from BODY_LAYER to its own HERO_LAYER so the
   static world still collides with him (world probes skip both layers, as before). A future dynamic BODY_LAYER
   body (debris) would fall through the world unless it gets its own layer. Field 100: sim step p50 -25 %.
+- **PERF-015 enemy skin parts as thin instances (src/view/rig/enemy/thinParts.ts): one scene mesh per kind part.**
+  Each frame before the render, the rigs' part-node world matrices are composed outside Babylon and written into
+  one thin-instance buffer per kind part (plus the per-rig flash). crowd100 / crowd150 CPU p95 21.9 / 29.1 -> 14.2 /
+  17.2 ms (alternated, loaded machine). Paid for with: enemy parts are no longer individual scene meshes (picking or
+  per-mesh debug tools see one mesh per kind part), rig nodes must stay plain TransformNodes (no pivot / billboard),
+  and the nodes above a glow mesh (eyes) are composed twice (Babylon for the eyes, the flush for the parts). To undo:
+  revert the commit (kit.ts falls back to PERF-007's InstancedMeshes).
 - **PERF-019 rigs built 4 per frame (targetRigs.ts RIG_BUILDS_PER_FRAME): a big wave pops in over a few frames.**
   A fresh wave larger than the pools used to build every missing rig in one frame (worst frame 134 ms at 100, 168 ms
   at 150); now 56 / 45 ms, and every rig shows after 19 / 32 frames (~0.5 s at 150). Debug spawns / captures flush

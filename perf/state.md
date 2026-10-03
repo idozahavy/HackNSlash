@@ -423,3 +423,42 @@ compare them with each other), frame CPU p50 49.5 ms / GPU p50 20.7 ms loaded, 1
 Budget verdict (proposed, perf/baseline.md): sim p95 <= 2 ms at 150 is met (arena 0.70, field 0.83 ms). Frame CPU
 p95 <= 16.7 ms at 100 enemies is NOT met (crowd100 27 ms p95 on the loaded machine; the sim is ~1-2 ms of it):
 it needs the render-side items above, PERF-015 first.
+
+## 100+ enemies, render side (fix mode, 2026-10-03)
+
+How it is measured: before / after builds side by side (`npx vite build --outDir <dir> --emptyOutDir` per commit,
+`npm run perf -- --dist <dir>` serves one), alternated per round (a b, b a, a b), one fresh page per scenario and
+round; the table is the median of the rounds. The machine ran other agents' work the whole session (system CPU
+25-45 % busy, every run marked CONTENDED): absolute numbers are inflated, the alternation keeps the comparison fair.
+Look check: the crowd screens (`tools/screens/crowd.json`: cr-100 in the four looks with models on and off, cr-150,
+cr-field-100, cr-hit = a burst across two blade hits) plus md-crowd / en-imps / en-brute-block / en-gunner, captured
+before and after and pixel-diffed (share of pixels off by > 8 / > 32 of 255); the same screen captured twice on one
+build gives the noise floor (the animated film grain): 0.4-4 % / 0.01-0.4 %.
+
+Profile at 150 before the round (crowd150, dev build, loaded): scene.render 83 % of busy; `_evaluateActiveMeshes`
+36 % (computeWorldMatrix 26 % incl. the parent-sync checks, isInFrustum 10.6 %, bounding info 6.6 %), instance
+buffer refills 10.6 %, glow main texture 10 %, shadow map 6.2 %, the arena's auto-extend shadow fit 4.4-4.7 % self;
+1543 active meshes, ~1150 of them the enemies' InstancedMesh skin parts (7-11 per rig).
+
+### PERF-015 - every enemy skin part was a scene mesh (fixed: thin instances)
+- Cause: PERF-007 made each rig's skin part an InstancedMesh of its kind part's source (one draw per kind part), but
+  Babylon still evaluated every InstancedMesh each frame (world matrix with the recursive parent-sync checks, box,
+  frustum, activation) and refilled the instance buffers from them in every pass: ~1150 meshes at 150 enemies.
+- Fix (src/view/rig/enemy/thinParts.ts, kit.ts): each kind part is ONE mesh with a thin-instance buffer. Before each
+  render ThinCrowd.flush composes, per shown rig, the world matrices of the nodes its parts hang from (local TRS x
+  parent, Babylon's product without its checks) and writes one matrix + the rig's flash vec4 per part; the mesh's box
+  is fitted round the instances (frustum culling, the arena's shadow fit). Same geometry, material, outline, shadow
+  casting, character light and per-rig flash / tint (InstanceFlashPlugin reads the thin `flash` attribute). The
+  model turntable (a rig's parts without a rig) keeps the InstancedMesh path.
+- Before -> after (3 alternated rounds, models on; CPU / GPU p50 / p95 ms, active meshes):
+  crowd30 8.63 / 12.81, 6.78 / 8.92 -> 6.21 / 8.43, 5.61 / 7.16 (371 -> 201 active);
+  crowd60 11.44 / 15.72, 7.12 / 8.90 -> 7.76 / 11.03, 6.30 / 7.98 (653 -> 269);
+  crowd100 15.82 / 21.87, 7.18 / 10.64 -> 10.03 / 14.17, 6.97 / 8.52 (1035 -> 361);
+  crowd150 22.61 / 29.13, 9.53 / 13.22 -> 12.67 / 17.20, 7.71 / 9.12 (1539 -> 480). Draw calls unchanged (506-950).
+  Field, 2 rounds: fieldcrowd100 16.32 / 22.70 -> 12.29 / 16.04 CPU, fieldcrowd150 24.34 / 31.95 -> 15.19 / 20.10.
+  Models off, 2 rounds: crowd100 15.05 / 21.38 -> 9.75 / 12.66, crowd150 23.70 / 33.27 -> 12.09 / 15.22.
+- Look: before / after diffs at the noise floor on every screen (cr-hit hit flashes included); the effect has
+  FLASHINST and the `flash` attribute (checked in the browser).
+- Trade: the rig nodes' world matrices are composed twice where a glow mesh (eyes) still hangs below them (Babylon
+  for the eyes, the flush for the parts); enemy parts are no longer separate scene meshes (picking, per-mesh debug
+  tools see one mesh per kind part; tools/model-turntable keeps InstancedMeshes).
