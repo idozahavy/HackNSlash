@@ -10,7 +10,7 @@ may be parked for their own session so each fix gets a clear context.
 | 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Done (merged) |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
-| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Re-check PASS WITH NOTES; perfect-dodge window, lock ease, ramp visuals in progress |
+| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Fixes done, main merged; style retune for the faster run, then final review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); 11a built, review PASS WITH NOTES, smoothing fixes in progress |
@@ -312,3 +312,8 @@ cost nothing, Aero ticks out of the memory. Open for the user: does cycling ligh
 weapons (L, Q every 4th press: SSS in 23.5 s) count as varied play?
 
 **#22 perf, sim side** (branch adadf5db3a8df1bd6; behaviour identical: state hash equal at 0-150 enemies, crowd-check unchanged): sim p50 at 100 / 150 enemies 0.60 -> 0.37 / 0.98 -> 0.56 ms (arena), now roughly linear; fixes: `separate()` flat arrays (-24%), no pose sync on enemy colliders (-13%), static colliders ignore enemy capsules (field -26%, the hero on a new HERO_LAYER). MAX_ENEMIES 60 -> 150. Still render-bound: at 100 enemies CPU p95 27 ms vs the 16.7 ms budget (render ~77% of the frame: active-mesh evaluation 30%, instance-buffer refills 13%, glow 10%, shadows 7%). Render-side next: thin instances / merged rigid parts per enemy kind + a far LOD (expected -25..35% frame CPU), shadow casters and outlines only for near enemies, a fixed arena shadow box, re-measure glow. Open: a 100-150 enemy first wave freezes ~250 ms (rig prewarm sized for ~14; being fixed).
+
+**Found while merging the faster run:** a double jump at 11.25 m/s could land on a 0.15 m shelf atop a
+sealed courtyard gate and climb out over the lintel (fixed: an air landing needs a box edge within 0.2 m
+of the hero's centre); random mashers rank higher at the faster run (style retuned for 11.25 m/s); the
+moonward doorway shows a thin lintel sliver for one frame when running out (camera climb follow-up).
