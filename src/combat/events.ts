@@ -53,8 +53,11 @@ export type GameEvent =
   | { type: "weaponSwap"; weapon: Weapon }
   /** R cycled the gun (round 9). */
   | { type: "gunSwap"; gun: GunId }
-  /** The lock target or the armed state changed (armed with no target: lock-on waits for an enemy to come close). */
-  | { type: "lock"; target: number | null; armed: boolean }
+  /**
+   * The lock target or the armed state changed (armed with no target: lock-on waits for an enemy to come close);
+   * `press` = a G / R3 press did it this step (not a kill or the automatic pick).
+   */
+  | { type: "lock"; target: number | null; armed: boolean; press: boolean }
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean }

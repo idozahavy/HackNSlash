@@ -9,13 +9,19 @@ export const LOCK = {
   range: 20,
   /** A lock target this far away (straight line) is lost; the lock stays armed. */
   breakRange: 26,
-  /** Acquire cone round the camera's view direction: cos of the angle off it (-0.2 = about 100 degrees either side). */
+  /** Manual acquire cone (G / R3, the wheel or flick while armed with no target): cos of the angle off the camera's view (-0.2 = about 100 degrees either side). */
   cone: -0.2,
   /**
-   * Armed with no target (playtest 2): the first lockable target this close, inside the acquire cone, is locked by
+   * Armed with no target (playtest 2): the first lockable target this close, inside `autoCone`, is locked by
    * itself. Shorter than `range`, so a wave spawning at a courtyard's far side does not swing the camera until it closes in.
    */
   armedRange: 12,
+  /**
+   * The automatic pick's cone (decision, playtest 2 review): cos 0.5 = 60 degrees either side of the camera's view,
+   * narrower than the manual `cone`, so an enemy walking in from the side does not swing the camera 90-100 degrees
+   * without a press. Turn the camera toward it (or press G / the wheel) to lock it.
+   */
+  autoCone: 0.5,
 } as const;
 
 const SOFT_RANGE = 6.5;
@@ -26,10 +32,11 @@ const SOFT_CONE = Math.cos((75 * Math.PI) / 180);
  * - G / R3 arms the lock and locks the best target in front of the camera (none in range: armed, no target);
  *   pressing again disarms it. Only another press or a reset (`clear`) disarms it.
  * - lockNext / lockPrev (wheel down / up, right-stick flick) while locked jump to the next target to the
- *   right / left of the current one as seen from the camera (wrapping round).
+ *   right / left of the current one as seen from the camera (wrapping round); armed with no target they lock
+ *   the best target in the manual cone, as G does (unarmed they do nothing).
  * - When the locked target dies the lock hops to the nearest live target in range; with none (the fight is
  *   over) or when it breaks by distance, the lock stays armed with no target: the camera and the hero act as
- *   unlocked, and the first target that comes within `LOCK.armedRange` in front of the camera is locked.
+ *   unlocked, and the first target that comes within `LOCK.armedRange` inside `LOCK.autoCone` is locked.
  * - While there is no target, `soft` is the enemy attacks should auto-aim at (in front, close).
  * - `auto` is what an attack aims at: the lock target, else the soft target, else the nearest enemy in
  *   front within `autoRange` (the KH gap-closer reaches that far).
@@ -47,8 +54,9 @@ export class LockOn {
   constructor(readonly autoRange = 9) {}
 
   /**
-   * One sim step. `acquire` = false holds off the armed lock's automatic pick (the hero knocked out); presses
-   * still work. The pause menu needs nothing here: a paused game does not step the sim.
+   * One sim step. `acquire` = false holds off the armed lock's automatic pick (the hero knocked out, or on a
+   * ledge: a lock would turn the camera and the camera-relative stick would drop him); presses still work.
+   * The pause menu needs nothing here: a paused game does not step the sim.
    */
   step(input: InputFrame, from: Vector3, facingYaw: number, targets: readonly Target[], acquire = true): void {
     this.switched = null;
@@ -72,8 +80,10 @@ export class LockOn {
         this.target = next;
         this.switched = { from: was.id, to: next.id };
       }
+    } else if (this.armed && !this.target && (input.pressed.lockNext || input.pressed.lockPrev)) {
+      this.target = best(alive, from, input.cameraYaw, LOCK.range, LOCK.cone);
     } else if (this.armed && !this.target && acquire) {
-      this.target = best(alive, from, input.cameraYaw, LOCK.armedRange, LOCK.cone);
+      this.target = best(alive, from, input.cameraYaw, LOCK.armedRange, LOCK.autoCone);
     }
     if (this.target) {
       this.soft = null;

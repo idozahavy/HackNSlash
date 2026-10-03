@@ -8,7 +8,7 @@ import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import type { Target } from "../src/sim/actors";
 import { LOCK, LockOn } from "../src/sim/lockon";
-import { ZONES, zoneWorld } from "../src/sim/terrain";
+import { RUIN_WALLS, ZONES, zoneWorld } from "../src/sim/terrain";
 import type { World } from "../src/sim/world";
 import { headlessWorld } from "./helpers/headlessWorld";
 
@@ -86,8 +86,14 @@ function untilLocked(h: H, limit: number) {
 
 function inCone(t: Target, from: { x: number; z: number }, yaw: number): boolean {
   const dx = t.pos.x - from.x, dz = t.pos.z - from.z, d = Math.hypot(dx, dz);
-  return d < 0.01 || (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d >= LOCK.cone;
+  return d < 0.01 || (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d >= LOCK.autoCone;
 }
+
+/** A point `dist` m from the hero, `deg` degrees to the right of the camera's view (CAM). */
+const off = (deg: number, dist: number) => {
+  const a = CAM + (deg * Math.PI) / 180;
+  return { x: HERO.x + Math.sin(a) * dist, z: HERO.z + Math.cos(a) * dist };
+};
 
 describe("lock-on stays armed across fights (headless World)", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -103,7 +109,7 @@ describe("lock-on stays armed across fights (headless World)", () => {
     const after = play(h, 3, [], 0);
     expect(after.last.lock).toBe(null); // the view's camera orbits freely with no lock target
     expect(after.last.lockArmed).toBe(true);
-    expect(of(after, "lock")).toMatchObject([{ target: null, armed: true }]);
+    expect(of(after, "lock")).toMatchObject([{ target: null, armed: true, press: false }]); // silent (eventSounds)
     expect(of(after, "lockSwitch")).toEqual([]);
     // free movement: running right turns the hero to the run (a locked hero keeps facing his target)
     const run = play(h, 40, [{ at: 0, move: [1, 0] }], 0);
@@ -117,7 +123,7 @@ describe("lock-on stays armed across fights (headless World)", () => {
     const arm = play(h, 2, taps("lock", 0));
     expect(arm.last.lock).toBe(null);
     expect(arm.last.lockArmed).toBe(true); // G with nothing in range arms the lock
-    expect(of(arm, "lock")).toMatchObject([{ target: null, armed: true }]);
+    expect(of(arm, "lock")).toMatchObject([{ target: null, armed: true, press: true }]); // the press is heard (eventSounds)
     const [imp] = h.world.spawn("imp", 1, { x: HERO.x, z: HERO.z - 20 });
     h.world.setAi(false);
     const far = play(h, 60);
@@ -220,6 +226,74 @@ describe("lock-on stays armed across fights (headless World)", () => {
     h.dispose();
   });
 
+  it("the automatic pick keeps to +-60 degrees of the camera: an enemy walking in at 90 degrees is not locked, at 30 degrees it is", async () => {
+    const side = await field();
+    play(side, 2, taps("lock", 0));
+    const a = off(90, 20);
+    const [s] = side.world.spawn("imp", 1, a);
+    expect(untilLocked(side, 240)).toBeNull(); // it walks right up to the hero at the camera's side: no camera swing
+    expect(flat(side.world.enemyById(s!)!.pos, side.world.player.pos)).toBeLessThan(3);
+    // a press still takes it (the manual cone is wider)
+    expect(play(side, 2, taps("lockNext", 0)).last.lock).toBe(s);
+    side.dispose();
+
+    const ahead = await field();
+    play(ahead, 2, taps("lock", 0));
+    const [f] = ahead.world.spawn("imp", 1, off(30, 20));
+    const got = untilLocked(ahead, 400);
+    expect(got?.id).toBe(f);
+    expect(got!.dist).toBeLessThanOrEqual(LOCK.armedRange);
+    expect(got!.dist).toBeGreaterThan(LOCK.armedRange - 0.5);
+    ahead.dispose();
+  });
+
+  it("the wheel / flick while armed with no target picks the best target in the manual cone; unarmed it does nothing", async () => {
+    const unarmed = await field();
+    unarmed.world.spawn("imp", 1, off(70, 16)); // past the armed range, inside the manual cone
+    unarmed.world.setAi(false);
+    expect(play(unarmed, 3, taps("lockNext", 0)).last).toMatchObject({ lock: null, lockArmed: false });
+    unarmed.dispose();
+
+    const h = await field();
+    play(h, 2, taps("lock", 0)); // armed, nothing in range
+    const [imp] = h.world.spawn("imp", 1, off(70, 16));
+    h.world.setAi(false);
+    const wait = play(h, 20);
+    expect(wait.snaps.every((s) => s.lock === null && s.lockArmed)).toBe(true); // 16 m and 70 degrees off: no automatic pick
+    const r = play(h, 2, taps("lockPrev", 0));
+    expect(r.last.lock).toBe(imp);
+    expect(of(r, "lock")).toMatchObject([{ target: imp, armed: true }]);
+    expect(of(r, "lockSwitch")).toEqual([]);
+    h.dispose();
+  });
+
+  it("no automatic pick while hanging, shimmying or climbing a ledge; it comes once he stands", async () => {
+    const h = await headlessWorld(5, "field");
+    const wall = RUIN_WALLS[4]!; // the low practice wall
+    const nx = Math.sin(wall.yaw), nz = Math.cos(wall.yaw); // its face normal (the hero hangs on the -n side)
+    const sx = wall.x - nx * (wall.thick / 2 + 0.75), sz = wall.z - nz * (wall.thick / 2 + 0.75);
+    h.world.player.place(new Vector3(sx, h.world.groundY(sx, sz), sz), wall.yaw);
+    const cam = wall.yaw; // looking at the wall
+    const grab = play(h, 40, [...taps("lock", 0), ...taps("jump", 2)], cam);
+    expect(of(grab, "ledgeGrab").length).toBe(1);
+    expect([h.world.player.motion, h.world.lock.armed, h.world.lock.target]).toEqual(["hang", true, null]);
+    // an imp 6 m past the wall, straight ahead: inside the armed range and the automatic cone
+    const [imp] = h.world.spawn("imp", 1, { x: wall.x + nx * 6, z: wall.z + nz * 6 });
+    h.world.setAi(false);
+    expect(flat(h.world.enemyById(imp!)!.pos, h.world.player.pos)).toBeLessThan(LOCK.armedRange);
+    const hang = play(h, 30, [], cam);
+    const shimmy = play(h, 30, [{ at: 0, move: [1, 0] }, { at: 29, move: [0, 0] }], cam);
+    expect(shimmy.snaps.some((s) => s.player.motion === "shimmy")).toBe(true);
+    for (const s of [...hang.snaps, ...shimmy.snaps]) expect([s.lock, s.player.motion === "hang" || s.player.motion === "shimmy"]).toEqual([null, true]);
+    // climb up: still nothing while the climb runs, then the pick once he is standing on the wall
+    const climb = play(h, 90, taps("jump", 0), cam);
+    const climbing = climb.snaps.filter((s) => s.player.motion === "climb");
+    expect(climbing.length).toBeGreaterThan(0);
+    expect(climbing.every((s) => s.lock === null)).toBe(true);
+    expect(climb.last.lock).toBe(imp);
+    h.dispose();
+  });
+
   it("gamepad R3 does what G does (arm, auto-lock, disarm)", async () => {
     const pad = { connected: true, mapping: "standard", buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })), axes: [0, 0, 0, 0] };
     vi.stubGlobal("navigator", { getGamepads: () => [pad] });
@@ -275,6 +349,7 @@ describe("lock-on stays armed across fights (headless World)", () => {
 
 describe("LockOn (unit)", () => {
   const tgt = (id: number, x: number, z: number): Target => ({ id, pos: new Vector3(x, 0, z), alive: true }) as unknown as Target;
+  const targetOf = (l: LockOn): Target | null => l.target;
 
   it("does not auto-acquire while acquiring is held off (the hero knocked out)", () => {
     const lock = new LockOn();
@@ -296,10 +371,15 @@ describe("LockOn (unit)", () => {
     lock.step(press, Vector3.Zero(), 0, []);
     lock.step(emptyFrame(0), Vector3.Zero(), 0, [tgt(1, 0, -4)]); // behind the camera
     expect(lock.target).toBe(null);
+    lock.step(emptyFrame(0), Vector3.Zero(), 0, [tgt(4, 8, 0)]); // 90 degrees off: inside the manual cone, not the automatic one
+    expect(lock.target).toBe(null);
+    lock.step(emptyFrame(0), Vector3.Zero(), 0, [tgt(5, 8 * Math.sin(Math.PI / 6), 8 * Math.cos(Math.PI / 6))]); // 30 degrees off
+    expect(lock.target?.id).toBe(5);
+    lock.target = null;
     lock.step(emptyFrame(0), Vector3.Zero(), 0, [tgt(2, 0, LOCK.armedRange + 0.5)]);
     expect(lock.target).toBe(null);
     lock.step(emptyFrame(0), Vector3.Zero(), 0, [tgt(3, 0, LOCK.armedRange - 0.5)]);
-    expect(lock.target?.id).toBe(3);
+    expect(targetOf(lock)?.id).toBe(3); // (read through a call: TS still narrows lock.target to null from above)
     lock.clear();
     expect(lock.armed).toBe(false);
   });

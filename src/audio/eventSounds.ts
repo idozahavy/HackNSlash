@@ -10,6 +10,8 @@ import type { Sfx } from "./sfx";
  */
 /** Round 9 grapple moves whose slam is a body driven into the floor (a heavier crunch than a plain slam hit). */
 const GRAPPLE_SLAMS = new Set(["gauntlets.piledriver", "gauntlets.groundSlam", "gauntlets.suplex"]);
+/** Lock-on armed with nothing in range (playtest 2): the lock-on chirp, softer and a fourth lower. */
+const LOCK_ARM = { gain: 0.55, pitch: -5 } as const;
 
 export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor: number) => Vec3 | null): void {
   // A lock switch also emits `lock` in the same step; the switch tick replaces the lock-on chirp.
@@ -103,9 +105,12 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("swap");
         break;
       case "lock":
-        // still armed with no target (the fight is over): no lock-off chirp; it plays when the lock is switched off
-        if (e.target === null) { if (!e.armed) sfx.play("lockOff"); }
-        else if (!switched) sfx.play("lockOn");
+        // armed with no target: G / R3 with nothing in range gets a softer, lower lock-on chirp (the press is heard);
+        // the fight just ending stays silent; lock-off plays only when the lock is switched off
+        if (e.target === null) {
+          if (!e.armed) sfx.play("lockOff");
+          else if (e.press) sfx.play("lockOn", LOCK_ARM);
+        } else if (!switched) sfx.play("lockOn");
         break;
       case "lockSwitch":
         sfx.play("lockSwitch");

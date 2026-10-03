@@ -332,13 +332,16 @@ export class World {
     if (this.debugOn) this.dbgConnected.clear();
     if (this.slowMo > 0) this.slowMo--;
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
-    this.lock.step(input, p.pos, p.yaw, this.targets, !p.ko); // no automatic pick while the hero is knocked out
+    // no automatic pick while knocked out or on a ledge (hang / shimmy / climb): the lock would turn the camera
+    // and the camera-relative stick would read as "push away" and drop him
+    const ledge = p.ledge.on || p.motion === "hang" || p.motion === "shimmy" || p.motion === "climb";
+    this.lock.step(input, p.pos, p.yaw, this.targets, !p.ko && !ledge);
     if (this.lock.switched) this.emit({ type: "lockSwitch", from: this.lock.switched.from, to: this.lock.switched.to });
     const lockId = this.lock.target?.id ?? null;
     if (lockId !== this.lastLock || this.lock.armed !== this.lastArmed) {
       this.lastLock = lockId;
       this.lastArmed = this.lock.armed;
-      this.emit({ type: "lock", target: lockId, armed: this.lock.armed });
+      this.emit({ type: "lock", target: lockId, armed: this.lock.armed, press: input.pressed.lock });
     }
     this.stepSurge(input.pressed.surge, dt);
     if (input.pressed.reaction) this.useReaction();
