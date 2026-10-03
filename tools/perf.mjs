@@ -118,7 +118,7 @@ const CROWD60 = [["imp", 18, 0, -1], ["imp", 18, -5, -3], ["wisp", 8, 3, 1], ["b
  * 100+ enemies round the hero (the user's "over 100 enemies around me"): 2/15 each of wisps, brutes and
  * gunners, the rest imps (bench/sim-step.mjs uses the same mix), imps in chunks of 30 on spots round the hero.
  */
-const CROWD100 = [["imp", 30, 0, -1], ["imp", 31, -6, -9], ["wisp", 13, 3, 1], ["brute", 13, -3, 1], ["gunner", 13, 4, -3]];
+const CROWD100 = [["imp", 30, 0, -1], ["imp", 30, -6, -9], ["imp", 1, 6, -9], ["wisp", 13, 3, 1], ["brute", 13, -3, 1], ["gunner", 13, 4, -3]];
 const CROWD150 = [["imp", 30, 0, -1], ["imp", 30, -6, -9], ["imp", 30, 6, -9], ["wisp", 20, 3, 1], ["brute", 20, -3, 1], ["gunner", 20, 4, -3]];
 
 /** fieldcrowd: the crowd30 mix inside the towerfoot courtyard (62, -22, sealed while its wave runs); the zone adds its own two-part wave on entry. */
