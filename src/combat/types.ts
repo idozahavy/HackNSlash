@@ -274,6 +274,11 @@ export interface EnemyView {
   frame: number;
   /** Frames until the current attack turns dangerous (telegraph), 0 = no telegraph running. */
   tell: number;
+  /**
+   * Full telegraph length (frames) of the current attack as this difficulty runs it (the attack director stretches
+   * windups on Easy / Normal, combat/director.ts); unset = the attack's authored `tell`.
+   */
+  tellLen?: number;
   /** Shield brute: frontal guard raised. */
   guarding: boolean;
   /** Unit aim direction for ranged enemies (gunner, wisp), world space. */

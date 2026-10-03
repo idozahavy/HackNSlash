@@ -4,8 +4,9 @@ import { angleDiff } from "./vec";
 
 /**
  * Enemy brains: pure, deterministic decision functions. The sim fills a small Sense struct each step
- * (distances, tokens, cooldown, one random roll from the world's seeded Rng) and gets back an Intent.
- * No memory lives here: the attack state machine is EnemyMind (enemy.ts).
+ * (distances, its attack slot, cooldown, one random roll from the world's seeded Rng) and gets back an Intent.
+ * No memory lives here: the attack state machine is EnemyMind (enemy.ts); who may attack when is the attack
+ * director's call (director.ts).
  */
 
 /** Seeded randomness (core/rng's Rng satisfies it). */
@@ -14,8 +15,6 @@ export interface RandomSource {
 }
 
 export const AI = {
-  /** DMC-style fairness (provisional decision): at most this many melee attackers at once. */
-  maxMeleeAttackers: 2,
   imp: {
     /** Claw when this close (center to center). */
     claw: 1.7,
@@ -23,10 +22,15 @@ export const AI = {
     lungeMin: 2.8,
     lungeMax: 4.3,
     lungeChance: 0.06,
-    /** Imps without a token wait on this ring around the hero, each at its own slot (surround). */
-    ring: 3.2,
-    /** Close enough to the slot to stand still. */
-    slack: 0.45,
+    /**
+     * Imps without an attack slot wait on this ring around the hero, each at its own spot (surround), outside the
+     * pounce band (decision round 12: waiting enemies hold a ~4.5 m ring and circle slowly; it was 3.2 m, inside it).
+     */
+    ring: 4.5,
+    /** The ring turns this fast (rad/s; ~1.3 m/s along it): waiting imps prowl round instead of standing still. */
+    circle: 0.3,
+    /** Close enough to the spot to stand still (small, so they follow the turning ring smoothly). */
+    slack: 0.2,
     /** Speed fraction while repositioning on the ring. */
     reposition: 0.7,
   },
@@ -47,8 +51,8 @@ export const AI = {
      */
     attackCone: Math.PI / 6,
     slamChance: 0.4,
-    /** Without a token it closes to this distance and holds its shield up. */
-    hold: 3.6,
+    /** Without an attack slot it closes to this distance and holds its shield up (the waiting ring, round 12; was 3.6). */
+    hold: 4.5,
   },
   gunner: {
     near: 6,
@@ -72,10 +76,15 @@ export interface Sense {
   playerDown: boolean;
   /** Frames until this enemy may attack again. */
   cooldown: number;
-  /** A melee attack token is free (or already held by this enemy). */
+  /** Holds an attack slot from the attack director (director.ts): only then may it attack (melee or ranged). */
   token: boolean;
   /** Surround slot: unit direction from the hero to where this enemy should wait. */
   slot: { x: number; z: number };
+  /**
+   * Easy / Normal: it waits out of the camera's frame, where the director gives no slot; unit direction from the
+   * hero to the nearest spot inside the frame it should walk round to (null: in view, or Hard).
+   */
+  view: { x: number; z: number } | null;
   /** Strafe side (+1 / -1), fixed per enemy. */
   side: 1 | -1;
   /** Own position (ground plane) and the arena radius, to avoid backing into the wall. */
@@ -99,7 +108,34 @@ const walk = (x: number, z: number, speed: number, face: "player" | "move"): Int
 };
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 
-/** Fast melee that surrounds the hero: token holders go in, the rest wait on the ring at their slots. */
+/**
+ * Walk round the hero (never through him) toward the spot `radius` m out along `to` (unit, hero -> spot), facing
+ * him; slower as it gets close; idle within `slack` m of it.
+ */
+function orbit(s: Sense, to: { x: number; z: number }, radius: number, speed: number, slack: number): Intent {
+  const px = -s.toPlayer.x;
+  const pz = -s.toPlayer.z; // hero -> me
+  const me = Math.atan2(px, pz);
+  const along = angleDiff(me, Math.atan2(to.x, to.z)) * s.dist; // signed distance round the circle
+  const radial = radius - s.dist; // + = step outward
+  if (Math.abs(along) < slack && Math.abs(radial) < slack) return IDLE;
+  const t = clamp1(along);
+  const r = clamp1(radial);
+  const x = Math.cos(me) * t + px * r;
+  const z = -Math.sin(me) * t + pz * r;
+  return walk(x, z, speed * Math.min(1, Math.hypot(x, z)), "player");
+}
+
+/**
+ * Waiting (no slot) out of the camera's frame on Easy / Normal: walk round into it at `radius`, also while its
+ * cooldown runs, so it is in view by the time it is ready for its turn.
+ */
+function intoView(s: Sense, radius: number, speed: number): Intent | null {
+  if (!s.view || s.token) return null;
+  return orbit(s, s.view, radius, speed, 0.4);
+}
+
+/** Fast melee that surrounds the hero: slot holders go in, the rest wait at their spots (director.ts SurroundRing). */
 export function impBrain(s: Sense, st: EnemyStats = ENEMIES.imp): Intent {
   const A = AI.imp;
   if (!s.playerDown && s.cooldown === 0 && s.token) {
@@ -107,38 +143,33 @@ export function impBrain(s: Sense, st: EnemyStats = ENEMIES.imp): Intent {
     if (s.dist >= A.lungeMin && s.dist <= A.lungeMax && s.roll < A.lungeChance) return attack("imp.lunge");
     return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "move");
   }
-  // Wait on the ring: slide round it toward the slot (never through the hero) and fix the radius.
-  const px = -s.toPlayer.x;
-  const pz = -s.toPlayer.z; // hero -> me
-  const me = Math.atan2(px, pz);
-  const along = angleDiff(me, Math.atan2(s.slot.x, s.slot.z)) * s.dist; // signed distance round the ring
-  const radial = A.ring - s.dist; // + = step outward
-  if (Math.abs(along) < A.slack && Math.abs(radial) < A.slack) return IDLE;
-  const t = clamp1(along);
-  const r = clamp1(radial);
-  const x = Math.cos(me) * t + px * r;
-  const z = -Math.sin(me) * t + pz * r;
-  return walk(x, z, st.speed * A.reposition * Math.min(1, Math.hypot(x, z)), "player");
+  // wait at the spot: slide round toward it (never through the hero) and fix the radius
+  return orbit(s, s.slot, A.ring, st.speed * A.reposition, A.slack);
 }
 
 /** Airborne caster: keeps a middle distance, strafes, casts slow orbs. */
 export function wispBrain(s: Sense, st: EnemyStats = ENEMIES.wisp): Intent {
   const A = AI.wisp;
-  if (!s.playerDown && s.cooldown === 0 && s.dist <= A.castMax) return attack("wisp.cast");
+  if (!s.playerDown && s.cooldown === 0 && s.token && s.dist <= A.castMax) return attack("wisp.cast");
+  const show = intoView(s, A.near + 1, st.speed * 1.5); // back into the frame on the short way round, quicker
+  if (show) return show;
   if (s.dist < A.near && !nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return walk(-s.toPlayer.x, -s.toPlayer.z, st.speed, "player");
   if (s.dist > A.far) return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "player");
   return strafe(s, st.speed * A.strafe);
 }
 
 /**
- * Slow shield bearer: closes in behind its shield, bashes or slams when it holds a token and faces the hero.
+ * Slow shield bearer: closes in behind its shield, bashes or slams when it holds a slot and faces the hero.
  * Flanked, it turns round on the spot (idle faces the hero) instead of backing into him: it walks in only while
- * he is less than ~80 degrees round, the slower the further round he is.
+ * he is less than ~80 degrees round, the slower the further round he is. Waiting out of the camera's frame on Easy /
+ * Normal (no slot there), it walks round into it at its hold distance, shield to him.
  */
 export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
   const A = AI.brute;
   const ready = !s.playerDown && s.cooldown === 0 && s.token;
   if (ready && s.dist <= A.reach && s.facing <= A.attackCone) return attack(s.roll < A.slamChance ? "brute.slam" : "brute.bash");
+  const show = intoView(s, A.hold, st.speed);
+  if (show) return show;
   const want = ready ? A.reach * 0.85 : A.hold;
   const ahead = Math.cos(s.facing); // 1 = facing him; 0 = he is beside it
   if (s.dist > want && ahead > 0.17) return walk(s.toPlayer.x, s.toPlayer.z, st.speed * ahead, "move");
@@ -148,7 +179,9 @@ export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
 /** Ranged pressure: keeps its distance (backs off when crowded), strafes, aims and shoots. */
 export function gunnerBrain(s: Sense, st: EnemyStats = ENEMIES.gunner): Intent {
   const A = AI.gunner;
-  if (!s.playerDown && s.cooldown === 0 && s.dist >= A.shootMin && s.dist <= A.shootMax) return attack("gunner.shot");
+  if (!s.playerDown && s.cooldown === 0 && s.token && s.dist >= A.shootMin && s.dist <= A.shootMax) return attack("gunner.shot");
+  const show = intoView(s, A.near + 1, st.speed * 1.5); // back into the frame on the short way round, quicker
+  if (show) return show;
   if (s.dist < A.near) {
     if (nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return strafe(s, st.speed);
     return walk(-s.toPlayer.x, -s.toPlayer.z, st.speed * 0.9, "player");
@@ -164,6 +197,18 @@ export const BRAINS: Record<EnemyKind, (s: Sense) => Intent> = {
   gunner: (s) => gunnerBrain(s),
 };
 
+/**
+ * When a free enemy (cooldown done) is close enough to want an attack slot from the director: melee kinds
+ * always (they walk in once they hold one), ranged kinds only inside their firing band, so a gunner far off
+ * does not sit on a slot while it walks back into range.
+ */
+export const ENGAGE: Record<EnemyKind, (dist: number) => boolean> = {
+  imp: () => true,
+  brute: () => true,
+  wisp: (d) => d <= AI.wisp.castMax,
+  gunner: (d) => d >= AI.gunner.shootMin && d <= AI.gunner.shootMax,
+};
+
 /** Circle the hero sideways (keeps facing him). */
 function strafe(s: Sense, speed: number): Intent {
   return walk(s.toPlayer.z * s.side, -s.toPlayer.x * s.side, speed, "player");
@@ -176,38 +221,3 @@ function nearWall(s: Sense, x: number, z: number, band: number): boolean {
   return (x * s.pos.x + z * s.pos.z) / d > 0;
 }
 
-/**
- * Melee attack tokens (provisional decision: at most 2 melee attackers at once). An enemy takes one when
- * it starts a melee attack and gives it back when the attack ends, is interrupted, or it dies.
- */
-export class AttackTokens {
-  private readonly holders = new Set<number>();
-
-  constructor(readonly max: number = AI.maxMeleeAttackers) {}
-
-  canTake(id: number): boolean {
-    return this.holders.has(id) || this.holders.size < this.max;
-  }
-
-  take(id: number): boolean {
-    if (!this.canTake(id)) return false;
-    this.holders.add(id);
-    return true;
-  }
-
-  release(id: number): void {
-    this.holders.delete(id);
-  }
-
-  holds(id: number): boolean {
-    return this.holders.has(id);
-  }
-
-  get count(): number {
-    return this.holders.size;
-  }
-
-  clear(): void {
-    this.holders.clear();
-  }
-}

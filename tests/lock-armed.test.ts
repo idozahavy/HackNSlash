@@ -71,9 +71,10 @@ const kill = (w: World, id: number) => {
  * the hero at the start of that step (what the lock judged), and checks every earlier step: no enemy in front
  * of the camera was already inside the armed range (the lock never lags behind an enemy that came close).
  */
-function untilLocked(h: H, limit: number) {
+function untilLocked(h: H, limit: number, stop?: (w: World) => boolean) {
   const w = h.world;
   for (let i = 0; i < limit; i++) {
+    if (stop?.(w)) return null;
     const before = new Map(w.targets.filter((t) => t.alive).map((t) => [t.id, flat(t.pos, w.player.pos)]));
     const inFront = w.targets.filter((t) => t.alive && inCone(t, w.player.pos, CAM));
     w.step(emptyFrame(CAM), 1 / 60);
@@ -231,7 +232,9 @@ describe("lock-on stays armed across fights (headless World)", () => {
     play(side, 2, taps("lock", 0));
     const a = off(90, 20);
     const [s] = side.world.spawn("imp", 1, a);
-    expect(untilLocked(side, 240)).toBeNull(); // it walks right up to the hero at the camera's side: no camera swing
+    // it walks right up to the hero at the camera's side: no camera swing (checked until it is close: since round 12
+    // a waiting imp then circles slowly round the hero, so its bearing drifts after its attack)
+    expect(untilLocked(side, 240, (w) => flat(w.enemyById(s!)!.pos, w.player.pos) < 3)).toBeNull();
     expect(flat(side.world.enemyById(s!)!.pos, side.world.player.pos)).toBeLessThan(3);
     // a press still takes it (the manual cone is wider)
     expect(play(side, 2, taps("lockNext", 0)).last.lock).toBe(s);
