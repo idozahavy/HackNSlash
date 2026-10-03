@@ -2,7 +2,7 @@ import { Color3, Color4, ColorCurves, MeshBuilder, Vector3, type Mesh, type Stan
 import { Beam } from "./fx/beam";
 import type { GameEvent } from "../combat/events";
 import { ENEMY_ATTACKS } from "../combat/moves/enemies";
-import { SHOTGUN, SPREAD, type GunId } from "../combat/guns";
+import { SHOTGUN, SPREAD, type GunHand, type GunId } from "../combat/guns";
 import { PLAYER_ID, type Vec3 } from "../combat/types";
 import type { Settings } from "../core/settings";
 import type { World } from "../sim/world";
@@ -45,7 +45,11 @@ export class Feedback {
   private readonly look: Look;
   private readonly v = new Vector3();
   private readonly v2 = new Vector3();
-  private shotSide: "R" | "L" = "L";
+  /**
+   * The hero's shots this render (playtest 2 #14): their flashes wait for the rig's pose (heroShots, after HeroRig.update),
+   * so they sit on the muzzle of the hand that fired as it is drawn on the shot's frame, not on last frame's lowered hand.
+   */
+  private readonly heroShotQ: { gun: GunId; hand: GunHand; dir: Vec3; charged: boolean }[] = [];
   /** Each gun's accent (round 9, heroGear.gunColor). */
   private readonly gunTint: Record<GunId, Color3>;
   private readonly smokeV = new Vector3();
@@ -180,7 +184,11 @@ export class Feedback {
       }
       case "shot": {
         if (e.actor === PLAYER_ID) {
-          this.gunShot(e.gun ?? "pistols", e.dir, e.charged);
+          // the sim's hand fired: that gun kicks (from the next frame: the shot's frame shows it on the aim line, where
+          // the shot left) and the rig raises the guns at once; the flash follows the pose (heroShots)
+          const gun = e.gun ?? "pistols", hand = e.hand ?? "R";
+          this.hero.recoil(gun, hand);
+          this.heroShotQ.push({ gun, hand, dir: e.dir, charged: e.charged });
           break;
         }
         // enemy shot: the flash sits on the drawn gun's muzzle (the sim's shot origin is mid-arm)
@@ -525,25 +533,27 @@ export class Feedback {
     this.chroma = 1;
   }
 
-  /** @param tint flash colour (default: the hero's gun colour; enemy shots pass the enemy colour) */
+  /** The hero's shots of this render, flashed on the muzzles as the rig now draws them (View: right after HeroRig.update). */
+  heroShots(): void {
+    for (const s of this.heroShotQ) this.gunShot(s.gun, s.hand, s.dir, s.charged);
+    this.heroShotQ.length = 0;
+  }
+
   /**
-   * The hero fired (round 9, per gun, in the gun's own accent): the gun kicks in the rig, then
-   * pistols: a flash at the hand that fired (alternating); shotgun: a wide flash and a cone of burning
+   * The hero fired (round 9, per gun, in the gun's own accent; the kick was started on the event): pistols: a flash at
+   * the hand that fired (the sim's `hand`: they alternate, playtest 2 #14); shotgun: a wide flash and a cone of burning
    * pellet streaks with a puff of smoke; spread burst: a small flash per barrel fanned across its arc;
    * rocket: a flash and ring at the mouth, and the backblast (flame and smoke) out of the tube's back
    * end behind the shoulder, bigger for the charged rocket.
    */
-  private gunShot(gun: GunId, dir: Vec3, charged: boolean): void {
+  private gunShot(gun: GunId, hand: GunHand, dir: Vec3, charged: boolean): void {
     const vfx = this.vfx;
     const tint = this.gunTint[gun];
     if (gun === "pistols") {
-      this.shotSide = this.shotSide === "R" ? "L" : "R";
-      this.hero.recoil(gun, this.shotSide);
-      this.hero.muzzle(gun, this.shotSide, this.v);
+      this.hero.muzzle(gun, hand, this.v);
       this.muzzleFlash(this.v, dir, false, tint);
       return;
     }
-    this.hero.recoil(gun);
     const at = this.hero.muzzle(gun, "R", this.v);
     this.c.set(tint.r, tint.g, tint.b, 1);
     if (gun === "shotgun") {
@@ -602,6 +612,7 @@ export class Feedback {
     }
   }
 
+  /** @param tint flash colour (default: the hero's gun colour; enemy shots pass the enemy colour) */
   private muzzleFlash(at: Vec3, dir: Vec3, big: boolean, tint?: Color3): void {
     const k = big ? 1.8 : 1;
     this.v2.set(at.x, at.y, at.z);

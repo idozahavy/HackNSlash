@@ -99,7 +99,7 @@ export class View {
   private lastStab = -1;
   private readonly act: HeroAct = {
     state: "free", move: null, f: 0, landF: -1, chargeLevel: 0, bladeOut: true, surge: false, hurt: null, hurtK: 0,
-    weapon: "blade", gun: "pistols", gunsOut: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null, ready: null,
+    weapon: "blade", gun: "pistols", gunsOut: false, gunsInMove: false, gunAim: { x: 0, y: 0, z: 1 }, gunCharge: 0, vial: null, cast: null, ready: null,
   };
   private readonly castState = { color: "#ffffff", k: 0 };
   /** Last item used (vial colour). */
@@ -291,6 +291,7 @@ export class View {
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
+    this.feedback.heroShots(); // muzzle flashes on the guns as posed this frame (raised on a shot's frame)
     this.projectiles.update(pv ? this.previewProjectiles() : this.world.projectiles, alpha, this.time);
     placeBlob(this.heroBlob, this.heroPos.x, this.heroPos.z, this.heroPos.y, 0.7);
     this.chargeEmbers(dt);
@@ -527,6 +528,8 @@ export class View {
     a.gun = g.gun;
     a.gunCharge = g.level > 0 ? 1 : Math.min(1, g.charge / (GUNS.chargeFull - GUNS.chargeStart));
     a.gunsOut = since < GUNS_OUT_FRAMES || g.charge > 0 || g.level > 0;
+    // a shot fired during this move's recovery: the guns come up over it (they point where the shot left)
+    a.gunsInMove = c.move !== null && since < GUNS_OUT_FRAMES && g.shotUse >= 0 && g.shotUse === p.fighter.useId;
     // field (round 11): hanging from a ledge, the hands grip its lip
     const ledge = p.ledge;
     if (ledge.on) {
@@ -972,6 +975,7 @@ export class View {
     a.hurt = null;
     a.hurtK = 0;
     a.gunsOut = this.previewGuns !== null;
+    a.gunsInMove = false;
     a.gun = this.previewGunId;
     a.gunCharge = this.previewGuns ?? 0;
     a.gunAim.x = Math.sin(this.world.player.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(this.world.player.yaw);

@@ -8,7 +8,7 @@ import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter,
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
-import { GUN_DEFS, GUN_ORDER, Guns } from "../combat/guns";
+import { GUN_DEFS, GUN_ORDER, Guns, type GunHand } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
 import { REEL_HOP, REEL_SPEED } from "../combat/moves/whip";
@@ -199,8 +199,8 @@ export interface PlayerStepCtx {
   auto: Target | null;
   emit(e: GameEvent): void;
   spawn(kind: ProjectileKind, move: MoveDef, use: number): void;
-  /** Pistols fired (the world aims and spawns the bullet). */
-  shoot(charged: boolean): void;
+  /** A gun fired (the world aims and spawns the shot from that hand's muzzle: the twin pistols alternate). */
+  shoot(charged: boolean, hand: GunHand): void;
   /** A move's effect frame (heal, item, reaction strike). */
   effect(id: string, move: MoveDef): void;
   /** A holding move lets its grabbed victim go. */
@@ -1035,7 +1035,7 @@ export class Player {
     g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame, GUN_DEFS[g.view.gun]);
     for (const e of g.events) {
       if (e.type === "charge") ctx.emit({ type: "charge", actor: PLAYER_ID, level: 1, gun: true });
-      else ctx.shoot(e.charged);
+      else ctx.shoot(e.charged, e.hand);
     }
   }
 

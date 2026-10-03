@@ -1,5 +1,5 @@
 import type { MagicId } from "./decks";
-import type { GunId } from "./guns";
+import type { GunHand, GunId } from "./guns";
 import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 
 /** Why a slot press / burst was refused (castFail). */
@@ -38,8 +38,12 @@ export type GameEvent =
   | { type: "charge"; actor: number; level: 1 | 2; gun?: boolean }
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
-  /** `gun` is the hero's current gun for a player shot; enemy shots (gunner) omit it. */
-  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId }
+  /**
+   * A gun fired: `pos` = its muzzle (where the shot starts), `dir` = the shot's flight. `gun` is the hero's current gun for a
+   * player shot and `hand` the gun that fired (playtest 2 #14: the twin pistols alternate R / L, the two-handed guns "R");
+   * enemy shots (gunner) omit both.
+   */
+  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId; hand?: GunHand }
   | { type: "spell"; actor: number; spell: MagicId; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
   | { type: "styleRank"; rank: number; up: boolean }
