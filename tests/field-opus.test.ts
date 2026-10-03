@@ -68,6 +68,25 @@ describe("field, Opus pass: one floor API agrees with the Havok world", () => {
     h.dispose();
   });
 
+  it("the camera ray and the wall / ledge probes never see the hero's own capsule (playtest-2 #8), field and arena", async () => {
+    for (const [scene, x, z] of [["field", -5, 40], ["arena", -8, -8]] as const) {
+      const h = await headlessWorld(1, scene);
+      const p = h.world.player;
+      p.place(new Vector3(x, h.world.groundY(x, z), z), 0);
+      h.idle(2);
+      // through his chest from all four sides (the camera ray starts behind him when he runs at it)
+      for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+        const from = new Vector3(p.pos.x - dx * 3, p.pos.y + 1.2, p.pos.z - dz * 3);
+        expect(castRay(h.world.scene, from, new Vector3(dx, 0, dz), 6), `${scene} ray along ${dx},${dz}`).toBeNull();
+      }
+      // straight down onto his head: the floor under his feet, not his head
+      const down = castRay(h.world.scene, new Vector3(p.pos.x, p.pos.y + 3, p.pos.z), new Vector3(0, -1, 0), 5);
+      expect(down, `${scene} ray down`).not.toBeNull();
+      expect(Math.abs(down!.point.y - h.world.ground.floorAt(p.pos.x, p.pos.z, p.pos.y))).toBeLessThan(0.05);
+      h.dispose();
+    }
+  });
+
   it("no ruin sits with a corner in the air: every solid's base is at or under the terrain at its corners", () => {
     for (const sd of FIELD_SOLIDS) {
       if (sd.kind !== "wall" && sd.kind !== "pillar" && sd.kind !== "tower" && sd.kind !== "court" && sd.kind !== "pier" && sd.kind !== "blade" && sd.kind !== "cliff") continue;
