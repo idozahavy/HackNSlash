@@ -8,7 +8,7 @@ may be parked for their own session so each fix gets a clear context.
 |---|------|------|--------|
 | 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided; head rework (hair + eyes) in progress |
 | 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Review FAIL; fixes in progress |
-| 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Review PASS WITH NOTES; roll blink fix, then merge |
+| 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
