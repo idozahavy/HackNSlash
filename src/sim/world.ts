@@ -431,7 +431,7 @@ export class World {
     return out;
   }
 
-  /** Damage to the hero: event, style drops a rank, and 0 HP knocks him out (up again with full HP after ~2 s). */
+  /** Damage to the hero: event, style drops two ranks, and 0 HP knocks him out (up again with full HP after ~2 s). */
   hurtPlayer(damage: number): void {
     const p = this.player;
     const dmg = Number.isFinite(damage) ? Math.max(0, damage) : 0;
@@ -719,7 +719,7 @@ export class World {
     if (def.freeze && e && !killed) e.freeze(def.freeze);
     if (h.melee) this.player.mp.onMeleeHit();
     const rank = this.style.rank;
-    const pts = this.style.addHit(move.id, h.use, r.style);
+    const pts = this.style.addHit(move.id, h.use, r.style, t.id, killed); // per target (crowd share) + kill bonus
     this.surge.onHit(r.damage, this.style.rank);
     this.readout.onHit(this.frame, r.damage, move.name, pts);
     this.emit({
@@ -1547,7 +1547,7 @@ export class World {
             this.applyHit({ move: s.move, use: r?.use ?? shot.use, def, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
             if (r && !t.alive) {
               const rank = this.style.rank;
-              this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
+              this.style.addHit("reflect.kill", r.use, REFLECT.killStyle, t.id); // a kill with the enemy's own shot
               this.rankChanged(rank);
             }
           }

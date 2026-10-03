@@ -274,16 +274,17 @@ describe("enemies in the headless World", () => {
     h.dispose();
   });
 
-  it("taking damage drops the style rank", async () => {
+  it("taking damage drops the style rank two ranks (playtest 2 #2)", async () => {
     const h = await arena();
-    h.world.style.points = STYLE.rankAt[3]! + 1;
-    h.world.style.rank = 3;
+    // high enough that the drain (it runs all the time now) still leaves a rank of A or so when the imp lands its hit
+    h.world.style.points = STYLE.rankAt[6]! + 1;
+    h.world.style.rank = 6;
     h.world.spawn("imp", 1, { x: 0, z: -6.5 });
     const r = play(h, 150);
     const first = r.onHero[0]!;
     const before = r.snaps[first.at - 1]!.style.rank;
-    expect(before).toBeGreaterThan(0);
-    expect(r.snaps[first.at]!.style.rank).toBe(before - 1);
+    expect(before).toBeGreaterThanOrEqual(2);
+    expect(r.snaps[first.at]!.style.rank).toBe(before - 2);
     expect(of(r, "styleRank").some((e) => !e.up && e.at === first.at)).toBe(true);
     h.dispose();
   });

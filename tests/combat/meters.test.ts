@@ -20,47 +20,191 @@ describe("style meter", () => {
     }
   });
 
-  it("variety: reusing a move pays less; hits of one use (multi-hit) are not penalised", () => {
+  /** A meter at `points` with the matching rank (no hysteresis pending). */
+  const at = (points: number) => {
+    const s = new StyleMeter();
+    s.points = points;
+    s.rank = rankFor(points);
+    return s;
+  };
+
+  it("variety: 12 remembered uses pay x1 / .5 / .25 / .1 / 0; hits of one use on one target (multi-hit) are not penalised", () => {
+    expect(STYLE.memory).toBe(12);
+    expect(STYLE.repeatMul).toEqual([1, 0.5, 0.25, 0.1, 0]);
     const s = new StyleMeter();
     expect(s.addHit("a", 1, 10)).toBe(10);
-    expect(s.addHit("a", 1, 10)).toBe(10); // same use: flurry ticks
-    expect(s.addHit("a", 2, 10)).toBe(7);
-    expect(s.addHit("a", 3, 10)).toBe(4.5);
-    expect(s.addHit("b", 4, 10)).toBe(10);
+    expect(s.addHit("a", 1, 10)).toBe(10); // same use, same target: flurry ticks
+    expect(s.addHit("a", 2, 10)).toBe(5);
+    expect(s.addHit("a", 3, 10)).toBe(2.5);
+    expect(s.addHit("a", 4, 10)).toBe(1);
+    expect(s.addHit("a", 5, 10)).toBe(0);
+    expect(s.addHit("b", 6, 10)).toBe(10);
   });
 
-  it("variety memory is bounded: a move comes back to full value after enough other moves", () => {
+  it("variety memory is bounded at 12 uses: a move comes back to full value after 12 other uses, not before", () => {
     const s = new StyleMeter();
     s.addHit("a", 1, 10);
-    for (let i = 0; i < STYLE.history; i++) s.addHit(`m${i}`, 10 + i, 10);
-    expect(s.addHit("a", 99, 10)).toBe(10);
+    for (let i = 0; i < STYLE.memory - 1; i++) s.addHit(`m${i}`, 10 + i, 10);
+    expect(s.addHit("a", 98, 10)).toBe(5); // 11 others: the first use is still remembered
+    const t = new StyleMeter();
+    t.addHit("a", 1, 10);
+    for (let i = 0; i < STYLE.memory; i++) t.addHit(`m${i}`, 10 + i, 10);
+    expect(t.addHit("a", 99, 10)).toBe(10);
   });
 
-  it("climbs ranks, decays after the grace delay, and a hurt drops one rank", () => {
+  it("a repeated 4-move string sinks to x0.1 by its fourth pass (the old 6-use memory paid x0.7 forever)", () => {
     const s = new StyleMeter();
+    const pay: number[] = [];
     let use = 0;
-    while (s.rank < 4) s.addHit(`m${use}`, use++, 25);
-    expect(s.name).toBe("A Aurora");
-    const pts = s.points;
-    for (let i = 0; i < STYLE.decayDelay; i++) s.step(DT);
-    expect(s.points).toBe(pts);
-    s.step(DT);
-    expect(s.points).toBeLessThan(pts);
-    const before = s.rank;
-    s.hurt();
-    expect(s.rank).toBe(before - 1);
-    expect(s.points).toBe(STYLE.rankAt[before - 1]);
-    for (let i = 0; i < 60 * 60; i++) s.step(DT);
-    expect(s.rank).toBe(0);
-    expect(s.points).toBe(0);
+    for (let pass = 0; pass < 6; pass++) {
+      for (const m of ["s1", "s2", "s3", "s4"]) {
+        const p = s.addHit(m, ++use, 10);
+        if (m === "s1") pay.push(p);
+      }
+    }
+    expect(pay).toEqual([10, 5, 2.5, 1, 1, 1]);
   });
 
-  it("points cap at max; progress is 0..1 inside the rank", () => {
+  it("crowd: targets 2-4 of one use add 35 / 25 / 15 %, more add nothing; a target keeps its share on multi-hits", () => {
+    expect(STYLE.crowd).toEqual([0.35, 0.25, 0.15]);
+    const s = new StyleMeter();
+    expect(s.addHit("a", 1, 10, 101)).toBe(10);
+    expect(s.addHit("a", 1, 10, 102)).toBe(3.5);
+    expect(s.addHit("a", 1, 10, 103)).toBe(2.5);
+    expect(s.addHit("a", 1, 10, 104)).toBe(1.5);
+    expect(s.addHit("a", 1, 10, 105)).toBe(0);
+    expect(s.addHit("a", 1, 10, 102)).toBe(3.5); // the second target hit again by the same use
+    expect(s.addHit("a", 1, 10, 101)).toBe(10);
+    // the crowd share stacks with the repeat multiplier
+    expect(s.addHit("a", 2, 10, 101)).toBe(5);
+    expect(s.addHit("a", 2, 10, 102)).toBe(1.8); // 10 x .5 x .35 = 1.75
+  });
+
+  it("a kill adds the kill bonus times the move's freshness (not times the crowd share)", () => {
+    const s = new StyleMeter();
+    expect(s.addHit("a", 1, 10, 1, true)).toBe(10 + STYLE.killBonus);
+    expect(s.addHit("a", 2, 10, 1, true)).toBe(5 + STYLE.killBonus * 0.5);
+    expect(s.addHit("a", 2, 10, 2, true)).toBe(1.8 + STYLE.killBonus * 0.5);
+    expect(STYLE.killBonus).toBe(5);
+  });
+
+  it("the drain runs even while hitting, faster at higher ranks", () => {
+    for (let r = 1; r < STYLE.drain.length; r++) expect(STYLE.drain[r]!).toBeGreaterThan(STYLE.drain[r - 1]!);
+    const start = 380; // S, mid rank
+    const s = at(start);
+    let gained = 0;
+    for (let f = 0; f < 60; f++) {
+      if (f % 10 === 0) gained += s.addHit(`m${f}`, f + 1, 1); // a fresh 1-point hit every 10 frames
+      s.step(DT);
+    }
+    expect(gained).toBe(6);
+    expect(s.rank).toBe(5);
+    expect(s.points).toBeCloseTo(start + gained - STYLE.drain[5]!, 1);
+  });
+
+  it("idle: the faster idle decay replaces the drain after 2 s without a gain; an idle SSS lasts about 1 s", () => {
+    expect(STYLE.idleAfter).toBe(120);
+    const s = at(400);
+    s.addHit("a", 1, 0.1);
+    const p0 = s.points;
+    for (let i = 0; i < STYLE.idleAfter; i++) s.step(DT);
+    expect(s.points).toBeCloseTo(p0 - (STYLE.drain[5]! * STYLE.idleAfter) / 60, 1);
+    const p1 = s.points;
+    s.step(DT);
+    expect(p1 - s.points).toBeCloseTo(STYLE.idleDrain[s.rank]! * DT, 3);
+    // from a full meter the SSS letter stays about a second, then the meter keeps falling to nothing
+    const top = at(STYLE.max);
+    let f = 0;
+    while (top.rank === 7) {
+      top.step(DT);
+      f++;
+    }
+    expect(f / 60).toBeGreaterThan(0.8);
+    expect(f / 60).toBeLessThan(1.5);
+    for (let i = 0; i < 60 * 60; i++) top.step(DT);
+    expect(top.rank).toBe(0);
+    expect(top.points).toBe(0);
+  });
+
+  it("hysteresis: while hits keep landing, a dip under the threshold that the next hit refills keeps the letter; idle drops on time", () => {
+    const h = STYLE.holdFrames;
+    expect(h).toBeGreaterThan(0);
+    const B = STYLE.rankAt[3]!;
+    const s = at(B + 0.5);
+    s.addHit("a", 1, 0.1); // hits are landing
+    for (let i = 0; i < 10; i++) s.step(DT);
+    expect(s.points).toBeLessThan(B);
+    expect(s.rank).toBe(3); // held
+    expect(s.progress).toBe(0); // the gauge reads empty while held
+    s.addHit("b", 2, 5); // the next hit refills it: no rank change at all
+    expect(s.points).toBeGreaterThan(B);
+    expect(s.rank).toBe(3);
+    // no further hit: the rank drops at most holdFrames after the points crossed the threshold
+    let f = 0;
+    let crossed = -1;
+    while (s.rank === 3 && f < 600) {
+      s.step(DT);
+      f++;
+      if (crossed < 0 && s.points < B) crossed = f;
+    }
+    expect(s.rank).toBe(2);
+    expect(crossed).toBeGreaterThan(0);
+    expect(f - crossed).toBeLessThanOrEqual(h);
+    // idle (the last gain long ago): the rank drops on the very step the points cross
+    const idle = at(B + STYLE.drain[3]!);
+    let g = 0;
+    while (idle.points >= B) {
+      idle.step(DT);
+      g++;
+    }
+    expect(g).toBeGreaterThan(h);
+    expect(idle.rank).toBe(2);
+  });
+
+  it("a rank just reached stays up for its rank-up animation even when the drain takes the points back under at once", () => {
+    const C = STYLE.rankAt[2]!;
+    const s = at(C - 10);
+    expect(s.addHit("spell", 1, 10)).toBe(10); // exactly onto the C threshold, nothing after
+    expect(s.rank).toBe(2);
+    let f = 0;
+    while (s.rank === 2 && f < 600) {
+      s.step(DT);
+      f++;
+    }
+    expect(s.points).toBeLessThan(C);
+    expect(f).toBe(STYLE.showFrames);
+    expect(s.rank).toBe(1);
+  });
+
+  it("a hit on the hero drops two ranks, lands 30% into the new rank and keeps the variety memory", () => {
+    expect(STYLE.hurtDrop).toBe(2);
+    const s = at(580);
+    s.addHit("a", 1, 10);
+    expect(s.rank).toBe(7);
+    s.hurt();
+    expect(s.rank).toBe(5);
+    expect(s.name).toBe("S Starfall");
+    expect(s.points).toBeCloseTo(STYLE.rankAt[5]! + 0.3 * (STYLE.rankAt[6]! - STYLE.rankAt[5]!), 6);
+    expect(s.addHit("a", 2, 10)).toBe(5); // memory kept: still a repeat
+    const b = at(STYLE.rankAt[3]! + 5);
+    b.hurt();
+    expect(b.rank).toBe(1);
+    expect(b.points).toBeCloseTo(STYLE.rankAt[1]! + 0.3 * (STYLE.rankAt[2]! - STYLE.rankAt[1]!), 6);
+    const c = at(STYLE.rankAt[2]! + 5);
+    c.hurt();
+    expect(c.rank).toBe(0);
+    expect(c.points).toBe(0);
+  });
+
+  it("points cap at 600; progress is 0..1 inside the rank", () => {
+    expect(STYLE.max).toBe(600);
     const s = new StyleMeter();
     for (let i = 0; i < 200; i++) s.addHit(`m${i}`, i, 30);
     expect(s.points).toBe(STYLE.max);
     expect(s.rank).toBe(7);
     expect(s.progress).toBe(1);
+    const mid = at(STYLE.rankAt[3]! + 0.25 * (STYLE.rankAt[4]! - STYLE.rankAt[3]!));
+    expect(mid.progress).toBeCloseTo(0.25, 6);
   });
 });
 

@@ -14,6 +14,7 @@
     "charlight-check": "node tools/charlight-check.mjs",
     "perf": "node tools/perf.mjs",
     "bench:sim": "node bench/sim-step.mjs",
+    "style-table": "node tools/style-table.mjs",
     "input-check": "node tools/input-check.mjs",
     "sfx-check": "node tools/sfx-check.mjs",
     "model-check": "node tools/model-check.mjs",
