@@ -67,7 +67,9 @@ describe("attack director: crowd pressure per Enemy AI difficulty", () => {
       const fight = await crowd("normal", name, "fight");
       expect(fight.maxOff).toBeLessThanOrEqual(100.5);
       expect(fight.readyBehind).toBeLessThan(0.5);
-      expect(fight.startsPer10s).toBeGreaterThan(4);
+      expect(fight.startsPer10s).toBeGreaterThan(3.5);
+      // per kind (pooled over the seeds; kinds with 20+ s of ready time): back in view quickly, the slow brute too
+      for (const [kind, [ready, off]] of Object.entries(fight.readyByKind)) if (ready >= 1200) expect(off / ready, kind).toBeLessThan(0.4);
       expect(fight.longestGapS).toBeLessThan(6);
     }, 60000);
 

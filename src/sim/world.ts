@@ -1352,7 +1352,8 @@ export class World {
     let view: { x: number; z: number } | null = null;
     if (cone !== null && dist > 1e-4) {
       const off = angleDiff(this.camYaw, Math.atan2(-toPlayer.x, -toPlayer.z));
-      if (Math.abs(off) > cone - DIRECTOR.viewMargin) {
+      // a slot holder may start anywhere inside the cone; one kept just past it (the slack) still has to come in
+      if (Math.abs(off) > cone - (this.tokens.holds(e.id) ? 0 : DIRECTOR.viewMargin)) {
         const a = this.camYaw + (off < 0 ? -1 : 1) * (cone - DIRECTOR.viewInset);
         view = { x: Math.sin(a), z: Math.cos(a) };
       }

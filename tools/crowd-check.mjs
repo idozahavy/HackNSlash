@@ -64,6 +64,9 @@ try {
           `${pct((s.behind90 + g.behind90) / 2).padEnd(8)}${pct((s.behind110 + g.behind110) / 2).padEnd(9)}${s.dps.toFixed(1).padEnd(12)}${g.dps.toFixed(1).padEnd(12)}${(s.koS === null ? "none" : `${s.koS.toFixed(1)} s`).padEnd(10)}` +
           `| ${fi.startsPer10s.toFixed(1).padEnd(18)}${`${fi.longestGapS.toFixed(1)} s`.padEnd(13)}${pct((s.readyBehind + g.readyBehind + fi.readyBehind) / 3).padEnd(17)}${fi.fightS.toFixed(1)} s`,
       );
+      // the lock-on fight per kind: share of ready time out of the frame, attack starts per run
+      const kinds = Object.entries(fi.readyByKind).map(([k, [a, b]]) => `${k} ${pct(a ? b / a : 0)} off of ${(a / 60).toFixed(0)} s ready, ${(fi.startsByKind[k] ?? 0).toFixed(1)} starts`);
+      console.log(`${"".padEnd(15)}fight by kind: ${kinds.join(" | ")}`);
     }
   }
   if (args.flank) {
