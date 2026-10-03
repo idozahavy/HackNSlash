@@ -40,11 +40,21 @@ const AIM_EASE = 10;
  * a wall top) and the hero's feet are in view. Nothing fits: whichever of the steepest pitch or the player's
  * pitch, pulled in, keeps him nearer his size. The terrain only ever pulls it in, as before.
  */
-const CLIMB_MAX = 1.4;
+const CLIMB_MAX = 1.2;
 const CLIMB_STEPS = 6;
-/** 1/s: the climb rises fast (a wall closing in) and settles back slowly; the distance eases back out at DIST_EASE (in: at once). */
+/**
+ * 1/s: the climb rises fast (a wall closing in) and settles back slowly, never faster than CLIMB_SPEED
+ * rad/s (turning the camera into a wall tilts it smoothly instead of jumping); the distance eases back out at
+ * DIST_EASE (in: at once). A wall that appears at once with the camera still (a gate dropping behind it)
+ * cuts straight to the climbed pose: CUT_TURN rad/s of yaw or more is the player turning, never a cut.
+ */
 const CLIMB_RISE = 30;
 const CLIMB_FALL = 6;
+const CLIMB_SPEED = 3;
+const CUT_TURN = 1;
+/** Turning the camera, the climb also looks this far ahead (s of the turn, at most TURN_AHEAD_MAX rad). */
+const TURN_AHEAD = 0.4;
+const TURN_AHEAD_MAX = 1.4;
 const DIST_EASE = 12;
 const WALL_GAP = 0.35;
 const SPREAD = 0.3;
@@ -54,6 +64,12 @@ const FEET_UP = 0.25;
 const LOCK_FEET = 0.8;
 const LOCK_TOP = 0.12;
 const CLIMB_BLEND = 0.15;
+/**
+ * 1/s: frameLock's re-aim eases in when the lock starts (or the climb begins) and out when it ends, at most
+ * LOCK_AIM_SPEED rad/s (open-ground lock-on turns the view under 1 deg a frame).
+ */
+const LOCK_EASE = 10;
+const LOCK_AIM_SPEED = 0.8;
 
 /**
  * Exponential chase of a goal that moved in a straight line from `last` to `goal` since the last update
@@ -154,6 +170,11 @@ export class CameraRig {
   /** Wall climb (decision 11a): pitch added to the player's while a wall is behind the camera, eased, and its goal. */
   private climb = 0;
   private climbGoal = 0;
+  /** The yaw at the last obstruction pass (a turn of CUT_TURN rad/s or more never cuts). */
+  private lastYaw = 0;
+  /** frameLock's re-aim of the view's elevation (rad), eased, and its goal. */
+  private lockAim = 0;
+  private lockAimGoal = 0;
   private readonly dir = new Vector3();
   private readonly ray = new Vector3();
   private readonly from = new Vector3();
@@ -333,14 +354,30 @@ export class CameraRig {
    */
   private obstruct(dt: number, snap: boolean, hero: Vector3, full: number): number {
     const lastClimb = this.climbGoal, lastRatio = this.ratioGoal;
-    this.aimAround(hero, full);
     const p = this.pitch;
+    const turn = dt > 0 ? angleDiff(this.lastYaw, this.yaw) / dt : 0;
+    const turning = Math.abs(turn) >= CUT_TURN;
+    this.lastYaw = this.yaw;
+    this.aimAround(hero, full);
     this.ratioGoal = Math.min(1, this.distGoal / keepSize(p + this.climbGoal, p, full));
+    // turning, look where the camera is turning to: a wall coming round starts the climb early, so the
+    // capped climb is up by the time the ray reaches the wall instead of the distance snapping in
+    if (Math.abs(turn) > 0.5 && !snap) {
+      const yaw = this.yaw, now = this.climbGoal, dist = this.distGoal;
+      this.yaw += Math.sign(turn) * Math.min(TURN_AHEAD_MAX, Math.abs(turn) * TURN_AHEAD);
+      this.aimAround(hero, full);
+      this.yaw = yaw;
+      if (this.climbGoal < now) this.climbGoal = now;
+      this.distGoal = dist;
+    }
+    const wasClear = this.obstructDist >= keepSize(p + this.climb, p, full) * this.ratio - 0.05;
     if (snap) {
       this.climb = this.climbGoal;
       this.ratio = this.ratioGoal;
     } else if (dt > 0) {
+      const was = this.climb;
       this.climb = chase(this.climb, lastClimb, this.climbGoal, this.climbGoal > this.climb ? CLIMB_RISE : CLIMB_FALL, dt);
+      this.climb = Math.max(was - CLIMB_SPEED * dt, Math.min(was + CLIMB_SPEED * dt, this.climb));
       if (Math.abs(this.climb - this.climbGoal) < 1e-4) this.climb = this.climbGoal;
       this.ratio = this.ratioGoal <= this.ratio ? this.ratioGoal : Math.min(1, chase(this.ratio, lastRatio, this.ratioGoal, DIST_EASE, dt));
       if (Math.abs(this.ratio - this.ratioGoal) < 1e-4) this.ratio = this.ratioGoal;
@@ -348,9 +385,9 @@ export class CameraRig {
     let want = this.ratio * keepSize(p + this.climb, p, full);
     // open ground: aimAround's own ray at the player's pitch already measured this
     let safe = this.climb === 0 && this.climbGoal === 0 && this.ratio === this.ratioGoal ? this.distGoal : this.reach(p + this.climb, want);
-    // a wall at once where there was room (a seal dropping behind the camera, a cut-off corner): cut to the
-    // climbed pose instead of diving at the hero first
-    if (safe < want * 0.5 && this.climbGoal > this.climb) {
+    // a wall at once where there was room with the camera still (a seal dropping behind it): cut to the
+    // climbed pose instead of diving at the hero first; turning into a wall climbs at CLIMB_SPEED instead
+    if (!turning && wasClear && safe < want * 0.5 && this.climbGoal > this.climb) {
       this.climb = this.climbGoal;
       this.ratio = this.ratioGoal;
       want = this.distGoal;
@@ -365,22 +402,41 @@ export class CameraRig {
    * steep camera's view up toward the target and sank his feet under the HP bar. Re-aims viewAt in height so
    * his feet stay at or above LOCK_FEET and the target at or under LOCK_TOP from the top; when both cannot (his
    * back pressed to a wall, the camera near top-down) the target keeps its place and his feet sink, at most
-   * to the bottom edge. Blended in over the first CLIMB_BLEND of climb.
+   * to the bottom edge. Blended in over the first CLIMB_BLEND of climb and eased at LOCK_EASE (a lock taken
+   * while climbed snapped the view 8 deg in one frame).
    */
-  private frameLock(hero: Vector3, target: Vector3): void {
+  private frameLock(dt: number, snap: boolean, hero: Vector3, target: Vector3 | null): void {
     const c = this.pos;
     const hd = (x: number, z: number) => Math.max(0.5, Math.hypot(x - c.x, z - c.z));
-    const tanHalf = Math.tan(this.camera.fov / 2);
-    const below = Math.atan((LOCK_FEET - 0.5) * 2 * tanHalf), above = Math.atan((0.5 - LOCK_TOP) * 2 * tanHalf);
-    const feet = Math.atan2(hero.y - c.y, hd(hero.x, hero.z));
-    const tgt = Math.atan2(target.y - c.y, hd(target.x, target.z));
-    const look = Math.atan2(this.viewAt.y - c.y, hd(this.viewAt.x, this.viewAt.z));
-    // the target in view first: his feet may then sink to the bottom edge; past that, split the difference
-    const edge = feet + Math.atan(0.47 * 2 * tanHalf);
-    const lo = tgt - above, hi = feet + below;
-    const want = lo <= hi ? Math.min(hi, Math.max(lo, look)) : lo <= edge ? lo : (lo + edge) / 2;
-    const a = look + (want - look) * Math.min(1, this.climb / CLIMB_BLEND);
-    this.viewAt.y = c.y + Math.tan(Math.max(-1.45, Math.min(0.6, a))) * hd(this.viewAt.x, this.viewAt.z);
+    // the lock-on shift aims the view toward the target across the floor; seen from a steep camera that also
+    // tilts it up a long way, so while climbed the view's elevation comes from the unshifted aim instead
+    // and only the eased re-aim below moves it
+    const shifted = Math.atan2(this.viewAt.y - c.y, hd(this.viewAt.x, this.viewAt.z));
+    const plain = Math.atan2(this.viewAt.y - c.y, hd(this.aim.x, this.aim.z));
+    const w = Math.min(1, this.climb / CLIMB_BLEND);
+    const look = shifted + (plain - shifted) * w;
+    let goal = 0;
+    if (target && this.climb > 0) {
+      const tanHalf = Math.tan(this.camera.fov / 2);
+      const below = Math.atan((LOCK_FEET - 0.5) * 2 * tanHalf), above = Math.atan((0.5 - LOCK_TOP) * 2 * tanHalf);
+      const feet = Math.atan2(hero.y - c.y, hd(hero.x, hero.z));
+      const tgt = Math.atan2(target.y - c.y, hd(target.x, target.z));
+      // the target in view first: his feet may then sink to the bottom edge; past that, split the difference
+      const edge = feet + Math.atan(0.47 * 2 * tanHalf);
+      const lo = tgt - above, hi = feet + below;
+      const want = lo <= hi ? Math.min(hi, Math.max(lo, look)) : lo <= edge ? lo : (lo + edge) / 2;
+      goal = (want - look) * w;
+    }
+    const last = this.lockAimGoal;
+    this.lockAimGoal = goal;
+    if (snap) this.lockAim = goal;
+    else if (dt > 0) {
+      const was = this.lockAim;
+      this.lockAim = chase(this.lockAim, last, goal, LOCK_EASE, dt);
+      this.lockAim = Math.max(was - LOCK_AIM_SPEED * dt, Math.min(was + LOCK_AIM_SPEED * dt, this.lockAim));
+    }
+    if (Math.abs(this.lockAim) < 1e-5 && Math.abs(look - shifted) < 1e-5) return;
+    this.viewAt.y = c.y + Math.tan(Math.max(-1.45, Math.min(0.6, look + this.lockAim))) * hd(this.viewAt.x, this.viewAt.z);
   }
 
   update(dt: number, t: number, look: { dx: number; dy: number }, hero: Vector3, lockTarget: Vector3 | null): void {
@@ -426,7 +482,7 @@ export class CameraRig {
     this.pos.set(this.pivot.x + this.dir.x * d, this.pivot.y + this.dir.y * d, this.pivot.z + this.dir.z * d);
     this.pos.y = Math.max(this.pos.y, (this.ground?.terrainAt(this.pos.x, this.pos.z) ?? 0) + 0.4);
     this.viewAt.copyFrom(this.lookAt);
-    if (lockTarget && this.climb > 0) this.frameLock(hero, lockTarget);
+    this.frameLock(dt, wasSnap, hero, lockTarget);
 
     const tr = this.shake;
     const n = (f: number, o: number) => Math.sin(t * f + o) * 0.6 + Math.sin(t * f * 2.3 + o * 1.7) * 0.4;

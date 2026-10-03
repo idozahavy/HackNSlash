@@ -36,9 +36,15 @@ export interface CameraProbe {
    * interpolated, as the game loop renders. Default: one update right after each step, at the hero's position.
    */
   hz?: number;
+  /** Mouse / stick look per rig update (rad), from the update index and its dt. */
+  look?: (update: number, dt: number) => { dx: number; dy: number };
 }
 
 export interface CameraRow {
+  /** Where the hero was drawn (feet), the camera, and the elevation the camera looks along (rad, - = down). */
+  hero: { x: number; y: number; z: number };
+  cam: { x: number; y: number; z: number };
+  viewElev: number;
   /** Hero ground speed (m/s). */
   speed: number;
   /** Camera to the hero's chest (m). */
@@ -136,7 +142,8 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
       const gt = w.frame + alpha;
       Vector3.LerpToRef(w.player.prevPos, w.player.pos, alpha, hero);
       const lock = w.lock.target ? centerOf(w.lock.target) : null;
-      rig.update((gt - lastGt) / 60, gt / 60, { dx: 0, dy: 0 }, hero, lock);
+      const dtv = (gt - lastGt) / 60;
+      rig.update(dtv, gt / 60, p.look ? p.look(f, dtv) : { dx: 0, dy: 0 }, hero, lock);
       lastGt = gt;
       const c = cam.position;
       const foot = screen(cam, hero.x, hero.y, hero.z), head = screen(cam, hero.x, hero.y + 1.8, hero.z);
@@ -154,6 +161,9 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
         elev: Math.atan2(c.y - hero.y - CHEST, Math.hypot(c.x - hero.x, c.z - hero.z)),
         inSolid: NEAR.some(([x, y, z]) => w.ground.blocked(c.x + x, c.y + y, c.z + z)),
         overWall: overWall(w.ground, c.x, c.y, c.z),
+        hero: { x: hero.x, y: hero.y, z: hero.z },
+        cam: { x: c.x, y: c.y, z: c.z },
+        viewElev: Math.asin(Math.max(-1, Math.min(1, cam.getViewMatrix(true).m[6]!))),
         speed: Math.hypot(w.player.vel.x, w.player.vel.z),
         chest: Math.hypot(c.x - hero.x, c.y - hero.y - CHEST, c.z - hero.z),
         side: (hero.x - c.x) * Math.cos(rig.yaw) - (hero.z - c.z) * Math.sin(rig.yaw),
