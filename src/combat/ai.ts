@@ -4,8 +4,9 @@ import { angleDiff } from "./vec";
 
 /**
  * Enemy brains: pure, deterministic decision functions. The sim fills a small Sense struct each step
- * (distances, tokens, cooldown, one random roll from the world's seeded Rng) and gets back an Intent.
- * No memory lives here: the attack state machine is EnemyMind (enemy.ts).
+ * (distances, its attack slot, cooldown, one random roll from the world's seeded Rng) and gets back an Intent.
+ * No memory lives here: the attack state machine is EnemyMind (enemy.ts); who may attack when is the attack
+ * director's call (director.ts).
  */
 
 /** Seeded randomness (core/rng's Rng satisfies it). */
@@ -14,8 +15,6 @@ export interface RandomSource {
 }
 
 export const AI = {
-  /** DMC-style fairness (provisional decision): at most this many melee attackers at once. */
-  maxMeleeAttackers: 2,
   imp: {
     /** Claw when this close (center to center). */
     claw: 1.7,
@@ -23,10 +22,15 @@ export const AI = {
     lungeMin: 2.8,
     lungeMax: 4.3,
     lungeChance: 0.06,
-    /** Imps without a token wait on this ring around the hero, each at its own slot (surround). */
-    ring: 3.2,
-    /** Close enough to the slot to stand still. */
-    slack: 0.45,
+    /**
+     * Imps without an attack slot wait on this ring around the hero, each at its own spot (surround), outside the
+     * pounce band (decision round 12: waiting enemies hold a ~4.5 m ring and circle slowly; it was 3.2 m, inside it).
+     */
+    ring: 4.5,
+    /** The ring turns this fast (rad/s; ~1.3 m/s along it): waiting imps prowl round instead of standing still. */
+    circle: 0.3,
+    /** Close enough to the spot to stand still (small, so they follow the turning ring smoothly). */
+    slack: 0.2,
     /** Speed fraction while repositioning on the ring. */
     reposition: 0.7,
   },
@@ -47,8 +51,8 @@ export const AI = {
      */
     attackCone: Math.PI / 6,
     slamChance: 0.4,
-    /** Without a token it closes to this distance and holds its shield up. */
-    hold: 3.6,
+    /** Without an attack slot it closes to this distance and holds its shield up (the waiting ring, round 12; was 3.6). */
+    hold: 4.5,
   },
   gunner: {
     near: 6,
@@ -72,7 +76,7 @@ export interface Sense {
   playerDown: boolean;
   /** Frames until this enemy may attack again. */
   cooldown: number;
-  /** A melee attack token is free (or already held by this enemy). */
+  /** Holds an attack slot from the attack director (director.ts): only then may it attack (melee or ranged). */
   token: boolean;
   /** Surround slot: unit direction from the hero to where this enemy should wait. */
   slot: { x: number; z: number };
@@ -99,7 +103,7 @@ const walk = (x: number, z: number, speed: number, face: "player" | "move"): Int
 };
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 
-/** Fast melee that surrounds the hero: token holders go in, the rest wait on the ring at their slots. */
+/** Fast melee that surrounds the hero: slot holders go in, the rest wait on the (turning) ring at their spots. */
 export function impBrain(s: Sense, st: EnemyStats = ENEMIES.imp): Intent {
   const A = AI.imp;
   if (!s.playerDown && s.cooldown === 0 && s.token) {
@@ -124,14 +128,14 @@ export function impBrain(s: Sense, st: EnemyStats = ENEMIES.imp): Intent {
 /** Airborne caster: keeps a middle distance, strafes, casts slow orbs. */
 export function wispBrain(s: Sense, st: EnemyStats = ENEMIES.wisp): Intent {
   const A = AI.wisp;
-  if (!s.playerDown && s.cooldown === 0 && s.dist <= A.castMax) return attack("wisp.cast");
+  if (!s.playerDown && s.cooldown === 0 && s.token && s.dist <= A.castMax) return attack("wisp.cast");
   if (s.dist < A.near && !nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return walk(-s.toPlayer.x, -s.toPlayer.z, st.speed, "player");
   if (s.dist > A.far) return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "player");
   return strafe(s, st.speed * A.strafe);
 }
 
 /**
- * Slow shield bearer: closes in behind its shield, bashes or slams when it holds a token and faces the hero.
+ * Slow shield bearer: closes in behind its shield, bashes or slams when it holds a slot and faces the hero.
  * Flanked, it turns round on the spot (idle faces the hero) instead of backing into him: it walks in only while
  * he is less than ~80 degrees round, the slower the further round he is.
  */
@@ -148,7 +152,7 @@ export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
 /** Ranged pressure: keeps its distance (backs off when crowded), strafes, aims and shoots. */
 export function gunnerBrain(s: Sense, st: EnemyStats = ENEMIES.gunner): Intent {
   const A = AI.gunner;
-  if (!s.playerDown && s.cooldown === 0 && s.dist >= A.shootMin && s.dist <= A.shootMax) return attack("gunner.shot");
+  if (!s.playerDown && s.cooldown === 0 && s.token && s.dist >= A.shootMin && s.dist <= A.shootMax) return attack("gunner.shot");
   if (s.dist < A.near) {
     if (nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return strafe(s, st.speed);
     return walk(-s.toPlayer.x, -s.toPlayer.z, st.speed * 0.9, "player");
@@ -164,6 +168,18 @@ export const BRAINS: Record<EnemyKind, (s: Sense) => Intent> = {
   gunner: (s) => gunnerBrain(s),
 };
 
+/**
+ * When a free enemy (cooldown done) is close enough to want an attack slot from the director: melee kinds
+ * always (they walk in once they hold one), ranged kinds only inside their firing band, so a gunner far off
+ * does not sit on a slot while it walks back into range.
+ */
+export const ENGAGE: Record<EnemyKind, (dist: number) => boolean> = {
+  imp: () => true,
+  brute: () => true,
+  wisp: (d) => d <= AI.wisp.castMax,
+  gunner: (d) => d >= AI.gunner.shootMin && d <= AI.gunner.shootMax,
+};
+
 /** Circle the hero sideways (keeps facing him). */
 function strafe(s: Sense, speed: number): Intent {
   return walk(s.toPlayer.z * s.side, -s.toPlayer.x * s.side, speed, "player");
@@ -176,38 +192,3 @@ function nearWall(s: Sense, x: number, z: number, band: number): boolean {
   return (x * s.pos.x + z * s.pos.z) / d > 0;
 }
 
-/**
- * Melee attack tokens (provisional decision: at most 2 melee attackers at once). An enemy takes one when
- * it starts a melee attack and gives it back when the attack ends, is interrupted, or it dies.
- */
-export class AttackTokens {
-  private readonly holders = new Set<number>();
-
-  constructor(readonly max: number = AI.maxMeleeAttackers) {}
-
-  canTake(id: number): boolean {
-    return this.holders.has(id) || this.holders.size < this.max;
-  }
-
-  take(id: number): boolean {
-    if (!this.canTake(id)) return false;
-    this.holders.add(id);
-    return true;
-  }
-
-  release(id: number): void {
-    this.holders.delete(id);
-  }
-
-  holds(id: number): boolean {
-    return this.holders.has(id);
-  }
-
-  get count(): number {
-    return this.holders.size;
-  }
-
-  clear(): void {
-    this.holders.clear();
-  }
-}

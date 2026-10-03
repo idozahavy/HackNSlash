@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AI, AttackTokens, bruteBrain, gunnerBrain, impBrain, wispBrain, type Intent, type Sense } from "../../src/combat/ai";
+import { AI, bruteBrain, gunnerBrain, impBrain, wispBrain, type Intent, type Sense } from "../../src/combat/ai";
+import type { AttackSlots } from "../../src/combat/director";
 import { EnemyMind, MIND, type MindEvent, type MindInput } from "../../src/combat/enemy";
 import { GUARD, isFrontal, resolveGuard } from "../../src/combat/guard";
 import type { HitResult } from "../../src/combat/hits";
@@ -92,37 +93,47 @@ describe("enemy brains", () => {
   });
 });
 
-describe("attack tokens", () => {
-  it("at most 2 melee attackers; a holder keeps its token; released tokens are free again", () => {
-    const t = new AttackTokens();
-    expect(t.max).toBe(2);
-    expect(t.take(1)).toBe(true);
-    expect(t.take(2)).toBe(true);
-    expect(t.take(3)).toBe(false);
-    expect(t.canTake(1)).toBe(true);
-    expect(t.take(1)).toBe(true);
-    expect(t.count).toBe(2);
-    t.release(1);
-    expect(t.take(3)).toBe(true);
-    expect(t.holds(3)).toBe(true);
-    t.clear();
-    expect(t.count).toBe(0);
-  });
-});
+/**
+ * The mind's side of the attack director with up to `max` slots, each free for the taking at once (no breather,
+ * no camera, authored windups): keeps these tests on the mind itself. The director's own rules are tested in
+ * tests/combat/director.test.ts (round 12; this replaced the round 7 AttackTokens: max 2 melee, ranged free).
+ */
+class Slots implements AttackSlots {
+  private readonly held = new Set<number>();
+  readonly cooldownMul = 1;
+  constructor(readonly max = 2) {}
+  holds(id: number): boolean {
+    return this.held.has(id);
+  }
+  start(id: number): boolean {
+    if (!this.held.has(id) && this.held.size >= this.max) return false;
+    this.held.add(id);
+    return true;
+  }
+  release(id: number): void {
+    this.held.delete(id);
+  }
+  variant<T>(a: T): T {
+    return a;
+  }
+  get count(): number {
+    return this.held.size;
+  }
+}
 
 describe("EnemyMind (attack state machine)", () => {
-  const input = (m: Partial<MindInput> & { tokens: AttackTokens }): MindInput => ({
+  const input = (m: Partial<MindInput> & { slots: AttackSlots }): MindInput => ({
     sense: sense({ dist: 1 }), stunned: false, down: false, dead: false, ai: true, rng: rng(), ...m,
   });
 
-  it("imp claw: telegraph starts `tell` frames before the first active frame, then attack, recover, token back, cooldown", () => {
-    const tokens = new AttackTokens();
+  it("imp claw: telegraph starts `tell` frames before the first active frame, then attack, recover, slot back, cooldown", () => {
+    const tokens = new Slots();
     const mind = new EnemyMind(4, ENEMIES.imp, 0);
     const claw = ENEMY_ATTACKS.get("imp.claw")!;
     const danger = dangerFrame(claw.move);
     const log: { f: number; e: MindEvent["type"][]; state: string; tell: number; token: boolean }[] = [];
     for (let i = 0; i < claw.move.frames + 1; i++) {
-      mind.step(input({ tokens }));
+      mind.step(input({ slots: tokens }));
       log.push({ f: mind.frame, e: mind.events.map((e) => e.type), state: mind.view.state, tell: mind.view.tell, token: tokens.holds(4) });
     }
     expect(log[0]).toMatchObject({ f: 0, state: "windup", e: ["moveStart"], token: true });
@@ -140,59 +151,59 @@ describe("EnemyMind (attack state machine)", () => {
     expect(mind.cooldown).toBeLessThanOrEqual(claw.cooldown[1]);
   });
 
-  it("holds its token while attacking; a third melee attacker must wait", () => {
-    const tokens = new AttackTokens();
+  it("holds its slot while attacking; a third attacker must wait", () => {
+    const tokens = new Slots();
     const minds = [5, 6, 7].map((id) => new EnemyMind(id, ENEMIES.imp, 0));
-    for (const m of minds) m.step(input({ tokens }));
+    for (const m of minds) m.step(input({ slots: tokens }));
     expect(minds.map((m) => m.attack?.id ?? null)).toEqual(["imp.claw", "imp.claw", null]);
     expect(tokens.count).toBe(2);
     expect(minds[2]!.view.state).toBe("idle");
   });
 
-  it("a hit (stun) cancels the attack and returns the token; AI off stands idle; death is 'dead'", () => {
-    const tokens = new AttackTokens();
+  it("a hit (stun) cancels the attack and returns the slot; AI off stands idle; death is 'dead'", () => {
+    const tokens = new Slots();
     const m = new EnemyMind(8, ENEMIES.imp, 0);
-    m.step(input({ tokens }));
+    m.step(input({ slots: tokens }));
     expect(tokens.holds(8)).toBe(true);
-    m.step(input({ tokens, stunned: true }));
+    m.step(input({ slots: tokens, stunned: true }));
     expect(m.attack).toBe(null);
     expect(tokens.holds(8)).toBe(false);
     expect(m.view.state).toBe("hurt");
     expect(m.cooldown).toBe(MIND.interruptCooldown);
-    m.step(input({ tokens, stunned: true, down: true }));
+    m.step(input({ slots: tokens, stunned: true, down: true }));
     expect(m.view.state).toBe("down");
     const off = new EnemyMind(9, ENEMIES.imp, 0);
-    off.step(input({ tokens, ai: false }));
+    off.step(input({ slots: tokens, ai: false }));
     expect(off.attack).toBe(null);
     expect(off.view.state).toBe("idle");
-    off.step(input({ tokens, dead: true }));
+    off.step(input({ slots: tokens, dead: true }));
     expect(off.view.state).toBe("dead");
   });
 
   it("gunner: aims (tracking) through the windup, locks aimLock frames before the shot, fires on the spawn frame", () => {
-    const tokens = new AttackTokens();
+    const tokens = new Slots();
     const m = new EnemyMind(10, ENEMIES.gunner, 0);
     const shot = ENEMY_MOVES.gunnerShot;
     const fired: number[] = [];
     const locked: boolean[] = [];
     for (let i = 0; i <= shot.spawn!.at; i++) {
-      m.step(input({ tokens, sense: sense({ dist: 8 }) }));
+      m.step(input({ slots: tokens, sense: sense({ dist: 8 }) }));
       locked.push(m.aimLocked);
       if (m.events.some((e) => e.type === "fire")) fired.push(m.frame);
     }
     expect(fired).toEqual([shot.spawn!.at]);
     const aimLock = ENEMY_ATTACKS.get("gunner.shot")!.aimLock!;
     expect(locked.indexOf(true)).toBe(shot.spawn!.at - aimLock);
-    expect(tokens.count).toBe(0); // ranged attacks use no melee token
+    expect(tokens.holds(10)).toBe(true); // round 12: ranged attacks need an attack slot too (the director)
   });
 
   it("brute: shield up while free, down while attacking or broken; light hits bounce off its attacks (armor)", () => {
-    const tokens = new AttackTokens();
+    const tokens = new Slots();
     const m = new EnemyMind(11, ENEMIES.brute, 99);
-    m.step(input({ tokens, sense: sense({ dist: 3, cooldown: 99 }) }));
+    m.step(input({ slots: tokens, sense: sense({ dist: 3, cooldown: 99 }) }));
     expect(m.view).toMatchObject({ guarding: true, state: "guard" });
     m.cooldown = 0;
-    m.step(input({ tokens, sense: sense({ dist: 2 }) }));
+    m.step(input({ slots: tokens, sense: sense({ dist: 2 }) }));
     expect(m.attack).not.toBe(null);
     expect(m.view.guarding).toBe(false);
     const slash = BLADE_MOVES.find((x) => x.id === "blade.s1")!.hits[0]!;
@@ -201,7 +212,7 @@ describe("EnemyMind (attack state machine)", () => {
     expect(m.armored(breaker)).toBe(false);
     const free = new EnemyMind(12, ENEMIES.brute, 99);
     free.shieldDown = GUARD.shieldDown;
-    free.step(input({ tokens, sense: sense({ dist: 3, cooldown: 99 }) }));
+    free.step(input({ slots: tokens, sense: sense({ dist: 3, cooldown: 99 }) }));
     expect(free.view.guarding).toBe(false);
   });
 });

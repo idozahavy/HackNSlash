@@ -2,6 +2,7 @@ import { PhysicsBody, PhysicsMotionType, PhysicsShapeCapsule, TransformNode, Vec
 import { EnemyMind } from "../combat/enemy";
 import type { EnemyStats } from "../combat/moves/enemies";
 import { VictimBody } from "../combat/reaction";
+import { StaggerDecay } from "../combat/stagger";
 import { freshHurtView, type EnemyKind, type EnemyView, type Vec3 } from "../combat/types";
 import { angleDiff, forwardOf, localToWorld, yawTo } from "../combat/vec";
 import type { Target } from "./actors";
@@ -42,6 +43,8 @@ export class Enemy implements Target {
   readonly body: VictimBody;
   readonly mind: EnemyMind;
   readonly enemy: EnemyView;
+  /** Low-HP stagger decay (shield brute, combat/stagger.ts), or null. */
+  readonly stagger: StaggerDecay | null;
   private readonly node: TransformNode;
   private readonly collider: PhysicsBody;
 
@@ -58,6 +61,7 @@ export class Enemy implements Target {
     this.body.downFrames = stats.downFrames;
     this.mind = new EnemyMind(id, stats, cooldown);
     this.enemy = this.mind.view;
+    this.stagger = stats.lowHpStagger ? new StaggerDecay(stats.lowHpStagger) : null;
     this.node = new TransformNode(`${stats.kind}Col`, scene);
     this.collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
     const half = Math.max(0, this.height / 2 - this.radius);
@@ -98,6 +102,14 @@ export class Enemy implements Target {
     if (this.slowAcc < 1) return false;
     this.slowAcc -= 1;
     return true;
+  }
+
+  /**
+   * The stun a hit landing on `frame` leaves (the HP already taken off): `stun` as is, or shorter under the
+   * low-HP stagger decay (brute below 40% HP, decision playtest 2 #9 follow-up).
+   */
+  stunFor(stun: number, frame: number): number {
+    return this.stagger ? Math.round(stun * this.stagger.onHit(frame, this.hp / this.hpMax)) : stun;
   }
 
   /** Muzzle / cast point (world). */

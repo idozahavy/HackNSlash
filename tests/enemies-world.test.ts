@@ -86,7 +86,9 @@ describe("enemies in the headless World", () => {
     for (const x of [h, h2, h3]) x.dispose();
   });
 
-  it("at most 2 melee attackers at once (attack tokens), and they take turns", async () => {
+  // round 12: the attack director replaced the round 7 tokens (2 melee, ranged free); on Normal every attack shares
+  // the 2 slots, so the cap still holds here (the presets: tests/director-world.test.ts)
+  it("at most 2 attackers at once (attack director, Normal), and they take turns", async () => {
     const h = await arena();
     h.world.spawn("imp", 8, { x: 0, z: -3 });
     h.world.spawn("brute", 1, { x: 3, z: -8 });
@@ -381,7 +383,8 @@ describe("enemies in the headless World", () => {
     const b = await runOnce();
     expect(a.snaps).toEqual(b.snaps);
     expect(a.events).toEqual(b.events);
-    expect(a.onHero.length).toBeGreaterThan(3);
+    // a real fight (the attack director paces the crowd on Normal since round 12: fewer blows than the old 2-melee rule)
+    expect(a.onHero.length).toBeGreaterThanOrEqual(2);
     expect(a.hits.filter((e) => e.attacker === PLAYER_ID).length).toBeGreaterThan(3);
   });
 });
