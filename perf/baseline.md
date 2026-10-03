@@ -40,6 +40,10 @@ Check of the PROPOSED rows (2026-10-03, merged with main b2f03cc, machine 40-55 
 p95 at 150 MET (arena 0.70 ms, field 0.83 ms, was 1.57 / 1.65); frame CPU p95 at `crowd100` NOT MET (27.0 ms, was
 30.8; p50 19.0): the frame is render-bound (Babylon scene.render ~75-85 %), see perf/state.md PERF-015..019;
 GPU p95 at `crowd100` met (12.6 ms).
+Re-checked after the render-side round (PERF-015 thin-instanced enemy parts, PERF-020 shared idle glow parts; perf/state.md
+"100+ enemies, render side"; machine 20-60 % busy from other agents, alternated with the base build 65d81d8): frame
+CPU p95 at `crowd100` MET, 13.6 ms (base 29.0 in the same rounds; p50 10.3, base 20.1), GPU p95 8.5 ms (base 12.8);
+at the 150 cap 14.3 / 8.3 ms (base 31.4 / 14.6); the field courtyard 15.8 ms at 100, 19.2 ms at 150 (not budgeted).
 
 Last budget check (2026-09-26 audit): Budget violations: none (9 budgets checked: frame CPU p95 and GPU p95
 for `empty` / `crowd` / `fx`, sim step p95 at 30 enemies, startup warm and cold). Closest to its limit:
@@ -154,6 +158,8 @@ npm run perf -- --scenario fx --profile             # CPU profile -> prof/perf/f
 npm run perf -- --scenario crowd100,crowd150,fieldcrowd100,fieldcrowd150   # 100+ enemies (arena / courtyard); "setup ms" = spawn freeze
 npm run perf -- --scenario wave --runs 3                 # first-wave freeze: worst frame / interval after a fresh 100 / 150 wave (--wave 100,150)
 npm run perf -- --scenario crowd150 --ab outline,shadows,glow,enemydraw,autoextend --ab-rounds 3   # what each render pass costs at the cap
+npm run perf -- --scenario crowd150 --ab enemyskin,enemyglow,blobs --ab-rounds 3   # the enemies' skin parts / own glow meshes / blob shadows
+npm run perf -- --dist <dir> --scenario crowd100   # a build made elsewhere (npx vite build --outDir <dir> --emptyOutDir on the old commit): alternated before / after rounds, one fresh page each
 npm run bench:sim                                   # headless sim step at 0 / 16 / 30 / 60 / 100 / 150 enemies + behaviour hash
 npm run bench:sim -- --scene field                  # the same in the field's towerfoot courtyard
 node bench/bundle.mjs                               # bundle composition from the source maps
@@ -163,7 +169,7 @@ node bench/baseline-table.mjs                       # regenerate the table below
 ## Current numbers
 
 <!-- numbers:start -->
-Generated from perf/baseline.json (2026-10-03T16:40:00) by `node bench/baseline-table.mjs`.
+Generated from perf/baseline.json (2026-10-03T19:40:55) by `node bench/baseline-table.mjs`.
 
 | Metric | Median | Unit | Runs | Budget | Notes |
 |---|---|---|---|---|---|
@@ -172,34 +178,34 @@ Generated from perf/baseline.json (2026-10-03T16:40:00) by `node bench/baseline-
 | `frame_gpu_p95_empty` | 4.928 | ms | 4.928, 5.019, 4.907 | <= 16.7 | EXT_disjoint_timer_query, sampled |
 | `frame_cpu_p95_field` | 3.463 | ms | 3.685, 3.24 | <= 16.7 | field scene (round 9): hero on the terrain near the ruins, no enemies. Only 2 of 3 runs came back clean (this machine ran other parallel work the whole session; 4 of 6 attempts were CONTENDED at 19-93% system CPU and dropped) -- re-run on a quiet machine for a tighter number, but both clean runs sit well under budget |
 | `frame_gpu_p95_field` | 4.649 | ms | 4.667, 4.631 | <= 16.7 | same run as frame_cpu_p95_field; EXT_disjoint_timer_query, sampled |
-| `frame_cpu_p95_crowd` | 7.04 | ms | 7.06, 6.87, 7.04 | <= 16.7 | 14 enemies, AI on, blade-string loop. PERF-007 trade: +2..4 % vs the same tree without instancing (6.75) |
-| `frame_gpu_p95_crowd` | 6.675 | ms | 6.611, 6.901, 6.675 | <= 16.7 | PERF-007 trade: +9..11 % vs 6.02 without instancing (instance buffers are refilled per pass) |
-| `frame_cpu_p95_fx` | 7.515 | ms | 7.515, 7.61, 7.42 | <= 16.7 | crowd + Trigger Surge + spells. PERF-007 trade: +8 % vs 6.95 without instancing |
-| `frame_gpu_p95_fx` | 7.148 | ms | 7.238, 7.129, 7.148 | <= 16.7 | PERF-007 trade: +5 % vs 6.81 without instancing |
-| `frame_cpu_p95_crowd30` | 8.875 | ms | 8.57, 8.875, 8.885 | - | scaling probe (30 enemies); PERF-007: 10.15 -> 9.46 (same session) |
-| `frame_gpu_p95_crowd30` | 6.982 | ms | 7.118, 6.813, 6.982 | - | scaling probe; PERF-007: 8.53 -> 6.88 (same session) |
-| `frame_cpu_p95_crowd60` | 13.095 | ms | 12.845, 13.185, 13.095 | - | the MAX_ENEMIES cap; PERF-007: 16.17 -> 13.10, p99 20.8 -> 15.7 |
-| `frame_gpu_p95_crowd60` | 8.382 | ms | 8.637, 7.992, 8.382 | - | PERF-007: 10.95 -> 8.38 |
-| `draws_p50_crowd60` | 675 | draw calls | 675, 675, 675 | - | PERF-007: 2006 -> 675 |
-| `frame_cpu_p95_crowd100` | 26.985 | ms | 26.985, 32.58, 25.487 | <= 16.7 (PROPOSED) | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 30.765. Budget <= 16.7 PROPOSED, not met: the frame is render-bound (perf/state.md PERF-015..019). Re-run on a quiet machine before using it as a guard |
-| `frame_gpu_p95_crowd100` | 12.638 | ms | 12.638, 15.006, 11.86 | <= 16.7 (PROPOSED) | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.026. Re-run on a quiet machine before using it as a guard |
-| `draws_p50_crowd100` | 852.5 | draw calls | 854, 851.5, 852.5 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 851.5. Re-run on a quiet machine before using it as a guard |
-| `frame_cpu_p95_crowd150` | 35.988 | ms | 34.205, 35.988, 50.207 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 43.1. Re-run on a quiet machine before using it as a guard |
-| `frame_gpu_p95_crowd150` | 16.101 | ms | 14.71, 16.101, 20.834 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 19.519. Re-run on a quiet machine before using it as a guard |
-| `draws_p50_crowd150` | 1042 | draw calls | 1039, 1042, 1042.5 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1041.5. Re-run on a quiet machine before using it as a guard |
-| `frame_cpu_p95_fieldcrowd100` | 32.81 | ms | 36.47, 31.07, 32.81 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 28.733. Re-run on a quiet machine before using it as a guard |
-| `frame_gpu_p95_fieldcrowd100` | 16.302 | ms | 17.089, 14.407, 16.302 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.385. Re-run on a quiet machine before using it as a guard |
-| `draws_p50_fieldcrowd100` | 923 | draw calls | 923, 923, 923 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 923. Re-run on a quiet machine before using it as a guard |
-| `frame_cpu_p95_fieldcrowd150` | 46.945 | ms | 46.945, 40.763, 65.638 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 45.295. Re-run on a quiet machine before using it as a guard |
-| `frame_gpu_p95_fieldcrowd150` | 20.621 | ms | 20.621, 16.96, 22.626 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 18.897. Re-run on a quiet machine before using it as a guard |
-| `draws_p50_fieldcrowd150` | 1047 | draw calls | 1047, 1044.5, 1051 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1047.5. Re-run on a quiet machine before using it as a guard |
-| `spawn_wave_cold` | 47.8 | ms | 46.4, 57, 47.8 | - | fresh page (prewarmed pools); PERF-001: 159.9 -> 39.3, PERF-007 trade: 39.3 -> 47.8 (one instanced shader variant links on the first wave) |
-| `spawn_wave_pooled` | 27.8 | ms | 22.8, 27.8, 28.9 | - | same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw) |
-| `wave_worst_frame_150` | 44.9 | ms | 44.9, 44.6, 48.6 | <= 33 (target) | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 168.3 (runs 168.3, 188, 166.9). PERF-019; every rig shown after 32 frames (was 1). The steady 150-enemy frame is itself p95 ~36 ms on the loaded machine |
-| `wave_worst_frame_100` | 55.6 | ms | 45.5, 55.6, 97.3 | - | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 133.6 (runs 115.1, 134.2, 133.6). PERF-019; every rig shown after 19 frames (was 1) |
+| `frame_cpu_p95_crowd` | 9.545 | ms | 12.073, 8.853, 9.545 | <= 16.7 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-42 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 10.898, p50 7.4 -> 7.035) |
+| `frame_gpu_p95_crowd` | 7.783 | ms | 9.107, 7.646, 7.783 | <= 16.7 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-42 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 9.106) |
+| `frame_cpu_p95_fx` | 10.317 | ms | 10.317, 8.105, 11.045 | <= 16.7 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-32 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 12.013, p50 8.122 -> 7.195) |
+| `frame_gpu_p95_fx` | 8.646 | ms | 8.646, 8.11, 8.778 | <= 16.7 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-32 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 9.483) |
+| `frame_cpu_p95_crowd30` | 11.065 | ms | 8.733, 11.065, 11.288 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-29 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 12.043, p50 9.21 -> 7.353) |
+| `frame_gpu_p95_crowd30` | 8.535 | ms | 7.5, 8.535, 8.548 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-29 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 9.478) |
+| `frame_cpu_p95_crowd60` | 11.345 | ms | 11.345, 10.175, 15.335 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-38 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 17.483, p50 13.038 -> 7.968) |
+| `frame_gpu_p95_crowd60` | 8.248 | ms | 8.248, 8.131, 9.163 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-38 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 9.935) |
+| `draws_p50_crowd60` | 480 | draw calls | 480.5, 480, 479.5 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 612 |
+| `frame_cpu_p95_crowd100` | 13.618 | ms | 13.618, 13.37, 14.18 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 26-30 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 29.03, p50 20.127 -> 10.325) |
+| `frame_gpu_p95_crowd100` | 8.456 | ms | 8.484, 8.235, 8.456 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 26-30 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 12.825) |
+| `draws_p50_crowd100` | 528 | draw calls | 528, 529.5, 527 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 761.5 |
+| `frame_cpu_p95_crowd150` | 14.313 | ms | 13.61, 14.313, 15.178 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 22-28 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 31.38, p50 26.322 -> 10.71) |
+| `frame_gpu_p95_crowd150` | 8.343 | ms | 8.34, 8.624, 8.343 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 22-28 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 14.571) |
+| `draws_p50_crowd150` | 580.5 | draw calls | 582.5, 580.5, 579 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 948 |
+| `frame_cpu_p95_fieldcrowd100` | 15.768 | ms | 12.11, 15.768, 20.393 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 20-67 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 30.343, p50 21.065 -> 10.863) |
+| `frame_gpu_p95_fieldcrowd100` | 8.154 | ms | 7.613, 8.154, 9.941 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 20-67 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 13.605) |
+| `draws_p50_fieldcrowd100` | 574 | draw calls | 574, 574, 574 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 780 |
+| `frame_cpu_p95_fieldcrowd150` | 19.218 | ms | 19.218, 16.81, 24.84 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 24-44 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 40.655, p50 30.415 -> 14.233) |
+| `frame_gpu_p95_fieldcrowd150` | 9.06 | ms | 9.06, 8.418, 10.294 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 24-44 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 16.004) |
+| `draws_p50_fieldcrowd150` | 615.5 | draw calls | 613.5, 615.5, 617 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 942.5 |
+| `spawn_wave_cold` | 74.4 | ms | 74.4, 61.9, 104.2 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): fresh page, the crowd mix's first wave; loaded machine (CONTENDED runs); same session, base build 65d81d8: 66.8, 79.4, 84.1 (median 79.4) |
+| `spawn_wave_pooled` | 31.8 | ms | 31.8, 24.8, 46.1 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the same wave after clearEnemies; loaded machine (CONTENDED runs); same session, base build 65d81d8: 35.7, 47.4, 54.7 (median 47.4) |
+| `wave_worst_frame_150` | 50.4 | ms | 56.9, 50.4, 42.6 | <= 33 (target) | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): worst frame after a fresh 150 wave; loaded machine (CONTENDED runs); same session, base build 65d81d8: 43, 63.1, 55.3 (median 55.3) |
+| `wave_worst_frame_100` | 42.8 | ms | 42.8, 48.2, 41.2 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): worst frame after a fresh 100 wave; loaded machine (CONTENDED runs); same session, base build 65d81d8: 47.4, 49.7, 44.1 (median 47.4) |
 | `draws_p50_empty` | 339 | draw calls | 339, 339, 339 | - |  |
-| `draws_p50_crowd` | 504 | draw calls | 504, 504, 504 | - | PERF-007: 692 -> 504 |
-| `draws_p50_crowd30` | 566 | draw calls | 569, 566, 566 | - | PERF-007: 1147 -> 566 |
+| `draws_p50_crowd` | 434 | draw calls | 433.5, 434, 434 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 452 |
+| `draws_p50_crowd30` | 452 | draw calls | 454, 452, 451 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 507.5 |
 | `heap_max_crowd30` | 91.167 | MB | 91.283, 91.167, 91.099 | - | JS heap (performance.memory, precise) |
 | `sim_step_p95_0` | 0.157 | ms | 0.157 | - |  |
 | `sim_step_p95_16` | 0.2064 | ms | 0.2064 | - |  |
@@ -208,9 +214,9 @@ Generated from perf/baseline.json (2026-10-03T16:40:00) by `node bench/baseline-
 | `sim_step_p95_100` | 0.498 | ms | 0.626, 0.485, 0.498 | - | 61 imps + 13 + 13 + 13, merged code, alternated: p50 0.600 -> 0.370, p95 0.969 -> 0.498. Hash d1fef2b0 (same as main) |
 | `sim_step_p95_150` | 0.7 | ms | 0.7, 0.683, 0.802 | <= 2 (PROPOSED) | 90 imps + 20 + 20 + 20 (MAX_ENEMIES), merged code, alternated: p50 0.978 -> 0.562 (-43 %), p95 1.572 -> 0.700 (-55 %). PERF-011 separate, PERF-012 no read-back, PERF-014 static world ignores the capsules (PERF-013 reverted). Hash a42c5aa5 (same as main) |
 | `sim_step_p95_field_150` | 0.834 | ms | 0.834, 0.782, 0.944 | <= 2 (PROPOSED) | the towerfoot courtyard with 150 enemies, merged code, alternated: p50 1.136 -> 0.652 (-43 %), p95 1.647 -> 0.834 (-49 %). Hash 9bf2eb90 (same as main) |
-| `startup_cold` | 1096 | ms | 1117, 1093, 1096 | <= 30000 | fresh browser, local preview server, navigation to __game.ready (PERF-001 +216 ms, PERF-007 -80 ms) |
-| `startup_warm` | 714 | ms | 706, 714, 731 | <= 10000 | PERF-001 trade: +202 ms |
-| `startup_heap` | 54 | MB | 54, 54, 54 | - | JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs) |
+| `startup_cold` | 1504 | ms | 1571, 1504, 1464 | <= 30000 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): fresh browser to __game.ready; loaded machine (CONTENDED runs); same session, base build 65d81d8: 1686, 1645, 1541 (median 1645) |
+| `startup_warm` | 1058 | ms | 1085, 1058, 1019 | <= 10000 | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): second visit; loaded machine (CONTENDED runs); same session, base build 65d81d8: 1186, 1072, 985 (median 1072) |
+| `startup_heap` | 63 | MB | 63, 63, 63 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): JS heap at ready (cold); loaded machine (CONTENDED runs); same session, base build 65d81d8: 65, 65, 65 (median 65) |
 | `build` | 3643 | ms | 3845.3, 3643, 3613.4 | - | tsc --noEmit + vite build (writes dist/) |
 | `test_suite` | 5202.8 | ms | 5202.8 | - | one run (machine under load from parallel captures) |
 | `bundle_js` | 7374 | KB | - | - | reads prof/perf-dist (npm run perf builds it); intentional tradeoff, see baseline.md |

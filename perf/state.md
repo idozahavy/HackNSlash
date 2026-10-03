@@ -494,3 +494,51 @@ of ~920 the arena's refit is cheap), near-only outlines part of the outline's ~0
 - Trade: an idle enemy's glow is drawn from a shared material: a future per-rig glow effect must change the rig's
   material (which takes the rig out of the shared copy) or mark the part `share: false`; the rig's own glow mesh is
   disabled while shared (nothing may toggle it but the flush).
+
+After PERF-020, at 150 (`--ab blobs,glow,shadows,autoextend,outline,enemyskin,enemyglow --ab-rounds 3`, two pages,
+loaded; saving when switched off, CPU p50 / p95, GPU p50 ms, draws): blobs 1.4-2.1 / 0.8-3.2, 0.35-0.4, 135-152; the
+glow layer 0.9-1.2 / 0.6-1.2, 0.5-0.7, 94-108; skin parts 0.6-0.9 / 2.4-2.6, 0.5-0.8; shadows -0.3..0.5 / -0.9..1.5,
+0.1-0.6; outline -0.2..0.2; autoextend ~0; the remaining glow meshes (telegraphing rigs, the orbs) ~0-0.3. Profile
+(dev, busy 3.9 s of 5): scene.render 69 % (active-mesh evaluation 19.5 %, opaque 12.8 %, transparent 8.5 %, glow main
+texture 8.2 %, shadow map 3.8 %), the flush 10.3 % (emit 8.4 %: TRS compose + multiply per rig node), TargetRigs.sync
+(the rigs' poses) 9.9 %, the sim 10.7 %.
+
+### PERF-021 - every enemy's blob shadow is its own transparent mesh (REJECTED, under 10 %)
+- Tried: one thin-instanced blob mesh per look (instance colour alpha = each blob's visibility; the rig keeps only a
+  placement node), drawn first of the transparent meshes (alphaIndex 0: one draw cannot be depth-sorted blob by blob).
+- PERF-020 build vs this, 3 alternated rounds (CPU p50 / p95 ms, draws): crowd60 7.62 / 10.94 -> 7.07 / 9.38, 481 ->
+  423; crowd100 9.01 / 12.69 -> 8.48 / 12.23, 531 -> 435; crowd150 10.23 / 13.77 -> 9.85 / 14.10, 581 -> 438. -4..-7 %
+  on p50, p95 within noise: under the 10 % rule. It also changed the look: transparent floor effects (the blade's slash
+  fan) were no longer darkened where an enemy's blob had sorted after them (cr-150 > 32 diff 0.34 % vs the 0.02 % noise
+  floor). Reverted.
+
+Not applied (measured above, each under the 10 % rule at 150 after PERF-020): a far LOD for the skin parts, enemy
+shadow casters only near the hero, a fixed arena shadow box (the refit walks ~40 casters now, not ~920), outlines only
+near the hero, the glow include-only list (PERF-018: the whole glow layer is 0.9-1.2 ms; an include list saves part
+of it and drops the glow occlusion by unlisted meshes). What is left that scales with the crowd: the flush's per-node
+compose (~8 %; flat matrix math could halve it), the rigs' own pose updates (~10 %), the sim (~11 %).
+
+### Round result (base build 65d81d8 vs PERF-015 + PERF-020, 3 alternated rounds, rebaselined in baseline.json)
+CPU p50 / p95, GPU p50 / p95 ms, draws (crowd100 from its own 3-round rerun: 2 of the first set's after-runs ran at
+~60 % system CPU):
+
+| scenario | before | after |
+|---|---|---|
+| crowd (14) | 7.40 / 10.90, 6.79 / 9.11, 452 | 7.04 / 9.54, 6.18 / 7.78, 434 |
+| crowd30 | 9.21 / 12.04, 7.33 / 9.48, 508 | 7.35 / 11.06, 6.50 / 8.54, 452 |
+| crowd60 | 13.04 / 17.48, 7.97 / 9.94, 612 | 7.97 / 11.35, 6.54 / 8.25, 480 |
+| crowd100 | 20.13 / 29.03, 8.87 / 12.82, 762 | 10.32 / 13.62, 6.40 / 8.46, 528 |
+| crowd150 | 26.32 / 31.38, 11.23 / 14.57, 948 | 10.71 / 14.31, 6.69 / 8.34, 581 |
+| fieldcrowd100 | 21.07 / 30.34, 9.28 / 13.61, 780 | 10.86 / 15.77, 6.52 / 8.15, 574 |
+| fieldcrowd150 | 30.41 / 40.66, 12.49 / 16.00, 943 | 14.23 / 19.22, 7.01 / 9.06, 616 |
+| fx | 8.12 / 12.01, 7.16 / 9.48, 411 | 7.20 / 10.32, 6.52 / 8.65, 416 |
+
+Same session, one `--runs 3` per build: first wave (spawn) 79.4 -> 74.4 ms, pooled 47.4 -> 31.8 ms, worst frame after a
+fresh 100 / 150 wave 47.4 / 55.3 -> 42.8 / 50.4 ms (every rig shown after 18-19 / 32 frames, unchanged), startup cold /
+warm 1645 / 1072 -> 1504 / 1058 ms, heap at ready 65 -> 63 MB. Sim untouched (no change under src/sim, src/combat,
+src/core): bench:sim hashes 6a40d0ae / d1fef2b0 / a42c5aa5 (60 / 100 / 150) and field 150 9bf2eb90, as before.
+
+Budget verdict (proposed): frame CPU p95 <= 16.7 ms at 100 enemies MET (13.6 ms on the loaded machine), GPU p95 met
+(8.5 ms); the 150 cap meets it too (14.3 / 8.3 ms); the field courtyard at 150 does not (19.2 ms p95, not budgeted).
+Re-measure on a quiet machine before using these as tight guards.
+
