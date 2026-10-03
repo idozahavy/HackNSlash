@@ -120,6 +120,15 @@ export class Vfx {
     if (heavy) this.ring(this.p, { size: 0.75, life: 0.2, gain: 0.5, edge: hex(this.look.spark[2]) });
   }
 
+  /**
+   * A soft additive flash for this frame only, `dt` = this frame's effect time: its owner draws it again each frame
+   * where the thing it sits on now is (the hero's muzzle flashes ride the gun as it kicks and as he runs).
+   */
+  flareFrame(at: Vector3, color: Color4, size: number, dt: number): void {
+    this.v.setAll(0);
+    this.sparks.spawn(at, this.v, Math.max(dt, 1 / 240) * 1.5, size, 0, 0, 0, 0, color, color);
+  }
+
   /** A soft additive flash (no motion). */
   flare(at: Vector3, color: Color4, size: number, life: number): void {
     this.v.setAll(0);

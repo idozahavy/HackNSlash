@@ -404,16 +404,28 @@ export class HeroGear {
     return this.swordHome === "back";
   }
 
-  /** World position of the current gun's muzzle (muzzle flashes): pistols alternate hands, the rest is one two-handed weapon. */
+  /**
+   * World position of the current gun's muzzle (muzzle flashes): the pistol in hand `side`, or the one two-handed weapon.
+   * The whole chain from the hero's root is recomputed: the pose moved joints after their matrices were cached this frame.
+   */
   muzzleWorld(gun: GunId, side: "R" | "L", out: Vector3): Vector3 {
     const n = gun === "pistols" ? this.muzzle[side] : this.gunMuzzle[gun];
-    n.computeWorldMatrix(true);
-    return out.copyFrom(n.absolutePosition);
+    return out.copyFrom(worldOf(n));
   }
 
   /** World position of the rocket tube's back end (the launch's backblast). */
   breechWorld(out: Vector3): Vector3 {
-    this.breech.computeWorldMatrix(true);
-    return out.copyFrom(this.breech.absolutePosition);
+    return out.copyFrom(worldOf(this.breech));
   }
+}
+
+const CHAIN: TransformNode[] = [];
+
+/** `n`'s world position with every matrix from its root down recomputed (fresh after a pose change this frame). */
+function worldOf(n: TransformNode): Vector3 {
+  CHAIN.length = 0;
+  for (let x: TransformNode | null = n; x; x = x.parent as TransformNode | null) CHAIN.push(x);
+  for (let i = CHAIN.length - 1; i >= 0; i--) CHAIN[i]!.computeWorldMatrix(true);
+  CHAIN.length = 0;
+  return n.absolutePosition;
 }
