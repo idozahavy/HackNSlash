@@ -269,3 +269,9 @@ The user went through `round9/confirm.md` and the builders' game-logic list sect
 | Golden field stone | Under golden's strong low sun the field's sunlit stone clipped to pale khaki: **tone the golden field only** (less sun on stone, warmer stone base) so sunlit faces stay orange-red stone; the arena's golden look is unchanged (2026-09-27). |
 | Neon sky | Neon's near-black rainy sky hid its stars: **show a few stars through gaps** between the rain (brighter stars in neon only) (2026-09-27). |
 | Leaving a sealed courtyard | Full-lift wall kicks can climb the 9.2 m+ courtyard walls. **Climbing out resets the wave**: leaving a sealed courtyard aborts its wave and reopens the seals (asked after the field build, 2026-09-27). |
+
+**Playtest 2 (2026-10-03, `design/playtest-2.md`)**
+
+| Topic | Decision |
+|-------|----------|
+| Enemy facing after a hit | From the playtest note "he should turn slowly like a moving enemy": a hit no longer snaps an enemy round to face the hero. It turns back at **its own turn rate** (brute ~1.4 s per half turn) and steps round; only training dummies face each hit. Builder choices to confirm: the brute starts an attack only within 30 deg of facing the hero, a flanked brute turns on the spot (slower walk the further it faces away), Gravity / Magnet turn victims at 10 rad/s. Open: a counter to flanking (playtest 2 notes). |

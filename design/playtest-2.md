@@ -1,0 +1,178 @@
+# Playtest 2 (user, keyboard + mouse, arena + field, 2026-10-03)
+
+Raw notes from the user's second hands-on session. Each item is either a bug (verified by a sub-agent,
+fixed, then the fix verified by a sub-agent) or a feature (a decision in `decisions.md` first). Big items
+may be parked for their own session so each fix gets a clear context.
+
+| # | Note | Kind | Status |
+|---|------|------|--------|
+| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Verified; tool + #16 in progress, hair needs a decision |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Verified; options for the user |
+| 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Verified; fix in progress |
+| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Verified; plan ready, needs decisions |
+| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Verified; fix in progress |
+| 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
+| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Open |
+| 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Verified; fix in progress |
+| 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed on branch (1b894ae); fix being verified |
+| 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Verified; fix in progress |
+| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Verified; options for the user |
+| 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
+| 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Open |
+| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Verified; fix in progress |
+| 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
+| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Verified; fix in progress |
+
+## Images
+
+- `playtest-2/1-arena-scythe.png`: arena, the hero stands with his hands at his sides while the scythe
+  stands upright beside him, not in a hand and not on the back. (The note put "image 1" on the
+  scene-change line; the picture shows the scythe, so it is filed under item 3.)
+- `playtest-2/2-field-doorway.webp`: field, the hero from behind facing a courtyard doorway between two
+  purple brick pillars, the courtyard floor visible through the opening; the spot where moving forward
+  is hard (item 5). The scythe rides high on his back here.
+- `playtest-2/3-field-wall-top.webp`: field, from above: the hero on a red brick courtyard wall walk,
+  his legs inside a pink brick crenellation block; the flicker is on the upper wall surfaces (item 6).
+- Image 4 (sent in chat, not saved): a field courtyard (brick paving; first noted as the arena, the arena floor is cobbles), the hero from behind facing a shield brute, his arms spread
+  wide while the scythe hangs in front of his upper body; on the left of the brute a dark shadow patch
+  ends in a straight edge (items 3, 10).
+- `playtest-2/5-field-wall-lines.png`: field, inside a courtyard next to its brick wall: thin blue-purple
+  vertical lines, evenly spaced, run the full height of the wall and down one corner (item 12).
+- Image 6 (sent in chat, not saved): field, the hero with both pistols raised, firing: the muzzle flash
+  and the line of shots come only from the gun on the screen's right; the left gun never fires (item 14).
+
+## Verification notes
+
+**#9 brute snap-turn** (verified headless): `src/sim/world.ts:713` sets an enemy's yaw to face every hero
+hit in one step (159-180 deg; the brute's own turn is 2.1 deg per step), and `:803` does the same for
+splash hits. It is training-dummy behaviour carried over to all enemies. Imps, gunners and wisps snap too.
+Hidden behind it: `bruteBrain` (`src/combat/ai.ts:127`) attacks without checking its facing. Fix
+(follows the note "turn slowly like a moving enemy"): enemies turn at their own turn rate after a hit,
+the brute attacks only within 30 deg of facing the hero, hit reactions follow the hit direction,
+legs step while turning in place, training dummies keep facing the hit.
+
+**#11 crowd pressure** (measured headless, 20 s, seeds 1-3): melee attack tokens exist (max 2,
+`src/combat/ai.ts:171`), but ranged enemies bypass them, a freed token is taken on the next step, 50-62%
+of attack starts come from behind the camera, the imp claw telegraph is 12 frames and nothing grants a
+grace window after a hit. Six mixed enemies deal 13 HP/s to a standing hero (KO in 3-4 s); guarding
+with lock-on still takes about 1 hit/s, mostly from behind (guard covers +-75 deg). No difficulty
+setting exists. Options (measured in-memory variants): an attack director with Easy / Normal / Hard
+presets (ranged share the slots, a gap after a slot frees, no slot for enemies behind the camera on
+Easy / Normal, damage scaling): Normal = 7.2 / 3.3 HP/s standing / guarding with 6 enemies.
+
+**#2 style scoring** (measured headless, real World, 90 s per bot; a JS copy of `style.ts` replays the
+recorded hit streams frame for frame): mashing the blade light string on 5 imps reaches SSS in 8.7 s and
+holds it 100% of the time (24 s on a dummy). Three causes, all needed: (1) decay waits 1.5 s after the
+last gain, so it never runs while hitting: SSS is a bank of 560 points, not a rate to hold; (2) every
+target a swing touches pays full points, so crowds multiply (55-62% of a masher's points come from the
+2nd+ target); (3) a repeated 4-move string still pays x0.7, so variety barely pays (masher 24 pts/s vs
+all-weapons 26 on a dummy). Options: A. DMC-style drain that runs even while hitting and rises with
+rank, 12-use repetition memory, extra targets capped, a hit drops two ranks (mashing sits at C, varied
+two-weapon play reaches SSS in 21-24 s and holds it about half the time); B. retune today's rules
+(only a fresh move pauses decay, 8-use memory, extra targets pay 30%, a hit drops two ranks: varied
+play reaches SSS in 13-15 s); C. B plus variety gates (S / SS / SSS need 6 / 8 / 10 distinct moves in
+the last 10 s, SSS across two weapons).
+
+**#14 one-sided shots** (verified, models on and off): every gun spawns its shots from one hero-local
+point (+0.30, 1.30, 0.50) (`src/combat/guns.ts:29`, `src/sim/world.ts:1463`), 0.72 m from the right
+pistol and 0.84 m from the left; the view alternates the flash and recoil R / L on its own
+(`src/view/feedback.ts:48`), so every second shot flashes left while its bullet leaves the right elbow.
+Tracers start 1 m behind the spawn point for ~3 frames (`src/view/projectiles.ts:553`). Shotgun, rocket
+and spread shots start 0.45-0.66 m behind their barrels; the enemy gunner's 0.89 m behind its gun. Fix:
+the sim alternates the pistol hand per shot (Ebony & Ivory; the flash already alternates) and spawns
+from each gun's muzzle with a barrel check, the view follows the sim's hand, tails never reach behind
+the spawn point, damage per distance from the hero unchanged. Noticed in passing: enemy bullets look
+the same as the hero's (`projectiles.ts:95`, `:258`).
+
+**#1 models from every side** (24 views per model: 16 around, 4 from above, 4 from below, through the
+game's own model code; sheets in the session scratchpad): the hero hair reads only from the front. The
+locks are wide flat petals that turn into blades from the side; the temples and ear area are bare; the
+back is a smooth white dome with a seam, six short horns and two nape claws (a helmet); from above a
+bald dome with spikes around the rim; one long lock floats 6-8 cm off the left cheek; three locks fold
+over themselves. `public/models/hero.glb` is byte-identical to `design/models/production/characters.py`
+`hero()` (ChatGPT pack v1): hair is 4,104 of 19,256 triangles, and every model is under the contract's
+triangle minimum (hero 32-80k). Other models: hero coat tails and collar back are flat boards, the eyes
+are plates standing off the cheeks; imp ears, mouth plate and tail tip are flat cards; wisp mask is a
+flat plate; a faceted brute hump hides its head from behind and above; gunner skirt and back plate are
+boards; the spread gun's grip block floats 6 mm off its body. Clean from every angle: dummy, sword,
+scabbard, gauntlets, whip, scythe, pistol, shotgun, rocket.
+
+**#16 outline** (found by the #1 check): the ink outline (0.014 m in every look) writes the depth of
+its inflated mesh and opaque meshes draw in creation order, so anything within 14 mm of an earlier
+surface is inked over: 21% of the hair (the dark patches on its sides and back in the game), 78% of the
+irises and the eye whites, all of the red coat lining, the bracer glow seams, half the soles.
+
+**#8 camera too close** (verified, field): the camera's wall ray starts at its trailing orbit centre and
+hits the hero's own physics capsule when he runs toward the camera (the character controller's capsule
+was never moved to `BODY_LAYER`, `src/sim/player.ts:357`), so the camera eases to 0.5-0.8 m from his
+chest (idle 6.4 m). The ray is on in the field only (`src/view/view.ts:181`). Milder, both scenes: the
+look-at point lags twice (`src/view/cameraRig.ts:95`), so the hero grows 7 / 12 / 20% at 7.5 / 12 /
+18 m/s and his feet drop behind the HP bar. Fix: the hero's capsule joins `BODY_LAYER`; the camera
+follows the along-view distance at 30/s (sideways lag kept); the wall ray on in the arena too.
+Noticed in passing: trees have no colliders, so the camera can pass through a canopy.
+
+**#3 scythe carry** (verified, models on and off, arena and field): the back-carry node is a child of
+the hero root, not the torso (`src/view/rig/heroGear.ts:315`), placed at the torso joint plus a fixed
+offset that follows only 35% of the twist and none of the lean, so the shaft hangs 0.13-0.31 m off the
+back (idle to Quick Run), flips 126 deg in one frame through the body in rolls and flips (atan2 wrap),
+and sits up to 0.69 m inside the chest in hurt poses (image 4). It was moved off the torso in round 11
+for a "pole through the chest" that turned out to be hero.glb's harness strap. The sword's scabbard
+(a torso child) stays at 0.027 m. Fix: strap the scythe to the torso like the sword, keeping today's
+tall carry, with the rest depth measured per body. Open looks for the user: a lower diagonal carry;
+a stow animation instead of the instant hand-to-back jump.
+
+**#10 cut shadows** (verified in the field, plaza towerfoot courtyard, an exact match of image 4; the
+arena cannot produce it): one 2048 PCF shadow generator on the sun, pinned 34 m up-sun of the world
+origin with a fixed depth range 1-90 m (`src/view/stage.ts:63-69`, `:117-119`), sized for the arena
+(radius 17.5 m). The field's play area reaches ~89 m, so receivers past the range read as lit and
+casters past it are clipped: shadows stop on a straight line. 30-100% of courtyard floors get no
+character shadows (plaza hollow: none). Also the merged tree meshes stretch the shadow map to
+260 x 152 m (12.7 cm texels: blurry blobs). Fix (queued): a fixed-size shadow box that follows the hero
+(texel-snapped, depth 0-160 m, edge falloff, bias retuned): no measurable cost, 2.9 cm texels, shadows
+fade 30-40 m from the hero instead of cutting off. Cascades would cost ~2.4 ms GPU + 4 ms CPU.
+
+**#5 doorway / #15 slopes** (verified, all 17 doorways walked headless, image 2 = highcourt south gate
+in plaza): the hero cannot climb about 28 deg or more at run or Quick Run. `src/sim/player.ts:1491-1493`
+copies the controller's slope-bent velocity back into the hero's speed (a cos^2 loss every step that the
+run's acceleration cannot refill) and the floor snap (`:1503-1518`) pushes the capsule into the uphill
+face; Havok's own slope / step settings are never set (`:357`). Ramp sweep: 20 deg 5.7 m/s, 26 deg 3.5,
+30+ deg dead stop; Quick Run is slower than running above 20 deg. Courtyard pads blend over 5 m
+(`src/sim/terrain.ts:510`), so the hillside courtyards get 33-45 deg ramps right at their gates: 7
+doorways block in one direction (the crossing north gate by a 0.35 m bridge-deck lip; steps over 0.2 m
+block the hero, so the rampart stair's 0.55 m steps do too). 7.2% of the map is 28+ deg. A prototype
+of the velocity / snap fix climbs 30 deg at 5.6 m/s and 40 deg at 4.4. Also: a Jump pressed just
+before a ledge grab fires after the climb.
+
+**#6 wall tops / #12 lines** (verified): merlons and doorway pilasters are visual only (no colliders;
+`src/view/field.ts:700-731` vs `src/sim/ground.ts:205-219`), so a wall-kick climb lands the hero
+inside a merlon (image 3 reproduced). The flicker is the coping box's top lying exactly on the wall's
+top (`field.ts:701`, `coping()` `:237-243`, the tower shell) plus the outline's inflated depth (#16):
+the navy outline colour wins the depth fight on 7-19% of the wall top, varying per frame. The blue
+lines are outline pixels on near-coplanar faces too (a doorway pilaster's side face on the doorway's
+end plane); one full-height jamb line reproduced, the evenly spaced lines on a plain wall did not.
+
+**#4 seamless scene switch** (analysed; a throwaway in-page prototype ran 10 arena <-> field switches:
+no growth in meshes, materials, GPU textures, effects or observers, Havok creates = releases, the
+switched field's sim snapshot equals a fresh `?scene=field` load): today's reload takes 3.7-4.2 s into
+the field and ~1.0 s into the arena and drops pointer lock, the audio unlock and the loadout. In-page:
+~3.2 s to the field, ~0.5 s to the arena (3.0 / 0.37 s with `Effect.PersistentMode`). 84% of the field
+build is its terrain heightfield (`src/view/fieldArt.ts:106`): `rimDistance` (`src/sim/terrain.ts:110`)
+runs twice per height sample and is 61% of the build (also the freeze on changing Area in the field);
+caching it brings the field to ~1 s. Plan: one Session per scene (`{stage, world, view, debugView}`, a
+new Babylon Scene each switch); `World.dispose()` (enemies, the hero's controller, dummies, before the
+Stage); `Game.switchScene()` behind a fade with a re-entrancy guard; fix three retainers that keep old
+scenes alive (`game.ts:148` closure, the menu's captured world `game.ts:281`, Babylon's cached CHARLIGHT
+effect); `?scene=` kept in the URL with `history.replaceState`; a one-command `npm run scene-check`
+(N cycles, counts, Havok balance, GC reachability, frame time, parity). Size M (4-6 h) + the field
+speed-up S-M. Needs the user's choices: transition, what carries over, menu behaviour.
+
+**#9 fix review** (independent, PASS WITH NOTES; 626 tests green, captures with models on): a brute hit
+in the back keeps its shield away, lurches forward, turns back in about 1 s with stepping legs, and its
+bash after the turn lands; front hits are still blocked; imps and gunners stay turned through hitstun.
+Open for the user: a hero who steps back behind the brute after every string can keep it helpless (a
+bot killed it in ~9 s while it attacked 0 times; with the old snap it attacked 10 times). That matches
+"slow turners can be flanked" (`decisions.md:50`), but a counter (armor after N back hits, a telegraphed
+shield sweep or a turn-around shove) is a design choice. Builder choices to confirm: the brute starts
+an attack only within 30 deg of facing the hero; a flanked brute turns on the spot and walks slower the
+further it faces away; Gravity / Magnet turn their victims at 10 rad/s instead of instantly. With the
+sandbox AI off, an enemy hit in the back now stays turned away (before, it faced every hit).
