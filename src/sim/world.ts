@@ -38,6 +38,7 @@ import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
 import { buildFieldColliders, type FieldColliders } from "./fieldColliders";
+import { Gait, surfaceAt } from "./gait";
 import { FieldGround, FLAT_GROUND, type Ground, type SealSolid } from "./ground";
 import { LockOn } from "./lockon";
 import { DODGE, Player } from "./player";
@@ -251,6 +252,10 @@ export class World {
   private readonly fieldCol: FieldColliders | null = null;
   /** Field only: the floor API with its per-world seal state (the same object as `ground`). */
   private readonly fieldGround: FieldGround | null = null;
+  /** The hero's run cycle (sim/gait.ts): footstep events, and the clock the rig's legs swing to. */
+  readonly gait: Gait;
+  /** emit() bound once (the gait is stepped every frame). */
+  private readonly emitFn = (e: GameEvent): void => this.emit(e);
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -314,6 +319,7 @@ export class World {
     this.ground = this.fieldGround ?? FLAT_GROUND;
     const ground = this.ground;
     this.floorFn = (x, z, y) => ground.floorAt(x, z, y);
+    this.gait = new Gait(seed, (x, z, y) => surfaceAt(ground, x, z, y));
     this.zoneHost = {
       rng: this.rng,
       spawn: (kind, count, near) => this.spawn(kind, count, near),
@@ -382,6 +388,7 @@ export class World {
       heldId: this.held?.id ?? null,
       burst: () => this.surge.spend(BURST.cost),
     });
+    this.gait.step(p, this.frame, dt, this.emitFn);
     if (this.sceneKind === "field") this.stepZones();
     this.playerHits();
     this.stepPulls();
@@ -2280,6 +2287,7 @@ export class World {
       surge: r(this.surge.value),
       surgeActive: this.surge.active,
       slowMo: this.slowMo,
+      gait: { cycle: r(this.gait.cycle - Math.floor(this.gait.cycle)), steps: this.gait.steps },
       readout: this.readout.snapshot(),
       zones: this.sceneKind === "field" ? this.zones.snapshot() : [],
     };

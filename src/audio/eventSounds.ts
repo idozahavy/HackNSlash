@@ -1,6 +1,7 @@
 import { EXPLOSION_MOVE } from "../combat/abilities";
 import type { GameEvent } from "../combat/events";
 import type { Vec3 } from "../combat/types";
+import { playStep } from "./footsteps";
 import type { Sfx } from "./sfx";
 
 /**
@@ -80,8 +81,8 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("item");
         break;
       case "styleRank":
+        // a rank drop is silent (user decision: no sound on lowering style rank); the HUD still shows it
         if (e.up) sfx.play("rankUp", { rank: e.rank });
-        else sfx.play("rankDown");
         break;
       case "surge":
         sfx.play(e.on ? "surgeOn" : "surgeOff");
@@ -199,6 +200,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         break;
       case "lash":
         sfx.play("whipReel", { pos: e.pos, pitch: e.kind === "reel" ? -2 : 0 });
+        break;
+      case "footstep":
+        playStep(sfx, e);
         break;
       case "moveStart":
       case "spawn":

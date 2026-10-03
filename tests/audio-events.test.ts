@@ -53,7 +53,13 @@ describe("event -> sound mapping", () => {
       { type: "moveStart", actor: 0, move: "blade.s1" },
       { type: "reactionAvailable", command: null },
     ], () => null);
-    expect(calls).toEqual([["rankUp", { rank: 4 }], ["rankDown", undefined], ["lockOn", undefined], ["lockOff", undefined]]);
+    expect(calls).toEqual([["rankUp", { rank: 4 }], ["lockOn", undefined], ["lockOff", undefined]]);
+  });
+
+  it("a style rank drop plays nothing (user decision: no sound on lowering style rank)", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [{ type: "styleRank", rank: 2, up: false }, { type: "styleRank", rank: 1, up: false }], () => null);
+    expect(calls).toEqual([]);
   });
 
   it("G with nothing in range (armed, no target) gets a softer, lower lock-on chirp; the automatic pick chirps normally", () => {

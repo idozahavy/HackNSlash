@@ -75,6 +75,8 @@ export interface HeroAct {
    * (direction -1 / 0 / 1, distance for the hand-over-hand cycle): the hands are placed on its lip.
    */
   ledge?: { top: number; nx: number; nz: number; dir: number; dist: number } | null;
+  /** The sim's run cycle (World.gait, cycles, render-interpolated): the legs plant on its footsteps. Undefined = the rig's own clock (previews). */
+  gait?: number;
 }
 
 /**
@@ -593,7 +595,7 @@ export class HeroRig {
     }
     // a walking hold (human shield) keeps its arms on the victim but its legs walk
     const walking = m?.walk !== undefined;
-    this.runLayer(dt, t, speed, airborne, acting && !walking, walking);
+    this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
@@ -780,15 +782,14 @@ export class HeroRig {
     this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
   }
 
-  /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */
-  private runLayer(dt: number, t: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
+  /** Run cycle blended over the pose by speed; fades out while a move or stance plays. `ph` = cycle phase (rad). */
+  private runLayer(dt: number, ph: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
     this.run = lerp(this.run, !acting && !airborne && speed > 0.5 ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
     if (this.run <= 0.01) {
       this.legSwing = 0;
       return;
     }
     const J = this.j, s = this.run, q = this.q;
-    const ph = t * 15;
     const swing = Math.sin(ph);
     this.legSwing = swing * s;
     const mix = (n: TransformNode) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, s, n.rotationQuaternion!);
@@ -809,6 +810,12 @@ export class HeroRig {
     }
     J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * 8 * s, 0, this.q2));
     this.hips.position.y += Math.abs(Math.sin(ph)) * 0.06 * s;
+  }
+
+  /** Debug (npm run step-log): the boot soles' world positions, right then left, as last drawn. */
+  boots(): [Vector3, Vector3] {
+    const sole = (kn: TransformNode) => Vector3.TransformCoordinates(new Vector3(0, -0.53, 0.05), kn.computeWorldMatrix(true));
+    return [sole(this.j.knR), sole(this.j.knL)];
   }
 
   /** Coat flare. Capped well below horizontal: past ~60 degrees the open coat pointed at the
