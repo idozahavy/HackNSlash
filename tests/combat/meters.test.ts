@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { READOUT, Readout } from "../../src/combat/readout";
-import { rankFor, STYLE, STYLE_RANKS, StyleMeter } from "../../src/combat/style";
+import { rankFor, STYLE, STYLE_RANKS, StyleMeter, type StyleRules } from "../../src/combat/style";
+import { categoryOf, weaponOf } from "../../src/combat/styleKeys";
 import { SURGE_DT_CLASSIC, SURGE_MAX, SURGE_RANK_MUL, surgeGain, SurgeMeter } from "../../src/combat/surge";
 
 const DT = 1 / 60;
@@ -20,13 +21,80 @@ describe("style meter", () => {
     }
   });
 
-  /** A meter at `points` with the matching rank (no hysteresis pending). */
+  /** The shipped rules without the variety gates (tests of the other rules at SS / SSS). */
+  const FREE: StyleRules = { ...STYLE, gates: [] };
+  /** A meter at `points` with the matching rank (no hysteresis pending), no variety gates. */
   const at = (points: number) => {
-    const s = new StyleMeter();
+    const s = new StyleMeter(FREE);
     s.points = points;
     s.rank = rankFor(points);
     return s;
   };
+
+  it("move categories: light strings, heavies / branches, launchers / air, command moves, guns, magic, reactions / grapple", () => {
+    const c = (m: string) => categoryOf(m);
+    expect(["blade.s2", "gauntlets.j5", "whip.l3", "scythe.s4", "blade.sweep"].map(c)).toEqual(["light", "light", "light", "light", "light"]);
+    // the far gap-closer lunges need no lock: light, even where lock + toward reaches the same move
+    expect(["blade.lunge", "whip.lunge", "scythe.lunge", "gauntlets.straight"].map(c)).toEqual(["light", "light", "light", "light"]);
+    expect(["blade.h2", "whip.llh", "scythe.lh", "blade.hl", "gauntlets.haymaker"].map(c)).toEqual(["heavy", "heavy", "heavy", "heavy", "heavy"]);
+    expect(["blade.launcher", "scythe.heavyLauncher", "blade.a2", "gauntlets.diveKick", "whip.airHeavy"].map(c)).toEqual(["air", "air", "air", "air", "air"]);
+    expect(["blade.thrust", "blade.throw", "whip.sweep", "scythe.hook", "blade.heavyToward", "gauntlets.grab", "whip.zip"].map(c)).toEqual(["command", "command", "command", "command", "command", "command", "command"]);
+    expect(["guns.shot", "guns.rocketCharged", "magic.fire", "magic.aero"].map(c)).toEqual(["gun", "gun", "magic", "magic"]);
+    expect(["react.finisher", "react.counter", "gauntlets.throw", "gauntlets.suplex", "gauntlets.groundSlam", "gauntlets.piledriver"].map(c)).toEqual(["reaction", "reaction", "reaction", "reaction", "reaction", "reaction"]);
+    expect(c("dodge.perfect")).toBeNull();
+    expect(["blade.s1", "gauntlets.j1", "whip.l2", "scythe.h1", "guns.shot", "react.finisher"].map(weaponOf)).toEqual(["blade", "gauntlets", "whip", "scythe", null, null]);
+  });
+
+  /** A gated meter with no drain, so only the gates move the rank. */
+  const still = () => new StyleMeter({ ...STYLE, drain: STYLE.drain.map(() => 0), idleDrain: STYLE.idleDrain.map(() => 0) });
+  const LIGHTS = ["blade.s2", "blade.s3", "blade.s4", "gauntlets.j2", "gauntlets.j3", "gauntlets.j4", "gauntlets.j5", "gauntlets.j6", "whip.l2", "whip.l3", "whip.l4", "whip.l5"];
+
+  it("variety gate: SS needs 3 move categories in the window; until then the points stop just short of SS", () => {
+    expect(STYLE.gates).toEqual([{ rank: 6, categories: 3, weapons: 0 }, { rank: 7, categories: 4, weapons: 2 }]);
+    expect(STYLE.gateWindow).toBe(720); // ~10 s asked; 12 s lets a two-weapon routine show its 4 categories
+    expect(STYLE.gateKeep).toBe(180);
+    const s = still();
+    let use = 0;
+    for (let i = 0; i < 4; i++) for (const m of LIGHTS) s.addHit(m, ++use, 40); // light strings of three weapons only
+    expect(s.rank).toBe(5);
+    expect(s.progress).toBeCloseTo(STYLE.gateCap, 6); // the gauge visibly stops short of SS
+    s.addHit("blade.h2", ++use, 40); // 2 categories: still S
+    expect(s.rank).toBe(5);
+    s.addHit("blade.thrust", ++use, 40); // 3: the cap lifts, the next gains climb
+    s.addHit("scythe.s2", ++use, 40);
+    expect(s.rank).toBe(6);
+  });
+
+  it("variety gate: SSS needs 4 categories AND 2 melee weapons; one weapon tops out just short of SSS", () => {
+    const s = still();
+    let use = 0;
+    const blade = ["blade.s2", "blade.s3", "blade.s4", "blade.h2", "blade.h3", "blade.thrust", "blade.launcher", "blade.a2", "blade.llh", "blade.lllh", "blade.sweep", "blade.flurry"];
+    for (let i = 0; i < 6; i++) for (const m of blade) s.addHit(m, ++use, 40);
+    expect(s.rank).toBe(6); // 4 categories, one weapon
+    expect(s.progress).toBeCloseTo(STYLE.gateCap, 6);
+    s.addHit("guns.shot", ++use, 40); // a 5th category is not a 2nd weapon
+    expect(s.rank).toBe(6);
+    s.addHit("gauntlets.j3", ++use, 40); // the 2nd melee weapon
+    s.addHit("gauntlets.j4", ++use, 40);
+    expect(s.rank).toBe(7);
+  });
+
+  it("variety gate window: a move older than the window stops counting; a held rank keeps it gateKeep frames more", () => {
+    const s = still();
+    let use = 0;
+    for (const m of ["blade.h2", "blade.thrust", "blade.launcher", "gauntlets.h2"]) s.addHit(m, ++use, 40); // heavy, command, air, 2 weapons
+    for (let i = 0; i < 300; i++) s.step(DT);
+    for (let i = 0; i < 3; i++) for (const m of LIGHTS) s.addHit(m, ++use, 40); // 5 s later: light strings
+    expect(s.rank).toBe(7);
+    for (let i = 300; i < STYLE.gateWindow + STYLE.gateKeep - 2; i++) s.step(DT); // the first four are about to expire
+    expect(s.rank).toBe(7); // past the window, inside the keep margin of a held rank
+    for (let i = 0; i < 4; i++) s.step(DT);
+    expect(s.rank).toBe(5); // only light strings left in the window: SS and SSS gates both fail
+    expect(s.progress).toBeCloseTo(STYLE.gateCap, 6);
+    for (const m of ["blade.h3", "blade.heavyToward", "scythe.launcher"]) s.addHit(m, ++use, 40); // variety again
+    s.addHit("whip.l2", ++use, 40);
+    expect(s.rank).toBe(7);
+  });
 
   it("variety: 12 remembered uses pay x1 / .5 / .25 / .1 / 0; hits of one use on one target (multi-hit) are not penalised", () => {
     expect(STYLE.memory).toBe(12);
@@ -246,7 +314,7 @@ describe("style meter", () => {
 
   it("points cap at 460; progress is 0..1 from the rank's band floor to the next rank's promotion point", () => {
     expect(STYLE.max).toBe(460);
-    const s = new StyleMeter();
+    const s = new StyleMeter(FREE);
     for (let i = 0; i < 200; i++) s.addHit(`m${i}`, i, 30);
     expect(s.points).toBe(STYLE.max);
     expect(s.rank).toBe(7);

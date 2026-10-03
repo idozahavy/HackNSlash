@@ -50,3 +50,73 @@ export const STYLE_GESTURES: ReadonlyMap<string, string> = gestureKeys(MELEE.map
 
 /** All reaction commands (move ids `react.<command>`) share this entry. */
 export const REACTION_KEY = "react";
+
+/**
+ * Move categories for the top-rank variety gates (user decision on the review of playtest 2 #2: "weapon switching
+ * counts but needs variety too"): SS needs 3 of them in the recent window, SSS 4 plus 2 melee weapons.
+ */
+export type StyleCategory = "light" | "heavy" | "air" | "command" | "gun" | "magic" | "reaction";
+
+const COMMAND_CATEGORY: Record<Command, StyleCategory> = {
+  attack: "light",
+  pause: "light",
+  heavy: "heavy",
+  charge1: "heavy",
+  charge2: "heavy",
+  away: "air", // the launchers
+  heavyAway: "air",
+  toward: "command",
+  far: "command",
+  side: "command",
+  grab: "command",
+  heavyToward: "command",
+  heavySide: "command",
+};
+/** When several edges reach a move, the first category in this order wins. */
+const CATEGORY_ORDER: readonly StyleCategory[] = ["reaction", "air", "command", "heavy", "light"];
+
+/**
+ * Melee move id -> category, from the combo graphs: an air edge = air; a ground edge by its command (light string,
+ * pause branches and the far gap-closer lunges = light; heavy string, charge and an attack straight out of a heavy
+ * (H L) = heavy; away / heavy + away launchers = air; lock + toward / side / grab and heavy + toward / side =
+ * command); a move that holds a body (the grapple) = reaction.
+ */
+export function moveCategories(sets: readonly { readonly edges: readonly ComboEdge[]; readonly moves: ReadonlyMap<string, { readonly holds?: boolean }> }[]): Map<string, StyleCategory> {
+  const cat = new Map<string, StyleCategory>();
+  const put = (id: string, c: StyleCategory) => {
+    const cur = cat.get(id);
+    if (!cur || CATEGORY_ORDER.indexOf(c) < CATEGORY_ORDER.indexOf(cur)) cat.set(id, c);
+  };
+  for (const s of sets) {
+    for (const e of s.edges) put(e.to, s.moves.get(e.to)?.holds ? "reaction" : e.air ? "air" : COMMAND_CATEGORY[e.on]);
+    for (const [id, m] of s.moves) if (m.holds) put(id, "reaction");
+  }
+  for (const s of sets) {
+    for (const e of s.edges) {
+      // branches: a light press straight out of a heavy step (blade.hl) is a heavy branch, not a light-string step
+      if (e.on === "attack" && !e.air && e.from && e.from !== "*" && cat.get(e.from) === "heavy" && cat.get(e.to) === "light") cat.set(e.to, "heavy");
+      // the far gap-closer is a plain press (no lock, no direction): its lunge counts as a light move even where
+      // lock + toward reaches the same move, or random mashing earns the command category by walking away
+      if (e.on === "far") cat.set(e.to, "light");
+    }
+  }
+  return cat;
+}
+
+export const STYLE_CATEGORIES: ReadonlyMap<string, StyleCategory> = moveCategories(MELEE);
+
+/** A move's category: guns, magic and reactions by their id prefix, melee moves from the combo graphs; null = none (dodges...). */
+export function categoryOf(move: string, melee: ReadonlyMap<string, StyleCategory> = STYLE_CATEGORIES): StyleCategory | null {
+  if (move.startsWith("guns.")) return "gun";
+  if (move.startsWith("magic.")) return "magic";
+  if (move.startsWith("react.")) return "reaction";
+  return melee.get(move) ?? null;
+}
+
+const MELEE_WEAPONS = new Set<string>(MELEE.map((m) => m.weapon));
+
+/** The melee weapon a move belongs to (blade / gauntlets / whip / scythe), or null (guns, magic, reactions...). */
+export function weaponOf(move: string): string | null {
+  const w = move.slice(0, move.indexOf("."));
+  return MELEE_WEAPONS.has(w) ? w : null;
+}

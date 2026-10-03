@@ -33,11 +33,12 @@ export const SURGE_DT_CLASSIC: SurgeDef = {
 export const SURGE_MAX = 100;
 
 /**
- * Meter per point of damage dealt, before the style-rank multiplier. 0.15 -> 0.19 with the style drain
- * (playtest 2 #2 and its review): ranks sit lower now, so the base rate rose x1.27 to keep a typical fight's
- * Surge gain the same (mean of the varied-play style bots, `npm run style-table`); mashing fills it slower.
+ * Meter per point of damage dealt, before the style-rank multiplier. 0.15 -> 0.182 with the style drain and its
+ * variety gates (playtest 2 #2 and its reviews): ranks sit lower now, so the base rate rose x1.21 to keep a
+ * typical fight's Surge gain the same as under the old rules (mean of the varied-play style bots,
+ * `npm run style-table`: 1178 / min before and after); mashing fills it slower.
  */
-export const SURGE_PER_DAMAGE = 0.19;
+export const SURGE_PER_DAMAGE = 0.182;
 
 /** Decision: higher style rank fills the Surge faster. Index = style rank (0 = no rank). */
 export const SURGE_RANK_MUL = [1, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5] as const;

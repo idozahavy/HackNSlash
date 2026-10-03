@@ -6,7 +6,7 @@
  * not variety (the same for each command gesture and the reaction commands, styleKeys.ts); extra targets of one
  * swing add a little; a kill adds a bonus; a hit on the hero costs two ranks.
  */
-import { REACTION_KEY, STYLE_GESTURES } from "./styleKeys";
+import { categoryOf, REACTION_KEY, STYLE_GESTURES, weaponOf, type StyleCategory } from "./styleKeys";
 
 export const STYLE_RANKS = [
   { letter: "", word: "" },
@@ -56,6 +56,16 @@ export interface StyleRules {
   readonly bandSeconds: number;
   /** A rank re-entered within this many frames of losing it is a quiet regain (the HUD does not replay the slam). */
   readonly regainFrames: number;
+  /**
+   * Variety gates (user decision on the review of playtest 2 #2, "weapon switching counts but needs variety too"):
+   * rank `rank` needs moves of at least `categories` categories (styleKeys.ts StyleCategory) and `weapons` melee
+   * weapons among the uses of the last `gateWindow` frames. While a gate is not met the points stop at `gateCap` of
+   * the rank below's gauge (no extra HUD element). A rank already held keeps its gate `gateKeep` frames longer.
+   */
+  readonly gates: readonly { readonly rank: number; readonly categories: number; readonly weapons: number }[];
+  readonly gateWindow: number;
+  readonly gateKeep: number;
+  readonly gateCap: number;
 }
 
 /**
@@ -86,6 +96,13 @@ export const STYLE: StyleRules = {
   hurtLand: 0.3,
   bandSeconds: 0.6,
   regainFrames: 60,
+  gates: [
+    { rank: 6, categories: 3, weapons: 0 },
+    { rank: 7, categories: 4, weapons: 2 },
+  ],
+  gateWindow: 720,
+  gateKeep: 180,
+  gateCap: 0.95,
 };
 
 /** Recent uses kept for the per-use target list (multi-hits, crowd shares, splash kills); more than the memory. */
@@ -114,12 +131,20 @@ export class StyleMeter {
   /** The variety memory: one entry per use (a move id, or OPENER), newest last. */
   private recent: string[] = [];
   private uses: Use[] = [];
+  /** Uses of the last gateWindow + gateKeep frames for the variety gates: tick, category, melee weapon. */
+  private gateUses: { tick: number; cat: StyleCategory | null; weapon: string | null }[] = [];
 
   constructor(readonly rules: StyleRules = STYLE) {}
 
   /** The variety memory, oldest first (debug / tests). */
   get memory(): readonly string[] {
     return this.recent.slice();
+  }
+
+  /** The highest rank the variety gates allow right now (debug / tests). */
+  get gateRank(): number {
+    const c = this.rules;
+    return Math.max(this.gateTop(c.gateWindow), Math.min(this.rank, this.gateTop(c.gateWindow + c.gateKeep)));
   }
 
   /**
@@ -141,6 +166,7 @@ export class StyleMeter {
   step(dt: number): void {
     const c = this.rules;
     this.tick++;
+    while (this.gateUses.length > 0 && this.tick - this.gateUses[0]!.tick > c.gateWindow + c.gateKeep) this.gateUses.shift();
     if (this.points > 0) {
       const rate = (this.sinceGain >= c.idleAfter ? c.idleDrain : c.drain)[this.rank]!;
       this.points = Math.max(0, this.points - rate * dt);
@@ -166,6 +192,7 @@ export class StyleMeter {
     this.lostAt = [];
     this.recent = [];
     this.uses = [];
+    this.gateUses = [];
   }
 
   get name(): string {
@@ -198,6 +225,7 @@ export class StyleMeter {
     if (this.recent.length > c.memory) this.recent.shift();
     this.uses.push(fresh);
     if (this.uses.length > USES_KEPT) this.uses.shift();
+    this.gateUses.push({ tick: this.tick, cat: categoryOf(move), weapon: weaponOf(move) });
     return { u: fresh, share: 1 };
   }
 
@@ -210,19 +238,44 @@ export class StyleMeter {
     return pts;
   }
 
-  /** Promote above the band over a threshold; demote only under the band below it. */
+  /**
+   * Promote above the band over a threshold, up to what the variety gates allow; demote under the band below it,
+   * or to the gated rank. A gated meter's points stop at `gateCap` of the allowed rank's gauge.
+   */
   private settle(): void {
     const c = this.rules;
+    const top = c.rankAt.length - 1;
+    const allowed = this.gateRank;
+    if (allowed < top) {
+      const lo = rankFloor(allowed, c);
+      this.points = Math.min(this.points, lo + c.gateCap * (promoteAt(allowed + 1, c) - lo));
+    }
     let up = this.rank;
-    while (up < c.rankAt.length - 1 && this.points >= promoteAt(up + 1, c)) up++;
+    while (up < allowed && this.points >= promoteAt(up + 1, c)) up++;
     if (up > this.rank) {
       this.regain = this.tick - (this.lostAt[up] ?? -Infinity) < c.regainFrames;
       this.rank = up;
       return;
     }
-    let r = this.rank;
+    let r = Math.min(this.rank, allowed);
     while (r > 0 && this.points < rankFloor(r, c)) r--;
     if (r < this.rank) this.lose(r);
+  }
+
+  /** The highest rank the variety gates allow, counting the uses of the last `window` frames. */
+  private gateTop(window: number): number {
+    const c = this.rules;
+    let top = c.rankAt.length - 1;
+    if (c.gates.length === 0) return top;
+    const cats = new Set<StyleCategory>();
+    const weapons = new Set<string>();
+    for (const g of this.gateUses) {
+      if (this.tick - g.tick > window) continue;
+      if (g.cat) cats.add(g.cat);
+      if (g.weapon) weapons.add(g.weapon);
+    }
+    for (const g of c.gates) if (cats.size < g.categories || weapons.size < g.weapons) top = Math.min(top, g.rank - 1);
+    return top;
   }
 
   private lose(r: number): void {

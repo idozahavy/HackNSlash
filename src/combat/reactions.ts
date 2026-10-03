@@ -43,7 +43,7 @@ const reactMove = (id: ReactionCommand, name: string, frames: number, at: number
 
 export const REACTIONS: Record<ReactionCommand, ReactionDef> = {
   counter: { command: "counter", name: "Counter", range: 6, warp: true, move: reactMove("counter", "Counter", 40, 10), hit: strike(40, { push: { back: 10, up: 5 }, style: 60 }) },
-  finisher: { command: "finisher", name: "Finisher", range: 4.5, warp: true, move: reactMove("finisher", "Finisher", 60, 24), hit: strike(0, { reaction: "launch", push: { back: 4, up: 12 }, style: 80 }) },
+  finisher: { command: "finisher", name: "Finisher", range: 4.5, warp: true, move: reactMove("finisher", "Finisher", 60, 24), hit: strike(0, { reaction: "launch", push: { back: 4, up: 12 }, style: 50 }) }, // style 80 -> 50: random E presses made a third of a masher's points (review of playtest 2 #2)
   shieldCrash: {
     command: "shieldCrash", name: "Shield Crash", range: 4.5, warp: true, move: reactMove("shieldCrash", "Shield Crash", 50, 16),
     hit: strike(20, { reaction: "stagger", push: { back: 3, up: 0 }, stun: 60, breaksGuard: true }),

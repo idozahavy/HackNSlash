@@ -35,8 +35,8 @@ const RANDOM: [string, Driver][] = [
   ["lock rand LHQE", randomLockMash([...L_H_Q, "reaction"], 6, 1)],
 ];
 /**
- * Light strings only, swapping weapons (Q) in between: every weapon's string steps are fresh moves, so this still
- * reaches SSS. Open design question for the user (review of playtest 2 #2, item 4): table only, no bound yet.
+ * Light strings only, swapping weapons (Q) in between. User decision ("weapon switching counts but needs variety
+ * too"): the string steps stay fresh per weapon, but the variety gates (one category) stop it at S.
  */
 const CYCLING: [string, Driver][] = [
   ["rand LQ /6", randomMash(["attack", "swapNext"], 6, 1)],
@@ -55,15 +55,33 @@ describe("style budget (bots in the headless World)", () => {
   });
 
   for (const [name, driver] of RANDOM) {
-    it(`random mashing never reaches SSS and sits at or below A: ${name}, 90 s on 5 imps`, LONG, async () => {
+    it(`random mashing tops out at S and sits at or below A: ${name}, 90 s on 5 imps`, LONG, async () => {
       const r = await runBot(name, IMPS5, driver, 90 * S);
       const st = stats(r);
       expect(r.hits.length).toBeGreaterThan(100); // it really fights
-      expect(st.max, `${name} reached ${st.max} (SSS at ${st.first[6]} s)`).not.toBe("SSS");
+      expect(rankOf(st.max), `${name} reached ${st.max} (SS at ${st.first[5]} s)`).toBeLessThanOrEqual(rankOf("S"));
       expect(rankOf(st.median), `${name} sits at ${st.median}`).toBeLessThanOrEqual(rankOf("A"));
       expect(st.emptyGauge, "frames showing a rank with an empty gauge").toBe(0);
     });
   }
+
+  for (const [name, driver] of CYCLING) {
+    it(`weapon cycling with light strings only tops out at S (variety gates): ${name}, 90 s on 5 imps`, LONG, async () => {
+      const st = stats(await runBot(name, IMPS5, driver, 90 * S));
+      expect(rankOf(st.max), `${name} reached ${st.max}`).toBeLessThanOrEqual(rankOf("S"));
+    });
+  }
+
+  it("one weapon used well reaches SS but never SSS (SSS needs two weapons)", LONG, async () => {
+    const st = stats(await runBot("blade good imps5", IMPS5, seqBot(BLADE_GOOD), 90 * S));
+    expect(st.max).toBe("SS");
+  });
+
+  it("two weapons used well reach SSS within 25 s on 5 imps", LONG, async () => {
+    const st = stats(await runBot("2 weapons imps5", IMPS5, seqBot(TWO_GOOD), 40 * S));
+    expect(st.first[6], "seconds to SSS").not.toBeNull();
+    expect(st.first[6]!).toBeLessThanOrEqual(25);
+  });
 
   it("all weapons used well on 5 imps reach SSS within 30 s; a hit at SSS lands at S", LONG, async () => {
     const r = await runBot("all good imps5", IMPS5, seqBot(ALL_GOOD), 45 * S, { hurtAtTop: { rank: 7, after: 3 } });

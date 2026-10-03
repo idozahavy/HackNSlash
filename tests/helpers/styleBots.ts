@@ -5,6 +5,7 @@
  */
 import { Vector3 } from "@babylonjs/core";
 import { STYLE_RANKS } from "../../src/combat/style";
+import { PLAYER_ID } from "../../src/combat/types";
 import { Rng } from "../../src/core/rng";
 import type { EnemyKind } from "../../src/combat/types";
 import { noActions, type Action, type ActionFlags, type InputFrame } from "../../src/input/actions";
@@ -47,6 +48,8 @@ export interface BotRun {
   /** Total Trigger Surge gained (sum of every gain, not capped by the meter). */
   surge: number;
   rankEvents: { f: number; rank: number; up: boolean; regain: boolean }[];
+  /** The hero's move starts (which move each press produced). */
+  starts: { f: number; move: string }[];
   /** Frame of the injected hit (hurtAtTop), -1 if none. */
   hurtAt: number;
 }
@@ -75,6 +78,7 @@ export async function runBot(name: string, setup: Setup, driver: Driver, frames:
   const hits: StyleHit[] = [];
   const hurts: number[] = [];
   const rankEvents: BotRun["rankEvents"] = [];
+  const starts: BotRun["starts"] = [];
   let surge = 0;
   const style = w.style;
   const addHit = style.addHit.bind(style);
@@ -130,6 +134,7 @@ export async function runBot(name: string, setup: Setup, driver: Driver, frames:
     for (const e of w.drainEvents()) {
       if (e.type === "styleRank") rankEvents.push({ f: frame, rank: e.rank, up: e.up, regain: (e as { regain?: boolean }).regain === true });
       else if (e.type === "playerHurt") hurts.push(frame);
+      else if (e.type === "moveStart" && e.actor === PLAYER_ID) starts.push({ f: frame, move: e.move });
     }
     rank[frame] = w.style.rank;
     points[frame] = w.style.points;
@@ -137,7 +142,7 @@ export async function runBot(name: string, setup: Setup, driver: Driver, frames:
     if (top && firstTop < 0 && w.style.rank >= top.rank) firstTop = frame;
   }
   h.dispose();
-  return { name, frames, rank, points, progress, hits, hurts, surge, rankEvents, hurtAt };
+  return { name, frames, rank, points, progress, hits, hurts, surge, rankEvents, starts, hurtAt };
 }
 
 /** Drivers give world-space sticks (x, z); the frame carries them in camera space for camera yaw `cy`. */
@@ -331,6 +336,13 @@ export function seqBot(steps: Step[]): Driver {
               out.stick = walk;
               return out;
             }
+          }
+          // a launcher / side command has no gap-closer: a player steps back into reach first (the target was
+          // knocked away by the finisher before it), instead of swinging at the air
+          if ((step.dir === "away" || step.dir === "side") && p.grounded && approach(w, 2.6, w.lock.target)) {
+            if (fi.move) return out;
+            out.stick = approach(w, 2.6, w.lock.target);
+            return out;
           }
           out.tap = [...(out.tap ?? []), step.p];
           if (step.dir) out.stick = dirStick(w, step.dir);
