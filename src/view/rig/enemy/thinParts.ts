@@ -23,16 +23,24 @@ const TQ = new Quaternion();
 const TM = new Matrix();
 const IDENTITY = Matrix.Identity();
 /**
- * Bounding margin over a part's own radius: the rig's squash (x 1.28), the spawn pop's overshoot (x 1.1) and the
- * hit tilt stretch a part past its rest size. The box only decides frustum culling and the arena's shadow fit.
+ * How far a matrix's 3x3 part can stretch a vector at most (an upper bound of its largest singular value): the
+ * smaller of the Frobenius norm and sqrt(max column sum x max row sum) of |entries|, both >= the spectral norm. Exact
+ * enough (x 1 .. 1.7) for a box, cheap per instance, and right for any scale or shear a rig may pose.
  */
-const BOUNDS_MARGIN = 1.6;
+function stretch(m: ArrayLike<number>): number {
+  const a = Math.abs(m[0]!), b = Math.abs(m[1]!), c = Math.abs(m[2]!);
+  const d = Math.abs(m[4]!), e = Math.abs(m[5]!), f = Math.abs(m[6]!);
+  const g = Math.abs(m[8]!), h = Math.abs(m[9]!), i = Math.abs(m[10]!);
+  const frob = Math.sqrt(a * a + b * b + c * c + d * d + e * e + f * f + g * g + h * h + i * i);
+  const rows = Math.max(a + b + c, d + e + f, g + h + i), cols = Math.max(a + d + g, b + e + h, c + f + i);
+  return Math.min(frob, Math.sqrt(rows * cols));
+}
 
 /** One kind part in one look: the mesh drawn with every shown rig's copy of the part as a thin instance. */
 export class ThinSource {
   /** The part's own transform under its node (null = identity, the merged parts), applied before the node's. */
   private readonly local: Matrix | null;
-  /** Radius round the node's origin that holds the part's geometry (m, before the node's scale). */
+  /** Radius round the node's origin that holds the part's geometry (m, in the node's own units). */
   private readonly radius: number;
   private matrices = new Float32Array(0);
   private flashes = new Float32Array(0);
@@ -58,7 +66,7 @@ export class ThinSource {
     const corner = new Vector3();
     let r = 0;
     for (const c of b.vectors) r = Math.max(r, Vector3.TransformCoordinatesToRef(c, L, corner).length());
-    this.radius = r * BOUNDS_MARGIN;
+    this.radius = r;
     mesh.doNotSyncBoundingInfo = true; // the box is the crowd's, set by end(); Babylon must not refit it to the geometry
     // one submesh: the crowd's box decides. Several would each be culled by their own (rest-pose) box: never cull them
     mesh.alwaysSelectAsActiveMesh = mesh.subMeshes.length > 1;
@@ -79,9 +87,10 @@ export class ThinSource {
     if (this.local) this.local.multiplyToArray(world, this.matrices, i * 16);
     else world.copyToArray(this.matrices, i * 16);
     if (flash) this.flashes.set(flash, i * 4);
-    const m = world.m;
-    this.min.minimizeInPlaceFromFloats(m[12]!, m[13]!, m[14]!);
-    this.max.maximizeInPlaceFromFloats(m[12]!, m[13]!, m[14]!);
+    // the part lies within radius x the node's largest stretch of the node's origin, whatever the pose
+    const m = world.m, x = m[12]!, y = m[13]!, z = m[14]!, r = this.radius * stretch(m);
+    this.min.minimizeInPlaceFromFloats(x - r, y - r, z - r);
+    this.max.maximizeInPlaceFromFloats(x + r, y + r, z + r);
   }
 
   /** Hands this frame's instances to Babylon (only `count` matrices are uploaded) and fits the box round them. */
@@ -94,10 +103,7 @@ export class ThinSource {
     mesh.thinInstanceCount = n;
     mesh.thinInstanceBufferUpdated("matrix");
     if (this.flash) mesh.thinInstanceBufferUpdated(FLASH_BUFFER);
-    // the box: every part's node origin, grown by the part's (scaled) radius; the mesh's own world matrix is identity
-    const r = this.radius;
-    this.min.subtractFromFloatsToRef(r, r, r, this.min);
-    this.max.addInPlaceFromFloats(r, r, r);
+    // the box round every posed part (push); the mesh's own world matrix is identity
     mesh.getBoundingInfo().reConstruct(this.min, this.max, IDENTITY);
     if (!mesh.isEnabled(false)) mesh.setEnabled(true);
   }

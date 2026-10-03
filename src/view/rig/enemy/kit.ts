@@ -155,16 +155,17 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   if (o.outline !== false) stage.outline(m);
   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
-  if (b && b.stage === stage && o.share !== false) rigGlow(stage, m, mat);
+  if (b && b.stage === stage && o.share !== false) rigGlow(stage, m, mat, o.shadow !== false);
   return m;
 }
 
 /**
  * A glow mesh of the rig being built (its own unlit emissive material: eyes, visor, halo, emblem): while that material
  * shows its build colour, the rig draws it through the kind's shared thin-instance copy (thinParts.ts GlowSlot,
- * PERF-020). Lit materials and builds without a ThinRig (tools) are left alone.
+ * PERF-020). Lit materials and builds without a ThinRig (tools) are left alone. `shadow`: the part casts a shadow (the rig's
+ * mesh is a caster): the shared copy casts it while the rig is drawn through it.
  */
-export function rigGlow(stage: Stage, m: Mesh, mat: StandardMaterial): void {
+export function rigGlow(stage: Stage, m: Mesh, mat: StandardMaterial, shadow = false): void {
   const b = building;
   const thin = b?.out.thin;
   if (!b || b.stage !== stage || !thin || !mat.disableLighting) return;
@@ -181,6 +182,7 @@ export function rigGlow(stage: Stage, m: Mesh, mat: StandardMaterial): void {
     s.scaling.setAll(1);
     s.isPickable = false;
     stage.chars.mark(s); // a character, like the rig's mesh (unlit: the layer only keeps the world lights off it)
+    if (shadow) stage.caster(s); // the n-th glow part of a kind casts in every rig or in none
     crowd.sources.set(key, (src = new ThinSource(s, false)));
   }
   thin.addGlow(src, m, mat);

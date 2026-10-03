@@ -51,7 +51,7 @@ export function buildEnemyModel(stage: Stage, model: ModelData, o: EnemyModelOpt
       m.parent = parent;
       const mat = o.glow(name, p.material);
       m.material = mat as Material;
-      rigGlow(stage, m, mat); // idle: drawn through the kind's shared copy (kit.ts rigGlow)
+      rigGlow(stage, m, mat); // idle: drawn through the kind's shared copy (kit.ts rigGlow); a model's glow part casts no shadow
       list.push(m);
     }
     out.set(name, list);
