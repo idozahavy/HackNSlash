@@ -8,6 +8,12 @@ import type { Vec3 } from "./types";
  * together, not one dark blob.
  */
 
+/**
+ * Victims turn to face the well's centre at most this fast (rad/s): a half turn takes ~0.3 s of the pull instead
+ * of snapping round on the capture step (playtest 2 #9; the clump spins far slower, so they keep facing it).
+ */
+export const WELL_TURN = 10;
+
 /** Share of the shell band the victims' silhouettes cover (below 1 leaves visible gaps between bodies). */
 export const CLUMP_FILL = 0.55;
 /** The band the victims spread over, as the cosine of the angle from straight up: never right under the centre (where the hero stands under Gravity). */

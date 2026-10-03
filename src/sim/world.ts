@@ -29,7 +29,7 @@ import {
   PLAYER_ID, type EnemyKind, type HitDef, type MoveDef, type ProjectileDef, type ProjectileKind, type ProjectileView, type ReactionView,
   type SpellFieldsView, type Team, type Vec3, type WellView, type Weapon,
 } from "../combat/types";
-import { clumpDir, clumpShell, clumpSize } from "../combat/wells";
+import { clumpDir, clumpShell, clumpSize, WELL_TURN } from "../combat/wells";
 import { angleDiff, flatDist, localToWorld, yawTo } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import { Rng } from "../core/rng";
@@ -710,7 +710,10 @@ export class World {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
     } else {
       t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
-      t.yaw = Math.atan2(-r.dir.x, -r.dir.z); // turn to face the hit
+      // A training dummy turns to face each hit (it is there to show hit reactions). An enemy keeps its facing
+      // and turns back toward the hero at its own turn rate once it is free again (Enemy.act): a slow brute hit
+      // in the back stays open from behind (playtest 2 #9; decision "flanking" breaks the brute's guard).
+      if (!e) t.yaw = Math.atan2(-r.dir.x, -r.dir.z);
       if (def.hook && !killed) this.hookDrag(def.hook, h.from, h.fromYaw, t);
     }
     if (def.freeze && e && !killed) e.freeze(def.freeze);
@@ -799,8 +802,7 @@ export class World {
         this.killTarget(t);
         continue;
       }
-      t.body.applyHit(r, this.frame);
-      t.yaw = Math.atan2(-r.dir.x, -r.dir.z);
+      t.body.applyHit(r, this.frame); // keeps its facing, like a direct hit on an enemy (applyHit)
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
   }
@@ -1272,6 +1274,7 @@ export class World {
     return {
       dist,
       toPlayer,
+      facing: Math.abs(angleDiff(e.yaw, Math.atan2(toPlayer.x, toPlayer.z))),
       playerDown,
       cooldown: e.mind.cooldown,
       token: this.tokens.canTake(e.id),
@@ -1389,6 +1392,8 @@ export class World {
     const dir = { x: dx / l, y: 0, z: dz / l };
     const r: HitResult = { damage: 0, reaction: "stagger", push: { x: dir.x * 2, y: 0, z: dir.z * 2 }, dir, stun: GUARD.stagger, style: 0, heavy: false, blocked: false };
     e.body.applyHit(r, this.frame);
+    // squares it up to the hero it just swung at: its blow tracked him and its arc held him, so this is a few
+    // degrees at most (shots are reflected instead and never stagger their shooter here)
     e.yaw = Math.atan2(-dir.x, -dir.z);
     e.mind.cancel(this.tokens, MIND.interruptCooldown);
     if (e.stats.guards) e.mind.shieldDown = Math.max(e.mind.shieldDown, GUARD.shieldDown);
@@ -1689,17 +1694,19 @@ export class World {
 
   /**
    * Places every live victim: eased from its start toward its slot by `k` (0..1 over the pull; 1 =
-   * on the slot), facing the centre (they struggle toward the singularity), on a shell of radius `shell`.
+   * on the slot), turning to face the centre (they struggle toward the singularity; WELL_TURN, no snap
+   * on capture), on a shell of radius `shell`.
    */
   private placeWell(w: Well, k: number, shell: number): void {
     const e = 1 - (1 - k) * (1 - k); // fast start, settles into the clump
+    const turn = WELL_TURN / 60;
     for (const s of w.slots) {
       if (!w.ids.has(s.id)) continue;
       const t = this.targetById(s.id)!;
       this.clumpPos(w, s, shell, WELL_SCRATCH);
       const st = s.start;
       t.pos.set(st.x + (WELL_SCRATCH.x - st.x) * e, st.y + (WELL_SCRATCH.y - st.y) * e, st.z + (WELL_SCRATCH.z - st.z) * e);
-      if (Math.hypot(w.center.x - t.pos.x, w.center.z - t.pos.z) > 0.05) t.yaw = yawTo(t.pos, w.center);
+      if (Math.hypot(w.center.x - t.pos.x, w.center.z - t.pos.z) > 0.05) t.yaw += Math.max(-turn, Math.min(turn, angleDiff(t.yaw, yawTo(t.pos, w.center))));
       t.hurt.stun = Math.max(t.hurt.stun, 2); // helpless while held (no guard, no reaction commands)
     }
   }

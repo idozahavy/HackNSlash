@@ -10,6 +10,8 @@ import { anchorAt } from "../../models/modelMeshes";
 
 const L1 = 0.3, L2 = 0.3;
 const LASER = 22; // m
+/** How far its feet sit from the pivot of a turn on the spot (m). */
+const PIVOT_R = 0.2;
 const GUN_BODY = "#8a8698";
 const GUN_DARK = "#3a3746";
 /** The muzzle flash point in the right forearm's frame (the gun continues it down -y). contract.json's gunMuzzle, x mirrored. */
@@ -164,11 +166,12 @@ export class GunnerRig extends EnemyRig {
     const aiming = shooting ? K(p, [[0, 0], [0.25, 1], [2.3, 1], [2.9, 0]]) : 0;
     this.aimK = this.ap(this.aimK, aiming, 14, dt);
     this.recoil = Math.max(0, this.recoil - dt * 4);
-    // walk: legs swing with ground speed
+    // walk: legs swing with ground speed, or with how fast its feet travel round a turn on the spot
+    const gait = Math.max(a.speed, shooting ? 0 : Math.abs(a.turn) * PIVOT_R);
     let swing = 0, bob = 0;
-    if (a.speed > 0.4 && !shooting) {
-      this.stride += dt * (4 + a.speed * 1.6);
-      swing = Math.sin(this.stride) * Math.min(1, a.speed / 4);
+    if (gait > 0.4 && !shooting) {
+      this.stride += dt * (4 + gait * 1.6);
+      swing = Math.sin(this.stride) * Math.min(1, gait / 4);
       bob = Math.abs(Math.cos(this.stride)) * 0.04;
     }
     this.hipR.rotation.x = -swing * 0.6;
