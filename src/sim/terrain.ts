@@ -486,14 +486,15 @@ export interface CourtPiece {
  *    coplanar faces drew outline lines), so the ink line falls on the doorway's own corner; its back `sunk` inside the
  *    wall face, `depth` deep.
  *  - `keystone`: over every doorway on both faces, from `drop` under the lintel's soffit, its back `sunk` inside the
- *    face, `depth` deep.
+ *    face, `depth` deep. Both 0 (flush with the soffit and the wall face): hanging 0.1 m under the soffit it was a
+ *    corner the hero's head slid off when he jumped in a doorway (up to 0.18 m sideways in a frame).
  */
 export const COURT_TRIM = {
   coping: 0.2,
   copingOver: 0.07,
   merlon: { width: 0.8, depth: 0.25, pitch: 1.95, jitter: 0.06, skip: 0.4, inset: 0.03, h: [0.5, 1] as const, end: 0.85 },
   pilaster: { width: 0.6, depth: 0.3, sunk: 0.03, up: 0.5, setBack: 0.02 },
-  keystone: { width: 0.9, height: 0.9, depth: 0.34, sunk: 0.05, drop: 0.1 },
+  keystone: { width: 0.9, height: 0.9, depth: 0.34, sunk: 0, drop: 0 },
 };
 /** Seed of the merlons' rolls (one stream per courtyard: COURT_TRIM_SEED + zone index). */
 const COURT_TRIM_SEED = 701;

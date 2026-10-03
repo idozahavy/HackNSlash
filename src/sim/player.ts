@@ -1751,13 +1751,13 @@ export class Player {
     // the controller may have blocked us (wall, dummy): keep velocity consistent with what happened
     const actual = this.cc.getVelocity();
     OUT_VEL.set(actual.x, actual.y, actual.z);
-    // Out of any solid the step ended in (playtest 2 review), sideways, the way enemies are (Ground.pushOut, fences at
-    // their real height): a dodge at 21 m/s carried the capsule up to 0.42 m into a tree trunk or a column before the
+    // Out of any solid the step ended in (playtest 2 review), sideways, the way enemies are (Ground.pushOut as a capsule:
+    // fences at their real height, nothing over his round head): a dodge at 21 m/s carried the capsule up to 0.42 m into a tree trunk or a column before the
     // controller turned it, and its round bottom could rest on the edge of a no-perch top (a jamb pilaster, a keystone,
     // a trunk: Solid.noPerch), which pushes him off it instead.
     const c1 = this.cc.getPosition();
     OUT_POS.set(c1.x, c1.y - HEIGHT / 2, c1.z);
-    if (this.ground.pushOut(OUT_POS, RADIUS, HEIGHT, OUT_VEL, PREV_XZ, false)) this.cc.setPosition(CENTER.set(OUT_POS.x, c1.y, OUT_POS.z));
+    if (this.ground.pushOut(OUT_POS, RADIUS, HEIGHT, OUT_VEL, PREV_XZ, true)) this.cc.setPosition(CENTER.set(OUT_POS.x, c1.y, OUT_POS.z));
     const p = this.cc.getPosition();
     const px = p.x, pz = p.z;
     const bottom = p.y - HEIGHT / 2;

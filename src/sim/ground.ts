@@ -35,11 +35,11 @@ export interface Ground {
    * only, and removes the velocity into the solid. Solids whose top is within STEP_UP of the feet are
    * stood on instead (floorAt), never pushed out of, except the ones that are no perch (Solid.noPerch: off
    * those it is pushed). `prev` (the body's position a step ago) picks the side it came from, so a fast body
-   * cannot tunnel through a thin wall or a zone seal. Fences are infinitely tall unless `fenceTall` is false
-   * (the hero, whose controller sees their real height). Returns whether it moved; `impact` then holds the
-   * speed it lost into the solid.
+   * cannot tunnel through a thin wall or a zone seal. Fences are infinitely tall to a body, except to a `capsule` (the
+   * hero's Havok controller: fences at their real height, and nothing over the centre of its round top, which only
+   * bumps it). Returns whether it moved; `impact` then holds the speed it lost into the solid.
    */
-  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, fenceTall?: boolean): boolean;
+  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, capsule?: boolean): boolean;
   /** Speed (m/s) the last pushOut removed into a solid (0 when it did not hit one), and whether that was a zone seal. */
   readonly impact: number;
   readonly impactSeal: boolean;
@@ -475,14 +475,17 @@ export class FieldGround implements Ground {
     return capsuleLift(heightAt, x, z, radius);
   }
 
-  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, fenceTall = true): boolean {
+  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, capsule = false): boolean {
     let moved = false;
     this.impact = 0;
     this.impactSeal = false;
+    const head = pos.y + height - radius; // the centre of a capsule's round top
     for (const sd of this.near(pos.x, pos.z)) {
       // under the feet: stood on (STEP_UP: a step up onto it), except a no-perch top, which only a body clear above it skips
-      if (sd.noPerch ? sd.y1 < pos.y - NO_PERCH_CLEAR : !(sd.fence && fenceTall) && sd.y1 <= pos.y + STEP_UP) continue;
-      if (sd.y0 >= pos.y + height || !this.on(sd)) continue; // overhead, or an open seal
+      if (sd.noPerch ? sd.y1 < pos.y - NO_PERCH_CLEAR : !(sd.fence && !capsule) && sd.y1 <= pos.y + STEP_UP) continue;
+      // overhead, or an open seal; a capsule's round top only bumps what is over it (its controller stops the rise):
+      // pushed sideways out of a lintel its crown grazed, he jumped 0.1-0.3 m aside in one frame
+      if (sd.y0 >= (capsule ? head : pos.y + height) || !this.on(sd)) continue;
       const dx = pos.x - sd.x, dz = pos.z - sd.z;
       const reach = sd.r + radius;
       if (dx * dx + dz * dz >= reach * reach) continue;
