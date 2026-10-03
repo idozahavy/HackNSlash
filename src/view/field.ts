@@ -123,6 +123,23 @@ function nearDoor(x: number, z: number, r: number): boolean {
   return false;
 }
 
+/**
+ * The props of the seeded scatter that stay clear of the doorway ramps (sim/terrain.ts RAMPS): `pad` m more than a
+ * ramp's half width from its line. Filtered after the scatter has drawn them all, so every other prop keeps its
+ * place (rejecting them inside the loops shifted the seeded rolls and reshuffled the whole map's props).
+ */
+function offRamps(props: Scatter[], pad: number): Scatter[] {
+  return props.filter((p) => {
+    for (let i = 0; i < RAMP_LINES.length; i++) {
+      const [ax, az, bx, bz] = RAMP_LINES[i]!;
+      const dx = bx - ax, dz = bz - az;
+      const t = sat(((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz));
+      if (Math.hypot(p.x - ax - dx * t, p.z - az - dz * t) < RAMPS[i]!.half + pad) return false;
+    }
+    return true;
+  });
+}
+
 function distToPaths(x: number, z: number, paths: readonly (readonly [number, number])[][] = PATHS): number {
   let best = Infinity;
   for (const p of paths) {
@@ -452,7 +469,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const rockMesh = P(MeshBuilder.CreateIcoSphere("rock", { radius: 1, subdivisions: 1, flat: true }, scene));
   const rockM = stage.mat("rockM", "#ffffff", { spec: 0.04 });
   rockM.ambientColor = Color3.White(); // ambient fill like the stone: boulders turned from the sun were flat dark blobs
-  scatter(rockMesh, rocks, rockM);
+  scatter(rockMesh, offRamps(rocks, 1), rockM);
   stage.outline(rockMesh);
   rockMesh.receiveShadows = true;
 
@@ -466,7 +483,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     tufts.push({ x, y: heightAt(x, z) - 0.02, z, yaw: scatterRng.next() * 6.28, tilt: 0, sx: s, sy: s * (0.8 + scatterRng.next() * 0.7), sz: s, color: Color3.Lerp(gA, gB, scatterRng.next()).scale(0.95 + scatterRng.next() * 0.35) });
   }
   const tuft = P(tuftMesh(stage));
-  scatter(tuft, tufts, stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
+  scatter(tuft, offRamps(tufts, 0), stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
 
   const trunks: Scatter[] = [], crowns: Scatter[] = [];
   const bark = hex(pal.bark), leaf = hex(pal.leaf);
@@ -481,8 +498,9 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const [trunkMesh, crownMesh] = treeMeshes(stage);
   P(trunkMesh);
   P(crownMesh);
-  scatter(trunkMesh, trunks, stage.mat("trunkM", "#ffffff", { spec: 0 }));
-  scatter(crownMesh, crowns, stage.mat("crownM", "#ffffff", { spec: 0.02 }));
+  // a tree near a ramp goes with its crown (the canopy reaches ~2 m: the camera flew through one on highcourt's west ramp)
+  scatter(trunkMesh, offRamps(trunks, 2.5), stage.mat("trunkM", "#ffffff", { spec: 0 }));
+  scatter(crownMesh, offRamps(crowns, 2.5), stage.mat("crownM", "#ffffff", { spec: 0.02 }));
   for (const m of [trunkMesh, crownMesh]) {
     stage.outline(m);
     stage.caster(m);
