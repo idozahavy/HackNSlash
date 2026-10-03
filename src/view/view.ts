@@ -8,7 +8,7 @@ import { WHIP_MOVES } from "../combat/moves/whip";
 import { SCYTHE_MOVES } from "../combat/moves/scythe";
 import { REACTIONS } from "../combat/reactions";
 import { ENEMY_ATTACKS, isEnemyKind } from "../combat/moves/enemies";
-import { PLAYER_ID, type MoveDef, type ProjectileView, type Weapon, type WellView } from "../combat/types";
+import { PLAYER_ID, type MoveDef, type ProjectileView, type Vec3, type Weapon, type WellView } from "../combat/types";
 import { STEP } from "../core/loop";
 import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
@@ -502,6 +502,12 @@ export class View {
     return this.heroYaw;
   }
 
+  /** Debug (npm run step-log): the hero's boot soles as last drawn, right then left (world). */
+  heroBoots(): { R: Vec3; L: Vec3 } {
+    const [r, l] = this.hero.boots();
+    return { R: { x: r.x, y: r.y, z: r.z }, L: { x: l.x, y: l.y, z: l.z } };
+  }
+
   // ---- acting ------------------------------------------------------------------------------
 
   private liveAct(alpha: number): void {
@@ -537,6 +543,7 @@ export class View {
       l.dir = p.shimmy.dir;
       l.dist = p.shimmy.dist;
     } else a.ledge = null;
+    a.gait = this.world.gait.at(alpha);
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
     else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
     this.castAct(c.move, a.f);
@@ -966,6 +973,7 @@ export class View {
   private previewAct(alpha: number): boolean {
     const pv = this.preview!, a = this.act;
     const m = pv.move;
+    a.gait = undefined; // previews keep the rig's own run clock
     a.surge = false;
     a.ready = null;
     a.landF = -1;

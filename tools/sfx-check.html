@@ -22,8 +22,14 @@
     <label>distance <input id="dist" type="range" min="0" max="40" value="0" /></label>
     <label>rank <input id="rank" type="range" min="1" max="7" value="1" /></label>
     <div id="pads"></div>
+    <p style="margin-top: 12px">Running and gliding (steps on the gait's cadence, alternating feet, with the in-game variation; loops run 2.5 s and speed up):</p>
+    <div id="moves" style="display: flex; flex-wrap: wrap; gap: 6px"></div>
     <script type="module">
       import { Sfx, SFX_NAMES } from "/src/audio/sfx.ts";
+      import { LOOP_NAMES } from "/src/audio/loops.ts";
+      import { stepOpts, STEP_SOUNDS } from "/src/audio/footsteps.ts";
+      import { cadenceAt, FOOTFALL } from "/src/sim/gait.ts";
+      import { Rng } from "/src/core/rng.ts";
 
       const RATE = 48000;
       const live = new Sfx();
@@ -32,6 +38,45 @@
         const x = Number($("pan").value), d = Number($("dist").value);
         return x === 0 && d === 0 ? undefined : { x, y: 0, z: d };
       };
+      /** In-game speeds (m/s) per gait: walk = a 0.4 stick, run, Quick Run. */
+      const GAIT_SPEED = { walk: 3, run: 7.5, rush: 12 };
+      /** The n-th step of a gait as the game plays it: alternating feet, seeded spread (sim/gait.ts draws it the same way). */
+      function stepPlay(gait, n, rng) {
+        return { foot: n % 2 === 0 ? "R" : "L", gait, jitter: rng.range(-1, 1), tone: rng.next() };
+      }
+      /** Level and drive of a loop at `t` s into the demo performance (drive climbs 0.2 -> 1 over 1.5 s). */
+      function loopAt(name, t) {
+        const d = Math.min(1, 0.2 + (0.8 * t) / 1.5);
+        const G = FOOTFALL.glide, R = FOOTFALL.rushWind;
+        return name === "glideWind" ? { level: G.gain * (0.55 + 0.45 * d), drive: d, attack: G.attack, release: G.release } : { level: R.gain * (0.5 + 0.5 * d), drive: d, attack: R.attack, release: R.release };
+      }
+      for (const surface of Object.keys(STEP_SOUNDS)) {
+        for (const gait of ["walk", "run", "rush"]) {
+          const b = document.createElement("button");
+          b.textContent = `${gait} on ${surface}`;
+          b.onclick = () => {
+            live.unlock();
+            const rng = new Rng(7), every = 1000 / cadenceAt(GAIT_SPEED[gait]);
+            for (let i = 0; i < 10; i++) setTimeout(() => live.play(STEP_SOUNDS[surface], stepOpts(stepPlay(gait, i, rng), pos())), i * every);
+          };
+          $("moves").append(b);
+        }
+      }
+      for (const name of LOOP_NAMES) {
+        const b = document.createElement("button");
+        b.textContent = name;
+        b.onclick = () => {
+          live.unlock();
+          const t0 = performance.now();
+          const tick = () => {
+            const t = (performance.now() - t0) / 1000, l = loopAt(name, t), on = t < 2.5;
+            live.loop(name, on ? l.level : 0, l.drive, { pos: pos(), attack: l.attack, release: l.release });
+            if (t < 5) requestAnimationFrame(tick); // the faded loop releases itself on a later call
+          };
+          tick();
+        };
+        $("moves").append(b);
+      }
       for (const name of [...SFX_NAMES, "stress"]) {
         const b = document.createElement("button");
         b.textContent = name;
@@ -131,6 +176,130 @@
         const names = ["hitHeavy", "slam", "guardBreak", "rocketExplosion", "thunder", "surgeOn", "playerHurt", "hit", "explosion", "gravity"];
         names.forEach((name, i) => at(ctx, i * 0.008, () => sfx.play(name), errors));
         return finish(ctx, errors, true);
+      }
+
+      /** One step as the game plays it (gait, foot R, middle of the spread). */
+      async function renderStep(surface, gait, raw = false) {
+        return render(STEP_SOUNDS[surface], stepOpts({ foot: "R", gait, jitter: 0, tone: 0.5 }), null, 2, raw);
+      }
+
+      /**
+       * A loop's demo performance (loopAt: on for 1.6 s while the drive climbs, then off), steered every 50 ms
+       * like the game's renders. Also measures the fade-in onset and the tail (clicks) and whether the faded
+       * loop released every node.
+       */
+      async function renderLoop(name, raw = false) {
+        const ON = 1.6, END = 3.4;
+        const ctx = newCtx(END);
+        const sfx = new Sfx(ctx, 1);
+        const errors = [];
+        if (raw) bypass(sfx, ctx);
+        for (let t = 0; t < END - 0.1; t += 0.05) {
+          const l = loopAt(name, t);
+          at(ctx, t, () => sfx.loop(name, t < ON ? l.level : 0, l.drive, { attack: l.attack, release: l.release }), errors);
+        }
+        let stats = null;
+        at(ctx, END - 0.05, () => { stats = sfx.stats(); }, errors);
+        const buf = await ctx.startRendering();
+        if (errors.length) throw errors[0];
+        const r = analyse(buf, !raw, WARMUP);
+        const win = (from, seconds) => analyse(sliceBuffer(buf, WARMUP + from, seconds), false, 0).rms;
+        // the first 10 ms of sound (the master compressors delay everything ~12 ms) against the steady second
+        // half of the "on" time: a click or a hard start would be near 0 dB; the last 0.3 s must be silent
+        const L = buf.getChannelData(0), first = L.findIndex((x, i) => i >= WARMUP * RATE && Math.abs(x) > 1e-5);
+        r.onsetDb = 20 * Math.log10(win(first / RATE - WARMUP, 0.01) / win(0.8, 0.6));
+        r.tailPeak = analyse(sliceBuffer(buf, WARMUP + END - 0.3, 0.3), false, 0).peak;
+        r.released = stats;
+        return r;
+      }
+
+      /**
+       * 60 s of running at a lower rate: a step every cadence interval (gaits and surfaces cycling), the glide
+       * loop on 2 s / off 2 s; the audio graph's live node count is sampled every second. Nodes must not grow.
+       */
+      async function leak() {
+        const SR = 16000, SECONDS = 60;
+        const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: SR * (SECONDS + 4), sampleRate: SR });
+        const sfx = new Sfx(ctx, 5);
+        const errors = [];
+        const plan = planner(ctx, 0, errors), add = plan.add;
+        const rng = new Rng(11), gaits = ["walk", "run", "rush"], surfaces = Object.keys(STEP_SOUNDS);
+        let n = 0;
+        for (let t = 0; t < SECONDS; ) {
+          const gait = gaits[Math.floor(t / 7) % 3], surface = surfaces[Math.floor(t / 5) % 3];
+          const s = stepPlay(gait, n++, rng);
+          add(t, () => sfx.play(STEP_SOUNDS[surface], stepOpts(s, { x: 0, y: 0, z: 2 })));
+          t += 1 / cadenceAt(GAIT_SPEED[gait]);
+        }
+        // the game steers the loop every render, also after it is turned off (the faded loop releases itself then)
+        for (let t = 0; t < SECONDS + 3; t += 0.05) {
+          const on = t < SECONDS && Math.floor(t / 2) % 2 === 1, l = loopAt("glideWind", t % 2);
+          add(t, () => sfx.loop("glideWind", on ? l.level : 0, l.drive, { attack: l.attack, release: l.release }));
+        }
+        const samples = [];
+        for (let t = 1; t <= SECONDS + 3; t += 1) add(t, () => samples.push({ t, ...sfx.stats() }));
+        plan.schedule();
+        await ctx.startRendering();
+        if (errors.length) throw errors[0];
+        const during = samples.filter((s) => s.t <= SECONDS);
+        return { steps: n, samples, maxNodes: Math.max(...during.map((s) => s.nodes)), maxVoices: Math.max(...during.map((s) => s.voices)), end: samples.at(-1) };
+      }
+
+      /**
+       * A listening demo (qa/audio/running-demo.wav): a walk and a run on grass, Quick Run with its wind, a jump,
+       * the air jump, a glide, the landing, a run on stone. Steps on the gait's cadence with the in-game spread.
+       */
+      async function demo() {
+        const ctx = newCtx(9.5);
+        const sfx = new Sfx(ctx, 4);
+        const errors = [];
+        const plan = planner(ctx, WARMUP, errors);
+        const rng = new Rng(3), P = { x: 0, y: 0, z: 2.5 };
+        let n = 0;
+        const steps = (from, to, gait, surface) => {
+          for (let t = from; t < to; t += 1 / cadenceAt(GAIT_SPEED[gait])) {
+            const s = stepPlay(gait, n++, rng);
+            plan.add(t, () => sfx.play(STEP_SOUNDS[surface], stepOpts(s, P)));
+          }
+        };
+        steps(0, 1.6, "walk", "earth");
+        steps(1.7, 3.4, "run", "earth");
+        plan.add(3.4, () => sfx.play("rush", { pos: P }));
+        steps(3.55, 5.1, "rush", "earth");
+        for (let t = 3.4; t < 6.8; t += 0.05) {
+          const R = FOOTFALL.rushWind, on = t < 5.1;
+          plan.add(t, () => sfx.loop("rushWind", on ? R.gain : 0, 1, { attack: R.attack, release: R.release }));
+        }
+        plan.add(5.1, () => sfx.play("jump", { pos: P }));
+        plan.add(5.45, () => sfx.play("airJump", { pos: { x: 0, y: 1, z: 2.5 } }));
+        for (let t = 5.6; t < 9.4; t += 0.05) {
+          const l = loopAt("glideWind", t - 5.6), on = t < 7.4;
+          plan.add(t, () => sfx.loop("glideWind", on ? l.level : 0, l.drive, { attack: l.attack, release: l.release }));
+        }
+        plan.add(7.45, () => sfx.play("land", { pos: P, gain: 0.8 }));
+        steps(7.65, 9.2, "run", "stone");
+        plan.schedule();
+        return finish(ctx, errors, true);
+      }
+
+      /** Callbacks at times (s after `lead`), grouped per 128-frame render quantum: a context suspends once per quantum. */
+      function planner(ctx, lead, errors) {
+        const byQ = new Map(), sr = ctx.sampleRate;
+        return {
+          add(t, fn) {
+            const q = Math.floor(((lead + t) * sr) / 128);
+            if (!byQ.has(q)) byQ.set(q, []);
+            byQ.get(q).push(fn);
+          },
+          schedule() {
+            for (const [q, fns] of byQ) {
+              ctx.suspend((q * 128) / sr).then(() => {
+                try { for (const fn of fns) fn(); } catch (e) { errors.push(e); }
+                return ctx.resume();
+              });
+            }
+          },
+        };
       }
 
       /** API guards: hostile options must not throw, an unknown name throws in dev, pan follows yaw. */
@@ -287,7 +456,7 @@
         return btoa(s);
       }
 
-      window.__sfxCheck = { ready: true, names: [...SFX_NAMES], render, stress, stack, guards, chainGain };
+      window.__sfxCheck = { ready: true, names: [...SFX_NAMES], loops: [...LOOP_NAMES], render, renderStep, renderLoop, leak, demo, stress, stack, guards, chainGain };
     </script>
   </body>
 </html>

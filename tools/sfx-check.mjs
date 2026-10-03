@@ -12,6 +12,10 @@
  * FAIL on: silence, peak > -0.3 dBFS, too long (3 s; surgeOn/heal 4 s), impact or UI loudness
  * outside its band, UI not clearly quieter than impacts, a single sound limited by more than 3 dB,
  * a clipping stress or stack burst, a broken API guard or any page error. Exits non-zero on any FAIL.
+ * Running sounds: footsteps as the game plays them (step-<surface>-<gait>.wav) and the glide / Quick Run
+ * wind loops (a 1.6 s performance, glideWind.wav / rushWind.wav) must sit 4 dB under a light slash and a
+ * dodge, the loops must fade in / out without a click and release their nodes, and a 60 s run of steps and
+ * glides must not grow the audio graph.
  * Also serves as a live listening page: npm run dev, then open /tools/sfx-check.html.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -22,13 +26,19 @@ const OUT = path.join(root, "qa", "audio");
 const CLIP_DB = -0.3;
 /** The master soft clipper is linear up to 0.85; above this the limiter let something through. */
 const KNEE_DB = 20 * Math.log10(0.85);
-const LONG = { surgeOn: 4, heal: 4 };
+const LONG = { surgeOn: 4, heal: 4, glideWind: 4, rushWind: 4 };
 /** Loudest-50 ms bands (dBFS). Impacts are the reference; UI sits clearly under them. */
 const BANDS = {
   impact: { names: ["hit", "hitHeavy", "hitBlunt", "guard", "guardBreak", "shot", "shotgunBlast", "rocketLaunch", "rocketExplosion", "spreadBurst", "slam", "playerHurt", "launch", "explosion", "gravity", "whipHit", "grappleSlam", "reapHit"], lo: -15, hi: -8 },
   ui: { names: ["lockOn", "lockOff", "deckOpen", "deckMove", "confirm", "deny", "heartbeat", "lockSwitch"], lo: -30, hi: -19 },
+  /** Footsteps as the game plays them (stepOpts): soft, under every combat sound. */
+  step: { names: ["step-stone-walk", "step-stone-run", "step-stone-rush", "step-earth-walk", "step-earth-run", "step-earth-rush", "step-metal-run"], lo: -36, hi: -23 },
 };
 const UI_GAP_DB = 5;
+/** Running sounds (steps, glide / Quick Run wind) stay at least this far under a light slash and a dodge. */
+const STEP_GAP_DB = 4;
+/** 60 s of steps + glide loops: live audio nodes never above this (they are released as each voice ends). */
+const LEAK_MAX_NODES = 120;
 /** A single sound should pass the master dynamics nearly untouched; squashed transients lose their punch. */
 const MAX_GR_DB = 3;
 
@@ -85,17 +95,30 @@ await withBrowser(5197, async ({ browser, base }) => {
   const names = await page.evaluate(() => window.__sfxCheck.names);
   const jobs = names.map((name) => ({ label: name, name, opts: {} }));
   jobs.push({ label: "rankUp-r7", name: "rankUp", opts: { rank: 7 } });
+  // running sounds as the game plays them: per gait on stone, the run on every surface; the two loops
+  for (const [surface, gait] of [["stone", "walk"], ["stone", "run"], ["stone", "rush"], ["earth", "walk"], ["earth", "run"], ["earth", "rush"], ["metal", "run"]]) {
+    jobs.push({ label: `step-${surface}-${gait}`, step: [surface, gait] });
+  }
+  for (const name of await page.evaluate(() => window.__sfxCheck.loops)) jobs.push({ label: name, loop: name });
 
   const g0 = await page.evaluate(() => window.__sfxCheck.chainGain());
   const loudness = {};
+  const rmsOf = {};
+  const loopInfo = {};
   for (const job of jobs) {
-    const r = await page.evaluate(([n, o]) => window.__sfxCheck.render(n, o), [job.name, job.opts]);
-    const raw = await page.evaluate(([n, o]) => window.__sfxCheck.render(n, o, null, 5, true), [job.name, job.opts]);
+    const run = (raw) =>
+      job.step ? page.evaluate(([s, g, w]) => window.__sfxCheck.renderStep(s, g, w), [...job.step, raw])
+        : job.loop ? page.evaluate(([n, w]) => window.__sfxCheck.renderLoop(n, w), [job.loop, raw])
+          : page.evaluate(([n, o, w]) => (w ? window.__sfxCheck.render(n, o, null, 5, true) : window.__sfxCheck.render(n, o)), [job.name, job.opts, raw]);
+    const r = await run(false);
+    const raw = await run(true);
     r.raw = db(raw.peak);
     r.gr = db(r.peak) - r.raw - g0;
     await writeFile(path.join(OUT, `${job.label}.wav`), wav(r.pcm, r.rate));
     const band = Object.values(BANDS).find((b) => b.names.includes(job.label));
-    loudness[job.label] = report(job.label, r, LONG[job.name] ?? 3, band);
+    loudness[job.label] = report(job.label, r, LONG[job.name ?? job.loop] ?? 3, band);
+    rmsOf[job.label] = rms(r);
+    if (job.loop) loopInfo[job.label] = r;
   }
 
   const loudestUi = Math.max(...BANDS.ui.names.map((n) => loudness[n]));
@@ -103,6 +126,33 @@ await withBrowser(5197, async ({ browser, base }) => {
   const gapOk = quietestImpact - loudestUi >= UI_GAP_DB;
   if (!gapOk) failed = true;
   lines.push(`${gapOk ? "PASS" : "FAIL"}  UI under impacts by >= ${UI_GAP_DB} dB  (loudest UI ${f1(loudestUi, 0)}, quietest impact ${f1(quietestImpact, 0)})`);
+
+  // running sounds sit under the combat: every step and loop at least STEP_GAP_DB under a light slash and a dodge
+  const under = Math.min(loudness.swing, loudness.dodge);
+  for (const label of [...BANDS.step.names, ...Object.keys(loopInfo)]) {
+    const ok = loudness[label] <= under - STEP_GAP_DB;
+    if (!ok) failed = true;
+    lines.push(
+      `${ok ? "PASS" : "FAIL"}  ${label.padEnd(17)} under slash / dodge by >= ${STEP_GAP_DB} dB  (loud ${f1(loudness[label], 0)} vs swing ${f1(loudness.swing, 0)} / dodge ${f1(loudness.dodge, 0)};` +
+        ` rms ${f1(rmsOf[label], 0)} vs ${f1(rmsOf.swing, 0)} / ${f1(rmsOf.dodge, 0)} dBFS)`,
+    );
+  }
+  for (const [label, r] of Object.entries(loopInfo)) {
+    const clickFree = r.onsetDb < -12 && r.tailPeak < 1e-3;
+    const released = r.released && r.released.loops === 0 && r.released.nodes === 0;
+    if (!clickFree || !released) failed = true;
+    lines.push(`${clickFree ? "PASS" : "FAIL"}  ${label} fades in and out (first 10 ms ${f1(r.onsetDb, 0)} dB under steady, tail peak ${f1(db(r.tailPeak), 0)} dBFS)`);
+    lines.push(`${released ? "PASS" : "FAIL"}  ${label} releases its nodes once faded  (${JSON.stringify(r.released)})`);
+  }
+  const dm = await page.evaluate(() => window.__sfxCheck.demo());
+  await writeFile(path.join(OUT, "running-demo.wav"), wav(dm.pcm, dm.rate));
+  if (db(dm.peak) > CLIP_DB) failed = true;
+  lines.push(`${db(dm.peak) > CLIP_DB ? "FAIL" : "PASS"}  running demo (walk, run, Quick Run + wind, jump, air jump, glide, land, run on stone)  peak ${f1(db(dm.peak), 0)} dBFS  -> running-demo.wav`);
+  const lk = await page.evaluate(() => window.__sfxCheck.leak());
+  const lkOk = lk.end.nodes === 0 && lk.end.loops === 0 && lk.maxNodes <= LEAK_MAX_NODES;
+  if (!lkOk) failed = true;
+  const curve = lk.samples.filter((s) => s.t % 10 === 0 || s.t === lk.samples.at(-1).t).map((s) => `${s.t}s:${s.nodes}`).join(" ");
+  lines.push(`${lkOk ? "PASS" : "FAIL"}  60 s run (${lk.steps} steps, glide on/off every 2 s): live nodes max ${lk.maxNodes} (<= ${LEAK_MAX_NODES}), voices max ${lk.maxVoices}, after ${JSON.stringify(lk.end)}  [${curve}]`);
 
   for (const [file, label, fn] of [
     ["stress", "stress: 12 hit + 12 swing in 0.4 s", "stress"],

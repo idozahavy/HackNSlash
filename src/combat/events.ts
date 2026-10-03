@@ -5,6 +5,11 @@ import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 /** Why a slot press / burst was refused (castFail). */
 export type CastFailReason = "mp" | "empty" | "meter" | "stunned";
 
+/** What a foot lands on (sim/gait.ts surfaceAt): paving / cobbles / ruin tops, the field's grass and dirt, the Giant Sword's steel. */
+export type Surface = "stone" | "earth" | "metal";
+/** How the hero is moving when a foot lands (sim/gait.ts): a slow stick, a run, Quick Run; `hand` = a shimmy grip on a ledge. */
+export type GaitKind = "walk" | "run" | "rush" | "hand";
+
 /**
  * Everything notable that happened in the sim, as plain data. The World queues events during its
  * steps; each render drains the queue once and hands the same list to the view (VFX, shake),
@@ -109,6 +114,13 @@ export type GameEvent =
   /** Whip (round 9): the lash caught `target` and drags it in ("pull") or reels the hero to it ("reel"); `pos` = the victim. */
   | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 }
   /** Scythe hook (round 9): `target` is being dragged from `pos` to `to` (the hook-and-drag yank). */
-  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 };
+  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 }
+  /**
+   * Running sounds: a foot touched down in the hero's run cycle (sim/gait.ts; the rig's legs follow the same
+   * clock), or a hand gripped the ledge while shimmying (`foot` "hand"). `cycle` = where in the gait cycle
+   * (0..1: right foot down at 0.25, left at 0.75), `frame` = sim frame, `n` = step count; `jitter` (-1..1) and
+   * `tone` (0..1) are this step's seeded variation (pitch, filter).
+   */
+  | { type: "footstep"; actor: number; pos: Vec3; foot: "L" | "R" | "hand"; surface: Surface; gait: GaitKind; frame: number; cycle: number; n: number; jitter: number; tone: number };
 
 export type GameEventType = GameEvent["type"];

@@ -15,7 +15,8 @@ export interface Recipe {
   duck?: boolean;
   /** Overlapping copies allowed before the oldest is stolen (default 3). */
   maxVoices?: number;
-  play(v: Voice, rank: number): void;
+  /** `tone` (0..1, PlayOpts.tone, default 0.5): per-play colour for recipes that vary more than pitch (footsteps). */
+  play(v: Voice, rank: number, tone: number): void;
 }
 
 /** Free-bar modes: a struck blade. */
@@ -24,6 +25,15 @@ const BAR = [1, 2.76, 5.4, 8.93];
 const PLATE = [1, 1.59, 2.14, 2.83, 3.61];
 /** rankUp climbs a major scale from D to SSS. */
 const RANK_STEPS = [0, 2, 4, 5, 7, 9, 12];
+
+/**
+ * Footsteps (running sounds): soft, short, punchy, under every combat sound. A sub-kick "dum" under each
+ * (the weight), a surface layer on top; `tone` (0..1, seeded per step) moves the heel-to-toe gap and the
+ * brightness so no two steps are the same. Dry-ish: a little room on stone, none on grass.
+ */
+function stepBody(v: Voice, f: number, peak: number): void {
+  tone(v, { f: [[0, f], [0.05, f * 0.5]], a: 0.0015, d: 0.06, peak });
+}
 
 const semi = (n: number): number => 2 ** (n / 12);
 
@@ -251,14 +261,6 @@ export const RECIPES: Record<SfxName, Recipe> = {
       });
       noise(v, { filter: "bandpass", f: [[0, 1500], [0.2, 7000]], q: 1.5, a: 0.15, d: 0.2, peak: 0.35 });
       if (rank >= 6) sparkle(v, 0.15, 0.3, 5, 3000, 6000, 0.08);
-    },
-  },
-  rankDown: {
-    jitter: 0, wet: 0.15, level: 0.491,
-    play(v) {
-      const soft = filter(v, "lowpass", 1500, 0.7);
-      tone(v, { type: "triangle", f: [[0, 740], [0.25, 494]], a: 0.01, d: 0.35, peak: 0.5, to: soft });
-      tone(v, { at: 0.08, type: "triangle", f: [[0, 554], [0.25, 370]], a: 0.01, d: 0.35, peak: 0.35, to: soft });
     },
   },
   surgeOn: {
@@ -596,6 +598,35 @@ export const RECIPES: Record<SfxName, Recipe> = {
       for (let i = 0; i < 4; i++) ring(v, { at: 0.05 + i * 0.045, f: 1900 + i * 230, ratios: [1, 2.4], d: 0.05, peak: 0.08 });
       noise(v, { at: 0.03, color: "crackle", filter: "bandpass", f: 2600, q: 1, a: 0.02, d: 0.2, peak: 0.6 });
       noise(v, { at: 0.02, filter: "bandpass", f: [[0, 2800], [0.25, 500]], q: 1.3, a: 0.03, d: 0.22, peak: 0.8 });
+    },
+  },
+  /** Step on stone (arena cobbles, courtyard paving, ruin tops, the bridge): a dry heel click, then a gritty toe scuff. */
+  stepStone: {
+    jitter: 0, wet: 0.05, level: 0.3, maxVoices: 4,
+    play(v, _rank, k) {
+      stepBody(v, 105, 0.7);
+      noise(v, { color: "pink", filter: "lowpass", f: 900 + 400 * k, a: 0.001, d: 0.03, peak: 0.45 });
+      noise(v, { filter: "bandpass", f: 1700 + 900 * k, q: 1.4, a: 0.0006, d: 0.022, peak: 0.5 });
+      noise(v, { at: 0.02 + 0.018 * k, filter: "bandpass", f: 3000 + 1400 * k, q: 0.9, a: 0.003, d: 0.03, peak: 0.2 });
+    },
+  },
+  /** Step on the field's grass and dirt: a duller, padded thump, blades brushing the boot and a few grains of soil. */
+  stepEarth: {
+    jitter: 0, wet: 0.02, level: 0.3, maxVoices: 4,
+    play(v, _rank, k) {
+      stepBody(v, 88, 0.8);
+      noise(v, { color: "pink", filter: "lowpass", f: 600 + 300 * k, a: 0.002, d: 0.045, peak: 0.6 });
+      noise(v, { at: 0.004, filter: "bandpass", f: 3400 + 1600 * k, q: 0.7, a: 0.012, d: 0.05, peak: 0.12 });
+      noise(v, { at: 0.008 + 0.016 * k, color: "crackle", filter: "bandpass", f: 2000 + 600 * k, q: 0.8, a: 0.003, d: 0.05, peak: 0.3 });
+    },
+  },
+  /** Step on the Giant Sword's steel: the thump with a short, damped plate ring. */
+  stepMetal: {
+    jitter: 0, wet: 0.08, level: 0.3, maxVoices: 4,
+    play(v, _rank, k) {
+      stepBody(v, 120, 0.6);
+      noise(v, { filter: "highpass", f: 2500, a: 0.0005, d: 0.012, peak: 0.35 });
+      ring(v, { at: 0.001, f: 430 + 80 * k, ratios: PLATE.slice(0, 3), d: 0.2, peak: 0.12 });
     },
   },
 };

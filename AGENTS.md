@@ -27,13 +27,13 @@ Read `.agents/skills/design-system/SKILL.md` before any UI work. Tokens: `design
 - `src/view/`: stage (engine, lights, post), Twilight looks, `charLight.ts` (per-look character light: characters' own three lights, exposure, bloom guard; numbers in `Look.character`), arena + field visuals (`field.ts`, `fieldArt.ts`), rigs (primitive hero, dummies, `whipRig`, `scytheMesh`, per-weapon pose tracks `rig/*Anims.ts`), `fx/` (shockwave, spells, particles), camera rig
 - `src/view/models/`: external 3D models (`public/models/<id>.glb`, design/models/README.md): `modelSet.ts` (preload before the View, `?models=`, refusal = one warning + primitives), `modelCheck.mjs` (the contract checker, shared with `npm run model-check`), `glb.ts` (bounds-checked GLB reader), `rebase.ts` (bakes the glTF X mirror, parts per joint + material), `modelMeshes.ts` (meshes / materials / anchors for the rigs); enemy parts go through `rig/enemy/modelParts.ts` (instanced per kind)
 - `src/combat/`: pure combat rules and data (`types.ts` and `events.ts` are the shared contract; `moves/` = blade, gauntlets + `grapple.ts`, whip, scythe, enemies; `movesets.ts` `MELEE` = Q order; `guns.ts` `GUN_ORDER` = R order; `decks.ts` spells; `wells.ts` Gravity / Magnet clumps; `burst.ts` burst escape)
-- `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound)
+- `src/audio/`: synthesized WebAudio SFX (`sfx.ts` API, `recipes.ts` sound design, `eventSounds.ts` event -> sound, `footsteps.ts` + `loops.ts` running / gliding sounds; the gait clock is `src/sim/gait.ts`)
 - `src/core/settings.ts`: validated player settings in localStorage (shake, sparks, hitstop, HUD layout, volume, mouse)
 - `src/hud/`: combat HUD (`hudState.ts` reads the sim, `hud.ts` renders, `presets.ts` for captures), frame-data panel; `src/ui/`: fonts, generated `tokens.css`, area accent, `menus/` (pause menu, settings apply, binding list)
 - `src/debugview/`: hitbox / hurtbox overlay (`__game.hitboxes(true)`), fed by `world.debugShapes()`
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
-- `tools/capture.mjs` + `tools/screens.json` + `tools/screens/*.json`: named deterministic screens -> screenshots; `perf.mjs`, `input-check.mjs`, `sfx-check.mjs`, `concept-capture.mjs`
+- `tools/capture.mjs` + `tools/screens.json` + `tools/screens/*.json`: named deterministic screens -> screenshots; `perf.mjs`, `input-check.mjs`, `sfx-check.mjs`, `step-log.mjs`, `concept-capture.mjs`
 - `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `round11/` (round 11 builder notes, e.g. `field.md`), `concepts/` (2D art-direction sheets), `models/` (drop-in 3D model contract: `contract.json`, ChatGPT prompts, reference skeletons), mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
 
 ## How to run
@@ -64,7 +64,7 @@ npm run capture -- --screen run --burst 8 --interval 3   # frame burst (motion)
 npm run capture -- --screen lock --size 1920x1080
 ```
 
-Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core on the real GPU (ANGLE / D3D11; `BROWSER_GPU=swiftshader` for the CPU software path). Browser tools (capture, input-check, sfx-check) take a machine-wide lock: one headless Edge at a time, parallel runs wait.
+Writes `qa/captures/<screen>-<width>[-fNN].png` and `qa/captures/report.json` (sim snapshot, perf, console errors per screen); exits non-zero on page errors. It starts its own Vite server and drives the installed Microsoft Edge headless via playwright-core on the real GPU (ANGLE / D3D11; `BROWSER_GPU=swiftshader` for the CPU software path). Browser tools (capture, input-check, sfx-check, step-log) take a machine-wide lock: one headless Edge at a time, parallel runs wait.
 Screens are deterministic: seed 1, paused, input from the screen's script. Add a screen by adding an entry to `tools/screens.json`.
 ```
 npm run input-check                               # real (CDP) mouse + keyboard: pointer lock, G lock-on (RMB = heavy, must not lock), look while a button is held, chords, WASD
@@ -72,9 +72,12 @@ npm run input-check                               # real (CDP) mouse + keyboard:
 
 ```
 npm run sfx-check                                 # renders every synthesized sound offline in headless Edge -> qa/audio/*.wav + peak/RMS/length table; fails on silence or clipping
+npm run step-log                                  # running sounds vs the feet in the real game (arena + field; -- --scene field): qa/steps/<scene>-log.txt, -frames.tsv, -sheet.png
 ```
 
-With `npm run dev` running, http://localhost:5190/tools/sfx-check.html is a listening page. Which event plays which sound: `src/audio/eventSounds.ts`.
+With `npm run dev` running, http://localhost:5190/tools/sfx-check.html is a listening page (incl. walk / run / Quick Run steps per surface and the glide / Quick Run wind loops). Which event plays which sound: `src/audio/eventSounds.ts`.
+
+Running and gliding sounds: every number in `FOOTFALL` (`src/sim/gait.ts`). The sim's gait clock (`World.gait`) emits a `footstep` event per foot plant (stone / earth / metal from the level data) and the hero rig's legs swing to the same clock; `src/audio/footsteps.ts` maps steps to `stepStone` / `stepEarth` / `stepMetal` and steers the `glideWind` / `rushWind` loops (`src/audio/loops.ts`, `Sfx.loop`). sfx-check also lists `step-<surface>-<gait>` and the loops (4 dB under a slash and a dodge, click-free fades, nodes released, a 60 s leak run). Trigger log: launch with `?debug=1` (console.debug lines `[sound] f<frame> ...` with the run-cycle phase) or `__game.stepLog(true)` then `__game.stepLog()`; `__game.heroBoots()` (boot soles), `__game.audioStats()` (live voices / loops / nodes). `npm run step-log` fails when a step fires in the air or with its boot off the floor, or the glide loop misses the glide.
 
 Scripted screens bypass the device layer, so `input-check` is the check for anything in `src/input/keyboardMouse.ts`. Mouse buttons come from Pointer Events (`buttons` bitmask); Babylon's scene pointer handling is detached because it cancels `pointerdown`, which makes browsers drop mouse events while a button is held.
 
