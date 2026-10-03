@@ -1,5 +1,17 @@
 import { Material, OutlineRenderer, SceneComponentConstants, type AbstractMesh, type Mesh, type Scene, type SubMesh } from "@babylonjs/core";
 
+/**
+ * The hull's width over the look's outline width (playtest 2 #16 review: "the line got thinner"). Measured with the
+ * turntable's ID renders at the game's pixel density (720 px high, the game camera's fov), per silhouette pixel:
+ * the ring past the silhouette is exactly as wide as Babylon's at 1 (1.59 / 3.34 / 6.53 px for the hero at 6.4 / 3 /
+ * 1.3 m: both inflate by the same 14 mm). Babylon's line only looked wider because it also inked the hero's layered
+ * surfaces next to his edges (coat edge over the lining, sleeves, straps): ring + ink inside within one line width
+ * of the edge was 2.09 px at 6.4 m and 4.23 px at 3 m against the hull's 1.80 / 3.80. At 1.15 the hull's line is
+ * 2.06 / 4.29 px: the hero's line reads as before; enemies and dummies, whose old line had little such ink, get
+ * ~15% bolder lines. (scratchpad lines.mjs; `line` per view in qa/turntable/report.json.)
+ */
+export const INK_HULL_SCALE = 1.15;
+
 type Step = (mesh: Mesh, subMesh: SubMesh, batch: unknown) => void;
 /** Babylon's own two outline steps (private in its typings): "babylon" mode runs them unchanged. */
 const BABYLON_STEPS = OutlineRenderer.prototype as unknown as { _beforeRenderingMesh: Step; _afterRenderingMesh: Step };
@@ -33,6 +45,11 @@ const BABYLON_STEPS = OutlineRenderer.prototype as unknown as { _beforeRendering
  * `__game.outline("babylon")`, `npm run perf -- --ab inkhull`).
  */
 export class InkOutline extends OutlineRenderer {
+  /**
+   * The hull is inflated by the mesh's `outlineWidth` (the look's width) times this. Measured, not a taste: see
+   * INK_HULL_SCALE.
+   */
+  widthScale = INK_HULL_SCALE;
   private readonly inkPass: number;
   private current: "ink" | "babylon" = "ink";
 
@@ -106,7 +123,11 @@ export class InkOutline extends OutlineRenderer {
     engine.setState(true, 0, false, orientation === Material.ClockWiseSideOrientation, !!this.scene._mirroredCameraPosition);
     // the ring keeps its depth like the mesh does: later meshes behind it do not overdraw it
     engine.setDepthWrite(depthWrite && !material.disableDepthWrite);
+    // render() inflates by the rendering mesh's outlineWidth: scaled for this one draw
+    const source = subMesh.getRenderingMesh(), width = source.outlineWidth;
+    source.outlineWidth = width * this.widthScale;
     this.render(subMesh, batch as Parameters<OutlineRenderer["render"]>[1], false, this.inkPass);
+    source.outlineWidth = width;
     engine.setDepthWrite(depthWrite);
   }
 
