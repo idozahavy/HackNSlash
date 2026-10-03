@@ -15,7 +15,7 @@ may be parked for their own session so each fix gets a clear context.
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Decided (Shift runs, 1-4 cast directly); building |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
-| 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed on branch (6fa93eb); fix being verified |
+| 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Review PASS WITH NOTES; apply box tuning, then merge |
 | 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
@@ -277,3 +277,9 @@ independent review, running `npm test` + `npm run lint` on main after each merge
 Worktrees a43d498bd31a6257a and a9bb467ce6216baea are reviewers' scratch copies of main (safe to remove).
 After merging main moves on: new feature branches merge main in first. The gait clock from the sounds
 branch (`src/sim/gait.ts` FOOTFALL) is where the run cadence for 11.25 / 18 m/s gets set after both merge.
+
+**#10 fix review** (independent, PASS WITH NOTES; 633 tests, all four looks, no acne / shimmer, arena
+shadows pixel-identical, no perf regression): one cheap tuning before merge: the 29-35 m fade shows at
+the normal camera (a tree shadow ~30 m ahead disappears). Recommended in `src/view/shadowBox.ts:120`:
+half 45, falloff 0.2, back 120, depth 230, bias 0.00057 (full shadows to 40 m, fade by 45 m, 4.4 cm
+texels; covers the measured -116..+107 m depth sweep). Harder shadow edges: keep (match the arena).
