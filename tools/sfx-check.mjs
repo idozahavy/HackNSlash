@@ -37,6 +37,11 @@ const BANDS = {
 const UI_GAP_DB = 5;
 /** Running sounds (steps, glide / Quick Run wind) stay at least this far under a light slash and a dodge. */
 const STEP_GAP_DB = 4;
+/**
+ * Laptop / phone speakers play little under ~150 Hz, where a step's thump is: its 1-4 kHz layers (click, scuff,
+ * grit) must come within this of a dodge's 1-4 kHz level, or the step vanishes on them.
+ */
+const STEP_MID_DB = 22;
 /** 60 s of steps + glide loops: live audio nodes never above this (they are released as each voice ends). */
 const LEAK_MAX_NODES = 120;
 /** A single sound should pass the master dynamics nearly untouched; squashed transients lose their punch. */
@@ -76,7 +81,7 @@ function report(label, r, limit, band) {
   if (why.length) failed = true;
   lines.push(
     `${why.length ? "FAIL" : "PASS"}  ${label.padEnd(14)} dur ${r.dur.toFixed(2)} s  peak ${f1(peak)} dBFS  rms ${f1(rms(r))} dBFS` +
-      `  loud ${f1(loud)}  raw ${f1(r.raw, 5)}  gr ${f1(r.gr, 4)}  centroid ${String(Math.round(r.centroid)).padStart(5)} Hz  hf ${String(Math.round(r.hf * 100)).padStart(2)}%` +
+      `  loud ${f1(loud)}  A ${f1(db(r.loudA))}  1-4k ${f1(db(r.loudMid))}  raw ${f1(r.raw, 5)}  gr ${f1(r.gr, 4)}  centroid ${String(Math.round(r.centroid)).padStart(5)} Hz  hf ${String(Math.round(r.hf * 100)).padStart(2)}%` +
       (why.length ? `  <- ${why.join(", ")}` : "") +
       (peak > KNEE_DB && peak <= CLIP_DB ? "  (soft clipper engaged)" : ""),
   );
@@ -104,6 +109,8 @@ await withBrowser(5197, async ({ browser, base }) => {
   const g0 = await page.evaluate(() => window.__sfxCheck.chainGain());
   const loudness = {};
   const rmsOf = {};
+  const loudA = {};
+  const loudMid = {};
   const loopInfo = {};
   for (const job of jobs) {
     const run = (raw) =>
@@ -118,6 +125,8 @@ await withBrowser(5197, async ({ browser, base }) => {
     const band = Object.values(BANDS).find((b) => b.names.includes(job.label));
     loudness[job.label] = report(job.label, r, LONG[job.name ?? job.loop] ?? 3, band);
     rmsOf[job.label] = rms(r);
+    loudA[job.label] = db(r.loudA);
+    loudMid[job.label] = db(r.loudMid);
     if (job.loop) loopInfo[job.label] = r;
   }
 
@@ -127,15 +136,22 @@ await withBrowser(5197, async ({ browser, base }) => {
   if (!gapOk) failed = true;
   lines.push(`${gapOk ? "PASS" : "FAIL"}  UI under impacts by >= ${UI_GAP_DB} dB  (loudest UI ${f1(loudestUi, 0)}, quietest impact ${f1(quietestImpact, 0)})`);
 
-  // running sounds sit under the combat: every step and loop at least STEP_GAP_DB under a light slash and a dodge
-  const under = Math.min(loudness.swing, loudness.dodge);
+  // running sounds sit under the combat: every step and loop at least STEP_GAP_DB under a light slash and a dodge,
+  // plain and A-weighted; and every step reads on small speakers (its 1-4 kHz band within STEP_MID_DB of a dodge's)
+  const under = Math.min(loudness.swing, loudness.dodge), underA = Math.min(loudA.swing, loudA.dodge);
   for (const label of [...BANDS.step.names, ...Object.keys(loopInfo)]) {
-    const ok = loudness[label] <= under - STEP_GAP_DB;
+    const ok = loudness[label] <= under - STEP_GAP_DB && loudA[label] <= underA - STEP_GAP_DB;
     if (!ok) failed = true;
     lines.push(
       `${ok ? "PASS" : "FAIL"}  ${label.padEnd(17)} under slash / dodge by >= ${STEP_GAP_DB} dB  (loud ${f1(loudness[label], 0)} vs swing ${f1(loudness.swing, 0)} / dodge ${f1(loudness.dodge, 0)};` +
-        ` rms ${f1(rmsOf[label], 0)} vs ${f1(rmsOf.swing, 0)} / ${f1(rmsOf.dodge, 0)} dBFS)`,
+        ` A ${f1(loudA[label], 0)} vs ${f1(loudA.swing, 0)} / ${f1(loudA.dodge, 0)}; rms ${f1(rmsOf[label], 0)} vs ${f1(rmsOf.swing, 0)} / ${f1(rmsOf.dodge, 0)} dBFS)`,
     );
+  }
+  for (const label of BANDS.step.names) {
+    const gap = loudMid.dodge - loudMid[label];
+    const ok = gap <= STEP_MID_DB;
+    if (!ok) failed = true;
+    lines.push(`${ok ? "PASS" : "FAIL"}  ${label.padEnd(17)} reads on small speakers: 1-4 kHz ${f1(loudMid[label], 0)} dBFS, ${f1(gap, 0)} dB under a dodge's (<= ${STEP_MID_DB})`);
   }
   for (const [label, r] of Object.entries(loopInfo)) {
     const clickFree = r.onsetDb < -12 && r.tailPeak < 1e-3;

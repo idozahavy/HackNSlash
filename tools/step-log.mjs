@@ -29,6 +29,8 @@ const shotsPerGait = Math.max(0, Math.min(12, Number(args.shots ?? 8)));
 const PLANT_MAX = 0.12;
 /** No step within this many frames after a landing (the landing is the plant). */
 const LAND_GAP = 5;
+/** Frames the view's land pose (0.12 s) and its blend out hold the boots down after a landing. */
+const LAND_POSE = 10;
 
 /**
  * The sequence, camera-relative (move [1, 0] = screen right with a side camera). Arena: along z = -4 (clear of
@@ -169,15 +171,20 @@ await withBrowser(5203, async ({ browser, base }) => {
     const gs = log.find((t) => t.sound === "glideWind start"), ge = log.find((t) => t.sound === "glideWind stop");
     const glideOk = glideOn >= 0 && gs?.frame === frames[glideOn].frame - 1 && ge?.frame === frames[glideOff]?.frame - 1;
     if (!glideOk) fails.push(`glide loop: glide frames ${glideOn}..${glideOff}, start ${gs?.frame}, stop ${ge?.frame}`);
-    // where the boots really touch: the drawn cycle phase at which each boot first comes within 3 cm of the floor
+    // where the boots really touch in the stride: the drawn cycle phase at which each boot first comes within 3 cm
+    // of the floor. Not in the LAND_POSE frames after a landing: the land pose crouches both boots onto the floor
+    // whatever the cycle (that plant is the landing thud, no step).
     const touch = { R: [], L: [] };
+    let landAt = -Infinity;
     for (let i = 1; i < D.length; i++) {
       const d = D[i], p = D[i - 1];
-      if (!(d.motion === "run" || d.motion === "rush") || !d.grounded || d.speed < 7) continue;
-      for (const s of ["R", "L"]) if (d[s] < 0.03 && p[s] >= 0.03) touch[s].push(((d.cycle - (s === "L" ? 0.5 : 0)) % 1 + 1) % 1);
+      if (d.grounded && !p.grounded) landAt = i;
+      if (!(d.motion === "run" || d.motion === "rush") || !d.grounded || d.speed < 7 || i - landAt < LAND_POSE) continue;
+      for (const s of ["R", "L"]) if (d[s] < 0.03 && p[s] >= 0.03) touch[s].push(d.cycle);
     }
     const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
-    lines.push(`boots reach the floor (< 3 cm, run / Quick Run) at cycle: R ${mean(touch.R).toFixed(3)} (n ${touch.R.length}), L ${(mean(touch.L) + 0.5).toFixed(3)} (n ${touch.L.length}) - the steps fire at FOOTFALL.contact and +0.5`);
+    const list = (xs) => xs.map((x) => x.toFixed(3)).join(" ");
+    lines.push(`boots reach the floor (< 3 cm, run / Quick Run, not landing) at cycle: R ${mean(touch.R).toFixed(3)} [${list(touch.R)}], L ${mean(touch.L).toFixed(3)} [${list(touch.L)}] - the steps fire at FOOTFALL.contact 0.44 and 0.94`);
     for (const e of errors) fails.push(`page: ${e}`);
     lines.push(fails.length ? `FAIL  ${fails.length} problem(s):\n  ${fails.join("\n  ")}` : "PASS  every step planted, none in the air; the glide loop starts / stops with the glide");
     if (fails.length) failed = true;

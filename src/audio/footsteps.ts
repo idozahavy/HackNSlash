@@ -97,26 +97,47 @@ export class TriggerLog {
 export class MotionLoops {
   private glide = false;
   private rush = false;
+  /** Heard from the hero's chest. Everything below is reused: update() runs every render. */
   private readonly at: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly glideOpts = { pos: this.at, attack: FOOTFALL.glide.attack, release: FOOTFALL.glide.release };
+  private readonly rushOpts = { pos: this.at, attack: FOOTFALL.rushWind.attack, release: FOOTFALL.rushWind.release };
+  private readonly changes: LoopChange[] = [];
 
-  update(sfx: Pick<Sfx, "loop">, p: LoopBody, live: boolean): LoopChange[] {
+  /** Steers both loops; returns the loops that turned on / off this render (the same array every call, read it right away). */
+  update(sfx: Pick<Sfx, "loop">, p: LoopBody, live: boolean): readonly LoopChange[] {
     const flat = Math.hypot(p.vel.x, p.vel.z);
     const glide = p.motion === "glide", rush = p.motion === "rush";
-    const changes: LoopChange[] = [];
-    const speed = Math.round(Math.hypot(flat, p.vel.y) * 100) / 100;
-    if (glide !== this.glide) changes.push({ loop: "glideWind", on: glide, speed });
-    if (rush !== this.rush) changes.push({ loop: "rushWind", on: rush, speed });
+    const changes = this.changes;
+    changes.length = 0;
+    if (glide !== this.glide || rush !== this.rush) {
+      const speed = Math.round(Math.hypot(flat, p.vel.y) * 100) / 100;
+      if (glide !== this.glide) changes.push({ loop: "glideWind", on: glide, speed });
+      if (rush !== this.rush) changes.push({ loop: "rushWind", on: rush, speed });
+    }
     this.glide = glide;
     this.rush = rush;
-    // heard from the hero's chest
     this.at.x = p.pos.x;
     this.at.y = p.pos.y + 1;
     this.at.z = p.pos.z;
     const G = FOOTFALL.glide, R = FOOTFALL.rushWind;
     const gd = Math.min(1, Math.hypot(flat, p.vel.y) / G.fullSpeed);
-    sfx.loop("glideWind", live && glide ? G.gain * (0.55 + 0.45 * gd) : 0, gd, { pos: this.at, attack: G.attack, release: G.release });
+    sfx.loop("glideWind", live && glide ? G.gain * (0.55 + 0.45 * gd) : 0, gd, this.glideOpts);
     const rd = Math.max(0, Math.min(1, (flat - R.fromSpeed) / (R.fullSpeed - R.fromSpeed)));
-    sfx.loop("rushWind", live && rush ? R.gain * (0.5 + 0.5 * rd) : 0, rd, { pos: this.at, attack: R.attack, release: R.release });
+    sfx.loop("rushWind", live && rush ? R.gain * (0.5 + 0.5 * rd) : 0, rd, this.rushOpts);
     return changes;
   }
+}
+
+/** Fade (s) of the loops when the tab is hidden. */
+const HIDE_FADE = 0.1;
+
+/**
+ * The loops are steered from the render loop, which the browser stops while the tab is hidden or minimised: a
+ * glide or Quick Run wind would keep blowing. Hidden fades every loop out and releases it; once visible the next
+ * render starts whichever the hero still needs, with its fade-in.
+ */
+export function silenceLoopsWhenHidden(doc: Pick<Document, "hidden" | "addEventListener">, sfx: Pick<Sfx, "stopLoops">): void {
+  doc.addEventListener("visibilitychange", () => {
+    if (doc.hidden) sfx.stopLoops(HIDE_FADE);
+  });
 }

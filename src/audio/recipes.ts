@@ -601,32 +601,36 @@ export const RECIPES: Record<SfxName, Recipe> = {
     },
   },
   /** Step on stone (arena cobbles, courtyard paving, ruin tops, the bridge): a dry heel click, then a gritty toe scuff. */
+  // the mid layers (1-4 kHz: heel click, scuff, grit, grass, cloth) carry each step on laptop / phone speakers,
+  // which cannot play the thump; they are what the ear hears, the thump is what the body feels
   stepStone: {
-    jitter: 0, wet: 0.05, level: 0.3, maxVoices: 4,
+    jitter: 0, wet: 0.05, level: 0.36, maxVoices: 4,
     play(v, _rank, k) {
-      stepBody(v, 105, 0.7);
+      stepBody(v, 105, 0.5);
       noise(v, { color: "pink", filter: "lowpass", f: 900 + 400 * k, a: 0.001, d: 0.03, peak: 0.45 });
-      noise(v, { filter: "bandpass", f: 1700 + 900 * k, q: 1.4, a: 0.0006, d: 0.022, peak: 0.5 });
-      noise(v, { at: 0.02 + 0.018 * k, filter: "bandpass", f: 3000 + 1400 * k, q: 0.9, a: 0.003, d: 0.03, peak: 0.2 });
+      noise(v, { filter: "bandpass", f: 1800 + 900 * k, q: 1.2, a: 0.0006, d: 0.025, peak: 2.2 });
+      noise(v, { at: 0.004, color: "crackle", filter: "bandpass", f: 2400 + 600 * k, q: 0.8, a: 0.002, d: 0.04, peak: 0.9 });
+      noise(v, { at: 0.02 + 0.018 * k, filter: "bandpass", f: 2800 + 1400 * k, q: 0.9, a: 0.003, d: 0.035, peak: 1.1 });
     },
   },
-  /** Step on the field's grass and dirt: a duller, padded thump, blades brushing the boot and a few grains of soil. */
+  /** Step on the field's grass and dirt: a duller, padded thump, the boot scuffing soil, blades brushing it, a few grains. */
   stepEarth: {
-    jitter: 0, wet: 0.02, level: 0.3, maxVoices: 4,
+    jitter: 0, wet: 0.02, level: 0.36, maxVoices: 4,
     play(v, _rank, k) {
-      stepBody(v, 88, 0.8);
+      stepBody(v, 88, 0.6);
       noise(v, { color: "pink", filter: "lowpass", f: 600 + 300 * k, a: 0.002, d: 0.045, peak: 0.6 });
-      noise(v, { at: 0.004, filter: "bandpass", f: 3400 + 1600 * k, q: 0.7, a: 0.012, d: 0.05, peak: 0.12 });
-      noise(v, { at: 0.008 + 0.016 * k, color: "crackle", filter: "bandpass", f: 2000 + 600 * k, q: 0.8, a: 0.003, d: 0.05, peak: 0.3 });
+      noise(v, { at: 0.002, color: "pink", filter: "bandpass", f: 1300 + 500 * k, q: 1.1, a: 0.003, d: 0.045, peak: 2 });
+      noise(v, { at: 0.004, filter: "bandpass", f: 3400 + 1600 * k, q: 0.8, a: 0.01, d: 0.06, peak: 0.6 });
+      noise(v, { at: 0.008 + 0.016 * k, color: "crackle", filter: "bandpass", f: 2000 + 600 * k, q: 0.8, a: 0.003, d: 0.05, peak: 1.2 });
     },
   },
-  /** Step on the Giant Sword's steel: the thump with a short, damped plate ring. */
+  /** Step on the Giant Sword's steel: the thump with a hard click and a short, damped plate ring. */
   stepMetal: {
     jitter: 0, wet: 0.08, level: 0.3, maxVoices: 4,
     play(v, _rank, k) {
-      stepBody(v, 120, 0.6);
-      noise(v, { filter: "highpass", f: 2500, a: 0.0005, d: 0.012, peak: 0.35 });
-      ring(v, { at: 0.001, f: 430 + 80 * k, ratios: PLATE.slice(0, 3), d: 0.2, peak: 0.12 });
+      stepBody(v, 120, 0.5);
+      noise(v, { filter: "highpass", f: 2500, a: 0.0005, d: 0.012, peak: 1.2 });
+      ring(v, { at: 0.001, f: 430 + 80 * k, ratios: PLATE.slice(0, 3), d: 0.2, peak: 0.3 });
     },
   },
 };

@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "vitest";
-import { MotionLoops, stepOpts, STEP_SOUNDS } from "../src/audio/footsteps";
+import { MotionLoops, silenceLoopsWhenHidden, stepOpts, STEP_SOUNDS } from "../src/audio/footsteps";
 import { playEvents } from "../src/audio/eventSounds";
 import type { LoopName } from "../src/audio/loops";
 import type { Sfx } from "../src/audio/sfx";
@@ -164,6 +164,39 @@ describe("running sounds: footsteps on the run cycle's foot plants (headless Wor
     expect(r.steps.length).toBeGreaterThan(5);
     expect(r.steps.every((s) => s.surface === "stone")).toBe(true);
     h.dispose();
+  });
+});
+
+describe("running sounds: loops when the tab is hidden", () => {
+  it("hiding the tab fades every loop out (the render loop that steers them stops); showing it does nothing itself", () => {
+    const listeners: Array<() => void> = [];
+    const doc = { hidden: false, addEventListener: (type: string, fn: () => void) => type === "visibilitychange" && listeners.push(fn) };
+    const fades: number[] = [];
+    silenceLoopsWhenHidden(doc as unknown as Document, { stopLoops: (fade?: number) => void fades.push(fade ?? -1) });
+    expect(listeners).toHaveLength(1);
+    doc.hidden = true;
+    listeners[0]!();
+    expect(fades).toHaveLength(1);
+    expect(fades[0]!).toBeGreaterThan(0);
+    expect(fades[0]!).toBeLessThanOrEqual(0.2);
+    doc.hidden = false;
+    listeners[0]!();
+    expect(fades).toHaveLength(1);
+  });
+
+  it("after a hide, the next render asks for the glide again (a fresh loop with its fade-in), with no garbage per render", () => {
+    const calls: Array<[LoopName, number, unknown]> = [];
+    const rec = { loop: (name: LoopName, level: number, _d: number, opts: unknown) => void calls.push([name, level, opts]) } as unknown as Pick<Sfx, "loop">;
+    const loops = new MotionLoops();
+    const gliding = { motion: "glide", pos: { x: 0, y: 5, z: 0 }, vel: { x: 0, y: -2, z: 9 } };
+    const first = loops.update(rec, gliding, true);
+    expect(first.map((c) => [c.loop, c.on])).toEqual([["glideWind", true]]);
+    const again = loops.update(rec, gliding, true);
+    expect(again).toBe(first); // the same array, emptied
+    expect(again).toHaveLength(0);
+    const glide = calls.filter((c) => c[0] === "glideWind");
+    expect(glide.every((c) => c[1] > 0)).toBe(true);
+    expect(glide[1]![2]).toBe(glide[0]![2]); // the same options object every render
   });
 });
 

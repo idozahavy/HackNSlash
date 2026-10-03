@@ -118,7 +118,7 @@ export type GameEvent =
   /**
    * Running sounds: a foot touched down in the hero's run cycle (sim/gait.ts; the rig's legs follow the same
    * clock), or a hand gripped the ledge while shimmying (`foot` "hand"). `cycle` = where in the gait cycle
-   * (0..1: right foot down at 0.25, left at 0.75), `frame` = sim frame, `n` = step count; `jitter` (-1..1) and
+   * (0..1: right foot down at FOOTFALL.contact = 0.44, left half a cycle later at 0.94), `frame` = sim frame, `n` = step count; `jitter` (-1..1) and
    * `tone` (0..1) are this step's seeded variation (pitch, filter).
    */
   | { type: "footstep"; actor: number; pos: Vec3; foot: "L" | "R" | "hand"; surface: Surface; gait: GaitKind; frame: number; cycle: number; n: number; jitter: number; tone: number };

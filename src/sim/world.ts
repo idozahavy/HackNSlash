@@ -231,6 +231,8 @@ export class World {
   private readonly fieldGround: FieldGround | null = null;
   /** The hero's run cycle (sim/gait.ts): footstep events, and the clock the rig's legs swing to. */
   readonly gait: Gait;
+  /** emit() bound once (the gait is stepped every frame). */
+  private readonly emitFn = (e: GameEvent): void => this.emit(e);
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -358,7 +360,7 @@ export class World {
       heldId: this.held?.id ?? null,
       burst: () => this.surge.spend(BURST.cost),
     });
-    this.gait.step(p, this.frame, dt, (e) => this.emit(e));
+    this.gait.step(p, this.frame, dt, this.emitFn);
     if (this.sceneKind === "field") this.stepZones();
     this.playerHits();
     this.stepPulls();

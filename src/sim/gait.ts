@@ -67,6 +67,8 @@ export interface GaitBody {
   readonly ledge: { readonly on: boolean; readonly top: number; readonly nx: number; readonly nz: number };
 }
 
+const FEET = ["R", "L"] as const;
+
 /** Steps per second at a ground speed (FOOTFALL.cadence, linear, held past its ends). */
 export function cadenceAt(speed: number): number {
   const c = FOOTFALL.cadence;
@@ -133,7 +135,7 @@ export class Gait {
     this.cycle += (cadenceAt(speed) / 2) * dt;
     if (!walking) return; // the roll: legs cycle, no steps
     const gait: GaitKind = b.motion === "rush" ? "rush" : speed < FOOTFALL.walkBelow ? "walk" : "run";
-    for (const foot of ["R", "L"] as const) {
+    for (const foot of FEET) {
       const at = FOOTFALL.contact + (foot === "L" ? 0.5 : 0);
       if (Math.floor(from - at) < Math.floor(this.cycle - at)) this.emitStep(b, foot, gait, this.surface(b.pos.x, b.pos.z, b.pos.y), frame, emit);
     }

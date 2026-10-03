@@ -123,6 +123,8 @@ export class Sfx {
   private sfxVol = 1;
   private ear: Vec3 = { x: 0, y: 0, z: 0 };
   private yaw = 0;
+  /** Scratch for loop(): it runs every render. */
+  private readonly spot = { pan: 0, gain: 1 };
 
   /** Without a context one is created on unlock(); an OfflineAudioContext renders deterministically. */
   constructor(ctx?: BaseAudioContext, private readonly seed = 1) {
@@ -250,7 +252,7 @@ export class Sfx {
     let gain = want * LOOPS[name].level;
     let pan = 0;
     if (finiteVec(opts.pos)) {
-      const s = spatialize(opts.pos, this.ear, this.yaw);
+      const s = spatialize(opts.pos, this.ear, this.yaw, this.spot);
       gain *= s.gain;
       pan = s.pan;
     }
@@ -267,6 +269,18 @@ export class Sfx {
       l.drive = d;
     }
     if (l.stopAt > 0 && now >= l.stopAt) this.endLoop(name, l, now);
+  }
+
+  /**
+   * Fades every running loop out over `fade` s and releases it. Loops are steered from the render loop, which
+   * stops while the tab is hidden (silenceLoopsWhenHidden calls this); the next loop() call with a level starts
+   * a fresh one with its fade-in.
+   */
+  stopLoops(fade = 0.1): void {
+    const g = this.graph;
+    if (!g) return;
+    const now = g.ctx.currentTime;
+    for (const [name, l] of this.loops) this.endLoop(name, l, now, num(fade, 0.005, 2, 0.1));
   }
 
   /** Live one-shot voices, running loops and audio nodes not yet released (debug readout, leak checks). */
@@ -295,12 +309,12 @@ export class Sfx {
     return l;
   }
 
-  /** The loop is near silent: a last 20 ms ramp to zero, stop its sources, release every node when they end. */
-  private endLoop(name: LoopName, l: LiveLoop, now: number): void {
+  /** Ends a loop: a linear ramp to zero over `fade` s (20 ms once it is near silent), stop its sources, release every node when they end. */
+  private endLoop(name: LoopName, l: LiveLoop, now: number, fade = 0.02): void {
     this.loops.delete(name);
     l.out.gain.cancelScheduledValues(now);
     l.out.gain.setValueAtTime(l.out.gain.value, now);
-    l.out.gain.linearRampToValueAtTime(0, now + 0.02);
+    l.out.gain.linearRampToValueAtTime(0, now + fade);
     let pending = l.rig.sources.length;
     const done = (): void => {
       if (--pending > 0) return;
@@ -309,7 +323,7 @@ export class Sfx {
     };
     for (const s of l.rig.sources) {
       s.onended = done;
-      s.stop(now + 0.03);
+      s.stop(now + fade + 0.01);
     }
   }
 

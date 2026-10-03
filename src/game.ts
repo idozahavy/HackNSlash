@@ -1,6 +1,6 @@
 import HavokPhysics from "@babylonjs/havok";
 import { playEvents } from "./audio/eventSounds";
-import { MotionLoops, TriggerLog } from "./audio/footsteps";
+import { MotionLoops, silenceLoopsWhenHidden, TriggerLog } from "./audio/footsteps";
 import { Sfx } from "./audio/sfx";
 import type { GameEvent } from "./combat/events";
 import { PLAYER_ID } from "./combat/types";
@@ -151,6 +151,8 @@ export class Game {
     const unlock = () => sfx.unlock();
     canvas.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    // a hidden tab stops the render loop that steers the glide / Quick Run winds: fade them out then
+    silenceLoopsWhenHidden(document, sfx);
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
     const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body), opts.debug);
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
