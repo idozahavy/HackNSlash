@@ -1,7 +1,7 @@
 import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
-import { cadenceAt } from "../../sim/gait";
+import { cadenceAt, FOOTFALL } from "../../sim/gait";
 import { Ribbon } from "../fx/ribbon";
 import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
 import type { ModelData, ModelMaterial, V3 } from "../models/rebase";
@@ -46,7 +46,7 @@ const SHIN_TILT = Math.atan2(SOLE.mid, -SOLE.y);
 const PLANT_MAX = 0.97 * (THIGH + Math.min(Math.hypot(SOLE.heel, SOLE.y), Math.hypot(SOLE.toe, SOLE.y)));
 
 /** Sole-middle height (m) at mid-swing by speed: a low walk, the run's heel up near knee height, higher at Quick Run. */
-const SWING_LIFT: readonly (readonly [number, number])[] = [[0, 0.05], [3, 0.11], [6.75, 0.24], [11.25, 0.36], [18, 0.48]];
+const SWING_LIFT: readonly (readonly [number, number])[] = [[0, 0.05], [3, 0.08], [6.75, 0.24], [11.25, 0.36], [18, 0.48]];
 function swingLift(speed: number): number {
   const t = SWING_LIFT;
   if (speed <= t[0]![0]) return t[0]![1];
@@ -108,48 +108,92 @@ function reachLeg(sx: number, sy: number, out: LegSolve): LegSolve {
 }
 
 const LIFT_OFF = freshLeg(), TOUCH_DOWN = freshLeg();
-/**
- * The ground under one leg, `ahead` m along the run from its hip: `floor` = how far below the hip joint the boot's
- * floor is there (stairs: each boot on its own tread); `snap` = how far to move a footprint there along the run so
- * the whole boot stands on one tread (0 on flat ground).
- */
-interface LegGround {
-  floor(ahead: number): number;
-  snap(ahead: number): number;
-}
 
 /**
- * One leg of the run cycle, `w` cycles from its mid-stance; `travel` = how far the hip moves during a swing. In
- * the stance (|w| <= half) the footprint moves back under the hip from +reach to -reach evenly (it stays put on the
- * ground, moved whole onto a stair tread); in the swing the sole's middle goes from where it lifted off to where
- * it lands, `lift` up at mid-swing, never into the floor under it or just ahead of it (it arcs over a riser).
+ * A boot in the air, `t` 0..1 through its swing: it leaves the footprint it stood on (`aX` m ahead of the hip joint,
+ * its floor `aH` below it) and lands on the next one (`bX`, `bH`), `lift` up at mid-swing, never into the floor under
+ * it (`clear(x)`: how far below the hip joint the highest floor under a sole's middle at `x` is, a riser just ahead
+ * included, so it arcs over a stair's nosing). `pace` = how far (m) the hips travel during the swing.
  */
-function runLeg(w: number, reach: number, half: number, travel: number, lift: number, g: LegGround, out: LegSolve): LegSolve {
-  w = w - Math.floor(w + 0.5); // -0.5 .. 0.5
-  if (Math.abs(w) <= half) {
-    const xs = -reach * (w / half) + g.snap(-reach * (w / half));
-    return plantLeg(xs, g.floor(xs), out);
-  }
-  const t = (w > 0 ? w - half : w + 1 - half) / (1 - 2 * half);
-  // where it lifted off and where it lands, each on its own floor (both fixed on the ground as the hip moves on)
-  const da = g.snap(-reach - t * travel), db = g.snap(reach + (1 - t) * travel);
-  const a = plantLeg(-reach + da, g.floor(-reach - t * travel + da), LIFT_OFF);
-  const b = plantLeg(reach + db, g.floor(reach + (1 - t) * travel + db), TOUCH_DOWN);
-  // the boot leaves and meets the floor at the stance's pace back under the hip (still on the ground: no toe
-  // drag at lift-off, no skid at touch-down), at most 3x the swing's own span per swing (it then overshoots ~20 %)
-  const m = Math.max(-3 * (b.sx - a.sx), (-reach / half) * (1 - 2 * half));
+function swingLeg(t: number, aX: number, aH: number, bX: number, bH: number, pace: number, lift: number, clear: (x: number) => number, out: LegSolve): LegSolve {
+  const a = plantLeg(aX, aH, LIFT_OFF);
+  const b = plantLeg(bX, bH, TOUCH_DOWN);
+  // over the ground it goes from one footprint to the next, easing out of the one and into the other (smootherstep:
+  // still on the ground at lift-off and touch-down, no toe drag, no heel skid; a smoothstep's heel still skimmed
+  // 5-6 cm along the floor as it landed); in the hips' frame that is less the hips' own travel (`pace`)
   const t2 = t * t, t3 = t2 * t;
-  const x = (2 * t3 - 3 * t2 + 1) * a.sx + (t3 - 2 * t2 + t) * m + (3 * t2 - 2 * t3) * b.sx + (t3 - t2) * m;
-  // up quickly off the toe, down onto the heel more gently (it hovered in its landing pose, then slammed down)
+  const x = a.sx + (b.sx - a.sx + pace) * (t3 * (10 - 15 * t + 6 * t2)) - pace * t;
+  // up quickly off the toe, down onto the heel a little more gently (it hovered in its landing pose, then slammed
+  // down; fully gently, the heel skimmed the floor the last tenth of the swing)
   const up = Math.sin(Math.PI * t);
-  const y = a.sy + (b.sy - a.sy) * t + lift * (t < 0.5 ? Math.sqrt(up) : up);
-  return reachLeg(x, Math.max(y, SWING_FLOOR - Math.min(g.floor(x), g.floor(x + SWING_LOOK))), out);
+  const y = a.sy + (b.sy - a.sy) * t + lift * Math.pow(up, t < 0.5 ? 0.6 : 0.75);
+  // clear of the floor, easing in off the ground it leaves and out onto the floor it lands on (it leaves on its toe
+  // and lands on its heel); over any other floor (a stair's nosing on the way down) it keeps the full margin
+  const under = clear(x);
+  const ease = Math.min(Math.abs(under - aH) < 0.02 ? 4 * t : 1, Math.abs(under - bH) < 0.02 ? 4 * (1 - t) : 1, 1);
+  const floorY = SWING_FLOOR * ease - under;
+  reachLeg(x, Math.max(y, floorY), out);
+  // the boot is rigid with the shin (no ankle): its toe (shin back) or heel (shin forward) hangs below the sole's
+  // middle; that end clears the floor too (the walk's toe scraped through it). A target out of reach is drawn in
+  // toward the hip, over another floor (the tread it is stepping down from): cleared again there.
+  for (let i = 0; i < 3; i++) {
+    const drop = SOLE_HALF * Math.abs(Math.sin(out.th - out.kn));
+    // (a little closer on flat ground: lifting the rigid boot to clear the toe by the full margin kicked the walk's
+    // heel up; on a stair, round a nosing, the full margin)
+    const u = clear(out.sx), ends = Math.abs(aH - bH) < 0.02 && Math.abs(u - aH) < 0.02;
+    const e = Math.min(Math.abs(u - aH) < 0.02 ? 4 * t : 1, Math.abs(u - bH) < 0.02 ? 4 * (1 - t) : 1, 1);
+    const need = (ends ? SWING_FLOOR * 0.6 : SWING_FLOOR) * e - u + drop;
+    if (out.sy >= need - 0.002) break;
+    reachLeg(out.sx, need, out);
+  }
+  return out;
 }
 /** The swinging sole's middle stays at least this far over the floor under it, and under it this far on (m). */
 const SWING_FLOOR = 0.06;
 const SWING_LOOK = 0.3;
-/** A boot's own floor counts within this of the hero's (m): a stair tread (up to the 0.6 m step-up) above or below, not a wall top or a drop. */
-const LEG_FLOOR_SPAN = 0.65;
+/**
+ * The run line's floor (HeroRig.profile, item #25: stairs): sampled PROF_STEP m apart from PROF_FROM m behind the
+ * hips to PROF_TO ahead, each sample the floor reachable from the one before it (a stair tread up or down, any drop;
+ * never a wall top), so a footprint is planned on the tread it will land on.
+ */
+const PROF_STEP = 0.025;
+const PROF_FROM = -1.2;
+const PROF_TO = 3.4;
+const PROF_N = Math.round((PROF_TO - PROF_FROM) / PROF_STEP) + 1;
+const PROF_0 = Math.round(-PROF_FROM / PROF_STEP);
+/** A planted sole keeps this far (m) inside its tread's edges; the ball of the foot (it picks the tread) is BALL ahead of the sole's middle. */
+const TREAD_EDGE = 0.04;
+const BALL = 0.07;
+/** The hips ride the run line's floor averaged over this (m): a stair is a ramp to them, not a staircase. */
+const RAMP_HALF = 0.375;
+/**
+ * How strongly a boot holds the hips over its floor, `d` m of the hips' travel from its stance (0 = standing): a boot
+ * just lifted off / about to land still holds them, so through a flight the hips pass smoothly from one tread's
+ * height to the next (inverse distance: the blend runs the whole flight, not a step in its middle).
+ */
+const support = (d: number) => 1 / (d * d + 1e-3);
+/** A landing boot bounds the hips (within its reach) over about this much (m) of their travel before it lands. */
+const SUPPORT_SIGMA = 0.4;
+/** A swing's planned footprint is kept while the plan moves less than this (m). */
+const PLAN_KEEP = 0.35;
+/** On a stair the hips ride this much (m) lower over the treads (a climbing crouch). */
+const STAIR_CROUCH = 0.08;
+/**
+ * The walk (item #25): the hips sit WALK_DROP m lower and the stance reaches WALK_OVERLAP of a step past half of it,
+ * so both boots are down at each change and one always is (it was a lope with both feet in the air).
+ */
+const WALK_DROP = 0.07;
+const WALK_OVERLAP = 0.06;
+/** On a stair the boots land at most this far (m) ahead of / behind the hips (they reach down a riser from there). */
+const STAIR_REACH = 0.34;
+/** The hip joint stays at least this far over a standing boot's floor (m): its knee folds no further. */
+const HIP_MIN = 0.42;
+/** How far out from its hip joint a running boot steps (m). */
+const LEG_SPLAY = 0.09;
+/** The boot touches down this far (cycles) before its footstep sounds (FOOTFALL.contact): the sound lands on the heel strike. */
+const TOUCH_LEAD = 0.03;
+/** A planted footprint (world): the sole's middle on the run line, its floor, the stance it belongs to (NaN = none) and how long that stance lasts (cycles). */
+interface Plant { n: number; x: number; z: number; y: number; span: number }
 /** The limbs the dodge roll folds into the air jump's tuck (the sword hand comes in to the chest with them). */
 const TUCK_JOINTS = ["hipR", "knR", "hipL", "knL", "shR", "elR", "shL", "elL"] as const;
 /** The roll's rounded back, tucked chin and sword hand turned so the blade lies back along the forearm. */
@@ -318,8 +362,6 @@ export class HeroRig {
   private scytheShown = false;
   /** Round 11: seconds the scythe stays in hand after its last use before it goes onto the back. */
   private scyHold = 0;
-  /** Round 11: the right hand is empty (the scythe is on the back), so the run layer swings it too. */
-  private freeRight = false;
   // pose state
   private pose: PoseName = "idle";
   private locoDur = 0.15;
@@ -345,8 +387,27 @@ export class HeroRig {
   private readonly at = new Vector3();
   private atYaw = 0;
   private hipH = 0;
-  private readonly groundR: LegGround = { floor: (a) => this.legFloor(-0.11, a), snap: (a) => this.legSnap(-0.11, a) };
-  private readonly groundL: LegGround = { floor: (a) => this.legFloor(0.11, a), snap: (a) => this.legSnap(0.11, a) };
+  /** The floor along the run line this frame (PROF_*): from the hips' ground point (profX, profZ) along the facing. */
+  private readonly prof = new Float32Array(PROF_N);
+  private profX = 0;
+  private profZ = 0;
+  /** Each boot's planted footprint (right, left), kept in the world for its whole stance: it never slides. */
+  private readonly plants: [Plant, Plant] = [{ n: NaN, x: 0, z: 0, y: 0, span: 0 }, { n: NaN, x: 0, z: 0, y: 0, span: 0 }];
+  /** Each swinging boot's next footprint (planNext), and where along the run line it was planned from (rx, rz). */
+  private readonly nexts = [0, 1].map(() => ({ n: NaN, x: 0, z: 0, y: 0, span: 0, rx: 0, rz: 0 }));
+  /** Where the root was and how it faced last frame: a jump (placePlayer, a respawn) or a snap turn drops the plants. */
+  private readonly lastAt = new Vector3(NaN, 0, 0);
+  private lastYaw = 0;
+  /** Scratch: a footprint's place along the run line and its floor (snapFoot). */
+  private footA = 0;
+  private footY = 0;
+  private readonly clearR = (x: number) => this.clearAt(x);
+  /** Per leg this frame (right, left): in its stance, its swing's progress and length (cycles), the footprint it stands on / left and the next one (m ahead, floor). */
+  private readonly feet = [0, 1].map(() => ({ stance: false, t: 0, span: 0, aX: 0, aY: 0, bX: 0, bY: 0 }));
+  /** The hip joint's world height this frame (the run layer's legs). */
+  private hipW = 0;
+  /** What the run layer's arm swing may move: both arms, the left and the sword carry, the left only (the scythe in hand), neither. */
+  private armMode: "free" | "sword" | "left" | "busy" = "sword";
   private airLegs = 0;
   /** Air-jump flip progress 0..1 (-1 idle): one forward somersault over FLIP_TIME. */
   private flipT = -1;
@@ -710,8 +771,6 @@ export class HeroRig {
     const scy = scyEquipped && !act.gunsOut && !stowed && (scyUse || (this.scyHold > 0 && !m && !(airborne && !acting)));
     if (scy && !m && !acting && !ready) scytheCarry(T, this.pose);
     else if (scyEquipped && !scy && !m && !acting && !ready && !act.gunsOut) scytheStowedArm(T, this.pose);
-    // round 11: with the scythe on the back the right hand is empty: it swings when running like the left one
-    this.freeRight = scyEquipped && !scy && !m && !act.gunsOut;
     // a ground move carried into the air (launcher follow jump) tucks its legs
     // air guard pulls the knees right up (the hang reads as a held tuck, not a standing guard in mid-air)
     const guardAir = act.state === "guard" && airborne;
@@ -752,6 +811,12 @@ export class HeroRig {
     }
     // a walking hold (human shield) keeps its arms on the victim but its legs walk
     const walking = m?.walk !== undefined;
+    // the arm swing's arms: the sword carried in the right hand, the right hand empty (fists, whip handle, the scythe on
+    // the back, the sword thrown), the scythe held upright (its own carry pose)
+    this.armMode = scy ? "left" : act.weapon === "blade" && act.bladeOut && !this.gear.swordOnBack ? "sword" : "free";
+    // the root first: the arm layer orients the sword hand in the world
+    this.root.position.copyFrom(pos);
+    this.root.rotation.y = yaw;
     this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking);
     if (tuck > 0) this.tuckRoll(tuck, pos, yaw);
     this.root.position.copyFrom(pos);
@@ -939,60 +1004,310 @@ export class HeroRig {
     this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
   }
 
-  /** Run cycle blended over the pose by speed; fades out while a move or stance plays. `ph` = cycle phase (rad). */
-  private runLayer(dt: number, ph: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
+  /**
+   * Run cycle blended over the pose by speed; fades out while a move or stance plays. `ph` = the gait clock's cycle
+   * (rad); `cut` drops it at once (the dodge roll folds the legs in on its first frame).
+   */
+  private runLayer(dt: number, ph: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false, cut = false): void {
     const moving = !acting && !airborne && speed > 0.5;
-    this.run = lerp(this.run, moving ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
+    const ease = 1 - Math.exp(-12 * dt);
+    this.run = cut ? 0 : lerp(this.run, moving ? Math.min(1, speed / 7.5) : 0, ease);
     // the legs take the full cycle from a walk on (the arms and torso keep easing in with speed): at part weight the
     // swing was too short for the stride and the planted boot slid
-    this.runLegs = lerp(this.runLegs, moving ? Math.min(1, speed / 1.5) : 0, 1 - Math.exp(-12 * dt));
+    // (in quickly when moving off: a part-weight blend of the pose's legs and the cycle's misses the floor)
+    const legsTo = moving ? Math.min(1, speed / 1.5) : 0;
+    this.runLegs = cut ? 0 : lerp(this.runLegs, legsTo, legsTo > this.runLegs ? 1 - Math.exp(-24 * dt) : ease);
+    // legs at rest, a jump of the root (placePlayer, a respawn) or a snap turn: the next stance plants afresh
+    const jumped = !(Vector3.Distance(this.at, this.lastAt) < Math.max(0.6, speed * dt * 1.5 + 0.3));
+    const turned = Math.abs(Math.atan2(Math.sin(this.atYaw - this.lastYaw), Math.cos(this.atYaw - this.lastYaw))) > 0.8;
+    if (this.runLegs <= 0.01 || jumped || turned) this.plants[0].n = this.plants[1].n = this.nexts[0]!.n = this.nexts[1]!.n = NaN;
+    this.lastAt.copyFrom(this.at);
+    this.lastYaw = this.atYaw;
     if (this.run <= 0.01 && this.runLegs <= 0.01) {
       this.legSwing = 0;
+      this.stanceDbg[0] = this.stanceDbg[1] = false;
       return;
     }
-    const J = this.j, s = this.run, sl = this.runLegs, q = this.q;
-    const swing = Math.sin(ph);
-    const mix = (n: TransformNode, k = s) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, k, n.rotationQuaternion!);
-    // The legs by the stride (speed / the gait clock's cadence, sim/gait.ts FOOTFALL). A planted boot moves back
-    // under the hip at the ground speed, in a straight line, so it stays put; a run's stride is longer than the
-    // legs reach, so its stance is shorter than a step (a flight phase). The right leg is mid-stance at cycle 0.5
-    // (FOOTFALL.contact plants it a little before), the left half a cycle on.
-    // Both legs are solved against the floor (the hip joint's height, the hips' bob included): the planted boot
-    // rocks heel -> toe on its footprint, the swinging one clears the floor by the speed's lift (SWING_LIFT).
-    // The reach comes from the hips before their bob (a reach changing within a step slid the footprint). The bob:
-    // a run's hips are lowest at mid-stance (the knee takes the landing); a walk's highest there (it vaults over a
-    // nearly straight leg, the boot flat: the rigid boot has no ankle, so a bent stance knee stood it on its toe).
-    const restH = this.hips.position.y - 0.02, walkK = 1 - Math.max(0, Math.min(1, (speed - 4) / 3));
-    this.hips.position.y += (1 - walkK) * Math.abs(Math.sin(ph)) * 0.06 * s + walkK * Math.abs(Math.cos(ph)) * 0.05 * sl;
-    this.hipH = this.hips.position.y - 0.02;
+    const J = this.j, sl = this.runLegs, q = this.q;
+    const mix = (n: TransformNode, k: number) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, k, n.rotationQuaternion!);
+    // The legs by the stride (speed / the gait clock's cadence, sim/gait.ts FOOTFALL). Each boot lands on a footprint
+    // planned along the run line (moved whole onto the tread under the ball of the foot on a stair) and that
+    // footprint stays put in the world for its whole stance (the hips move on over it), so a planted boot never
+    // slides; the hip joint's height decides how the knee bends. A boot touches down TOUCH_LEAD before its footstep
+    // sounds (FOOTFALL.contact), its mid-stance half a stance later; the left leg half a cycle after the right.
+    // A run's stride is longer than the legs reach (a flight phase); a walk's stance reaches a little past half a
+    // step, so a boot is always down. The reach comes from the hips before their bob (a reach changing within a
+    // step slid the footprint).
+    const walkK = 1 - Math.max(0, Math.min(1, (speed - 4) / 3));
     const stride = speed / cadenceAt(speed);
+    const poseH = this.hips.position.y - 0.02;
+    const restH = poseH - WALK_DROP * walkK;
     const plantMax = SOLE_HALF + Math.sqrt(Math.max(0, PLANT_MAX * PLANT_MAX - restH * restH));
-    const reach = Math.max(0.02, Math.min(stride / 2, LEG * Math.sin(legCap(stride)), plantMax));
-    const half = Math.max(0.05, Math.min(0.25, reach / (2 * stride))); // half the stance, in cycles
+    // on a stair (the run line's floor steep under him) the boots land closer under the hips: a step down a 0.55 m
+    // riser cannot reach as far as one on the flat (the walk turns into a bounding step, the run into short ones)
+    this.buildProfile();
+    const stairK = Math.max(0, Math.min(1, (Math.abs(this.slopeAt()) - 0.25) / 0.35));
+    const reach = Math.max(0.02, Math.min(stride * (0.5 + WALK_OVERLAP * walkK), LEG * Math.sin(legCap(stride)), plantMax, lerp(1, STAIR_REACH, stairK)));
+    const half = Math.max(0.05, Math.min(0.3, reach / (2 * stride))); // half the stance, in cycles
+    const midR = FOOTFALL.contact - TOUCH_LEAD + half;
     const cyc = ph / (Math.PI * 2), lift = swingLift(speed);
-    const travel = (1 - 2 * half) * 2 * stride;
-    const legR = runLeg(cyc - 0.5, reach, half, travel, lift, this.groundR, this.legR);
-    const legL = runLeg(cyc, reach, half, travel, lift, this.groundL, this.legL);
+    /** The cycle as the legs run it (rad): the right leg mid-stance at pi, the left at 0 (arms, bob, coat follow it). */
+    const lp = (cyc - midR + 0.5) * Math.PI * 2;
+    // the bob: a run's hips are lowest at mid-stance (the knee takes the landing); a walk's highest there (it vaults
+    // over a nearly straight leg, the rigid boot flat) and lowest with both boots down
+    const bob = (1 - walkK) * Math.abs(Math.sin(lp)) * 0.06 * this.run + walkK * (Math.abs(Math.cos(lp)) * 0.05 - WALK_DROP) * sl;
+    // The hips ride over the boots' floors: each boot standing on its floor holds them at their height over it (the
+    // pose's, lower when the boot is far ahead / behind: within its reach), and a boot about to land or just lifted
+    // off holds them too, fading with the distance the hips travel from it (SUPPORT_SIGMA): on a stair the hips rise
+    // and fall with the treads the boots land on, smoothly through a flight. Standing boots also bound them: within
+    // reach, and over a folded knee (HIP_MIN).
+    const nom = poseH + bob - STAIR_CROUCH * stairK;
+    let sumW = 0, sumY = 0, top = Infinity, low = -Infinity;
+    /** `bound`: 1 = a standing boot (within reach, over its folded knee), 0..1 = a boot landing (within reach, fading in), 0 = none. */
+    const anchor = (x: number, y: number, w: number, bound: number) => {
+      const d = Math.max(0, Math.abs(x) - SOLE_HALF);
+      const reachH = Math.sqrt(Math.max(0, PLANT_MAX * PLANT_MAX - d * d)) - 0.005;
+      sumW += w;
+      sumY += w * (y + Math.min(nom, reachH));
+      if (bound <= 0) return;
+      top = Math.min(top, y + reachH + (1 - bound) * 50);
+      if (bound >= 1) low = Math.max(low, y + HIP_MIN);
+    };
+    const pace = 2 * stride; // m the hips move a cycle
+    for (let k = 0; k < 2; k++) {
+      // cycles since this leg's touch-down phase: stance n starts at u = n and lasts the stance it landed with (a
+      // stance length changing under a planted boot, at a stair's foot, kept it down while the hips ran on)
+      const u = cyc - (FOOTFALL.contact - TOUCH_LEAD) - k * 0.5, n = Math.floor(u), f = u - n;
+      const plant = this.plants[k]!, g = this.feet[k]!;
+      const h2 = plant.n === n ? plant.span : 2 * half;
+      g.stance = f <= h2;
+      if (g.stance) {
+        // it lands where its swing was headed (the footprint planned for this stance); a stance entered part-way
+        // (moving off) plants within the stance's reach, not off the back of a ledge
+        const next = this.nexts[k]!;
+        if (plant.n !== n && next.n === n) {
+          plant.n = n;
+          plant.x = next.x;
+          plant.z = next.z;
+          plant.y = next.y;
+          plant.span = 2 * half;
+        } else if (plant.n !== n) this.lockPlant(plant, n, Math.max(-reach, Math.min(reach, reach - f * pace)), 2 * half);
+        g.aX = this.along(plant);
+        g.aY = plant.y;
+        anchor(g.aX, g.aY, support(0), 1);
+        continue;
+      }
+      // in the air: from the footprint it lifted off (its plant; else where the cycle had it) to the next one
+      const s2 = plant.n === n ? plant.span : 2 * half;
+      g.span = 1 - s2;
+      g.t = (f - s2) / g.span;
+      if (plant.n === n) {
+        g.aX = this.along(plant);
+        g.aY = plant.y;
+      } else {
+        // no footprint of its own yet (moving off, a jump of the clock): it leaves from the floor under the hips
+        g.aX = reach - f * pace;
+        g.aY = this.profAt(0);
+      }
+      this.planNext(k, n + 1, reach + (1 - f) * pace);
+      g.bX = this.along(this.nexts[k]!);
+      g.bY = this.nexts[k]!.y;
+      const da = g.t * g.span * pace, db = (1 - g.t) * g.span * pace, near = db / SUPPORT_SIGMA;
+      anchor(g.aX + da, g.aY, support(da), 0);
+      anchor(g.bX - db, g.bY, support(db), Math.exp(-near * near));
+    }
+    let hipY = sumW > 1e-30 ? sumY / sumW : this.rampAt() + nom;
+    hipY = Math.max(low, Math.min(top, hipY));
+    this.hips.position.y += sl * (hipY - this.at.y + 0.02 - this.hips.position.y);
+    this.hipH = this.hips.position.y - 0.02;
+    const hipW = (this.hipW = this.at.y + this.hipH);
+    // both legs solved against their floors: a planted boot rocks heel -> toe on its footprint, the swinging one
+    // clears the floor by the speed's lift (SWING_LIFT) and arcs over a riser ahead
+    for (let k = 0; k < 2; k++) {
+      const g = this.feet[k]!, leg = k === 0 ? this.legR : this.legL;
+      if (g.stance) plantLeg(g.aX, hipW - g.aY, leg);
+      // the swing runs from where the boot left (in the hips' frame at lift-off) to where it lands (in their frame at
+      // touch-down): a pendulum under the hips, each end on its own floor
+      else swingLeg(g.t, g.aX + g.t * g.span * pace, hipW - g.aY, g.bX - (1 - g.t) * g.span * pace, hipW - g.bY, pace * g.span, lift, this.clearR, leg);
+      this.stanceDbg[k] = sl > 0.5 && g.stance;
+    }
+    const legR = this.legR, legL = this.legL;
     this.legSwing = Math.max(-1, Math.min(1, legR.sx / reach)) * sl;
     // the thighs' directions are on the floor's terms: undo the hips' own lean / turn of the pose
     Quaternion.RotationYawPitchRollToRef(this.shown.spin * DEG, this.shown.tip * DEG, 0, this.q2).conjugateInPlace();
-    for (const [leg, hip, kn, splay] of [[legR, J.hipR, J.knR, 0.1], [legL, J.hipL, J.knL, -0.1]] as const) {
+    for (const [leg, hip, kn, side] of [[legR, J.hipR, J.knR, 1], [legL, J.hipL, J.knL, -1]] as const) {
+      // splayed so the boot stays LEG_SPLAY out from the hip however far the leg reaches (a fixed splay slid a
+      // planted boot sideways as the knee bent)
+      const splay = (side * LEG_SPLAY) / Math.max(0.4, Math.hypot(leg.sx, leg.sy));
       this.v.set(splay, -Math.cos(leg.th), Math.sin(leg.th)).rotateByQuaternionToRef(this.q2, this.v);
       aimQuatToRef([this.v.x, this.v.y, this.v.z], 0, undefined, q); mix(hip, sl);
       eulerQuatToRef(leg.kn / DEG, 0, 0, q); mix(kn, sl);
     }
-    // the free (left) arm swings against the legs; the sword arm only bobs so the blade stays readable.
-    // Rush keeps both arms swept back instead.
-    if (legsOnly) return;
-    if (this.pose !== "rush") {
-      aimQuatToRef([-0.3, -1, swing * 0.8], 0, undefined, q); mix(J.shL);
-      eulerQuatToRef(-40 - Math.max(0, swing) * 40, 0, 0, q); mix(J.elL);
-      if (this.freeRight) {
-        aimQuatToRef([0.3, -1, -swing * 0.8], 0, undefined, q); mix(J.shR);
-        eulerQuatToRef(-40 - Math.max(0, -swing) * 40, 0, 0, q); mix(J.elR);
-      }
+    if (!legsOnly) this.armLayer(lp, speed);
+  }
+
+  /**
+   * The arms against the legs (item #25; weight: the legs' cycle): bent elbows swinging in counter-phase, folding more
+   * as they come forward, wider and harder with speed, and biased back at Quick Run (its strong lean stays the
+   * pose's); the sword arm swings less and carries the blade trailing back and down past the hip, out from the legs;
+   * the shoulders turn against the hips.
+   */
+  private armLayer(lp: number, speed: number): void {
+    const J = this.j, q = this.q, w = this.runLegs;
+    const mix = (n: TransformNode) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, w, n.rotationQuaternion!);
+    const swing = Math.sin(lp);
+    const fast = Math.max(0, Math.min(1, (speed - 3) / 8.25)), rush = this.pose === "rush" ? 1 : 0;
+    const amp = (24 + 18 * fast + 8 * rush) * DEG, back = (-4 * fast - 14 * rush) * DEG;
+    const bend = 32 + 50 * fast + 8 * rush;
+    const free = (sh: TransformNode, el: TransformNode, sx: number, sw: number) => {
+      const a = back + amp * sw;
+      aimQuatToRef([sx * (0.17 - 0.1 * Math.max(0, sw)), -Math.cos(a), Math.sin(a)], 0, undefined, q); mix(sh);
+      eulerQuatToRef(-(bend + 28 * Math.max(0, sw) - 12 * Math.max(0, -sw)), 0, 0, q); mix(el);
+    };
+    if (this.armMode !== "busy") free(J.shL, J.elL, -1, swing);
+    if (this.armMode === "free") free(J.shR, J.elR, 1, -swing);
+    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * (7 + 6 * fast) * w, 0, this.q2));
+    if (this.armMode !== "sword") return;
+    // the sword arm: half the swing, out from the hip, the elbow a little bent
+    const a = back * 0.5 - 0.5 * amp * swing;
+    aimQuatToRef([0.36, -Math.cos(a), Math.sin(a)], 0, undefined, q); mix(J.shR);
+    eulerQuatToRef(-(30 + 18 * fast), 0, 0, q); mix(J.elR);
+    // the blade back and down past the hip (the hero's frame: out, down, back), swaying a little with the arm
+    const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
+    const bx = 0.42 - 0.1 * fast, by = -(0.34 - 0.1 * fast - 0.06 * rush), bz = -0.84 + 0.06 * swing;
+    const D = this.ikD.set(bx * fz + bz * fx, by, -bx * fx + bz * fz).normalize();
+    // its edge down, so the flat faces out (the side view sees the blade, not its edge)
+    const y = this.ikT.copyFrom(D).negateInPlace();
+    this.ikU.set(0, -1, 0).subtractInPlace(this.ikS.copyFrom(y).scaleInPlace(-y.y)).normalize();
+    Vector3.CrossToRef(this.ikU, y, this.ikPole);
+    J.wrR.computeWorldMatrix(true);
+    this.orient(J.wrR, D, this.ikPole, w);
+  }
+
+  /** The run line's floor (PROF_*): from the hips' ground point along the facing, each sample reachable from the last. */
+  private buildProfile(): void {
+    const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw), fwd = this.hips.position.z;
+    const ox = (this.profX = this.at.x + fx * fwd), oz = (this.profZ = this.at.z + fz * fwd);
+    const P = this.prof, f = this.floorAt;
+    if (!f) {
+      P.fill(this.at.y);
+      return;
     }
-    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * 8 * s, 0, this.q2));
+    // the floor under the hips as seen (the capsule stands on a stair's edge up to a riser below the tread under its
+    // axis); a query from the feet alone missed the higher of two overlapping stair boxes there, and the whole
+    // profile jumped a riser when the root stepped up
+    const y0 = f(ox, oz, this.at.y + 0.6);
+    let y = (P[PROF_0] = y0);
+    for (let i = PROF_0 + 1; i < PROF_N; i++) {
+      const d = PROF_FROM + i * PROF_STEP;
+      y = P[i] = f(ox + fx * d, oz + fz * d, y);
+    }
+    y = y0;
+    for (let i = PROF_0 - 1; i >= 0; i--) {
+      const d = PROF_FROM + i * PROF_STEP;
+      y = P[i] = f(ox + fx * d, oz + fz * d, y);
+    }
+  }
+
+  /** The run line's floor `d` m ahead of the hips (held past the profile's ends). */
+  private profAt(d: number): number {
+    const i = Math.round((d - PROF_FROM) / PROF_STEP);
+    return this.prof[Math.max(0, Math.min(PROF_N - 1, i))]!;
+  }
+
+  /** The run line's floor averaged over RAMP_HALF either side of the hips. */
+  private rampAt(): number {
+    const n = Math.round(RAMP_HALF / PROF_STEP);
+    let sum = 0;
+    for (let i = PROF_0 - n; i <= PROF_0 + n; i++) sum += this.prof[i]!;
+    return sum / (2 * n + 1);
+  }
+
+  /** The run line's floor's slope around the hips (rise / run, + uphill), from its means over 1.2 m ahead and behind. */
+  private slopeAt(): number {
+    const n = Math.round(1.2 / PROF_STEP), g = Math.round(0.1 / PROF_STEP);
+    let ahead = 0, behind = 0;
+    for (let i = 0; i < n; i++) {
+      ahead += this.prof[Math.min(PROF_N - 1, PROF_0 + g + i)]!;
+      behind += this.prof[Math.max(0, PROF_0 - g - i)]!;
+    }
+    return (ahead - behind) / n / (1.2 + 2 * 0.1);
+  }
+
+  /** How far below the hip joint the highest floor under a swinging sole's middle `x` m ahead is (its heel and a riser just ahead included). */
+  private clearAt(x: number): number {
+    // (the heel with a margin: the profile is sampled every PROF_STEP, and a heel at a nosing must not cut its corner)
+    return this.hipW - Math.max(this.profAt(x - SOLE_HALF - 0.035), this.profAt(x - SOLE_HALF / 2), this.profAt(x), this.profAt(x + SWING_LOOK));
+  }
+
+  /**
+   * A footprint planned `a` m along the run line, moved so the whole sole stands on the tread under the ball of the
+   * foot, TREAD_EDGE inside its edges (a heel across a riser moves on past it, a toe over a nosing back from it):
+   * its place in `footA`, its floor in `footY`.
+   */
+  private snapFoot(a: number): void {
+    const yb = this.profAt(a + BALL);
+    this.footY = yb;
+    this.footA = a;
+    if (this.onTread(a, yb) && this.onTread(a - SOLE_HALF, yb) && this.onTread(a + SOLE_HALF, yb)) return;
+    // the tread under the ball of the foot; the one under the heel when that is a shorter move (a step down a stair
+    // lands short of the nosing rather than reaching on past it)
+    const ab = this.onTreadAt(a, a + BALL, yb);
+    const yh = this.profAt(a - SOLE_HALF);
+    const ah = Math.abs(yh - yb) >= 0.03 ? this.onTreadAt(a, a - SOLE_HALF, yh) : ab;
+    if (Math.abs(ah - a) + 0.08 < Math.abs(ab - a)) {
+      this.footA = ah;
+      this.footY = yh;
+    } else this.footA = ab;
+  }
+
+  private onTread(d: number, y: number): boolean {
+    return Math.abs(this.profAt(d) - y) < 0.03;
+  }
+
+  /** The nearest place to `a` for a sole's middle on the tread (floor `y`) around `d`, TREAD_EDGE inside its edges. */
+  private onTreadAt(a: number, d: number, y: number): number {
+    let e0 = d, e1 = d;
+    while (e0 > d - 0.8 && this.onTread(e0 - PROF_STEP, y)) e0 -= PROF_STEP;
+    while (e1 < d + 0.8 && this.onTread(e1 + PROF_STEP, y)) e1 += PROF_STEP;
+    // the last samples on the tread; its edges lie half a sample beyond them
+    const lo = e0 - PROF_STEP / 2 + SOLE_HALF + TREAD_EDGE, hi = e1 + PROF_STEP / 2 - SOLE_HALF - TREAD_EDGE;
+    return lo <= hi ? Math.max(lo, Math.min(hi, a)) : (lo + hi) / 2;
+  }
+
+  /**
+   * The footprint a swinging boot (leg `k`) lands on for stance `n`, planned `a` m along the run line now: kept while
+   * the plan stays within PLAN_KEEP of where it was made (a plan near a riser flipped between the treads each frame
+   * as the hips' pace wavered on the stair), made afresh when it moves further (a turn, a change of speed).
+   */
+  private planNext(k: number, n: number, a: number): void {
+    const p = this.nexts[k]!, fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
+    const rx = this.profX + fx * a, rz = this.profZ + fz * a;
+    if (p.n === n && Math.hypot(rx - p.rx, rz - p.rz) < PLAN_KEEP) return;
+    this.snapFoot(a);
+    // planned past the run line's profile (the floor there not known yet): made again next frame
+    p.n = a < PROF_TO - 0.6 ? n : NaN;
+    p.rx = rx;
+    p.rz = rz;
+    p.x = this.profX + fx * this.footA;
+    p.z = this.profZ + fz * this.footA;
+    p.y = this.footY;
+  }
+
+  /** Plants a boot for stance `n` on the footprint planned `a` m along the run line (moved onto its tread). */
+  private lockPlant(p: Plant, n: number, a: number, span: number): void {
+    this.snapFoot(a);
+    p.span = span;
+    const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
+    p.n = n;
+    p.x = this.profX + fx * this.footA;
+    p.z = this.profZ + fz * this.footA;
+    p.y = this.footY;
+  }
+
+  /** How far ahead of the hips (along the facing) a planted footprint is now. */
+  private along(p: Plant): number {
+    return (p.x - this.profX) * Math.sin(this.atYaw) + (p.z - this.profZ) * Math.cos(this.atYaw);
   }
 
   /**
@@ -1022,43 +1337,6 @@ export class HeroRig {
   }
 
   /**
-   * How far below the hip joint the floor is under one boot (`side` = its hip's offset to the left) whose sole's
-   * middle is `ahead` metres along the facing: the root's floor unless the view gave a floor. The boot stands on
-   * the higher of the floors under its heel and toe (a toe over the next stair tread stands on that nosing instead
-   * of in the riser), within a step (LEG_FLOOR_SPAN) of the hero's own floor.
-   */
-  private legFloor(side: number, ahead: number): number {
-    if (!this.floorAt) return this.hipH;
-    const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
-    const x = this.at.x + side * fz + ahead * fx, z = this.at.z - side * fx + ahead * fz, y = this.at.y + LEG_FLOOR_SPAN;
-    const top = Math.max(this.floorAt(x - SOLE_HALF * fx, z - SOLE_HALF * fz, y), this.floorAt(x + SOLE_HALF * fx, z + SOLE_HALF * fz, y));
-    return this.hipH - Math.max(-LEG_FLOOR_SPAN, Math.min(LEG_FLOOR_SPAN, top - this.at.y));
-  }
-
-  /**
-   * How far to move a footprint whose sole's middle is `ahead` m along the facing (one leg, `side` as legFloor) so
-   * the whole boot stands on one tread: a boot across a stair's riser (heel on the lower tread, toe on the upper)
-   * moves on until its heel is just past the riser (or, going down, back until its toe is short of the edge). A
-   * function of the footprint's place on the ground, so a planted boot keeps its move through its stance.
-   */
-  private legSnap(side: number, ahead: number): number {
-    if (!this.floorAt) return 0;
-    const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
-    const x0 = this.at.x + side * fz, z0 = this.at.z - side * fx, y = this.at.y + LEG_FLOOR_SPAN;
-    const at = (s: number) => this.floorAt!(x0 + s * fx, z0 + s * fz, y);
-    const heel = at(ahead - SOLE_HALF), toe = at(ahead + SOLE_HALF);
-    if (Math.abs(toe - heel) < 0.05) return 0;
-    // the riser between them (bisection along the boot)
-    let lo = ahead - SOLE_HALF, hi = ahead + SOLE_HALF;
-    for (let i = 0; i < 6; i++) {
-      const mid = (lo + hi) / 2;
-      if (Math.abs(at(mid) - heel) < 0.05) lo = mid; else hi = mid;
-    }
-    const riser = (lo + hi) / 2;
-    return toe > heel ? riser + SOLE_HALF + 0.04 - ahead : riser - SOLE_HALF - 0.04 - ahead;
-  }
-
-  /**
    * Debug (npm run step-log, tests/run-cycle-feet.test.ts): each boot sole's lowest point (its heel, middle or toe:
    * a planted boot rocks on its heel or toe) in world space, right then left, as last drawn.
    */
@@ -1067,6 +1345,17 @@ export class HeroRig {
     const [r, l] = this.soles();
     return [low(r), low(l)];
   }
+
+  /** Debug (tests/hero-locomotion.test.ts): whether each leg (right, left) is in its stance this frame. */
+  stance(): [boolean, boolean] {
+    return [this.stanceDbg[0], this.stanceDbg[1]];
+  }
+
+  /** Debug (tests/hero-locomotion.test.ts): the run cycle's weight on the legs (1 = the legs are all the cycle's). */
+  legWeight(): number {
+    return this.runLegs;
+  }
+  private readonly stanceDbg: [boolean, boolean] = [false, false];
 
   /** Debug (tests/run-cycle-feet.test.ts): each boot's heel, sole middle and toe in world space, right then left. */
   soles(): [Vector3[], Vector3[]] {
