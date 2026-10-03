@@ -519,31 +519,37 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const grass = offRamps(tufts, RAMP_CLEAR.pad, RAMP_CLEAR.ext).filter((p) => distToPaths(p.x, p.z, DIRT_PATHS) >= 1.4);
   scatter(tuft, grass, stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
 
-  // a curb of low cut stones along both sides of every ramp, set end to end with uneven lengths and joints: its edge
-  // reads against the bank (it read as a bare clearing); the courtyards' warm stone, not the boulders' grey-violet
-  const curbs: Scatter[] = [], curbRng = new Rng(31); // its own rolls: the trees after it keep their seeded places
-  const curbStone = Color3.Lerp(hex(pal.sand), hex(pal.dirt), 0.35).scale(1.1);
+  // a low stone curb along both sides of every ramp, one continuous kerb following the ground: its edge reads
+  // against the bank (it read as a bare clearing, then separate stones read as gapped sleepers / teeth on the slope);
+  // light warm stone, its shaded faces kept warm (the sky's fill turned them plum)
+  const warm = Color3.Lerp(hex(pal.sand), hex(pal.dirt), 0.4), lum = (warm.r + warm.g + warm.b) / 3;
+  const curbStone = Color3.Lerp(warm, new Color3(lum, lum, lum), 0.55).scale(0.8); // a pale, mostly grey stone (pure sand / dirt read as an orange plank)
+  const kerbs: Mesh[] = [];
   RAMPS.forEach((r, i) => {
     const [ax, az, bx, bz] = RAMP_LINES[i]!;
-    const len = Math.hypot(bx - ax, bz - az), ox = (bx - ax) / len, oz = (bz - az) / len, yaw = Math.atan2(ox, oz);
+    const len = Math.hypot(bx - ax, bz - az), ox = (bx - ax) / len, oz = (bz - az) / len;
     for (const side of [-1, 1]) {
-      for (let s = 0.25 + curbRng.next() * 0.25; s < len - 0.3; ) {
-        const l = 0.32 + curbRng.next() * 0.26, w = 0.2 + curbRng.next() * 0.08, h = 0.15 + curbRng.next() * 0.07;
-        const off = r.half + 0.08 + w / 2 + (curbRng.next() - 0.5) * 0.05, m = s + l / 2;
-        const x = ax + ox * m - oz * side * off, z = az + oz * m + ox * side * off;
-        // sunk to the mean of its two ends: it follows the ramp's slope with neither end in the air
-        const y = (heightAt(x - ox * l * 0.5, z - oz * l * 0.5) + heightAt(x + ox * l * 0.5, z + oz * l * 0.5)) / 2 - h * 0.2;
-        curbs.push({ x, y, z, yaw: yaw + (curbRng.next() - 0.5) * 0.12, tilt: 0, sx: w, sy: h, sz: l, color: curbStone.scale(0.82 + curbRng.next() * 0.3) });
-        s += l + 0.015 + curbRng.next() * 0.035;
+      const off = r.half + 0.19;
+      const path: Vector3[] = [];
+      for (let s = 0.3; s <= len - 0.3 + 1e-6; s += Math.min(0.4, (len - 0.6) / 2)) {
+        const x = ax + ox * s - oz * side * off, z = az + oz * s + ox * side * off;
+        path.push(new Vector3(x, heightAt(x, z) + 0.04, z));
       }
+      const shape = [new Vector3(-0.12, -0.14, 0), new Vector3(0.12, -0.14, 0), new Vector3(0.1, 0.06, 0), new Vector3(-0.1, 0.06, 0)];
+      kerbs.push(MeshBuilder.ExtrudeShape(`rampKerb${i}${side}`, { shape, path, closeShape: true, cap: Mesh.CAP_ALL }, scene));
     }
   });
-  // plain light stone (the masonry texture read as tiny bricks, the outline as separate dark sleepers)
-  const curbMesh = P(MeshBuilder.CreateBox("rampCurb", { size: 1 }, scene));
-  const curbM = stage.mat("curbM", "#ffffff", { spec: 0.04 });
-  curbM.ambientColor = Color3.White(); // the field's ambient fill, like the rocks: no plum faces in the shade
-  scatter(curbMesh, curbs, curbM);
-  curbMesh.receiveShadows = true;
+  const kerb = kerbs.length ? Mesh.MergeMeshes(kerbs, true) : null;
+  if (kerb) {
+    P(kerb);
+    kerb.name = "rampKerbs";
+    const kerbM = stage.mat("kerbM", "#ffffff", { spec: 0.04 });
+    kerbM.diffuseColor = curbStone;
+    kerbM.ambientColor = curbStone.scale(0.3);
+    kerb.convertToFlatShadedMesh(); // cut stone faces, not a rounded pipe
+    kerb.material = kerbM;
+    kerb.receiveShadows = true;
+  }
 
   const trunks: Scatter[] = [], crowns: Scatter[] = [];
   const bark = hex(pal.bark), leaf = hex(pal.leaf);

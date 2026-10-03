@@ -152,7 +152,10 @@ const SWING_LOOK = 0.3;
 const LEG_FLOOR_SPAN = 0.65;
 /** The limbs the dodge roll folds into the air jump's tuck (the sword hand comes in to the chest with them). */
 const TUCK_JOINTS = ["hipR", "knR", "hipL", "knL", "shR", "elR", "shL", "elL"] as const;
-/** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
+/** The roll's rounded back, tucked chin and sword hand turned so the blade lies back along the forearm. */
+const TUCK_TORSO = eulerQuatToRef(70, 0, 0, new Quaternion());
+const TUCK_HEAD = eulerQuatToRef(35, 0, 0, new Quaternion());
+const TUCK_WRIST = eulerQuatToRef(170, 0, 0, new Quaternion());/** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
 const STOW_POSES: ReadonlySet<string> = new Set(["glide", "hang", "shimmyR", "shimmyL"]);
 
 /**
@@ -998,6 +1001,9 @@ export class HeroRig {
   private tuckRoll(tuck: number, pos: Vector3, yaw: number): void {
     const J = this.j;
     for (const jn of TUCK_JOINTS) Quaternion.SlerpToRef(J[jn].rotationQuaternion!, POSE_QUATS.airJump[jn], tuck, J[jn].rotationQuaternion!);
+    // the back rounds and the chin tucks (a straight back put the head 1 m out: it stood on it), and the sword hand
+    // turns the blade back along the forearm, inside the ball (it swept a metre into the floor)
+    for (const [n, qt] of [[J.torso, TUCK_TORSO], [J.head, TUCK_HEAD], [J.wrR, TUCK_WRIST]] as const) Quaternion.SlerpToRef(n.rotationQuaternion!, qt, tuck, n.rotationQuaternion!);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     for (const n of [this.root, this.hips, J.torso, J.head, J.shR, J.elR, J.wrR, J.shL, J.elL, J.hipR, J.knR, J.hipL, J.knL]) n.computeWorldMatrix(true);
@@ -1006,6 +1012,7 @@ export class HeroRig {
       low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(x, y, z, n.getWorldMatrix(), this.v).y);
     };
     at(J.head, 0, 0.26, 0);
+    for (const y of [0.2, 0.45, 0.62]) at(J.torso, 0, y, -0.16); // the back it rolls over
     for (const n of [J.wrR, J.knR, J.knL]) at(n, 0, 0, 0);
     at(J.elL, 0, -0.33, 0); // the left hand (no wrist joint on that side)
     for (const kn of [J.knR, J.knL]) for (const z of [SOLE.heel, SOLE.toe]) at(kn, 0, SOLE.y, z);
