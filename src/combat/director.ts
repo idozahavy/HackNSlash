@@ -71,7 +71,7 @@ export const DIRECTOR = {
    * less this inset either side, and an enemy waiting further out than the cone less `viewMargin` walks round to a
    * spot `viewInset` inside it (ai.ts Sense.view).
    */
-  viewInset: 20 * DEG,
+  viewInset: 25 * DEG,
   viewMargin: 10 * DEG,
 } as const;
 

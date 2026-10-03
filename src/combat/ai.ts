@@ -63,6 +63,15 @@ export const AI = {
     /** Closer than this to the arena wall it strafes instead of backing into it. */
     wall: 2.5,
   },
+  /**
+   * Easy / Normal: speed multiplier (of the kind's own) while it comes back into the camera's frame (Sense.view;
+   * never during an attack), so the lock-on camera swinging round does not leave it waiting out of view (review of
+   * round 12: the brute's own 2.2 m/s is ~0.5 rad/s on the 4.5 m ring, slower than the camera; 1.6x still left it out
+   * of view ~50% of its ready time in a lock-on fight, 2.5x ~23%). Imps already run at their full 6 m/s then.
+   */
+  catchUp: { imp: 1, brute: 2.5, gunner: 2, wisp: 2 },
+  /** ...on the straight line to its spot when that keeps at least this far (m) from the hero, else round him. */
+  viewClear: 2.2,
 } as const;
 
 export interface Sense {
@@ -127,31 +136,42 @@ function orbit(s: Sense, to: { x: number; z: number }, radius: number, speed: nu
 }
 
 /**
- * Waiting (no slot) out of the camera's frame on Easy / Normal: walk round into it at `radius`, also while its
- * cooldown runs, so it is in view by the time it is ready for its turn.
+ * Out of the camera's frame on Easy / Normal (Sense.view): walk round into it at `radius`, also while its cooldown
+ * runs, so it is in view by the time it is ready for its turn; a slot holder kept just past the cone (where it may
+ * not start) comes in the same way instead of walking straight at the hero along the same bearing.
  */
 function intoView(s: Sense, radius: number, speed: number): Intent | null {
-  if (!s.view || s.token) return null;
+  if (!s.view) return null;
+  // the straight way to the spot when it keeps clear of the hero (orbiting at a fixed radius is the long way round
+  // and loses ground to a hero on the move), else round him
+  const hx = s.pos.x + s.toPlayer.x * s.dist;
+  const hz = s.pos.z + s.toPlayer.z * s.dist;
+  const dx = hx + s.view.x * radius - s.pos.x;
+  const dz = hz + s.view.z * radius - s.pos.z;
+  const len2 = dx * dx + dz * dz;
+  const k = len2 > 1e-6 ? Math.max(0, Math.min(1, ((hx - s.pos.x) * dx + (hz - s.pos.z) * dz) / len2)) : 0;
+  const clear = Math.hypot(s.pos.x + dx * k - hx, s.pos.z + dz * k - hz);
+  if (clear >= AI.viewClear && len2 > 0.16) return walk(dx, dz, speed, "player");
   return orbit(s, s.view, radius, speed, 0.4);
 }
 
 /** Fast melee that surrounds the hero: slot holders go in, the rest wait at their spots (director.ts SurroundRing). */
 export function impBrain(s: Sense, st: EnemyStats = ENEMIES.imp): Intent {
   const A = AI.imp;
-  if (!s.playerDown && s.cooldown === 0 && s.token) {
+  if (!s.playerDown && s.cooldown === 0 && s.token && !s.view) {
     if (s.dist <= A.claw) return attack("imp.claw");
     if (s.dist >= A.lungeMin && s.dist <= A.lungeMax && s.roll < A.lungeChance) return attack("imp.lunge");
     return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "move");
   }
   // wait at the spot: slide round toward it (never through the hero) and fix the radius
-  return orbit(s, s.slot, A.ring, st.speed * A.reposition, A.slack);
+  return orbit(s, s.slot, A.ring, st.speed * (s.view ? AI.catchUp.imp : A.reposition), A.slack);
 }
 
 /** Airborne caster: keeps a middle distance, strafes, casts slow orbs. */
 export function wispBrain(s: Sense, st: EnemyStats = ENEMIES.wisp): Intent {
   const A = AI.wisp;
   if (!s.playerDown && s.cooldown === 0 && s.token && s.dist <= A.castMax) return attack("wisp.cast");
-  const show = intoView(s, A.near + 1, st.speed * 1.5); // back into the frame on the short way round, quicker
+  const show = intoView(s, A.near + 1, st.speed * AI.catchUp.wisp); // back into the frame on the short way round, quicker
   if (show) return show;
   if (s.dist < A.near && !nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return walk(-s.toPlayer.x, -s.toPlayer.z, st.speed, "player");
   if (s.dist > A.far) return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "player");
@@ -168,7 +188,7 @@ export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
   const A = AI.brute;
   const ready = !s.playerDown && s.cooldown === 0 && s.token;
   if (ready && s.dist <= A.reach && s.facing <= A.attackCone) return attack(s.roll < A.slamChance ? "brute.slam" : "brute.bash");
-  const show = intoView(s, A.hold, st.speed);
+  const show = intoView(s, A.hold, st.speed * AI.catchUp.brute); // a heavy jog round into the frame
   if (show) return show;
   const want = ready ? A.reach * 0.85 : A.hold;
   const ahead = Math.cos(s.facing); // 1 = facing him; 0 = he is beside it
@@ -180,7 +200,7 @@ export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
 export function gunnerBrain(s: Sense, st: EnemyStats = ENEMIES.gunner): Intent {
   const A = AI.gunner;
   if (!s.playerDown && s.cooldown === 0 && s.token && s.dist >= A.shootMin && s.dist <= A.shootMax) return attack("gunner.shot");
-  const show = intoView(s, A.near + 1, st.speed * 1.5); // back into the frame on the short way round, quicker
+  const show = intoView(s, A.near + 1, st.speed * AI.catchUp.gunner); // back into the frame on the short way round, quicker
   if (show) return show;
   if (s.dist < A.near) {
     if (nearWall(s, -s.toPlayer.x, -s.toPlayer.z, A.wall)) return strafe(s, st.speed);

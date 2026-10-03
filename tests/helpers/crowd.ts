@@ -86,6 +86,10 @@ export interface CrowdRun {
    * further than 100 degrees off the camera's forward (seen from the hero): out of the frame at the default orbit.
    */
   readyBehind: number;
+  /** The same per kind: [ready enemy-frames, of them out of the frame]. */
+  readyByKind: Partial<Record<EnemyKind, [number, number]>>;
+  /** Attack starts per kind. */
+  startsByKind: Partial<Record<EnemyKind, number>>;
 }
 
 /** Applies the presets through the World API (absent before the director existed: the run then measures the old rules). */
@@ -131,6 +135,7 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
     hub.setScript(new ScriptInput(parseScript(o.mode === "stand" ? [] : [{ at: 0, tap: ["lock"] }, ...mash])));
     const enemyIds = new Set(w.enemies.map((e) => e.id));
     const starts: { at: number; id: number; off: number }[] = [];
+    const startsByKind: Partial<Record<EnemyKind, number>> = {};
     let cam = 0;
     let dmg = 0;
     let hits = 0;
@@ -139,6 +144,7 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
     let ko: number | null = null;
     let ready = 0;
     let readyBehind = 0;
+    const byKind: Partial<Record<EnemyKind, [number, number]>> = {};
     let end = o.frames;
     for (let i = 0; i < warm + o.frames; i++) {
       const inp = hub.sample(cam);
@@ -154,6 +160,7 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
         if (e.type === "moveStart" && enemyIds.has(e.actor)) {
           const en = w.enemyById(e.actor)!;
           starts.push({ at: f, id: e.actor, off: Math.abs(angleDiff(seen, yawTo(p.pos, en.pos))) * DEG });
+          startsByKind[en.kind] = (startsByKind[en.kind] ?? 0) + 1;
         } else if (e.type === "playerHurt") dmg += e.damage;
         else if (e.type === "hit" && e.target === PLAYER_ID) {
           hits++;
@@ -171,7 +178,12 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
         if (s === "windup" || s === "attack" || s === "recover") busy++;
         if (!p.downed && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1) {
           ready++;
-          if (Math.abs(angleDiff(seen, yawTo(p.pos, e.pos))) * DEG > 100) readyBehind++;
+          const k = (byKind[e.kind] ??= [0, 0]);
+          k[0]++;
+          if (Math.abs(angleDiff(seen, yawTo(p.pos, e.pos))) * DEG > 100) {
+            readyBehind++;
+            k[1]++;
+          }
         }
       }
       maxAttackers = Math.max(maxAttackers, busy);
@@ -208,6 +220,8 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
       startsPer10s: (starts.length / end) * 600,
       longestGapS: longest / 60,
       readyBehind: ready ? readyBehind / ready : 0,
+      readyByKind: byKind,
+      startsByKind,
     };
   } finally {
     h.dispose();
@@ -235,5 +249,22 @@ export function mergeRuns(rs: readonly CrowdRun[]): CrowdRun {
     startsPer10s: mean("startsPer10s"),
     longestGapS: Math.max(...rs.map((r) => r.longestGapS)),
     readyBehind: mean("readyBehind"),
+    readyByKind: sumKinds(rs),
+    startsByKind: Object.fromEntries(
+      [...new Set(rs.flatMap((r) => Object.keys(r.startsByKind)))].map((k) => [k, rs.reduce((t, r) => t + (r.startsByKind[k as EnemyKind] ?? 0), 0) / rs.length]),
+    ),
   };
+}
+
+/** Per-kind ready / out-of-frame frame counts summed over runs. */
+function sumKinds(rs: readonly CrowdRun[]): Partial<Record<EnemyKind, [number, number]>> {
+  const out: Partial<Record<EnemyKind, [number, number]>> = {};
+  for (const r of rs) {
+    for (const [k, [a, b]] of Object.entries(r.readyByKind) as [EnemyKind, [number, number]][]) {
+      const o = (out[k] ??= [0, 0]);
+      o[0] += a;
+      o[1] += b;
+    }
+  }
+  return out;
 }

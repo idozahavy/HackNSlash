@@ -108,10 +108,12 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
     h.world.setAi(true);
     let lastString = -1;
     const shieldUp: boolean[] = [];
-    const evs = play(h, 160, [...taps(0, 8, 22), { at: 60, move: [0, -1] }, { at: 64, move: [0, 0] }, ...taps(76)], (i, ev) => {
+    // the camera behind the hero, looking at the brute (as in play): a brute out of the frame now walks round into
+    // it (round 12 review), which a camera fixed the other way would set off; the step in is stick-forward
+    const evs = play(h, 160, [...taps(0, 8, 22), { at: 60, move: [0, 1] }, { at: 64, move: [0, 0] }, ...taps(76)], (i, ev) => {
       if (ev.some((x) => x.type === "hit" && x.target === e.id && x.move === "blade.s3")) lastString = i;
       shieldUp[i] = e.guarding;
-    });
+    }, h.world.player.yaw);
     const onBrute = evs.filter((x): x is Extract<GameEvent, { type: "hit" }> & { at: number } => x.type === "hit" && x.target === e.id);
     expect(onBrute.slice(0, 3).map((x) => x.move)).toEqual(["blade.s1", "blade.s2", "blade.s3"]);
     const late = onBrute.find((x) => x.at > lastString + 30);
