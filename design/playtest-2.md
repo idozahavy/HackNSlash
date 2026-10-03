@@ -12,7 +12,7 @@ may be parked for their own session so each fix gets a clear context.
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
-| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Decided (Shift runs, 1-4 cast directly); building |
+| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Built (4a82bfc); needs review |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Review PASS WITH NOTES; apply box tuning, then merge |
@@ -26,7 +26,7 @@ may be parked for their own session so each fix gets a clear context.
 | 18 | Add running and gliding sounds | Feature (user specified) | Built on branch (ea92ff4); being verified |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Built on branch (ea92ff4, with #18); being verified |
 | 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
-| 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Built on branch (fc05730); being verified |
+| 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Review PASS WITH NOTES; follow-ups in progress |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
 
@@ -291,3 +291,10 @@ the limit 0.75 g sin a, slide back, 0.6 m steps (rampart stair walkable), buffer
 ledge grab; approach ramps added at 5 gates. Havok does not clamp 18 m/s. Needs: independent review,
 then merge; then set the run cadence in the gait clock's FOOTFALL (walk 2.4 steps/s, run 5, Quick Run 6
 with a flight phase, +-39 / 42 / 50 deg swing) once the sounds branch is merged.
+
+**Later results:** #7 Shift run / 1-4 magic built (branch af74a6b01dd57e7d4: 4a82bfc + 4adef98; 674
+tests, input-check 19/19; needs review). #21 lock-on review PASS WITH NOTES; follow-ups sent to its
+builder: no auto-lock while hanging / shimmying / climbing (it dropped the hero off ledges), auto-pick
+cone narrowed to about +-60 deg, wheel while armed picks a target, a chirp when G arms, HUD weight / ink
+rim nits. #10 shadow box tuning sent to its builder (half 45, falloff 0.2, back 120, depth 230, bias
+0.00057). #14 gun re-review resumed. If any of these stopped mid-way, their work is in the worktree.
