@@ -27,10 +27,15 @@ regression_threshold_pct: 10
 | Frame CPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | the game targets 60 fps |
 | Frame GPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | same, on the measuring machine's GPU |
 | Sim step p95 at 30 enemies (headless) | <= 2 ms | leaves the frame to rendering |
+| Sim step p95 at 150 enemies (headless, arena and field) | <= 2 ms (PROPOSED, 2026-10-03) | the 100+ enemy request: the sim must stay a small part of the frame at the cap |
+| Frame CPU p95, scenario `crowd100` (100 enemies round the hero) | <= 16.7 ms (PROPOSED, 2026-10-03) | the user's "perform well with over 100 enemies around me": 60 fps on this machine |
+| Frame GPU p95, scenario `crowd100` | <= 16.7 ms (PROPOSED, 2026-10-03) | same |
 | Startup to `__game.ready`, warm (second visit) | <= 10 s | |
 | Startup to `__game.ready`, cold (fresh browser, empty caches) | <= 30 s | the user accepts a ~30 s first load |
 
-`crowd30` (30 enemies) and `crowd60` (the MAX_ENEMIES cap) are scaling probes, not budgeted scenarios.
+`crowd30`, `crowd60` and `crowd150` (the MAX_ENEMIES cap since the 100+ enemy work; it was 60) are scaling
+probes, not budgeted scenarios. The PROPOSED rows wait for the user's yes; until then a miss is reported, not
+treated as a regression.
 
 Last budget check (2026-09-26 audit): Budget violations: none (9 budgets checked: frame CPU p95 and GPU p95
 for `empty` / `crowd` / `fx`, sim step p95 at 30 enemies, startup warm and cold). Closest to its limit:
@@ -81,6 +86,21 @@ p95 ms before -> after: crowd30 12.00 / 8.38 -> 10.85 / 8.22, crowd60 16.05 / 9.
   CPU p95 6.95 -> 7.52 (+8 %), GPU p95 6.81 -> 7.15 (+5 %) (Babylon refills the instance buffers for every render
   pass: shadow, main, 2 outline passes), and the first fresh wave links one shader variant (spawn wave 39 -> 48
   ms). Startup got faster (warm 0.80 -> 0.71 s, heap at ready 61 -> 54 MB). To undo: revert 43258c6.
+- **PERF-011 flat separate() (9938c06): ~8 typed arrays of module scratch for a flat pair loop.** World.separate()
+  copies positions into Float64Arrays (grown to the target count, shared by every World), runs the same pairs
+  in the same order with an exact early out (|dx| or |dz| >= the radii sum), writes back once. Still O(n^2)
+  (11.7k pairs at 150, ~0.1 ms). bench:sim hash unchanged. 150 enemies: sim step p50 1.68 -> 0.87 ms.
+- **PERF-012 no collider read-back (e4b76f7): a collider node no longer mirrors Havok's pose.** Enemy and
+  Dummy colliders set `disableSync = true`; syncCollider() writes the node before every step and nothing reads
+  it back. Anything that wants the body's pose must ask Havok or call syncCollider(). 150: sim step mean -15 %.
+- **PERF-013 no body-body pairs (ccedebe): enemy / dummy capsules ignore each other in Havok.**
+  `filterCollideMask = ~BODY_LAYER`; two animated bodies cannot push each other (separate() spaces them), the
+  hero's controller and the static world still collide with them. A future dynamic body that must bounce off
+  enemies needs its own layer. 150: sim step mean -18 %.
+- **PERF-014 static world ignores the capsules (adf11e8): enemy / dummy capsules pair with nothing in Havok.**
+  Arena floor / walls and field terrain / solids / seals get `filterCollideMask = ~BODY_LAYER`
+  (arenaColliders.ts `ignoreBodies`); only the hero's controller queries meet the capsules. A future dynamic
+  BODY_LAYER body would fall through the world unless it gets its own layer. Field 150: sim step p50 -40 %.
 
 ## How to measure
 
@@ -94,7 +114,10 @@ npm run perf -- --scenario fx --dpr 2               # HiDPI: 3840x2160 pixels
 npm run perf -- --scenario spawn --runs 3           # spawn-wave freeze: empty rig pools vs pooled
 npm run perf -- --scenario startup --runs 3         # cold + warm load
 npm run perf -- --scenario fx --profile             # CPU profile -> prof/perf/fx.cpuprofile (DevTools > Performance)
-npm run bench:sim                                   # headless sim step at 0 / 16 / 30 enemies
+npm run perf -- --scenario crowd100,crowd150,fieldcrowd100,fieldcrowd150   # 100+ enemies (arena / courtyard); "setup ms" = spawn freeze
+npm run perf -- --scenario crowd150 --ab outline,shadows,glow,enemydraw,autoextend --ab-rounds 3   # what each render pass costs at the cap
+npm run bench:sim                                   # headless sim step at 0 / 16 / 30 / 60 / 100 / 150 enemies + behaviour hash
+npm run bench:sim -- --scene field                  # the same in the field's towerfoot courtyard
 node bench/bundle.mjs                               # bundle composition from the source maps
 node bench/baseline-table.mjs                       # regenerate the table below
 ```

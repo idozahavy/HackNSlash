@@ -311,3 +311,78 @@ and the least visible look change: before/after captures compared through looker
 Approved fixes done (PERF-001 fixed, PERF-006 rejected). Remaining findings stay reported until the user
 decides on them. Next run: `/perf-fix check` re-runs perf/baseline.json; re-measure any A/B magnitude taken
 under load before using it as the "before" of a fix.
+
+## 100+ enemies (fix mode, 2026-10-03)
+Request (user): "make the game perform well when over 100 enemies around me". MAX_ENEMIES was 60, so 100+ could
+not even spawn: raised to 150 (27a5740) with scenarios crowd100 / crowd150 / fieldcrowd100 / fieldcrowd150,
+bench:sim at 60 / 100 / 150 (+ `--scene field`) and a behaviour hash (FNV-1a of the full-precision sim state
+every 60 steps; every fix below kept it identical in the arena and the field courtyard).
+The machine ran other agents' work at 75-100 % CPU the whole session: every browser run is CONTENDED, so
+browser numbers are only used as same-page A/B deltas or alternated before / after medians; the sim numbers
+come from alternated headless runs.
+
+Where the time goes at 150 enemies (browser CPU profile, `npm run perf -- --scenario crowd150 --profile`,
+loaded): Babylon `scene.render` 77.5 % of busy (`_evaluateActiveMeshes` 29.9 % with computeWorldMatrix 24 %,
+`_updateInstancedBuffers` 13.2 % (instance buffers refilled per pass), glow main texture 9.7 %, shadow map
+6.7 %, frustum + bounding info ~10 %), the sim 9.4 % (before PERF-011..013), View.render 6.7 % (TargetRigs.sync
+5.7 %, enemy rig update 4.9 %, gunner pose 1.4 %), audio 2.3 %, HUD 0.6 %. The perf tool's own once-a-second
+top-up spawn: 3.9 %. Growth is about linear in the render (draws ~1057 at 150 vs 675 at 60) and was
+superlinear in the sim (separate() O(n^2)).
+
+### PERF-011 - separate() visited every target pair through closures and Math.hypot (fixed, 9938c06)
+- src/sim/world.ts `separate`: 31.7 % of the 150-enemy sim step (bench:sim --profile). Flat arrays, exact
+  early out, same order: 150 p50 1.68 -> 0.87 ms, 100 0.94 -> 0.58 ms. Hash unchanged.
+
+### PERF-012 - Havok read every enemy collider back into its node after each step (fixed, e4b76f7)
+- Babylon syncs non-static bodies by default (HP_Body_GetQTransform + node write): 7 % of the 150 step, for
+  nothing (syncCollider rewrites the node before each step). `disableSync`: 150 mean -15 %. Hash unchanged.
+
+### PERF-013 - enemy capsules paired with each other in Havok's narrowphase (fixed, ccedebe)
+- filterCollideMask = ~BODY_LAYER on enemy / dummy capsules: 150 mean -18 %, 100 -18 %. Hash unchanged
+  (arena and field).
+
+### PERF-014 - every grounded enemy capsule paired with the floor / terrain / ruins (fixed, adf11e8)
+- HP_World_Step was ~31 % of the 150-enemy field step (capsule vs terrain-mesh manifolds), ~16 % in the arena.
+  Static colliders get filterCollideMask = ~BODY_LAYER (arenaColliders.ts ignoreBodies): field 150 p50
+  1.31 -> 0.79 ms (-40 %), p95 2.67 -> 1.10; arena 150 p50 0.86 -> 0.70 (-18 %). Hash unchanged (arena, field).
+  With PERF-013 the BODY_LAYER capsules pair with nothing; only the hero's controller queries meet them.
+
+### Measured but not fixed (sim)
+- Teleports of every enemy collider each step (Babylon prestep: `_getTransformInfos` + HP_Body_SetQTransform,
+  i.e. Havok's broadphase update per moved body): ~25-30 % of the 150 step after PERF-011..014 (~0.2 ms).
+  Only 10 % of colliders are unmoved between steps and 19 % parked (wisps always), so skipping unchanged
+  teleports saves ~3 %; teleporting only bodies near the hero (the controller is the only Havok reader of
+  them) would save most of it but changes Havok's broadphase layout, so the controller's hit order (and its
+  solver's float results) could change: not applied (flagged), worth it only if the sim matters again.
+- stepEnemies 21 % of the 150 step (sense() 5.6 %, EnemyMind.step 7.2 %, aimAt 2.6 %): sense / tokens / impSlots
+  belong to the attack-director rework (other branch); per-enemy allocations (Sense, toPlayer, slot objects,
+  the `{...sense}` spread) are the cheap win there (~5 % of the step).
+- The hero's character controller (Babylon PhysicsCharacterController): 12.5 % at 150 (more contacts in a
+  packed crowd); behaviour-bearing, left alone.
+
+### Render-side proposals (outline, shadows, rigs are on other branches: measured, not changed)
+In-page A/B at 150 (`npm run perf -- --scenario crowd150 --ab outline,shadows,glow,enemydraw,autoextend,static,post
+--ab-rounds 3`, two pages, machine 98 % busy: CPU deltas are inflated ~2-3x, compare them with each other),
+frame CPU p50 49.5 ms / GPU p50 20.7 ms loaded, 1057 draws:
+- PERF-015 enemy meshes themselves (`enemydraw`: every enemy rig mesh hidden, matrices still computed): CPU
+  -18.3..-19.7 ms p50, GPU -11.8..-11.9 ms, -525..-568 draws. Proposal: thin instances per kind part (one
+  world-matrix buffer fill per part per frame instead of per pass and per InstancedMesh evaluation) or
+  fewer parts per rig (merge the static ones into the body), and a far LOD (one merged mesh past ~20 m) for
+  the field. Expected: most of the enemy draw cost, i.e. -25..35 % frame CPU at 150. Rig code (src/view/rig/
+  enemy/*) is off limits this round.
+- PERF-016 shadow pass (`shadows`): CPU -6.2..-7.2 ms, GPU -3.5..-4.6 ms, -86..-102 draws; plus the
+  directional light's auto-extend refit over every caster (`autoextend`): CPU -1.9..-4.4 ms (it was 1.8 % at
+  30 enemies; it walks every caster's bounds each frame, so it grows with the crowd). Proposal for the sun
+  shadow branch: a fixed shadow box round the hero (no autoUpdateExtends) and only enemies within ~12 m of
+  the hero as casters (blob shadows already ground the rest). Expected -8..-12 % frame CPU at 150.
+- PERF-017 outline pass (`outline`): CPU -2.9..-3.1 ms, GPU -1.9..-2.4 ms, -185..-196 draws. Proposal for the
+  ink-outline branch: outline only enemies within ~15 m / on screen near the camera, or a screen-space
+  outline (one post pass instead of 2 extra draws per mesh). Expected -5 % CPU, -10 % GPU at 150.
+- PERF-018 glow layer (`glow`): GPU -2.9..-5.9 ms, -231..-277 draws, CPU noisy (-0.6..-10.9). PERF-003
+  (include-only list) was rejected at 30 enemies; at 150 it is worth re-measuring.
+- PERF-019 spawn freeze of a 100+ wave: RIG_PREWARM is sized for ~14 enemies, so a first wave of 100-150
+  builds ~90-130 rigs on the main thread (~10 ms each, PERF-001): see "setup ms" in the crowd100 / crowd150
+  runs. Options: prewarm more (startup + ~0.1 ms idle per 24 pooled rigs), or build at most N rigs per frame
+  (enemies pop in a few frames later): a user decision.
+- PERF-010 (still open) gunner.ts:159/187/211 force computeWorldMatrix(true) along its arm chain each frame:
+  gunner pose 1.4 % of busy at 150 (20 gunners).

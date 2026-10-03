@@ -278,7 +278,41 @@
       ],
       "median": 0.2226,
       "budget": "<= 2",
-      "note": "1800 timed steps, each timed alone; Node 24, NullEngine + Havok"
+      "note": "1800 timed steps, each timed alone; Node 24, NullEngine + Havok. Quiet value from 2026-09-26, kept: PERF-011..014 made 30 enemies faster in alternated loaded runs (p50 0.292 -> 0.201, p95 0.458 -> 0.361; the 2026-10-03 runs had the machine at 60-100 % CPU from other agents), so this guard is looser than the code; re-measure on a quiet machine before tightening"
+    },
+    {
+      "id": "sim_step_p95_60",
+      "command": "node bench/sim-step.mjs --enemies 60 --print p95",
+      "unit": "ms",
+      "runs": [0.547, 0.566, 0.494],
+      "median": 0.547,
+      "note": "36 imps + 8 + 8 + 8. 2026-10-03 after PERF-011..014, loaded machine (60-100 % CPU from other agents), the B side of an alternated before / after (before 27a5740: p50 0.514, p95 0.782). Hash 35cb96e6"
+    },
+    {
+      "id": "sim_step_p95_100",
+      "command": "node bench/sim-step.mjs --enemies 100 --print p95",
+      "unit": "ms",
+      "runs": [0.837, 0.896, 0.599],
+      "median": 0.837,
+      "note": "61 imps + 13 + 13 + 13, loaded machine, alternated; before 27a5740: p50 0.791, p95 1.101 -> after p50 0.455. Hash 617ba760"
+    },
+    {
+      "id": "sim_step_p95_150",
+      "command": "node bench/sim-step.mjs --enemies 150 --print p95",
+      "unit": "ms",
+      "runs": [0.893, 1.153, 0.986],
+      "median": 0.986,
+      "budget": "<= 2 (PROPOSED)",
+      "note": "90 imps + 20 + 20 + 20 (MAX_ENEMIES), loaded machine, alternated; before 27a5740: p50 1.383, p95 2.022 -> after p50 0.696 (-50 %). PERF-011 separate, PERF-012 no read-back, PERF-013 / 014 no Havok pairs. Hash d74573f5"
+    },
+    {
+      "id": "sim_step_p95_field_150",
+      "command": "node bench/sim-step.mjs --scene field --enemies 150 --print p95",
+      "unit": "ms",
+      "runs": [0.98, 1.733, 0.908],
+      "median": 0.98,
+      "budget": "<= 2 (PROPOSED)",
+      "note": "the towerfoot courtyard with 150 enemies, loaded machine, alternated; before 27a5740: p50 1.797, p95 3.051 -> after p50 0.686 (-62 %; PERF-014 alone -40 %: capsule vs terrain-mesh pairs). Hash 8d70fd67"
     },
     {
       "id": "startup_cold",
