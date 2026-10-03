@@ -2,6 +2,7 @@ node_modules/
 dist/
 qa/captures/
 qa/audio/
+qa/turntable/
 *.log
 .env
 .env.*

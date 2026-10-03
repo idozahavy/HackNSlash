@@ -3,7 +3,7 @@ import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { Ribbon } from "../fx/ribbon";
 import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
-import type { ModelData, V3 } from "../models/rebase";
+import type { ModelData, ModelMaterial, V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
 import { HeroGear } from "./heroGear";
 import { HeroGhost } from "./heroGhost";
@@ -83,6 +83,8 @@ export interface HeroAct {
 export const SWORD_ANCHORS = { bladeBase: [0, -0.5, 0], bladeTip: [0, -1.34, 0], gripL: [0, 0.13, 0] } as const satisfies Record<string, Readonly<V3>>;
 /** hero.glb face details: thin decals on the face, no ink outline (it would swallow them). */
 const FACE_DECALS = new Set(["heroEyeWhite", "heroIris", "heroInk"]);
+/** Which hero.glb materials carry the ink outline: the lit ones but the face decals (tools/model-turntable builds the same). */
+export const heroOutlined = (m: ModelMaterial): boolean => !m.glow && !FACE_DECALS.has(m.name);
 
 /** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
 const READY_LEAN = 0.7;
@@ -409,7 +411,7 @@ export class HeroRig {
     for (const name of partNodes(hm)) {
       const parent = nodes[name];
       if (!parent) continue;
-      for (const m of nodeMeshes(stage, hm, name, parent, "hero_" + name, mats, { outline: (i) => !i.glow && !FACE_DECALS.has(i.name) })) {
+      for (const m of nodeMeshes(stage, hm, name, parent, "hero_" + name, mats, { outline: heroOutlined })) {
         if (m.material !== glow) heroMeshes.push(m); // lit by the hero key light, hides glow behind it
       }
     }
