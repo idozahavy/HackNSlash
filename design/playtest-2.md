@@ -29,7 +29,7 @@ may be parked for their own session so each fix gets a clear context.
 | 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
-| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Options for the user |
+| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Decided; design plan in progress |
 
 ## Images
 
