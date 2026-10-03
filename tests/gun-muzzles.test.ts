@@ -327,6 +327,20 @@ for (const [label, makeModels] of [["models off", () => NO_MODELS], ["fixtures",
       expect(checked).toBeGreaterThanOrEqual(HERO_FLASH_FRAMES);
     });
 
+    test("a gun swap while a flash shows: the rest of the flash is dropped (it would sit on the hidden pistol)", () => {
+      reset();
+      frame(shootFrame(true));
+      expect(flashParticles().length, "the shot's flash").toBeGreaterThan(0);
+      const swap = emptyFrame(0);
+      swap.pressed.gunNext = swap.held.gunNext = true;
+      frame(swap);
+      expect(world.player.guns.view.gun).toBe("shotgun");
+      for (let i = 0; i < HERO_FLASH_FRAMES; i++) {
+        expect(flashParticles(), `frame ${i + 1} after the swap`).toEqual([]);
+        frame();
+      }
+    });
+
     test("an air jump while firing: no somersault (the body stays upright, the guns point along the shots); without guns it flips", () => {
       const hipsUp = (): number => {
         const hips = (view as unknown as { hero: { hips: TransformNode } }).hero.hips;

@@ -545,8 +545,14 @@ export class Feedback {
    */
   heroShots(dt: number): void {
     const effectDt = dt * (this.pop > 0.3 ? 0.3 : 1); // the effects' own clock (Feedback.update's slow-down)
+    const inHand = this.world.player.guns.view.gun;
     for (let i = this.heroShotQ.length - 1; i >= 0; i--) {
       const s = this.heroShotQ[i]!;
+      // swapped to another gun meanwhile: the rest of this flash would sit on the hidden gun
+      if (s.gun !== inHand) {
+        this.heroShotQ.splice(i, 1);
+        continue;
+      }
       if (!s.drawn) this.gunShotOnce(s.gun, s.hand, s.dir, s.charged);
       else if (dt <= 0) continue;
       const j = Math.floor(s.age * 60 + 1e-6);
