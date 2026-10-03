@@ -23,8 +23,11 @@
  * status, open shells (per draw, after welding: boundary / non-manifold edges), close layers (vertices lying outside
  * another outlined draw within the outline width of it: what an outline drawn as a depth-writing hull would ink),
  * and per sheet and view the magenta pixels (neutral) and, per part, the pixels the ink outline hides (looks).
- * Exit 1 on page errors or a model that is present but fails to load (or an --id that is not there), 2 on bad
- * arguments. Defects are listed, and fail the run with --strict: back faces in a neutral view (over 30 px or 0.2% of
+ * Every frame is drawn on an explicitly cleared canvas, and every sheet checks itself: a frame with nothing in view,
+ * before the model is built and after it is hidden, must equal that mode's clean empty frame (rendered before any
+ * model); a difference (views piling up, a model left over from the sheet before) is a TOOL ERROR.
+ * Exit 1 on page errors, tool errors or a model that is present but fails to load (or an --id that is not there),
+ * 2 on bad arguments. Defects are listed, and fail the run with --strict: back faces in a neutral view (over 30 px or 0.2% of
  * the model's pixels), an open shell, a part the ink outline hides more than 35% of over the 24 views of a
  * whole-model look sheet. --debug-ids also writes the first view's two ID renders per look sheet.
  */
@@ -67,7 +70,7 @@ const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)}s]`, ...a);
 
 await mkdir(out, { recursive: true });
-const report = { generated: new Date().toISOString(), models: source, outline, looks, focus, tile, strict, byModel: {}, defects: [], pageErrors: [] };
+const report = { generated: new Date().toISOString(), models: source, outline, looks, focus, tile, strict, byModel: {}, defects: [], toolErrors: [], pageErrors: [] };
 let failed = false;
 
 await withBrowser(5203, async ({ browser, base }) => {
@@ -88,6 +91,8 @@ await withBrowser(5203, async ({ browser, base }) => {
     process.exit(1);
   }
   const status = await page.evaluate(() => window.turntable.status);
+  // the clean empty frame of every mode, before any model is built: each sheet is checked against it
+  await bounded(page.evaluate((t) => window.turntable.prepare(t), tile), "clean empty frames");
   const present = status.filter((s) => s.status !== "absent").map((s) => s.id);
   const ids = args.id ? list(args.id, status.map((s) => s.id), "--id") : focus === "head" ? ["hero"] : present;
   if (!ids.length) fail(`no models in ${source === "on" ? "public/models/" : "design/models/fixtures/"}`);
@@ -115,9 +120,16 @@ await withBrowser(5203, async ({ browser, base }) => {
         await writeFile(path.join(out, `${name}.png`), png(res.png));
         if (res.debug?.on) await writeFile(path.join(out, `${name}-ids-on.png`), png(res.debug.on));
         if (res.debug?.off) await writeFile(path.join(out, `${name}-ids-off.png`), png(res.debug.off));
-        const sheet = { file: `${name}.png`, mode, focus: f, distance: round(res.distance, 3), draws: res.meshes, outlined: res.outlined, views: res.views };
+        const sheet = { file: `${name}.png`, mode, focus: f, distance: round(res.distance, 3), draws: res.meshes, outlined: res.outlined, stale: res.stale, views: res.views };
         entry.sheets.push(sheet);
         log(`${name}.png  ${summarize(sheet, entry.defects)}`);
+        // the tool's own guard: a frame with nothing in view must be clean before the sheet and after it (no view
+        // piled onto another, nothing left of an earlier model); its numbers would be wrong otherwise
+        if (res.stale.before || res.stale.after) {
+          report.toolErrors.push(`${name}: the empty frame differs from a clean one in ${res.stale.before} px before the sheet, ${res.stale.after} px after it`);
+          failed = true;
+          log(`TOOL ERROR ${report.toolErrors.at(-1)}`);
+        }
       }
     }
   }
@@ -133,6 +145,7 @@ await withBrowser(5203, async ({ browser, base }) => {
 for (const [id, m] of Object.entries(report.byModel)) for (const d of m.defects) report.defects.push(`${id}: ${d}`);
 await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 1));
 log(`${report.defects.length ? `${report.defects.length} defect(s):\n  ${report.defects.join("\n  ")}` : "no defects"}`);
+if (report.toolErrors.length) log(`${report.toolErrors.length} TOOL ERROR(S) (sheets not trustworthy):\n  ${report.toolErrors.join("\n  ")}`);
 log(`sheets and report.json in ${path.relative(root, out) || "."}`);
 process.exit(failed || (strict && report.defects.length) ? 1 : 0);
 
@@ -175,7 +188,10 @@ function summarize(sheet, defects) {
       if (a.share > INK_MAX) defects.push(`the ink outline hides ${pct(a.share)} of ${c} over the 24 views of ${sheet.file}${a.worst ? ` (worst ${pct(a.worst.share)} at ${at(a.worst)})` : ""}`);
     }
   }
-  return `outline hides (all views / worst view): ${top.slice(0, 6).map(([c, a]) => `${c} ${pct(a.share)}/${a.worst ? pct(a.worst.share) : "-"}`).join(", ") || "nothing"}`;
+  // the worst view is taken among the views showing at least INK_VIEW_PX of the part (it can be lower than the share
+  // over all views when the part loses most where it is small)
+  const worst = (a) => (a.worst ? `worst ${pct(a.worst.share)} at ${a.worst.az}/${a.worst.el}` : `no view >= ${INK_VIEW_PX} px`);
+  return `outline hides, part: share of its pixels over all 24 views (worst view of >= ${INK_VIEW_PX} px): ${top.slice(0, 6).map(([c, a]) => `${c} ${pct(a.share)} (${worst(a)})`).join(", ") || "nothing"}`;
 }
 
 /**

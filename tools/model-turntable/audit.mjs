@@ -76,6 +76,16 @@ export function countCoverage(rgba, bg, tol = 24) {
   return n;
 }
 
+/** Pixels of two same-size RGBA frames that differ by more than `tol` in any channel (stale or leaked pixels). */
+export function countDiff(a, b, tol = 3) {
+  if (a.length !== b.length) throw new Error(`countDiff: frames of ${a.length} and ${b.length} bytes`);
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(a[i] - b[i]) > tol || Math.abs(a[i + 1] - b[i + 1]) > tol || Math.abs(a[i + 2] - b[i + 2]) > tol) n++;
+  }
+  return n;
+}
+
 /** Channel levels of the ID colours: 64 codes, 85 apart, so an MSAA edge blend never lands on a third ID. */
 const LEVELS = [0, 85, 170, 255];
 const code = (r, g, b) => Math.round(r / 85) * 16 + Math.round(g / 85) * 4 + Math.round(b / 85);
@@ -137,6 +147,39 @@ export function hiddenByOutline(off, on, n) {
     if (now !== id) hidden[id]++;
   }
   return { visible, hidden };
+}
+
+/**
+ * The ink line along a model's silhouette, from two ID renders (classify: part ids >= 0, ink -2, other -1) of size
+ * w x h: `perimeter` = model pixels (outline off) with a 4-neighbour outside the model, `outer` = ink pixels outside
+ * the model (the ring past the silhouette), `inner[d - 1]` = ink pixels inside the model at 4-step distance d from
+ * its outside (d = 1..maxD: ink over the model's own surface near its edge). outer / perimeter is the ring's mean
+ * width in pixels.
+ */
+export function silhouetteInk(off, on, w, h, maxD = 12) {
+  const n = w * h, dist = new Int16Array(n).fill(-1), queue = new Int32Array(n);
+  let head = 0, tail = 0, perimeter = 0, outer = 0;
+  const inside = (p) => off[p] >= 0;
+  for (let p = 0; p < n; p++) {
+    if (!inside(p)) { if (on[p] === -2) outer++; continue; }
+    const x = p % w, y = (p / w) | 0;
+    const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 || !inside(p - 1) || !inside(p + 1) || !inside(p - w) || !inside(p + w);
+    if (edge) { perimeter++; dist[p] = 1; queue[tail++] = p; }
+  }
+  // distance from the outside, inward, up to maxD
+  while (head < tail) {
+    const p = queue[head++], d = dist[p];
+    if (d >= maxD) continue;
+    const x = p % w;
+    for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+      if (q < 0 || q >= n || dist[q] !== -1 || !inside(q)) continue;
+      dist[q] = d + 1;
+      queue[tail++] = q;
+    }
+  }
+  const inner = new Array(maxD).fill(0);
+  for (let p = 0; p < n; p++) if (on[p] === -2 && dist[p] > 0) inner[dist[p] - 1]++;
+  return { perimeter, outer, inner };
 }
 
 /**
