@@ -82,7 +82,8 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         break;
       case "styleRank":
         // a rank drop is silent (user decision: no sound on lowering style rank); the HUD still shows it
-        if (e.up) sfx.play("rankUp", { rank: e.rank });
+        // a quiet regain (back into a rank lost under a second ago) has no slam on the HUD and no sound either
+        if (e.up && !e.regain) sfx.play("rankUp", { rank: e.rank });
         break;
       case "surge":
         sfx.play(e.on ? "surgeOn" : "surgeOff");
