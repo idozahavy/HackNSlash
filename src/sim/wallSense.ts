@@ -8,14 +8,20 @@ export interface RayHit {
 
 /**
  * Collision filter layers. Static level geometry (terrain, walls, arena ring) keeps Havok's default
- * membership; every character capsule moves to BODY_LAYER so world probes can skip it: the training
- * dummies' and enemies' ANIMATED capsules (a wall kick off an imp's back, or the camera zooming in whenever
- * an enemy walks behind the hero, were both bugs) and the hero's own character-controller capsule (the
- * camera ray, which starts behind him while he runs at the camera, hit his back and pulled the camera into
- * his face: playtest-2 #8). Only membership changes: the hero's controller still collides with every layer.
+ * membership; every character capsule moves out of it so world probes can skip it: the training dummies'
+ * and enemies' ANIMATED capsules go to BODY_LAYER (a wall kick off an imp's back, or the camera zooming in
+ * whenever an enemy walks behind the hero, were both bugs) and the hero's own character-controller capsule
+ * to HERO_LAYER (the camera ray, which starts behind him while he runs at the camera, hit his back and pulled
+ * the camera into his face: playtest-2 #8). The hero's controller still collides with every layer.
+ * The static world's colliders do not collide with BODY_LAYER (filterCollideMask = ~BODY_LAYER, arenaColliders.ts
+ * ignoreBodies): an animated capsule gets no response from the floor anyway, and Havok built a manifold for every
+ * capsule-floor pair of a crowd (perf PERF-014). The hero has his own layer so that filter still collides with
+ * him. (Filtering the capsule-capsule pairs as well, PERF-013, changed the simulation and was reverted.)
  */
 export const BODY_LAYER = 2;
-const STATIC_ONLY: IRaycastQuery = { collideWith: ~BODY_LAYER };
+/** The hero's character-controller capsule (separate from BODY_LAYER: the static world collides with it). */
+export const HERO_LAYER = 4;
+const STATIC_ONLY: IRaycastQuery = { collideWith: ~(BODY_LAYER | HERO_LAYER) };
 
 const to = new Vector3();
 const result = new PhysicsRaycastResult();

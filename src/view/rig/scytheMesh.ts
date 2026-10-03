@@ -42,7 +42,9 @@ function band(name: string, scene: Scene, outer: P2[], inner: P2[], depth: numbe
   const quad = (a: number[], b: number[], c: number[], d: number[]) => {
     const i = pos.length / 3;
     pos.push(...a, ...b, ...c, ...d);
-    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    // a -> d -> c -> b: the corners below are listed the other way round, which built the band inside out (inward
+    // normals, the far faces drawn); the ink outline's inverted hull needs outward faces (src/view/inkOutline.ts)
+    idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
   };
   for (let k = 0; k < outer.length - 1; k++) {
     const o0 = outer[k]!, o1 = outer[k + 1]!, i0 = inner[k]!, i1 = inner[k + 1]!;

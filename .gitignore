@@ -2,6 +2,7 @@ node_modules/
 dist/
 qa/captures/
 qa/audio/
+qa/turntable/
 qa/steps/
 *.log
 .env
@@ -9,6 +10,7 @@ qa/steps/
 prof/
 qa/*.log
 qa/full-list.txt
+qa/style/
 .claude/worktrees/
 # ChatGPT model pack: sources in git, heavy images on disk only (round 10 decision)
 design/models/production/renders/*

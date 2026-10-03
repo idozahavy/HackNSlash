@@ -3,6 +3,7 @@ import { EnemyMind } from "../combat/enemy";
 import { barrelMuzzle } from "../combat/guns";
 import type { EnemyStats } from "../combat/moves/enemies";
 import { VictimBody } from "../combat/reaction";
+import { StaggerDecay } from "../combat/stagger";
 import { freshHurtView, type EnemyKind, type EnemyView, type Vec3 } from "../combat/types";
 import { angleDiff, forwardOf, localToWorld, yawTo } from "../combat/vec";
 import type { Target } from "./actors";
@@ -43,6 +44,8 @@ export class Enemy implements Target {
   readonly body: VictimBody;
   readonly mind: EnemyMind;
   readonly enemy: EnemyView;
+  /** Low-HP stagger decay (shield brute, combat/stagger.ts), or null. */
+  readonly stagger: StaggerDecay | null;
   private readonly node: TransformNode;
   private readonly collider: PhysicsBody;
 
@@ -59,12 +62,19 @@ export class Enemy implements Target {
     this.body.downFrames = stats.downFrames;
     this.mind = new EnemyMind(id, stats, cooldown);
     this.enemy = this.mind.view;
+    this.stagger = stats.lowHpStagger ? new StaggerDecay(stats.lowHpStagger) : null;
     this.node = new TransformNode(`${stats.kind}Col`, scene);
     this.collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
     const half = Math.max(0, this.height / 2 - this.radius);
     this.collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     this.collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
+    // The static world ignores it (arenaColliders.ts ignoreBodies). It still pairs with other enemy capsules:
+    // filtering those pairs too (perf PERF-013) was 18 % of the 150-enemy step, but it changed the simulation
+    // (the hero's controller contacts in a packed field crowd), so it was reverted.
     this.collider.disablePreStep = false;
+    // nothing reads the body back: syncCollider() writes `node` before every physics step, so Babylon's
+    // read-back of every animated body into its node after the step (7% of the 150-enemy sim step) is skipped
+    this.collider.disableSync = true;
     this.syncCollider();
   }
 
@@ -101,6 +111,20 @@ export class Enemy implements Target {
     return true;
   }
 
+  /**
+   * The stun a hit landing on `frame` leaves (the HP already taken off): `stun` as is, or shorter under the
+   * low-HP stagger decay (brute below 40% HP, decision playtest 2 #9 follow-up).
+   */
+  stunFor(stun: number, frame: number): number {
+    return this.stagger ? Math.round(stun * this.stagger.onHit(frame, this.hp / this.hpMax)) : stun;
+  }
+
+  /** Turn rate now (rad/s): the kind's, or (brute) its faster late-fight one below the low-HP line. */
+  get turnRate(): number {
+    const lo = this.stats.lowHpStagger;
+    return lo?.turnRate !== undefined && this.hp < this.hpMax * lo.below ? lo.turnRate : this.stats.turnRate;
+  }
+
   /** Muzzle / cast point (world): a gun's drawn muzzle along the current aim (stats.barrel, gunner), else the stats' point. */
   muzzle(): Vec3 {
     const b = this.stats.barrel;
@@ -123,7 +147,7 @@ export class Enemy implements Target {
     if (m.face === "player") want = yawTo(this.pos, player);
     else if (m.face === "move" && (m.walk.x !== 0 || m.walk.z !== 0)) want = Math.atan2(m.walk.x, m.walk.z);
     if (want !== null) {
-      const max = this.stats.turnRate * dt;
+      const max = this.turnRate * dt;
       this.yaw += Math.max(-max, Math.min(max, angleDiff(this.yaw, want)));
     }
     if (m.forward !== null) {

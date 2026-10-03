@@ -1,4 +1,6 @@
+import type { SlotProfile } from "../director";
 import type { GunBarrel } from "../guns";
+import type { StaggerDecayDef } from "../stagger";
 import type { EnemyKind, HitDef, HitShape, MoveDef, ProjectileDef, Weapon } from "../types";
 
 /**
@@ -30,7 +32,7 @@ export interface EnemyAttack {
   move: MoveDef;
   /** Telegraph: frames of visible warning before the first dangerous frame (enemyTell fires when it starts). */
   tell: number;
-  /** Uses a melee attack token (at most AI.maxMeleeAttackers at once). */
+  /** Melee (false = ranged: counts toward the attack director's ranged cap; every attack needs a slot either way). */
   melee: boolean;
   /** Frames before the next attack, rolled in [min, max] when this one ends. */
   cooldown: readonly [number, number];
@@ -67,6 +69,10 @@ export interface EnemyStats {
    */
   barrel?: GunBarrel;
   attacks: readonly EnemyAttack[];
+  /** How it asks the attack director for slots (combat/director.ts): slot points per attack and its priority. */
+  slot: SlotProfile;
+  /** Low-HP stagger decay (combat/stagger.ts), or none. */
+  lowHpStagger?: StaggerDecayDef;
 }
 
 export const ENEMY_MOVES = {
@@ -106,6 +112,7 @@ const M = ENEMY_MOVES;
 export const ENEMIES: Record<EnemyKind, EnemyStats> = {
   imp: {
     kind: "imp", hp: 40, radius: 0.35, height: 1.1, speed: 6, turnRate: 14, hover: 0, downFrames: 50, guards: false, muzzle: { x: 0, y: 0.7, z: 0.4 },
+    slot: { cost: 1, priority: 0 },
     attacks: [
       { id: M.impClaw.id, move: M.impClaw, tell: 12, melee: true, cooldown: [40, 70] },
       { id: M.impLunge.id, move: M.impLunge, tell: 14, melee: true, cooldown: [50, 80] },
@@ -113,10 +120,15 @@ export const ENEMIES: Record<EnemyKind, EnemyStats> = {
   },
   wisp: {
     kind: "wisp", hp: 45, radius: 0.45, height: 1, speed: 3, turnRate: 6, hover: 3.4, downFrames: 30, guards: false, muzzle: { x: 0, y: 0.5, z: 0.5 },
+    slot: { cost: 1, priority: 0 },
     attacks: [{ id: M.wispCast.id, move: M.wispCast, tell: 28, melee: false, cooldown: [100, 150], aimLock: 0 }],
   },
   brute: {
     kind: "brute", hp: 240, radius: 0.8, height: 2.5, speed: 2.2, turnRate: 2.2, hover: 0, downFrames: 60, guards: true, muzzle: { x: 0, y: 1.4, z: 0.9 },
+    slot: { cost: 1, priority: 0 },
+    // decision (playtest 2 #9 follow-up): below 40% HP each hit stuns it less, so a flanked brute comes round
+    // (flank bots, tests/brute-stagger.test.ts: a masher staying behind it is faced after 3 strings, not 8)
+    lowHpStagger: { below: 0.4, mul: 0.7, floor: 0.25, resetFrames: 180, turnRate: 3.3 },
     attacks: [
       { id: M.bruteBash.id, move: M.bruteBash, tell: 16, melee: true, cooldown: [60, 90], armor: true },
       { id: M.bruteSlam.id, move: M.bruteSlam, tell: 30, melee: true, cooldown: [80, 110], armor: true },
@@ -124,6 +136,7 @@ export const ENEMIES: Record<EnemyKind, EnemyStats> = {
   },
   gunner: {
     kind: "gunner", hp: 60, radius: 0.4, height: 1.8, speed: 4, turnRate: 8, hover: 0, downFrames: 50, guards: false, muzzle: { x: 0.25, y: 1.35, z: 0.5 },
+    slot: { cost: 1, priority: 0 },
     // the right shoulder in the side-on aiming stance; the arm and the hand cannon reach 1.31 m along the aim
     barrel: { pivot: { x: 0.206, y: 1.495, z: 0.082 }, reach: 1.309, up: -0.08 },
     attacks: [{ id: M.gunnerShot.id, move: M.gunnerShot, tell: 32, melee: false, cooldown: [70, 110], aimLock: 10 }],
@@ -134,6 +147,11 @@ export const ENEMY_KINDS: readonly EnemyKind[] = ["imp", "wisp", "brute", "gunne
 
 export function isEnemyKind(v: unknown): v is EnemyKind {
   return typeof v === "string" && (ENEMY_KINDS as readonly string[]).includes(v);
+}
+
+/** Only ranged attacks: counts toward the attack director's ranged cap. */
+export function isRangedKind(st: EnemyStats): boolean {
+  return st.attacks.length > 0 && st.attacks.every((a) => !a.melee);
 }
 
 /** Every enemy attack by id. */

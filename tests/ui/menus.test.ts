@@ -5,13 +5,13 @@ import { ACTIONS } from "../../src/input/actions";
 import { frameTimeline, moveTimeline, signed } from "../../src/hud/frameTimeline";
 import { hitstopFramesFromMs } from "../../src/sim/world";
 import { bindingRows, keyLabel, padChip } from "../../src/ui/menus/bindingsView";
-import { applySettings, restoreDefaults, SLIDERS, sliderFraction, snapSlider, stepSlider, type SettingsTargets } from "../../src/ui/menus/settingsApply";
+import { applySettings, PinnedSettings, restoreDefaults, SLIDERS, sliderFraction, snapSlider, stepSlider, type SettingsTargets } from "../../src/ui/menus/settingsApply";
 
 function spies() {
   const calls: string[] = [];
   const t: SettingsTargets = {
     sfx: { setVolume: (m, s) => calls.push(`vol ${m} ${s}`) },
-    world: { setHitstop: (f) => calls.push(`hitstop ${f}`) },
+    world: { setHitstop: (f) => calls.push(`hitstop ${f}`), setDifficulty: (d) => calls.push(`difficulty ${String(d.ai)} ${String(d.damage)}`) },
     input: { setLookSettings: (s, inv) => calls.push(`look ${s} ${inv}`) },
     hitstopFrames: hitstopFramesFromMs,
   };
@@ -25,7 +25,37 @@ describe("applySettings", () => {
     const out = applySettings(live, { shake: 0.5, hitstopMs: 50, masterVolume: 0.3, mouseSensitivity: 2, invertY: true, healthLayout: "cells" }, t);
     expect(out).toBe(live);
     expect(live).toMatchObject({ shake: 0.5, hitstopMs: 50, masterVolume: 0.3, mouseSensitivity: 2, invertY: true, healthLayout: "cells" });
-    expect(calls).toEqual([`vol 0.3 ${DEFAULT_SETTINGS.sfxVolume}`, "hitstop 3", "look 2 true"]);
+    expect(calls).toEqual([`vol 0.3 ${DEFAULT_SETTINGS.sfxVolume}`, "hitstop 3", "difficulty normal normal", "look 2 true"]);
+  });
+
+  it("the Enemy AI and Damage difficulties reach the sim, validated (round 12)", () => {
+    const live: Settings = { ...DEFAULT_SETTINGS };
+    const { t, calls } = spies();
+    applySettings(live, { aiDifficulty: "easy", damageDifficulty: "hard" }, t);
+    expect(live).toMatchObject({ aiDifficulty: "easy", damageDifficulty: "hard" });
+    expect(calls).toContain("difficulty easy hard");
+    calls.length = 0;
+    applySettings(live, { aiDifficulty: "nightmare" as "hard", damageDifficulty: 3 as unknown as "easy" }, t);
+    expect(live).toMatchObject({ aiDifficulty: "normal", damageDifficulty: "normal" }); // bad values fall back to the default
+    expect(calls).toContain("difficulty normal normal");
+  });
+
+  it("?ai= / ?damage= / console overrides play for the page but never reach storage, until the player picks that row", () => {
+    const saved: Settings = { ...DEFAULT_SETTINGS, aiDifficulty: "easy" };
+    const live: Settings = { ...saved };
+    const pins = new PinnedSettings({ ...saved });
+    pins.pin(live, "aiDifficulty", "hard");
+    pins.pin(live, "damageDifficulty", "hard");
+    expect(live).toMatchObject({ aiDifficulty: "hard", damageDifficulty: "hard" });
+    const { t } = spies();
+    applySettings(live, { shake: 0.5 }, t);
+    expect(pins.toStore(live, ["shake"])).toMatchObject({ shake: 0.5, aiDifficulty: "easy", damageDifficulty: "normal" });
+    expect(live.aiDifficulty).toBe("hard"); // still playing the override
+    applySettings(live, { damageDifficulty: "hard" }, t); // the player chose Hard damage in the menu: his now
+    expect(pins.toStore(live, ["damageDifficulty"])).toMatchObject({ shake: 0.5, aiDifficulty: "easy", damageDifficulty: "hard" });
+    expect(pins.has("aiDifficulty")).toBe(true);
+    expect(pins.toStore(live, Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])).toMatchObject({ aiDifficulty: "hard" }); // Restore defaults etc.
+    expect(pins.has("aiDifficulty")).toBe(false);
   });
 
   it("clamps and rejects bad values instead of passing them on", () => {
@@ -38,7 +68,7 @@ describe("applySettings", () => {
     expect(live.mouseSensitivity).toBe(DEFAULT_SETTINGS.mouseSensitivity);
     expect(live.invertY).toBe(false);
     expect(Object.keys(live).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
   });
 
   it("restores the defaults (shake 150%) through the same path", () => {

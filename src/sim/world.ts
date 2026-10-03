@@ -1,5 +1,7 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
-import { AttackTokens, type Sense } from "../combat/ai";
+import { AI, ENGAGE, type Sense } from "../combat/ai";
+import { DAMAGE_TAKEN, isDifficulty, type Difficulty } from "../combat/difficulty";
+import { AttackDirector, DIRECTOR, SurroundRing, type RingArc } from "../combat/director";
 import type { EquipResult } from "../combat/abilities";
 import {
   AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, AERO_PULSE_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_CRUSH_HIT, MAGNET_TICK_HIT,
@@ -13,7 +15,7 @@ import { BURST } from "../combat/burst";
 import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, ROCKET, SHOTGUN, SPREAD, spreadDirs, type GunHand } from "../combat/guns";
 import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
-import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
+import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind, isRangedKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
 import { PULL_ANCHORED } from "../combat/moves/whip";
 import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
@@ -55,9 +57,12 @@ export const PLAYER_SPAWN = new Vector3(0, 0, -6);
 export const RESPAWN_FRAMES = 120;
 /** Upper bound for hitstop (settings allow 0..120 ms = 0..7 frames). */
 export const MAX_HITSTOP = 10;
-/** Sandbox spawn limits: per call, and enemies alive at once. */
+/**
+ * Sandbox spawn limits: per call, and enemies alive at once. The alive cap was 60 until the 100+ enemy
+ * performance work (perf/baseline.md, scenarios crowd100 / crowd150): 150 is the largest measured crowd.
+ */
 export const MAX_SPAWN = 30;
-export const MAX_ENEMIES = 60;
+export const MAX_ENEMIES = 150;
 /** A thrown enemy stays a missile at most this many frames (or until it lands and slows down). */
 export const THROW_FRAMES = 60;
 
@@ -95,6 +100,9 @@ export interface WorldOptions {
   hitstopFrames?: number;
   /** arena (default): the round training plaza. field: the free-roam terrain + ruins (round 9). */
   scene?: SceneKind;
+  /** Enemy AI difficulty (the attack director's preset) and Damage difficulty (damage the hero takes); default normal. */
+  aiDifficulty?: Difficulty;
+  damageDifficulty?: Difficulty;
 }
 
 /** Settings store hitstop in ms; the sim counts whole frames. */
@@ -221,8 +229,21 @@ export class World {
   readonly targets: Target[] = [];
   /** Enemies, in spawn (id) order; dead ones stay CORPSE_FRAMES with state "dead", then leave both lists. */
   readonly enemies: Enemy[] = [];
-  /** Melee attack tokens (at most 2 melee attackers at once). */
-  readonly tokens = new AttackTokens();
+  /**
+   * The attack director (combat/director.ts; the field keeps its round 7 name): every enemy attack needs one of
+   * its slots, handed out per the Enemy AI difficulty.
+   */
+  readonly tokens = new AttackDirector();
+  /** Damage difficulty: enemy hits on the hero are scaled by DAMAGE_TAKEN[damageLevel] (combat/difficulty.ts). */
+  damageLevel: Difficulty = "normal";
+  /** The camera's yaw this step (InputFrame.cameraYaw): the director gives no slot to enemies behind it. */
+  private camYaw = 0;
+  /** The imps' waiting ring (turns slowly) and this step's spot per imp. */
+  private readonly ring = new SurroundRing(AI.imp.circle);
+  private readonly ringSlots = new Map<number, { x: number; z: number }>();
+  private readonly ringMembers: Enemy[] = [];
+  private readonly ringFree: boolean[] = [];
+  private readonly ringArc: RingArc = { center: 0, half: 0, focus: -1 };
   readonly lock = new LockOn(BLADE.timing.farMax);
   /** Live projectiles for the view (same objects every step until they end). */
   readonly projectiles: ProjectileView[] = [];
@@ -313,6 +334,7 @@ export class World {
     this.gunRng = new Rng((seed ^ 0x5eed5) >>> 0);
     const hs = opts.hitstopFrames ?? 0;
     this.hitstopFrames = Number.isInteger(hs) ? Math.max(0, Math.min(MAX_HITSTOP, hs)) : 0;
+    this.setDifficulty({ ai: opts.aiDifficulty, damage: opts.damageDifficulty });
     this.sceneKind = opts.scene === "field" ? "field" : "arena";
     this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
     if (this.sceneKind === "field") this.fieldGround = new FieldGround();
@@ -358,6 +380,7 @@ export class World {
 
   step(input: InputFrame, dt: number): void {
     const p = this.player;
+    this.camYaw = Number.isFinite(input.cameraYaw) ? input.cameraYaw : 0;
     if (this.debugOn) this.dbgConnected.clear();
     if (this.slowMo > 0) this.slowMo--;
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
@@ -430,6 +453,23 @@ export class World {
     this.hitstopFrames = frames;
   }
 
+  /**
+   * Settings menu / URL / console: the Enemy AI difficulty (the attack director's preset: slots, breather,
+   * camera cone, cooldowns, windups) and the Damage difficulty (damage the hero takes). Either may be left out;
+   * a value that is not easy / normal / hard throws. Attacks already running finish as they started.
+   */
+  setDifficulty(d: { ai?: unknown; damage?: unknown }): void {
+    if (d.ai !== undefined && !isDifficulty(d.ai)) throw new Error("ai difficulty must be easy, normal or hard");
+    if (d.damage !== undefined && !isDifficulty(d.damage)) throw new Error("damage difficulty must be easy, normal or hard");
+    if (d.ai !== undefined) this.tokens.setLevel(d.ai);
+    if (d.damage !== undefined) this.damageLevel = d.damage;
+  }
+
+  /** Both difficulties as set now. */
+  get difficulty(): { ai: Difficulty; damage: Difficulty } {
+    return { ai: this.tokens.level, damage: this.damageLevel };
+  }
+
   /** Pause menu: the 4 spells on the magic deck (unique, known: fire / ice / thunder / heal / gravity). Throws on a bad list. */
   setSpellLoadout(ids: unknown): void {
     const v = validateLoadout(ids);
@@ -466,15 +506,20 @@ export class World {
     return out;
   }
 
-  /** Damage to the hero: event, style drops a rank, and 0 HP knocks him out (up again with full HP after ~2 s). */
-  hurtPlayer(damage: number): void {
+  /**
+   * Damage to the hero: event, style drops two ranks (not for a blocked hit's chip: `costsStyle` false), and 0 HP
+   * knocks him out (up again with full HP after ~2 s).
+   */
+  hurtPlayer(damage: number, costsStyle = true): void {
     const p = this.player;
     const dmg = Number.isFinite(damage) ? Math.max(0, damage) : 0;
     p.hp = Math.max(0, p.hp - dmg);
     this.emit({ type: "playerHurt", damage: dmg, hp: p.hp, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });
-    const rank = this.style.rank;
-    this.style.hurt();
-    this.rankChanged(rank);
+    if (costsStyle) {
+      const rank = this.style.rank;
+      this.style.hurt();
+      this.rankChanged(rank);
+    }
     if (p.hp <= 0) p.knockOut();
   }
 
@@ -601,7 +646,7 @@ export class World {
       if (!e || !e.alive) continue;
       if (this.held?.id === id) this.held = null;
       if (this.counter?.target === id) this.counter = null;
-      this.tokens.release(id);
+      this.tokens.forget(id);
       this.emit({ type: "despawn", actor: id, kind: e.kind, pos: xyz(e.pos) });
       e.dispose();
       this.enemies.splice(this.enemies.indexOf(e), 1);
@@ -745,6 +790,7 @@ export class World {
     } else if (armored) {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
     } else {
+      if (e && !killed) r.stun = e.stunFor(r.stun, this.frame); // low-HP stagger decay (brute)
       t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
       // A training dummy turns to face each hit (it is there to show hit reactions). An enemy keeps its facing
       // and turns back toward the hero at its own turn rate once it is free again (Enemy.act): a slow brute hit
@@ -755,7 +801,7 @@ export class World {
     if (def.freeze && e && !killed) e.freeze(def.freeze);
     if (h.melee) this.player.mp.onMeleeHit();
     const rank = this.style.rank;
-    const pts = this.style.addHit(move.id, h.use, r.style);
+    const pts = this.style.addHit(move.id, h.use, r.style, t.id, killed); // per target (crowd share) + kill bonus
     this.surge.onHit(r.damage, this.style.rank);
     this.readout.onHit(this.frame, r.damage, move.name, pts);
     this.emit({
@@ -765,7 +811,7 @@ export class World {
     this.rankChanged(rank);
     if (def.splash) {
       const own = h.melee && move === this.player.fighter.move;
-      this.applySplash(def, t.pos, own ? this.player.fighter.tracker : null, own && def.sweep ? this.player : null);
+      this.applySplash(def, t.pos, own ? this.player.fighter.tracker : null, own && def.sweep ? this.player : null, { move: move.id, use: h.use });
     }
     if ((def.pull || def.reel) && h.melee && !killed) this.lash(def, t, armored);
     // hitstop comes only from the player's setting (default 0 ms); heavy hits have no extra freeze (user, round 9)
@@ -799,7 +845,7 @@ export class World {
    * A shielded brute facing `origin` blocks it unless the HitDef also breaks guards (mirrors the frontal
    * guard rule in combat/guard.ts).
    */
-  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null, sweeper: { pos: Vec3; yaw: number } | null = null): void {
+  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null, sweeper: { pos: Vec3; yaw: number } | null = null, by: { move: string; use: number } | null = null): void {
     const s = def.splash!;
     const r = SPLASH_HIT;
     for (const t of this.targets) {
@@ -831,13 +877,18 @@ export class World {
       r.dir.z = dz / l;
       r.push.x = r.dir.x * push;
       r.push.z = r.dir.z * push;
-      r.stun = s.stun;
       r.damage = s.damage;
       t.hp = Math.max(0, t.hp - s.damage);
       if (t.hp <= 0) {
+        if (by) {
+          const rank = this.style.rank;
+          this.style.addKill(by.move, by.use, t.id); // a splash kill: the kill bonus at the swing's freshness
+          this.rankChanged(rank);
+        }
         this.killTarget(t);
         continue;
       }
+      r.stun = t.stunFor(s.stun, this.frame); // low-HP stagger decay (brute)
       t.body.applyHit(r, this.frame); // keeps its facing, like a direct hit on an enemy (applyHit)
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
@@ -1263,7 +1314,8 @@ export class World {
     if (this.enemies.length === 0) return;
     const p = this.player;
     const playerDown = p.downed;
-    const slots = this.impSlots();
+    this.offerSlots(playerDown);
+    const slots = this.impSlots(dt);
     for (const e of this.enemies) {
       if (!e.alive || e.id === this.held?.id || this.inWell(e.id)) continue;
       const acts = e.tickSlow() || e.stunned; // Ice: the AI thinks every other step; a hit is felt at once
@@ -1275,7 +1327,7 @@ export class World {
         down: e.down,
         dead: false,
         ai: this.ai,
-        tokens: this.tokens,
+        slots: this.tokens,
         rng: this.rng,
       });
       e.act(dt, p.pos);
@@ -1283,6 +1335,7 @@ export class World {
       for (const ev of m.events) {
         switch (ev.type) {
           case "moveStart":
+            e.stagger?.reset(); // it got its turn back: the low-HP stagger chain starts over
             this.emit({ type: "moveStart", actor: e.id, move: ev.move.id });
             break;
           case "tell":
@@ -1307,14 +1360,26 @@ export class World {
     const dz = p.pos.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
     const toPlayer = dist > 1e-4 ? { x: dx / dist, z: dz / dist } : { x: Math.sin(e.yaw), z: Math.cos(e.yaw) };
+    // Easy / Normal: out of the camera's frame (no slot there) -> the nearest spot inside it to walk round to
+    const cone = this.tokens.rules.cone;
+    let view: { x: number; z: number } | null = null;
+    if (cone !== null && dist > 1e-4) {
+      const off = angleDiff(this.camYaw, Math.atan2(-toPlayer.x, -toPlayer.z));
+      // a slot holder may start anywhere inside the cone; one kept just past it (the slack) still has to come in
+      if (Math.abs(off) > cone - (this.tokens.holds(e.id) ? 0 : DIRECTOR.viewMargin)) {
+        const a = this.camYaw + (off < 0 ? -1 : 1) * (cone - DIRECTOR.viewInset);
+        view = { x: Math.sin(a), z: Math.cos(a) };
+      }
+    }
     return {
       dist,
       toPlayer,
       facing: Math.abs(angleDiff(e.yaw, Math.atan2(toPlayer.x, toPlayer.z))),
       playerDown,
       cooldown: e.mind.cooldown,
-      token: this.tokens.canTake(e.id),
+      token: this.tokens.holds(e.id),
       slot: slot ?? { x: -toPlayer.x, z: -toPlayer.z },
+      view,
       side: e.id % 2 === 0 ? 1 : -1,
       pos: { x: e.pos.x, z: e.pos.z },
       arena: this.bounds,
@@ -1323,21 +1388,54 @@ export class World {
   }
 
   /**
-   * Surround slots for the imp swarm: evenly spaced round the hero, anchored on the first imp's current
-   * side so the ring does not spin as they move.
+   * The attack director's turn (combat/director.ts), before any brain runs: every enemy that could fight this
+   * step, whether it is ready to attack (free, cooldown done, AI on, the hero up, close enough for its kind) and
+   * where it stands against the camera; it then drops stale reservations and hands out free slots.
    */
-  private impSlots(): Map<number, { x: number; z: number }> {
-    const out = new Map<number, { x: number; z: number }>();
-    const imps = this.enemies.filter((e) => e.alive && e.kind === "imp" && e.id !== this.held?.id);
-    const first = imps[0];
-    if (!first) return out;
+  private offerSlots(playerDown: boolean): void {
+    const d = this.tokens;
     const p = this.player.pos;
-    const base = Math.atan2(first.pos.x - p.x, first.pos.z - p.z);
-    imps.forEach((e, k) => {
-      const a = base + (k / imps.length) * Math.PI * 2;
-      out.set(e.id, { x: Math.sin(a), z: Math.cos(a) });
-    });
-    return out;
+    d.begin(this.frame);
+    for (const e of this.enemies) {
+      if (!e.alive || e.id === this.held?.id || this.inWell(e.id)) continue;
+      const dx = e.pos.x - p.x;
+      const dz = e.pos.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      const c = d.offer();
+      c.id = e.id;
+      c.cost = e.stats.slot.cost;
+      c.priority = e.stats.slot.priority;
+      c.ranged = isRangedKind(e.stats);
+      c.ready = this.ai && !playerDown && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1 && ENGAGE[e.kind](dist);
+      c.offCamera = dist > 1e-4 ? Math.abs(angleDiff(this.camYaw, Math.atan2(dx, dz))) : 0;
+      c.dist = dist;
+    }
+    d.decide();
+  }
+
+  /**
+   * The imps' waiting ring (combat/director.ts SurroundRing): evenly spaced spots round the hero, handed out in
+   * the order they stand, the whole ring turning slowly.
+   */
+  private impSlots(dt: number): Map<number, { x: number; z: number }> {
+    const imps = this.ringMembers;
+    const free = this.ringFree;
+    imps.length = free.length = 0;
+    for (const e of this.enemies) {
+      if (!e.alive || e.kind !== "imp" || e.id === this.held?.id) continue;
+      imps.push(e);
+      free.push(!e.stunned && e.mind.attack === null && !this.tokens.holds(e.id));
+    }
+    // Easy / Normal: the spots stay in the camera's frame (the director gives no slot outside its cone); Hard: all round
+    const cone = this.tokens.rules.cone;
+    const arc = cone === null ? null : this.ringArc;
+    if (arc) {
+      arc.center = this.camYaw;
+      arc.half = cone! - DIRECTOR.viewInset;
+      arc.focus = this.lock.target?.id ?? -1; // the camera follows the lock target
+    }
+    this.ring.step(dt, this.player.pos.x, this.player.pos.z, imps, free, this.ringSlots, arc);
+    return this.ringSlots;
   }
 
   private enemyMelee(e: Enemy): void {
@@ -1377,7 +1475,9 @@ export class World {
    */
   private hitPlayer(attacker: number, move: MoveDef, def: HitDef, from: Vec3, fromYaw: number, source: Vec3, guardFrom: Vec3): void {
     const p = this.player;
-    const r = resolveHit(def, from, fromYaw, p.pos);
+    // Damage difficulty: every enemy hit (and its guard chip) lands scaled, rounded like any hit
+    const damageMul = DAMAGE_TAKEN[this.damageLevel];
+    const r = resolveHit(def, from, fromYaw, p.pos, { damageMul });
     const at = contactPoint(source, p);
     switch (resolveGuard(p.guardInput(), def, p.pos, p.yaw, guardFrom)) {
       case "perfect": {
@@ -1390,8 +1490,8 @@ export class World {
       case "block": {
         p.blockPush(r.push);
         this.emit({ type: "guard", defender: PLAYER_ID, attacker, perfect: false, pos: at });
-        const chip = chipDamage(def);
-        if (chip > 0) this.hurtPlayer(chip);
+        const chip = chipDamage(damageMul === 1 ? def : { ...def, damage: def.damage * damageMul });
+        if (chip > 0) this.hurtPlayer(chip, false); // a blocked hit costs no style
         return;
       }
       case "break":
@@ -1722,7 +1822,7 @@ export class World {
       this.applyHit({ move: s.move, use: r?.use ?? shot.use, def, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
       if (r && !t.alive) {
         const rank = this.style.rank;
-        this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
+        this.style.addHit("reflect.kill", r.use, REFLECT.killStyle, t.id); // a kill with the enemy's own shot
         this.rankChanged(rank);
       }
     }
@@ -2067,8 +2167,9 @@ export class World {
       const light = t.hurt.airborne || (t instanceof Enemy && t.kind === "imp");
       const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
       const l = Math.hypot(dx, dz) || 1;
+      // every barrier tick is a hit of the cast's one use (like a multi-hit move): one entry in the style memory
       this.applyHit({
-        move: SPELLS.aero.move, use: ++this.aeroUse, def: light ? AERO_LAUNCH_HIT : AERO_KNOCKBACK_HIT,
+        move: SPELLS.aero.move, use: this.aeroUse, def: light ? AERO_LAUNCH_HIT : AERO_KNOCKBACK_HIT,
         from: p.pos, fromYaw: Math.atan2(dx / l, dz / l), source: p.pos, melee: false, guardFrom: p.pos,
       }, t);
     }
@@ -2103,6 +2204,7 @@ export class World {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]!;
       if (e.alive || ++e.deadFor < CORPSE_FRAMES) continue;
+      this.tokens.forget(e.id);
       e.dispose();
       this.enemies.splice(i, 1);
       this.targets.splice(this.targets.indexOf(e), 1);
@@ -2115,25 +2217,81 @@ export class World {
    * ones (the hero carries a juggled dummy along with an air spin) and knockback slides. Downed
    * dummies are stepped over, so they are left alone. Heavy bodies (dummies, brutes) give way less:
    * an imp swarm flows round a dummy instead of shoving it. A held victim is left where the grip puts it.
+   *
+   * Every pair is visited in id order and pushed in place (a push moves bodies the later pairs see), as it
+   * always was; the pair loop runs on copies of the positions in flat arrays and writes them back once
+   * (same arithmetic, bit-identical results), with an exact early out for pairs further apart than their
+   * radii along x or z (Math.hypot(dx, dz) >= |dx|). It was a third of the sim step at 150 enemies.
    */
   private separate(): void {
     const ts = this.targets;
+    const n = ts.length;
+    if (SEP.cap < n) SEP = sepBuffers(Math.max(n, SEP.cap * 2));
+    const { x: X, z: Z, y: Y, h: H, r: R, w: W, on: ON, moved: MV } = SEP;
     const heldId = this.held?.id;
-    const skip = (id: number) => id === heldId || this.inWell(id);
-    const weight = (t: Target) => (t.kind === "dummy" || t.kind === "brute" ? 3 : 1);
-    for (let i = 0; i < ts.length; i++) {
-      const a = ts[i]!;
-      if (!a.alive || skip(a.id)) continue;
-      for (let j = i + 1; j < ts.length; j++) {
-        const b = ts[j]!;
-        if (b.alive && !skip(b.id)) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
+    for (let i = 0; i < n; i++) {
+      const t = ts[i]!;
+      X[i] = t.pos.x;
+      Z[i] = t.pos.z;
+      Y[i] = t.pos.y;
+      H[i] = t.height;
+      R[i] = t.radius;
+      W[i] = t.kind === "dummy" || t.kind === "brute" ? 3 : 1;
+      ON[i] = t.alive && t.id !== heldId && !this.inWell(t.id) ? 1 : 0;
+      MV[i] = 0;
+    }
+    const p = this.player;
+    const px = p.pos.x, py = p.pos.y, pz = p.pos.z, ph = p.height, pr = p.radius;
+    for (let i = 0; i < n; i++) {
+      if (ON[i] === 0) continue;
+      const yi = Y[i]!, hi = H[i]!, ri = R[i]!, wi = W[i]!; // never change here (only x / z do)
+      for (let j = i + 1; j < n; j++) {
+        // push(a = i, b = j): b gives way by the weight share, a by the rest
+        if (ON[j] === 0 || yi > Y[j]! + H[j]! || Y[j]! > yi + hi) continue;
+        const minDist = ri + R[j]!;
+        const dx = X[j]! - X[i]!;
+        if (dx >= minDist || dx <= -minDist) continue;
+        const dz = Z[j]! - Z[i]!;
+        if (dz >= minDist || dz <= -minDist) continue;
+        const d = Math.hypot(dx, dz);
+        if (d >= minDist) continue;
+        const bShare = wi / (wi + W[j]!);
+        const nx = d > 1e-4 ? dx / d : 1;
+        const nz = d > 1e-4 ? dz / d : 0;
+        const over = minDist - d;
+        X[j] = X[j]! + nx * over * bShare;
+        Z[j] = Z[j]! + nz * over * bShare;
+        MV[j] = 1;
+        if (bShare < 1) {
+          X[i] = X[i]! - nx * over * (1 - bShare);
+          Z[i] = Z[i]! - nz * over * (1 - bShare);
+          MV[i] = 1;
+        }
       }
-      const p = this.player;
-      if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
+      // push(a = the hero, b = i, share 1): the hero is authoritative, only the target moves
+      if (ts[i]!.hurt.down || py > yi + hi || yi > py + ph) continue;
+      const minDist = ri + pr;
+      const dx = X[i]! - px;
+      const dz = Z[i]! - pz;
+      const d = Math.hypot(dx, dz);
+      if (d >= minDist) continue;
+      const nx = d > 1e-4 ? dx / d : 1;
+      const nz = d > 1e-4 ? dz / d : 0;
+      const over = minDist - d;
+      X[i] = X[i]! + nx * over * 1;
+      Z[i] = Z[i]! + nz * over * 1;
+      MV[i] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      if (MV[i] === 0) continue;
+      const pos = ts[i]!.pos;
+      pos.x = X[i]!;
+      pos.z = Z[i]!;
     }
     const g = this.ground;
-    for (const t of ts) {
-      if (!t.alive || skip(t.id)) continue;
+    for (let i = 0; i < n; i++) {
+      const t = ts[i]!;
+      if (ON[i] === 0) continue;
       t.body.keepInside(this.bounds);
       // field: out of the ruins' walls, the landmarks, the rim cliffs and closed zone seals (enemies are not
       // Havok bodies: nothing else stops them); from the side each came from, so a thrown body cannot tunnel
@@ -2277,7 +2435,10 @@ export class World {
         reaction: e.hurt.reaction, airborne: e.hurt.airborne, down: e.hurt.down, cooldown: e.mind.cooldown, slow: e.slow, shield: e.enemy.shield ?? null,
       })),
       ai: this.ai,
+      /** Attack slots handed out (attacking or closing in), and how many of those attacks are running. */
       tokens: this.tokens.count,
+      attacking: this.tokens.attacking,
+      difficulty: this.difficulty,
       counter: this.counter ? { ...this.counter } : null,
       reaction: { command: this.reaction.command, target: this.reaction.target, active: this.reaction.active ? { ...this.reaction.active } : null },
       held: this.held?.id ?? null,
@@ -2296,7 +2457,7 @@ export class World {
 
   private rankChanged(before: number): void {
     const now = this.style.rank;
-    if (now !== before) this.emit({ type: "styleRank", rank: now, up: now > before });
+    if (now !== before) this.emit({ type: "styleRank", rank: now, up: now > before, regain: now > before && this.style.regain });
   }
 }
 
@@ -2367,20 +2528,15 @@ function clampInto(v: { x: number; z: number }, max: number): void {
   v.z = (v.z / d) * max;
 }
 
-/** Pushes b (and a by `share`) apart horizontally when the two vertical capsules overlap. */
-function push(a: Vector3, ah: number, b: Vector3, bh: number, minDist: number, bShare: number): void {
-  if (a.y > b.y + bh || b.y > a.y + ah) return;
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const d = Math.hypot(dx, dz);
-  if (d >= minDist) return;
-  const nx = d > 1e-4 ? dx / d : 1;
-  const nz = d > 1e-4 ? dz / d : 0;
-  const over = minDist - d;
-  b.x += nx * over * bShare;
-  b.z += nz * over * bShare;
-  if (bShare < 1) {
-    a.x -= nx * over * (1 - bShare);
-    a.z -= nz * over * (1 - bShare);
-  }
+/**
+ * World.separate()'s per-target scratch (feet x / z / y, height, radius, push weight, takes part, was
+ * pushed), grown on demand and shared by every World (the sim is single-threaded and separate() never
+ * re-enters).
+ */
+function sepBuffers(cap: number) {
+  return {
+    cap, x: new Float64Array(cap), z: new Float64Array(cap), y: new Float64Array(cap), h: new Float64Array(cap),
+    r: new Float64Array(cap), w: new Float64Array(cap), on: new Uint8Array(cap), moved: new Uint8Array(cap),
+  };
 }
+let SEP = sepBuffers(64);

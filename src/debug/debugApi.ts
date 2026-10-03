@@ -1,7 +1,8 @@
 import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs/core";
 import { ABILITY_IDS } from "../combat/abilities";
-import { findFrameData, frameTables } from "../combat/framedata";
-import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
+import { DIFFICULTIES, isDifficulty } from "../combat/difficulty";
+import { findFrameData, frameData, frameTables } from "../combat/framedata";
+import { ENEMY_ATTACKS, ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import { MELEE } from "../combat/movesets";
 import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
@@ -105,6 +106,17 @@ export function installDebugApi(game: Game): void {
       game.loop.advance(0);
     },
     /**
+     * The ink outline's drawing (src/view/inkOutline.ts): "ink" = the game's inverted hull, "babylon" = Babylon's
+     * own outline as drawn before playtest 2 (it inked layered parts), for before / after comparisons (`npm run perf
+     * -- --ab inkhull`). Applies from the next frame (paused: `render()`). No argument: the current one.
+     */
+    outline(mode?: unknown) {
+      if (mode === undefined) return game.stage.ink.mode;
+      if (mode !== "ink" && mode !== "babylon") throw new Error('outline(mode?) takes "ink" or "babylon"');
+      game.stage.ink.mode = mode;
+      return mode;
+    },
+    /**
      * fps, last frame time, and the draw calls / active meshes of ONE frame: Babylon's draw counter only
      * resets when something calls fetchNewFrame, so it is reset here and one frame is drawn (sim and view
      * state untouched) instead of reading a total that grows since startup.
@@ -164,8 +176,34 @@ export function installDebugApi(game: Game): void {
         near = { x, z };
       }
       game.world.spawn(kind, count, near);
+      game.view.flushRigs(); // tools draw this one frame: every new rig shows at once (live waves build a few per frame)
       game.loop.advance(0);
       return game.world.snapshot();
+    },
+    /**
+     * A whole wave in one go, like a courtyard wave: [[kind, count 1..30, x, z], ...] (at most 10 groups), spawned
+     * in the sim WITHOUT drawing a frame, so the next frame of the running loop meets every new enemy at once
+     * (tools/perf.mjs --scenario wave measures that frame). Returns the number spawned.
+     */
+    spawnWave(groups: unknown) {
+      if (!Array.isArray(groups) || groups.length < 1 || groups.length > 10) throw new Error("spawnWave([[kind, count, x, z], ...]): 1..10 groups");
+      const b = game.world.bounds;
+      const checked = groups.map((g) => {
+        if (!Array.isArray(g) || g.length !== 4) throw new Error("each group is [kind, count, x, z]");
+        const [kind, count, x, z] = g as unknown[];
+        if (!isEnemyKind(kind)) throw new Error(`kind must be one of ${ENEMY_KINDS.join(", ")}`);
+        if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_SPAWN) throw new Error(`count must be an integer 1..${MAX_SPAWN}`);
+        if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) > b - 1) throw new Error(`x, z must be finite and within ${b - 1} m of the scene center`);
+        return { kind, count, near: { x, z } };
+      });
+      let n = 0;
+      for (const g of checked) n += game.world.spawn(g.kind, g.count, g.near).length;
+      return n;
+    },
+    /** Enemy rigs: bound to targets, targets still waiting for one (built a few per frame), built for this look. */
+    rigStatus(...args: unknown[]) {
+      noArgs("rigStatus", args);
+      return game.view.rigStatus();
     },
     /** Remove every enemy (and enemy projectile). */
     clearEnemies(...args: unknown[]) {
@@ -216,18 +254,45 @@ export function installDebugApi(game: Game): void {
       }
       return structuredClone(game.world.debugShapes());
     },
-    /** Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. */
+    /**
+     * Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. An enemy
+     * attack also comes as the current Enemy AI difficulty runs it (`asRun`: windup stretched, its telegraph).
+     */
     frameData(moveId?: unknown) {
       if (moveId === undefined) return frameTables();
       if (typeof moveId !== "string" || moveId.length > 64) throw new Error("frameData(moveId?) takes a move id string");
       const fd = findFrameData(moveId);
       if (!fd) throw new Error(`unknown move "${moveId}"`);
-      return fd;
+      const att = ENEMY_ATTACKS.get(moveId);
+      if (!att) return fd;
+      const run = game.world.tokens.variant(att);
+      return { ...fd, tell: att.tell, asRun: { difficulty: game.world.difficulty.ai, ...frameData(run.move), tell: run.tell } };
     },
     /** Hitstop in whole frames 0..MAX_HITSTOP (the settings menu stores ms; see hitstopFramesFromMs). */
     setHitstop(frames: unknown) {
       if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`setHitstop(frames) takes an integer 0..${MAX_HITSTOP}`);
       game.world.setHitstop(frames);
+    },
+    /**
+     * Enemy AI difficulty (the attack director's preset): enemyAi("easy" | "normal" | "hard") sets it for this page
+     * (the pause menu shows it; not saved), enemyAi() returns it.
+     */
+    enemyAi(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`enemyAi(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ ai: level });
+        game.pinned.pin(game.view.settings, "aiDifficulty", level); // this page only: never saved
+      }
+      return game.world.difficulty.ai;
+    },
+    /** Damage difficulty (damage the hero takes): damage("easy" | "normal" | "hard") sets it for this page, damage() returns it. */
+    damage(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`damage(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ damage: level });
+        game.pinned.pin(game.view.settings, "damageDifficulty", level);
+      }
+      return game.world.difficulty.damage;
     },
     /** Enemy AI on / off (off: they stand still but still react to hits). */
     setAi(on: unknown) {
