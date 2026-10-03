@@ -301,7 +301,8 @@ export function stretchWindup(a: EnemyAttack, k: number): EnemyAttack {
 /**
  * The waiting ring (decision: waiting enemies hold a ~4.5 m ring and circle slowly): evenly spaced slots round
  * the hero, handed out in the order the members already stand round him (nobody cuts through the middle), the
- * whole ring turning at `circle` rad/s. Re-forms (anchored on the first member) whenever it was empty.
+ * whole ring turning at `circle` rad/s but never more than `lead` rad ahead of its members. Re-forms (anchored on
+ * the first member) whenever it was empty.
  */
 export class SurroundRing {
   private yaw = 0;
@@ -310,7 +311,8 @@ export class SurroundRing {
   private readonly order: { id: number; a: number }[] = [];
   private readonly dirs: { x: number; z: number }[] = [];
 
-  constructor(readonly circle: number) {}
+  /** `lead` 0.1 rad (~0.45 m on the ring): above the ~0.07 rad a follower lags while circling, so it never brakes that. */
+  constructor(readonly circle: number, readonly lead = 0.1) {}
 
   /** Writes each member's unit direction hero -> slot into `out` (cleared first). Members come in id order. */
   step(dt: number, hx: number, hz: number, members: readonly { id: number; pos: { x: number; z: number } }[], out: Map<number, { x: number; z: number }>): void {
@@ -349,6 +351,18 @@ export class SurroundRing {
       sz += Math.cos(d);
     }
     const best = (((Math.round(Math.atan2(sx, sz) / w) % n) + n) % n) || 0;
+    // the ring leads its members round by at most `lead` (rad): one that was away (attacking, knocked back) comes
+    // back to a spot next to where it is instead of running round after a ring that kept turning without it
+    let rx = 0;
+    let rz = 0;
+    for (let i = 0; i < n; i++) {
+      const e = o[i]!.a - ((i + best) % n) * w;
+      rx += Math.sin(e);
+      rz += Math.cos(e);
+    }
+    const m = Math.atan2(rx, rz); // members' mean offset from their spots (+ = ahead round the ring)
+    if (m < -this.lead) this.yaw += m + this.lead;
+    else if (m > this.lead) this.yaw += m - this.lead;
     for (let i = 0; i < n; i++) {
       const a = this.yaw + ((i + best) % n) * w;
       const d = (this.dirs[i] ??= { x: 0, z: 0 });

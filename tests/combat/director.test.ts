@@ -220,9 +220,16 @@ describe("waiting ring", () => {
     const gaps = [a[1]! - a[0]!, a[2]! - a[1]!].map((g) => ((g % 360) + 360) % 360);
     expect(gaps[0]).toBeCloseTo(120, 6);
     expect(gaps[1]).toBeCloseTo(120, 6);
-    const before = ang(1);
-    ring.step(1, 0, 0, m, out); // one second later
-    expect(ang(1) - before).toBeCloseTo(AI.imp.circle / DEG, 6);
+    // three imps already evenly round him get the spots they stand on; the ring then turns at the circle rate,
+    // but never runs more than its lead ahead of members that stay put (one back from an attack is not chased)
+    const even = new SurroundRing(AI.imp.circle);
+    const e3 = [10, 130, 250].map((deg, i) => ({ id: i + 1, pos: { x: Math.sin(deg * DEG) * 4.5, z: Math.cos(deg * DEG) * 4.5 } }));
+    even.step(1 / 60, 0, 0, e3, out);
+    expect(ang(1)).toBeCloseTo(10, 6);
+    even.step(1 / 6, 0, 0, e3, out);
+    expect(ang(1)).toBeCloseTo(10 + AI.imp.circle / 6 / DEG, 6);
+    even.step(1, 0, 0, e3, out);
+    expect(ang(1)).toBeCloseTo(10 + even.lead / DEG, 6);
     ring.step(1 / 60, 0, 0, [], out);
     expect(out.size).toBe(0);
   });
