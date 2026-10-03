@@ -542,3 +542,11 @@ Budget verdict (proposed): frame CPU p95 <= 16.7 ms at 100 enemies MET (13.6 ms 
 (8.5 ms); the 150 cap meets it too (14.3 / 8.3 ms); the field courtyard at 150 does not (19.2 ms p95, not budgeted).
 Re-measure on a quiet machine before using these as tight guards.
 
+Review fixes (7454bae): the crowd box now grows each part by radius x its node matrix's stretch bound (was a fixed
+x 1.6 margin), and a shadow-casting glow part's shared copy casts too. Merged with main 3bcf715 (slopes, run / dodge,
+camera, ink hull + new hero.glb, director, style meter): main vs merged, 3 alternated rounds, machine 27-58 % busy, CPU
+p50 / p95, GPU p50 / p95 ms, draws: crowd100 23.41 / 33.87, 9.81 / 14.44, 755 -> 10.20 / 14.78, 6.58 / 8.50, 521;
+crowd150 30.15 / 40.80, 11.51 / 17.43, 947 -> 13.00 / 17.93, 7.20 / 9.26, 578 (baseline.json crowd100 / crowd150
+rebaselined from these). Budget at 100 still met. Captures (cr-150, cr-100-neon, cr-100-off-plaza, cr-hit burst) main vs
+merged at the noise floor.
+

@@ -169,7 +169,7 @@ node bench/baseline-table.mjs                       # regenerate the table below
 ## Current numbers
 
 <!-- numbers:start -->
-Generated from perf/baseline.json (2026-10-03T19:40:55) by `node bench/baseline-table.mjs`.
+Generated from perf/baseline.json (2026-10-03T20:24:01) by `node bench/baseline-table.mjs`.
 
 | Metric | Median | Unit | Runs | Budget | Notes |
 |---|---|---|---|---|---|
@@ -187,12 +187,12 @@ Generated from perf/baseline.json (2026-10-03T19:40:55) by `node bench/baseline-
 | `frame_cpu_p95_crowd60` | 11.345 | ms | 11.345, 10.175, 15.335 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-38 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 17.483, p50 13.038 -> 7.968) |
 | `frame_gpu_p95_crowd60` | 8.248 | ms | 8.248, 8.131, 9.163 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 19-38 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 9.935) |
 | `draws_p50_crowd60` | 480 | draw calls | 480.5, 480, 479.5 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 612 |
-| `frame_cpu_p95_crowd100` | 13.618 | ms | 13.618, 13.37, 14.18 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 26-30 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 29.03, p50 20.127 -> 10.325) |
-| `frame_gpu_p95_crowd100` | 8.456 | ms | 8.484, 8.235, 8.456 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 26-30 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 12.825) |
-| `draws_p50_crowd100` | 528 | draw calls | 528, 529.5, 527 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 761.5 |
-| `frame_cpu_p95_crowd150` | 14.313 | ms | 13.61, 14.313, 15.178 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 22-28 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 31.38, p50 26.322 -> 10.71) |
-| `frame_gpu_p95_crowd150` | 8.343 | ms | 8.34, 8.624, 8.343 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 22-28 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 14.571) |
-| `draws_p50_crowd150` | 580.5 | draw calls | 582.5, 580.5, 579 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 948 |
+| `frame_cpu_p95_crowd100` | 14.775 | ms | 13.633, 14.775, 16.708 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 33.873); loaded machine (system CPU 30-34 %, CONTENDED) |
+| `frame_gpu_p95_crowd100` | 8.503 | ms | 8.503, 8.275, 8.671 | <= 16.7 (PROPOSED) | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 14.436); loaded machine (system CPU 30-34 %, CONTENDED) |
+| `draws_p50_crowd100` | 521 | draw calls | 521, 521, 521 | - | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 754.5); loaded machine (system CPU 30-34 %, CONTENDED) |
+| `frame_cpu_p95_crowd150` | 17.933 | ms | 15.063, 17.933, 18.627 | - | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 40.798); loaded machine (system CPU 27-47 %, CONTENDED) |
+| `frame_gpu_p95_crowd150` | 9.263 | ms | 8.481, 9.319, 9.263 | - | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 17.428); loaded machine (system CPU 27-47 %, CONTENDED) |
+| `draws_p50_crowd150` | 578 | draw calls | 575, 579, 578 | - | PERF-015 + PERF-020 on the merged code (main 3bcf715 + this branch): the B side of 3 alternated rounds vs main 3bcf715 (A, median 947); loaded machine (system CPU 27-47 %, CONTENDED) |
 | `frame_cpu_p95_fieldcrowd100` | 15.768 | ms | 12.11, 15.768, 20.393 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 20-67 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median cpu p95 30.343, p50 21.065 -> 10.863) |
 | `frame_gpu_p95_fieldcrowd100` | 8.154 | ms | 7.613, 8.154, 9.941 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): loaded machine (system CPU 20-67 %, CONTENDED); the B side of 3 alternated rounds vs the base build 65d81d8 (A, median gpu p95 13.605) |
 | `draws_p50_fieldcrowd100` | 574 | draw calls | 574, 574, 574 | - | PERF-015 + PERF-020 (thin-instanced enemy skin parts, shared idle glow parts): the B side of 3 alternated rounds; base build 65d81d8: 780 |
