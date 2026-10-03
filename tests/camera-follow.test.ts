@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ZONES } from "../src/sim/terrain";
-import { probeCamera, type CameraRow } from "./helpers/cameraProbe";
+import { probeCamera, type CameraProbe, type CameraRow } from "./helpers/cameraProbe";
 
 /**
  * Playtest-2 #8: running straight at the camera (no lock) brought it into the hero's face. On the field its
@@ -107,6 +107,46 @@ describe("camera follow: what must not change", () => {
       expect(locked.every((r) => r.lockX !== null)).toBe(true);
       expect(min(locked, (r) => r.lockX!)).toBeGreaterThan(0.43);
       expect(max(locked, (r) => r.lockX!)).toBeLessThan(0.52);
+      // and the hero stands where he does unlocked (feet ~72 %), clear of the HP bar (they sank to ~81 %)
+      expect(max(locked, (r) => r.footY)).toBeLessThan(0.75);
     }
+  });
+});
+
+describe("camera lock turn (review of decision #13: faster settle, no harsher swing)", () => {
+  const DEG = 180 / Math.PI;
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  // the hero between two imps 4 m either side, locked on the east one, then switched to the west one (180 deg)
+  const SWITCH: CameraProbe = {
+    scene: "arena", at: [0, -6], heroYaw: Math.PI / 2, camYaw: Math.PI / 2, frames: 90,
+    setup: (w) => {
+      w.spawn("imp", 1, { x: 4, z: -6 });
+      w.spawn("imp", 1, { x: -4, z: -6 });
+    },
+    script: [{ at: 0, tap: ["lock"] }, { at: 30, tap: ["lockNext"] }],
+  };
+
+  for (const hz of [60, 144]) {
+    it(`a 180 deg lock switch at ${hz} Hz eases in, peaks at 630 deg/s (945 with the plain 5.25/s ease) and keeps the hero's size and place`, async () => {
+      const rows = await probeCamera({ ...SWITCH, hz });
+      const start = Math.round((30 * hz) / 60);
+      const rates = rows.slice(start).map((r, i) => Math.abs(wrap(r.yaw - rows[start + i - 1]!.yaw)) * hz * DEG);
+      expect(Math.max(...rates)).toBeLessThan(640);
+      // the first 1/20 s turns ~11 degrees, not 42-70 (no first-step snap)
+      expect(Math.abs(wrap(rows[start + Math.round(hz / 20) - 1]!.yaw - rows[start - 1]!.yaw)) * DEG).toBeLessThan(15);
+      expect(Math.abs(wrap(rows.at(-1)!.yaw + Math.PI / 2)) * DEG).toBeLessThan(2); // facing the west imp
+      const swing = rows.slice(start, start + Math.round((40 * hz) / 60));
+      expect(max(swing, (r) => r.chest) - min(swing, (r) => r.chest)).toBeLessThan(0.01);
+      expect(max(swing, (r) => r.heroPx) / min(swing, (r) => r.heroPx)).toBeLessThan(1.02);
+      expect(max(swing, (r) => Math.abs(r.chestX - 0.5))).toBeLessThan(0.05);
+    });
+  }
+
+  it("a mouse look while locked is pulled back at the old 3.5/s, not the lock turn's 5.25/s", async () => {
+    // locked on the east imp, standing still; a 0.5 rad mouse turn at update 40, then 12 updates (0.2 s)
+    const rows = await probeCamera({ ...SWITCH, script: [{ at: 0, tap: ["lock"] }], frames: 53, look: (f) => ({ dx: f === 40 ? 0.5 : 0, dy: 0 }) });
+    const off = (i: number) => wrap(rows[i]!.yaw - Math.PI / 2);
+    expect(off(40)).toBeCloseTo(0.5 * Math.exp(-3.5 / 60), 2);
+    expect(off(52)).toBeCloseTo(0.5 * Math.exp((-3.5 * 13) / 60), 2);
   });
 });

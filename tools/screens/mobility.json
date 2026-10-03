@@ -1,7 +1,7 @@
 {
   "mo-double-jump": {"look":"plaza","camera":[1.2,0.15],"setup":[{"call":"placePlayer","args":[0,-4,0]}],"script":[{"at":0,"tap":["jump"]},{"at":20,"tap":["jump"]}],"frames":28},
   "mo-glide": {"look":"plaza","camera":[1.2,0.15],"setup":[{"call":"placePlayer","args":[0,-10,0]}],"script":[{"at":0,"tap":["jump"]},{"at":20,"press":["jump"],"move":[1,0]}],"frames":64},
-  "mo-rush": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[-7.5,-2.9,0]}],"script":[{"at":0,"move":[0,1]},{"at":2,"press":["rush"]}],"frames":30},
+  "mo-rush": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[-11.18,-4.35,0]}],"script":[{"at":0,"move":[0,1]},{"at":2,"press":["rush"]}],"frames":30},
   "mo-dodge": {"look":"plaza","camera":[0,0.25],"setup":[{"call":"placePlayer","args":[0,-6,0]}],"script":[{"at":2,"move":[1,0],"tap":["rush"]}],"frames":9},
   "mo-perfect-dodge": {"look":"plaza","camera":[1.2,0.2],"setup":[{"call":"placePlayer","args":[0,-6,0]},{"call":"spawn","args":["imp",1,0,-4.5]}],"script":[{"at":54,"move":[0,1],"tap":["rush"]},{"at":56,"move":[0,0]}],"frames":58},
   "mo-air-guard": {"look":"plaza","camera":[1.2,0.15],"setup":[{"call":"placePlayer","args":[0,-4,0]}],"script":[{"at":0,"tap":["jump"]},{"at":20,"press":["guard"]}],"frames":30},

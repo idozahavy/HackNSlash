@@ -33,6 +33,8 @@ export interface CameraProbe {
    * interpolated, as the game loop renders. Default: one update right after each step, at the hero's position.
    */
   hz?: number;
+  /** Mouse / stick look per rig update (rad), e.g. a flick while locked; default none. */
+  look?: (update: number) => { dx: number; dy: number };
 }
 
 export interface CameraRow {
@@ -49,6 +51,8 @@ export interface CameraRow {
   chestX: number;
   /** The lock target's centre across the screen; null without a lock. */
   lockX: number | null;
+  /** The rig's yaw (rad) after this update. */
+  yaw: number;
 }
 
 const view = new Matrix(), proj = new Matrix(), vp = new Matrix(), scratch = new Vector3();
@@ -106,7 +110,7 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
       const gt = w.frame + alpha;
       Vector3.LerpToRef(w.player.prevPos, w.player.pos, alpha, hero);
       const lock = w.lock.target ? centerOf(w.lock.target) : null;
-      rig.update((gt - lastGt) / 60, gt / 60, { dx: 0, dy: 0 }, hero, lock);
+      rig.update((gt - lastGt) / 60, gt / 60, p.look?.(f) ?? { dx: 0, dy: 0 }, hero, lock);
       lastGt = gt;
       const c = cam.position;
       const foot = screen(cam, hero.x, hero.y, hero.z), head = screen(cam, hero.x, hero.y + 1.8, hero.z);
@@ -118,6 +122,7 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
         footY: foot.sy,
         chestX: screen(cam, hero.x, hero.y + CHEST, hero.z).sx,
         lockX: lock ? screen(cam, lock.x, lock.y, lock.z).sx : null,
+        yaw: rig.yaw,
       });
     }
     return rows;
