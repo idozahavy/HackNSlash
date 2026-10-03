@@ -7,21 +7,21 @@ may be parked for their own session so each fix gets a clear context.
 | # | Note | Kind | Status |
 |---|------|------|--------|
 | 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided; head rework (hair + eyes) in progress |
-| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Review FAIL; fixes in progress |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Re-review FAIL (command-move exploit); second fixes in progress; weapon-cycling question open |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
-| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
+| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Review PASS WITH NOTES; fixes + gait cadence in progress |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed (merged) |
-| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
+| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Built (e62c667); review running |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
 | 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
-| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed on branch (db31d44); fix being verified |
+| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Review fixes built (d299e85); merge with the new head after review |
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
 | 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
@@ -29,6 +29,7 @@ may be parked for their own session so each fix gets a clear context.
 | 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
+| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Options for the user |
 
 ## Images
 
