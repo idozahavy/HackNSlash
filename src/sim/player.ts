@@ -201,6 +201,10 @@ export const STEP = {
   /** ...and this high while walking onto one, his axis short of its edge (m): clear of the edge's corner, which
    *  otherwise bent the run upward like a ramp and threw him off the step. */
   edgeGap: 0.16,
+  /** Walking onto a step, the feet (pos.y) go up when this point ahead of the axis is over it: the boot at the riser. */
+  toe: 0.3,
+  /** The feet move at most this far a sim step up or down onto / off a box (m): a 0.55 m stair step in two frames. */
+  feetStep: 0.35,
 };
 
 const HEIGHT = 1.8;
@@ -1640,6 +1644,7 @@ export class Player {
     // level velocity it clipped it against every slope (the horizontal speed x cos^2 a, every step), and the floor
     // snap below then pushed the capsule into the slope, so 30 degrees stopped him dead.
     const follow = this.grounded && !jumped && this.vel.y <= 0;
+    const wasTerrain = this.onTerrain;
     CC_VEL.copyFrom(this.vel);
     let before = this.cc.getPosition().y - HEIGHT / 2;
     let riding = false;
@@ -1662,18 +1667,23 @@ export class Player {
     const bottom = p.y - HEIGHT / 2;
     // the controller may have blocked us (wall, dummy): keep velocity consistent with what happened
     const actual = this.cc.getVelocity();
-    // ...but where it only bent the run up a slope's face it treats as touching (any surface within 0.15 m, so at a
-    // ramp's foot, a step before the capsule reaches it), the run goes on at its speed and the capsule back down
+    this.vel.x = actual.x;
+    this.vel.z = actual.z;
+    // ...but where it bent the run up a face of the terrain it treats as touching (any surface within 0.15 m: a
+    // ramp's foot a step before the capsule reaches it, the steep 1 m triangles along a rim cliff's foot), the
+    // capsule goes back to its resting height (`bent` below; a Quick Run along the cliffs popped 0.2-0.45 m up for a
+    // frame and restarted) and the run keeps the speed the bend took: all of it when the bend kept its direction,
+    // the part that went upward when a wall turned it (he slides along the wall)
     let bent = 0;
-    if (riding) {
+    if (riding && actual.y > CC_VEL.y + 0.01) {
+      bent = Math.max(0, bottom - before - CC_VEL.y * dt);
       const inH = Math.hypot(CC_VEL.x, CC_VEL.z), outH = Math.hypot(actual.x, actual.z);
-      if (inH > 0.5 && outH < inH && outH > 0.2 * inH && actual.y > CC_VEL.y + 0.01 && (CC_VEL.x * actual.x + CC_VEL.z * actual.z) / (inH * outH) > 0.995) {
-        bent = Math.max(0, bottom - before - CC_VEL.y * dt);
+      if (inH > 0.5 && outH > 1e-3 && outH < inH) {
+        const kept = (CC_VEL.x * actual.x + CC_VEL.z * actual.z) / (inH * outH) > 0.995;
+        const k = (kept ? inH : Math.min(inH, Math.hypot(outH, actual.y - CC_VEL.y))) / outH;
+        this.vel.x = actual.x * k;
+        this.vel.z = actual.z * k;
       }
-    }
-    if (bent === 0) {
-      this.vel.x = actual.x;
-      this.vel.z = actual.z;
     }
 
     // Floor contact is ours, not the controller's: its casts stop a fall up to one step (and its
@@ -1689,16 +1699,27 @@ export class Player {
     // centre past it (no floor under the centre) falls back to Havok's own support check (`support`).
     const g = this.ground;
     let floor = g.supportAt(px, pz, bottom, STEP.support);
+    /** Where the feet (pos.y) stand: the floor, but on a step he walks onto still the tread below for a moment. */
+    let feet = floor;
     let edge = false;
     const sp = Math.hypot(this.vel.x, this.vel.z);
     if (follow && sp > 0.3) {
       // walking onto a step he just stepped up on: its top, reached from the point ahead, holds him already, his
-      // axis still short of its edge (he rides higher over it then, clear of the corner)
-      const ax = px + (this.vel.x / sp) * STEP.supportAhead, az = pz + (this.vel.z / sp) * STEP.supportAhead;
-      const onto = g.supportAt(ax, az, bottom, STEP.support);
-      if (onto >= floor - 0.01 && onto > g.supportAt(px, pz, bottom, 0) + 0.01 && onto > g.terrainAt(ax, az)) {
+      // axis still short of its edge (he rides higher over it then, clear of the corner). Ahead only: walking off a
+      // box's edge (the box behind him) is not stepping onto it.
+      const dx = this.vel.x / sp, dz = this.vel.z / sp;
+      const onto = g.supportAt(px + dx * STEP.supportAhead, pz + dz * STEP.supportAhead, bottom, STEP.support);
+      const under = g.supportAt(px, pz, bottom, 0);
+      const toe = g.supportAt(px + dx * STEP.toe, pz + dz * STEP.toe, bottom, 0);
+      if (onto >= floor - 0.01 && onto > under + 0.01 && onto > g.terrainAt(px + dx * STEP.supportAhead, pz + dz * STEP.supportAhead) && onto > g.supportAt(px - dx * 0.3, pz - dz * 0.3, bottom, 0) + 0.01) {
         floor = onto;
         edge = true;
+        // the feet stay on the tread below until his boot reaches the step's edge (stair feet at the next step's
+        // height over the tread below, 3 frames in 4, read as floating)
+        feet = toe >= onto - 0.01 ? onto : under;
+      } else if (floor > under + 0.01 && floor - under <= STEP.up && toe <= under + 0.01) {
+        // walking down off a step: the edge behind still holds the capsule, his leading foot is already below
+        feet = under;
       }
     }
     const terrain = !edge && floor <= g.terrainAt(px, pz);
@@ -1711,7 +1732,13 @@ export class Player {
     let y = bottom;
     if (onFloor) {
       if (rel !== 0) this.cc.setPosition(CENTER.set(px, rest + HEIGHT / 2, pz));
-      y = floor;
+      y = feet;
+      // a stair step's height is taken in two frames, not one (terrain under both feet: the ride follows it as is)
+      if (follow && !(terrain && wasTerrain)) y = prevY + Math.max(-STEP.feetStep, Math.min(STEP.feetStep, y - prevY));
+    } else if (follow && bottom > prevY) {
+      // walking off an edge: the fall starts from his feet, not from the capsule's gap over the box top (a hop up)
+      this.cc.setPosition(CENTER.set(px, prevY + HEIGHT / 2, pz));
+      y = prevY;
     }
     this.pos.set(px, y, pz);
     this.onTerrain = onFloor && terrain;

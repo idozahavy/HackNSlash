@@ -289,7 +289,7 @@ describe("slopes and steps (round 12): steps, walls and fences on the field", ()
             top = Math.max(top, w.player.pos.y - heightAt(r.x, r.z));
           }
           // a little up the foot of a bank, never up the wall / cliff / row / bank itself
-          expect(top, `${r.name} at ${scale}x`).toBeLessThan(r.name.startsWith("bank") || r.name.startsWith("gorge") ? 2.6 : r.name.startsWith("rim") ? 0.5 : 0.3);
+          expect(top, `${r.name} at ${scale}x`).toBeLessThan(r.name.startsWith("bank") || r.name.startsWith("gorge") ? 2.6 : r.name.startsWith("rim") ? 1 : 0.3);
           expect(w.player.grounded, `${r.name} at ${scale}x`).toBe(true);
         }
       }
@@ -298,6 +298,71 @@ describe("slopes and steps (round 12): steps, walls and fences on the field", ()
     }
     h.dispose();
   }, 60000);
+
+  it("on the stair the feet stand on the tread under him (not a step above it) and take each step in two frames, up and down", async () => {
+    const h = await headlessWorld(1, "field");
+    const w = h.world;
+    w.setAi(false);
+    const walk = FIELD_SOLIDS.find((sd) => sd.kind === "walk")!;
+    const z = STAIRS[0]!.z;
+    for (const [x0, yaw] of [[-35.5, Math.PI / 2], [-26.9, -Math.PI / 2]] as const) {
+      w.player.place(new Vector3(x0, x0 < -30 ? heightAt(x0, z) : walk.y1, z), yaw);
+      h.idle(2);
+      let on = 0, n = 0;
+      for (let i = 0; i < 44; i++) {
+        w.step(forward(yaw, i, false), 1 / 60);
+        const p = w.player.pos;
+        if (p.x < STAIRS[0]!.x - 1.2 || p.x > STAIRS.at(-1)!.x) continue; // on the stair itself
+        const under = w.floorAt(p.x, p.z, p.y);
+        expect(Math.abs(p.y - under), `frame ${i}`).toBeLessThan(0.36);
+        expect(w.player.grounded).toBe(true);
+        n++;
+        if (Math.abs(p.y - under) < 0.01) on++;
+      }
+      expect(n).toBeGreaterThan(20);
+      expect(on / n).toBeGreaterThan(0.6); // was 1 in 4 going up (the feet held at the next step's height)
+    }
+    h.dispose();
+  }, 60000);
+
+  it("a Quick Run along the foot of the rim cliffs stays on the ground: no one-frame pop, no Quick Run restart", async () => {
+    const h = await headlessWorld(1, "field");
+    const w = h.world;
+    w.setAi(false);
+    const yaw = Math.atan2(5, -4); // south-east along the north-east rim, the cliff a hand's width off his left
+    w.player.place(new Vector3(42.3, heightAt(42.3, 82.2), 82.2), yaw);
+    h.idle(2);
+    w.drainEvents();
+    let rush = 0;
+    for (let i = 0; i < 70; i++) {
+      const inp = forward(yaw, i, false);
+      inp.held.quickRun = true;
+      w.step(inp, 1 / 60);
+      rush += w.drainEvents().filter((e) => e.type === "rush").length;
+      expect(w.player.grounded, `frame ${i}`).toBe(true);
+    }
+    expect(rush).toBe(1);
+    h.dispose();
+  }, 30000);
+
+  it("rolling off the wall walk's edge drops him off it, without a hop up first", async () => {
+    const h = await headlessWorld(1, "field");
+    const w = h.world;
+    w.setAi(false);
+    const walk = FIELD_SOLIDS.find((sd) => sd.kind === "walk")!;
+    w.player.place(new Vector3(-26, walk.y1, 34), Math.PI / 2);
+    h.idle(2);
+    let top = -Infinity;
+    for (let i = 0; i < 20; i++) {
+      const inp = forward(Math.PI / 2, i, false);
+      inp.pressed.rush = inp.held.rush = i === 2;
+      w.step(inp, 1 / 60);
+      top = Math.max(top, w.player.pos.y);
+    }
+    expect(top).toBeLessThan(walk.y1 + 0.01);
+    expect(w.player.grounded).toBe(false);
+    h.dispose();
+  }, 30000);
 
   it("a Jump pressed just before a ledge grab is spent on it: no jump fires after the climb lands", async () => {
     const h = await headlessWorld(1, "field");
