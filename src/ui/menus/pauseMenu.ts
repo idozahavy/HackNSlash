@@ -678,7 +678,7 @@ export class PauseMenu {
     this.abilityNote.setAttribute("role", "status");
     for (const id of ABILITY_IDS) this.abilityRow(ABILITIES[id]);
 
-    el("div", "sub", page, "Magic deck · hold Shift, then 1 to 4");
+    el("div", "sub", page, "Magic deck · 1 to 4 / LT + face button");
     this.firstSlot = this.items.abilities.length;
     for (let slot = 0; slot < 4; slot++) this.spellSlotRow(slot);
     this.spareLine = el("p", "spare", page);

@@ -41,6 +41,11 @@ export const AI = {
   brute: {
     /** Attacks inside this distance. */
     reach: 2.4,
+    /**
+     * ...and only while facing the hero within this angle (rad): a slow turner flanked from behind turns round
+     * first (its attacks track only ~35-60 degrees, so one started further round would miss; playtest 2 #9).
+     */
+    attackCone: Math.PI / 6,
     slamChance: 0.4,
     /** Without a token it closes to this distance and holds its shield up. */
     hold: 3.6,
@@ -61,6 +66,8 @@ export interface Sense {
   dist: number;
   /** Unit horizontal direction to the hero. */
   toPlayer: { x: number; z: number };
+  /** Facing error: angle (rad, 0..PI) between where this enemy faces and the direction to the hero. */
+  facing: number;
   /** The hero is down / getting up / invulnerable: no new attacks. */
   playerDown: boolean;
   /** Frames until this enemy may attack again. */
@@ -123,13 +130,18 @@ export function wispBrain(s: Sense, st: EnemyStats = ENEMIES.wisp): Intent {
   return strafe(s, st.speed * A.strafe);
 }
 
-/** Slow shield bearer: closes in behind its shield, bashes or slams when it holds a token. */
+/**
+ * Slow shield bearer: closes in behind its shield, bashes or slams when it holds a token and faces the hero.
+ * Flanked, it turns round on the spot (idle faces the hero) instead of backing into him: it walks in only while
+ * he is less than ~80 degrees round, the slower the further round he is.
+ */
 export function bruteBrain(s: Sense, st: EnemyStats = ENEMIES.brute): Intent {
   const A = AI.brute;
   const ready = !s.playerDown && s.cooldown === 0 && s.token;
-  if (ready && s.dist <= A.reach) return attack(s.roll < A.slamChance ? "brute.slam" : "brute.bash");
+  if (ready && s.dist <= A.reach && s.facing <= A.attackCone) return attack(s.roll < A.slamChance ? "brute.slam" : "brute.bash");
   const want = ready ? A.reach * 0.85 : A.hold;
-  if (s.dist > want) return walk(s.toPlayer.x, s.toPlayer.z, st.speed, "move");
+  const ahead = Math.cos(s.facing); // 1 = facing him; 0 = he is beside it
+  if (s.dist > want && ahead > 0.17) return walk(s.toPlayer.x, s.toPlayer.z, st.speed * ahead, "move");
   return IDLE;
 }
 

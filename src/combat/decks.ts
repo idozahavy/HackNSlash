@@ -1,8 +1,9 @@
 import type { DeckView, HitDef, MoveDef, ProjectileDef } from "./types";
 
 /**
- * Shortcut decks (decisions 3b / 4c / 6): hold Shift for the MAGIC deck or Tab for the ITEMS deck, then
- * 1-4. Spells cost MP (refills slowly, faster on landed melee hits); items are counted and refill on a
+ * Shortcut decks (decisions 3b / 4c / 6; keyboard 2a): 1-4 alone cast the MAGIC deck; hold Tab (or the
+ * mouse forward side button) for the ITEMS deck, then 1-4. Gamepad: hold LT (magic) / RT (items), then
+ * Y B X A. Spells cost MP (refills slowly, faster on landed melee hits); items are counted and refill on a
  * sandbox reset. Casting or using an item is a short move (vulnerable; spells and items work in the air,
  * where they hang the hero briefly). Pure data + bookkeeping; the sim applies the effects.
  *
@@ -244,13 +245,14 @@ export class ItemBag {
 
 /**
  * Which deck is open (its modifier held; the first one held wins) and which slot was pressed.
- * Emits open / close changes in `events`.
+ * Emits open / close changes in `events`. A slot pressed with no deck open casts from the magic deck
+ * (decision 2a: keyboard 1-4 alone); the gamepad's face buttons are slots only while LT / RT is held.
  */
 export class Decks {
   open: DeckName | null = null;
   readonly events: { deck: DeckName; open: boolean }[] = [];
 
-  /** `slots` = slot1..slot4 pressed this step. Returns the pressed slot of the open deck, if any. */
+  /** `slots` = slot1..slot4 pressed this step. Returns the pressed slot of the open deck (magic when none is open), if any. */
   step(magicHeld: boolean, itemsHeld: boolean, slots: readonly boolean[]): { deck: DeckName; slot: number } | null {
     this.events.length = 0;
     if ((this.open === "magic" && !magicHeld) || (this.open === "items" && !itemsHeld)) {
@@ -261,9 +263,8 @@ export class Decks {
       this.open = magicHeld ? "magic" : itemsHeld ? "items" : null;
       if (this.open) this.events.push({ deck: this.open, open: true });
     }
-    if (!this.open) return null;
     const slot = slots.findIndex(Boolean);
-    return slot >= 0 && slot < 4 ? { deck: this.open, slot } : null;
+    return slot >= 0 && slot < 4 ? { deck: this.open ?? "magic", slot } : null;
   }
 }
 

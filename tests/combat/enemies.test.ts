@@ -14,7 +14,7 @@ const DT = 1 / 60;
 /** Hero straight ahead (+z) at `dist`; the enemy stands at the origin. */
 function sense(over: Partial<Sense> = {}): Sense {
   return {
-    dist: 5, toPlayer: { x: 0, z: 1 }, playerDown: false, cooldown: 0, token: true, slot: { x: 0, z: -1 }, side: 1,
+    dist: 5, toPlayer: { x: 0, z: 1 }, facing: 0, playerDown: false, cooldown: 0, token: true, slot: { x: 0, z: -1 }, side: 1,
     pos: { x: 0, z: 0 }, arena: 15, roll: 0.99, ...over,
   };
 }
@@ -63,6 +63,20 @@ describe("enemy brains", () => {
     expect(bruteBrain(sense({ dist: 2, token: false }))).toEqual({ type: "idle" });
     expect(dot(bruteBrain(sense({ dist: 5, token: false })), 0, 1)).toBeCloseTo(1); // closes to its hold distance
     expect(bruteBrain(sense({ dist: AI.brute.hold - 0.1, token: false }))).toEqual({ type: "idle" });
+  });
+
+  it("brute: attacks only facing the hero within 30 deg; flanked it turns on the spot instead of backing into him", () => {
+    const deg = (d: number) => (d * Math.PI) / 180;
+    expect(AI.brute.attackCone).toBeCloseTo(deg(30), 9);
+    expect(bruteBrain(sense({ dist: 2, roll: 0.9, facing: deg(29) }))).toEqual({ type: "attack", attack: "brute.bash" });
+    // in reach with a token, but he is round its side or behind it: no attack, it turns (idle faces the hero)
+    for (const f of [31, 90, 180]) expect(bruteBrain(sense({ dist: 2, roll: 0.9, facing: deg(f) }))).toEqual({ type: "idle" });
+    // too far and behind it: still turns first; half round: walks in at reduced speed; facing him: full speed
+    expect(bruteBrain(sense({ dist: 6, facing: deg(120) }))).toEqual({ type: "idle" });
+    const half = moveOf(bruteBrain(sense({ dist: 6, facing: deg(60) })))!;
+    expect(half).toMatchObject({ face: "move" });
+    expect(half.speed).toBeCloseTo(ENEMIES.brute.speed * 0.5, 9);
+    expect(moveOf(bruteBrain(sense({ dist: 6, facing: 0 })))!.speed).toBeCloseTo(ENEMIES.brute.speed, 9);
   });
 
   it("gunner: shoots in its band, retreats when crowded (strafes at the wall), approaches from afar", () => {

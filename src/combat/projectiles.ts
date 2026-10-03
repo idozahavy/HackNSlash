@@ -17,6 +17,8 @@ export const PROJ = {
   /** Spawn offset in the owner's local space (x right, y up, z forward). */
   spawnAir: { x: 0, y: 1.1, z: 0.8 },
   spawnGround: { x: 0, y: 0, z: 1.2 },
+  /** A flying shot's move is tested for walls every this many metres (thinner than the thinnest solid, 0.3 m). */
+  sweep: 0.2,
 };
 
 /**
@@ -72,6 +74,17 @@ export class Projectile {
   private orbitLost = false;
   /** Round 11: the ring's full radius right now (eases between the def's radius and ORBIT.targetRing). */
   private orbitR = -1;
+  /**
+   * Gun shots (playtest 2 #14): metres of its range the barrel already covered when it spawned at the muzzle (its range
+   * point GUNS.rangeFrom lies that far back along the flight): it ends where a shot from that point would have, and
+   * `distance` counts from there. 0 = a plain shot (ends after `life` frames).
+   */
+  private readonly credit: number;
+  /**
+   * A fan pellet (review of playtest 2 #14): flown `at` m (a step of its grid) it takes direction `dir`, the line it
+   * used to fly along from the range point: from there on it is exactly where it used to be.
+   */
+  private bend: { at: number; dir: Vec3 } | null;
 
   constructor(
     readonly id: number,
@@ -85,12 +98,18 @@ export class Projectile {
     ownerPos: Vec3,
     ownerYaw: number,
     readonly target: number | null,
-    /** Aimed shots (enemy orbs / bullets): spawn point and unit 3D direction instead of the facing. */
-    aim?: { from: Vec3; dir: Vec3 },
+    /**
+     * Aimed shots (guns, enemy orbs / bullets): spawn point and unit 3D direction instead of the facing; `travelled` = the
+     * barrel credit (metres of range the barrel covered, see `credit`).
+     */
+    aim?: { from: Vec3; dir: Vec3; travelled?: number; bend?: { at: number; dir: Vec3 } },
   ) {
     this.pos = aim ? { ...aim.from } : localToWorld(ownerPos, ownerYaw, def.ground ? PROJ.spawnGround : PROJ.spawnAir);
     this.prevPos = { ...this.pos };
     this.yaw = ownerYaw;
+    this.credit = Math.max(0, aim?.travelled ?? 0);
+    this.travelled = this.credit;
+    this.bend = aim?.bend ?? null;
     if (aim) {
       const l = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z) || 1;
       this.vel.x = (aim.dir.x / l) * def.speed;
@@ -113,6 +132,8 @@ export class Projectile {
     this.phaseAge++;
     const d = this.def;
     if (d.orbit && this.homing === null) return this.stepOrbit(dt, w);
+    /** This step's flight time: a gun shot's last move may stop short at the end of its range. */
+    let span = dt;
     if (this.homing !== null) {
       // reflected: steer at the old shooter (straight on if it is gone), for its own lifetime
       const c = w.targetCenter(this.homing);
@@ -132,6 +153,14 @@ export class Projectile {
       }
       if (this.phaseAge >= d.life) return this.turnBack();
       if (d.seek && this.target === null && this.travelled >= PROJ.noTargetRange) return this.turnBack();
+      if (this.credit > 0) {
+        // a gun shot counts its flight from its range point: after `age` steps it is where a shot from there would be
+        // (`age` steps out, at most life - 1), so it hits and ends at the same distances and on the same frames as before
+        // the barrels moved; a muzzle head start longer than a step (the rockets) holds it at the muzzle for a frame
+        const s = d.speed * dt;
+        const left = Math.min(this.age * s, (d.life - 1) * s) - this.travelled;
+        span = left > 1e-9 ? left / d.speed : 0;
+      }
     } else if (this.phase === "hover") {
       const c = this.target !== null ? w.targetCenter(this.target) : null;
       if (c) this.moveTo(c);
@@ -145,17 +174,64 @@ export class Projectile {
         return;
       }
     }
-    this.pos.x += this.vel.x * dt;
-    this.pos.z += this.vel.z * dt;
-    this.pos.y = d.ground ? (w.floorAt ? w.floorAt(this.pos.x, this.pos.z, this.pos.y) : 0) : this.pos.y + this.vel.y * dt;
-    this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * dt;
+    this.pos.x += this.vel.x * span;
+    this.pos.z += this.vel.z * span;
+    this.pos.y = d.ground ? (w.floorAt ? w.floorAt(this.pos.x, this.pos.z, this.pos.y) : 0) : this.pos.y + this.vel.y * span;
+    this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * span;
+    const bend = this.bend;
+    if (bend && this.homing === null && this.travelled >= bend.at - 1e-6) {
+      const l = Math.hypot(bend.dir.x, bend.dir.y, bend.dir.z) || 1;
+      this.vel.x = (bend.dir.x / l) * d.speed;
+      this.vel.y = (bend.dir.y / l) * d.speed;
+      this.vel.z = (bend.dir.z / l) * d.speed;
+      this.bend = null;
+    }
     if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
-    if (this.phase === "fly" && !d.seek && (Math.hypot(this.pos.x, this.pos.z) > w.arenaRadius || (w.blocked ? w.blocked(this.pos.x, this.pos.y, this.pos.z) : this.pos.y < 0))) this.done = true;
+    if (this.phase !== "fly" || d.seek) return;
+    if (d.ground) {
+      if (this.outside(this.pos.x, this.pos.y, this.pos.z, w)) this.done = true;
+      return;
+    }
+    // the whole move is tested, not just where it lands (playtest 2 #14): a gun shot covers up to 0.8 m a step and skipped
+    // thin walls and seals; it ends against the first one, on the near side
+    const p = this.pos, q = this.prevPos;
+    const n = Math.max(1, Math.ceil(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) / PROJ.sweep));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      if (!this.outside(q.x + (p.x - q.x) * t, q.y + (p.y - q.y) * t, q.z + (p.z - q.z) * t, w)) continue;
+      const back = (k - 1) / n;
+      p.x = q.x + (p.x - q.x) * back;
+      p.y = q.y + (p.y - q.y) * back;
+      p.z = q.z + (p.z - q.z) * back;
+      this.done = true;
+      return;
+    }
   }
 
-  /** Metres flown so far (round 11 shotgun: pellet damage by distance). */
+  /** Past the arena's round bound, or inside the ground or a solid (a flying shot ends there). */
+  private outside(x: number, y: number, z: number, w: ProjectileWorld): boolean {
+    return Math.hypot(x, z) > w.arenaRadius || (w.blocked ? w.blocked(x, y, z) : y < 0);
+  }
+
+  /** Metres flown so far (round 11 shotgun: pellet damage by distance), from the range point for a gun shot (`credit`). */
   get distance(): number {
     return this.travelled;
+  }
+
+  /**
+   * The barrel walk (World, playtest 2 #14): before a new shot flies it is put at points along its barrel, from inside
+   * the shooter's body out to the muzzle, with the range covered at each (`travelled`, never below 0), and checked there.
+   */
+  placeAt(p: Vec3, travelled: number): void {
+    this.pos.x = this.prevPos.x = p.x;
+    this.pos.y = this.prevPos.y = p.y;
+    this.pos.z = this.prevPos.z = p.z;
+    this.travelled = Math.max(0, travelled);
+  }
+
+  /** Ends the shot where it is (World: a wall or a seal across its barrel). */
+  stop(): void {
+    this.done = true;
   }
 
   /** Hit sphere center (world). */

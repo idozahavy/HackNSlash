@@ -1,5 +1,6 @@
 import HavokPhysics from "@babylonjs/havok";
 import { playEvents } from "./audio/eventSounds";
+import { MotionLoops, silenceLoopsWhenHidden, TriggerLog } from "./audio/footsteps";
 import { Sfx } from "./audio/sfx";
 import type { GameEvent } from "./combat/events";
 import { PLAYER_ID } from "./combat/types";
@@ -56,6 +57,10 @@ export class Game {
   private hudClock = 0;
   /** Sim time of the next low-HP heartbeat (0 = not beating). */
   private nextBeat = 0;
+  /** Glide wind and Quick Run wind loops (audio/footsteps.ts), steered every render from the hero's state. */
+  private readonly motionLoops = new MotionLoops();
+  /** Running / gliding sound triggers with frame and run-cycle phase (?debug=1 prints them; __game.stepLog()). */
+  readonly triggers: TriggerLog;
   /** Hitbox / hurtbox overlay (__game.hitboxes(true)); costs nothing while off. */
   private readonly debugView: DebugViewHook;
   /** Pause menu (Esc / Start / lost pointer lock) and the frame-data panel (sandbox tool). */
@@ -78,7 +83,9 @@ export class Game {
     readonly keyboardMouse: KeyboardMouse,
     readonly sfx: Sfx,
     readonly hud: Hud,
+    debug = false,
   ) {
+    this.triggers = new TriggerLog(debug, debug);
     this.loop = new FixedLoop({
       step: (dt) => {
         const pr = this.probe, t0 = pr ? performance.now() : 0;
@@ -98,6 +105,9 @@ export class Game {
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
         playEvents(this.sfx, events, (id) => this.actorPos(id));
+        // glide / Quick Run winds follow the hero's state; the pause menu fades them out
+        const loops = this.motionLoops.update(this.sfx, this.world.player, !this.loop.paused);
+        this.triggers.add(events, loops, this.world.frame - 1, this.world.gait.cycle);
         setArea(this.stage.lookName);
         const t2 = pr ? performance.now() : 0;
         this.drawHud(events, alpha);
@@ -141,9 +151,28 @@ export class Game {
     const unlock = () => sfx.unlock();
     canvas.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    // a hidden tab stops the render loop that steers the glide / Quick Run winds: fade them out then
+    silenceLoopsWhenHidden(document, sfx);
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
-    const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body));
+    const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body), opts.debug);
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
+    // running / gliding sound triggers: no argument = the log; true / false = record on / off; "clear" empties it
+    registerDebug("stepLog", (...args: unknown[]) => {
+      const [a] = args;
+      if (args.length > 1 || (a !== undefined && typeof a !== "boolean" && a !== "clear")) throw new Error('stepLog(): no argument, true / false, or "clear"');
+      if (a === "clear") game.triggers.entries.length = 0;
+      else if (typeof a === "boolean") game.triggers.on = a;
+      return { on: game.triggers.on, entries: game.triggers.entries.map((t) => ({ ...t })) };
+    });
+    // boot soles as last drawn (does the planted foot touch the floor on its step?) and the audio graph's size
+    registerDebug("heroBoots", (...args: unknown[]) => {
+      if (args.length) throw new Error("heroBoots() takes no arguments");
+      return game.view.heroBoots();
+    });
+    registerDebug("audioStats", (...args: unknown[]) => {
+      if (args.length) throw new Error("audioStats() takes no arguments");
+      return game.sfx.stats();
+    });
     // which external models are in use (?models=on|off|fixtures): loaded / failed (with the reason) / absent
     registerDebug("models", (...args: unknown[]) => {
       if (args.length) throw new Error("models() takes no arguments");
