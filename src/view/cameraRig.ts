@@ -1,7 +1,8 @@
 import { Vector3, type Scene, type UniversalCamera } from "@babylonjs/core";
 import type { Settings } from "../core/settings";
+import { canopyBlobs, type Canopy } from "../sim/fieldProps";
+import { FIELD_SOLIDS, FIELD_TREES, type Ground } from "../sim/ground";
 import { angleDiff } from "../sim/player";
-import type { Ground } from "../sim/ground";
 import { castRay, type RayHit } from "../sim/wallSense";
 
 const PITCH_MIN = -0.25;
@@ -43,7 +44,8 @@ const AIM_EASE = 10;
 const CLIMB_MAX = 1.2;
 const CLIMB_STEPS = 6;
 /**
- * 1/s: the climb rises fast (a wall closing in) and settles back slowly, never faster than CLIMB_SPEED
+ * 1/s: the climb rises fast (a wall closing in) and settles back slowly (a dip under a lintel: down fast, back
+ * up slowly), never faster than CLIMB_SPEED
  * rad/s (turning the camera into a wall tilts it smoothly instead of jumping); the distance eases back out at
  * DIST_EASE (in: at once). A wall that appears at once with the camera still (a gate dropping behind it)
  * cuts straight to the climbed pose: CUT_TURN rad/s of yaw or more is the player turning, never a cut.
@@ -58,6 +60,15 @@ const TURN_AHEAD_MAX = 1.4;
 const DIST_EASE = 12;
 const WALL_GAP = 0.35;
 const SPREAD = 0.3;
+/** How much wider than its bark a tree trunk is to the camera's rays (m): one grazing past it stays this far off. */
+const TRUNK_CLEAR = 0.25;
+/** The lower pitches tried (added to the player's) when a lintel is just over the camera ray. */
+const DUCK = [-0.12, -0.24, -0.36] as const;
+/**
+ * How far over the camera ray (m) a lintel already makes it duck: more than SPREAD, so the duck has begun before the
+ * soffit (and the keystone under it) reach the top of the frame.
+ */
+const OVERHEAD = 0.55;
 /** The feet sightline starts this high on the hero (m). */
 const FEET_UP = 0.25;
 /** Locked on while climbed: his feet no lower than this down the screen, the target no higher (frameLock). */
@@ -139,6 +150,22 @@ export function usesObstructionRay(scene: "arena" | "field"): boolean {
 }
 
 /**
+ * Trees to the camera (playtest 2 #17: it sat inside a canopy, the screen full of leaves, and grazed the bark): their
+ * crowns as upright ellipsoids, and their trunks as upright cylinders (x, z, radius, y0, y1). The trunks are Havok
+ * colliders too; the camera keeps TRUNK_CLEAR more off them, so a ray grazing past one never leaves it at the bark.
+ */
+export interface TreeObstacles {
+  crowns: readonly Canopy[];
+  trunks: readonly (readonly [x: number, z: number, r: number, y0: number, y1: number])[];
+}
+
+/** A scene's trees for the camera (the field's, sim/ground.ts FIELD_TREES; none in the arena). */
+export function sceneTrees(scene: "arena" | "field"): TreeObstacles {
+  if (scene !== "field") return { crowns: [], trunks: [] };
+  return { crowns: FIELD_TREES.flatMap(canopyBlobs), trunks: FIELD_SOLIDS.filter((s) => s.kind === "trunk").map((s) => [s.x, s.z, s.hx, s.y0, s.y1] as const) };
+}
+
+/**
  * Third-person orbit camera. The mouse (or right stick) orbits freely; while locked on,
  * the camera eases its yaw toward the target so both hero and target stay in frame.
  * Screen shake uses a trauma value (squared, decays) scaled by the player's shake setting
@@ -197,13 +224,24 @@ export class CameraRig {
   private lockSpin = 0;
   private lockOff = 0;
 
+  /** Tree crowns, flat (x, y, z, r, ry per blob), and trunks (x, z, r + TRUNK_CLEAR, y0, y1): what treeHit tests. */
+  private readonly crowns: Float32Array;
+  private readonly trunks: Float32Array;
+  /** The last treeHit's surface normal. */
+  private readonly treeN = new Vector3();
+
   constructor(
     private readonly camera: UniversalCamera,
     private readonly settings: Pick<Settings, "shake">,
     private readonly scene: Scene | null = null,
     /** The floor under the camera (field terrain): it never dips below it, like the arena's y = 0.4 floor. */
     private readonly ground: Pick<Ground, "terrainAt" | "floorAt"> | null = null,
-  ) {}
+    /** The trees the camera keeps out of like walls (sceneTrees). */
+    trees: TreeObstacles = { crowns: [], trunks: [] },
+  ) {
+    this.crowns = new Float32Array(trees.crowns.flatMap((c) => [...c]));
+    this.trunks = new Float32Array(trees.trunks.flatMap(([x, z, r, y0, y1]) => [x, z, r + TRUNK_CLEAR, y0, y1]));
+  }
 
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -261,28 +299,80 @@ export class CameraRig {
    */
   private reach(th: number, len: number): number {
     const dir = this.orbitDir(th, this.ray);
-    const hit = castRay(this.scene!, this.pivot, dir, len + 2 * WALL_GAP);
+    const max = len + 2 * WALL_GAP;
+    const hit = castRay(this.scene!, this.pivot, dir, max);
+    const leaves = this.treeHit(this.pivot, dir, hit ? hit.distance : max);
     this.hitSolid = false;
-    if (!hit) return len;
-    this.hitSolid = !this.onTerrain(hit);
-    this.hitP.copyFrom(hit.point);
-    this.hitN.copyFrom(hit.normal);
-    const facing = Math.max(0.5, -Vector3.Dot(dir, hit.normal));
-    return Math.min(len, Math.max(0, hit.distance - WALL_GAP / facing));
+    if (leaves < Infinity) {
+      this.hitSolid = true;
+      this.hitP.set(this.pivot.x + dir.x * leaves, this.pivot.y + dir.y * leaves, this.pivot.z + dir.z * leaves);
+      this.hitN.copyFrom(this.treeN);
+    } else {
+      if (!hit) return len;
+      this.hitSolid = !this.onTerrain(hit);
+      this.hitP.copyFrom(hit.point);
+      this.hitN.copyFrom(hit.normal);
+    }
+    const facing = Math.max(0.5, -Vector3.Dot(dir, this.hitN));
+    return Math.min(len, Math.max(0, (leaves < Infinity ? leaves : hit!.distance) - WALL_GAP / facing));
   }
 
-  /** A ray from `from` meets a solid (not the terrain) within `len`. */
+  /** A ray from `from` meets a solid (not the terrain) or a tree within `len`. */
   private solidWithin(from: Vector3, dir: Vector3, len: number): boolean {
     const hit = castRay(this.scene!, from, dir, len);
-    return hit !== null && !this.onTerrain(hit);
+    return (hit !== null && !this.onTerrain(hit)) || this.treeHit(from, dir, len) < Infinity;
   }
 
-  /** Nothing solid SPREAD above or below the camera ray at pitch `th` out to `d`, and the hero's feet in view from there. */
+  /**
+   * Distance along the unit ray from `from` to the first tree crown or (widened) trunk it enters within `len`
+   * (Infinity: none), its normal in treeN. A ray starting inside one (the hero under a small tree) does not see it.
+   */
+  private treeHit(from: Vector3, dir: Vector3, len: number): number {
+    let best = Infinity;
+    const tr = this.trunks;
+    for (let i = 0; i < tr.length; i += 5) {
+      const r = tr[i + 2]!, ox = from.x - tr[i]!, oz = from.z - tr[i + 1]!;
+      const a = dir.x * dir.x + dir.z * dir.z, b = ox * dir.x + oz * dir.z, c = ox * ox + oz * oz - r * r;
+      if (c <= 0 || b >= 0 || a < 1e-9) continue;
+      const disc = b * b - a * c;
+      if (disc <= 0) continue;
+      const d = (-b - Math.sqrt(disc)) / a, y = from.y + dir.y * d;
+      if (d >= best || d > len || y < tr[i + 3]! || y > tr[i + 4]!) continue;
+      best = d;
+      this.treeN.set((ox + dir.x * d) / r, 0, (oz + dir.z * d) / r);
+    }
+    const k = this.crowns;
+    for (let i = 0; i < k.length; i += 5) {
+      const r = k[i + 3]!, sy = r / k[i + 4]!; // squash the crown back to a sphere of radius r
+      const ox = from.x - k[i]!, oy = (from.y - k[i + 1]!) * sy, oz = from.z - k[i + 2]!;
+      const dx = dir.x, dy = dir.y * sy, dz = dir.z;
+      const a = dx * dx + dy * dy + dz * dz, b = ox * dx + oy * dy + oz * dz, c = ox * ox + oy * oy + oz * oz - r * r;
+      if (c <= 0 || b >= 0) continue; // inside it, or heading away
+      const disc = b * b - a * c;
+      if (disc <= 0) continue;
+      const d = (-b - Math.sqrt(disc)) / a;
+      if (d >= best || d > len) continue;
+      best = d;
+      // normal of the ellipsoid there: the sphere's normal with y scaled by sy again
+      this.treeN.set(ox + dx * d, (oy + dy * d) * sy, oz + dz * d).normalize();
+    }
+    return best;
+  }
+
+  /**
+   * Nothing solid SPREAD above or below the camera ray at pitch `th` out to `d`, and the hero's feet in view from
+   * there. The two side rays run parallel to it, SPREAD off it the whole way (playtest 2: fanned out of the orbit
+   * centre they closed in toward it, so a lintel the camera passed close under, on its way out of a doorway, kept
+   * only a few cm: its soffit crept into the top of the frame, then the camera ray met it and jumped in at once).
+   */
   private clearAround(th: number, d: number, hero: Vector3): boolean {
-    const off = Math.atan2(SPREAD, d);
-    if (this.solidWithin(this.pivot, this.orbitDir(th + off, this.ray), d)) return false;
-    if (this.solidWithin(this.pivot, this.orbitDir(th - off, this.ray), d)) return false;
+    // square to the ray, in its vertical plane
+    const ux = Math.sin(this.yaw) * Math.sin(th), uy = Math.cos(th), uz = Math.cos(this.yaw) * Math.sin(th);
     this.orbitDir(th, this.ray);
+    for (const s of [SPREAD, -SPREAD]) {
+      this.from.set(this.pivot.x + ux * s, this.pivot.y + uy * s, this.pivot.z + uz * s);
+      if (this.solidWithin(this.from, this.ray, d)) return false;
+    }
     this.from.set(hero.x, hero.y + FEET_UP, hero.z);
     const dx = this.pivot.x + this.ray.x * d - this.from.x, dy = this.pivot.y + this.ray.y * d - this.from.y, dz = this.pivot.z + this.ray.z * d - this.from.z;
     const len = Math.hypot(dx, dy, dz);
@@ -309,7 +399,17 @@ export class CameraRig {
     // so both always fit made it close in on him with his back to a wall, which is what the climb avoids
     const top = CLIMB_MAX;
     const r0 = this.reach(p, full);
-    if (r0 >= full - 0.02 ? this.clearAround(p, full, hero) : !this.hitSolid) return this.goal(0, r0);
+    const open = r0 >= full - 0.02;
+    // a lintel over the camera ray (its soffit within OVERHEAD over it, or the ray meeting its underside: on the way
+    // out of a doorway): duck under it at the player's distance first. The climb would put the camera over the wall
+    // beyond, swinging it out through the doorway with its distance clamped in at once on the way (playtest 2: 22 %
+    // closer for a frame, the soffit in the top of the frame the frame before). Ducked already, it stays ducked
+    // while that fits and the player's pitch does not.
+    const above = open ? this.overhead(p, full) : this.hitN.y < -0.5;
+    const clear = open ? this.clearAround(p, full, hero) : !this.hitSolid;
+    if (clear && !above) return this.goal(0, r0);
+    if ((above || this.climbGoal < 0) && this.duck(p, full, hero)) return;
+    if (clear) return this.goal(0, r0);
     // first guess for a flat wall: the pitch that puts the camera WALL_GAP in front of the plane the ray hit
     if (r0 < full - 0.02 && Math.abs(this.hitN.y) < 0.5) {
       const nu = -this.hitN.x * Math.sin(this.yaw) - this.hitN.z * Math.cos(this.yaw);
@@ -344,16 +444,33 @@ export class CameraRig {
       }
       return this.goal(hi - p, keepSize(hi, p, full));
     }
-    for (const th of [p - 0.12, p - 0.24, p - 0.36]) {
-      if (th < PITCH_MIN) break;
-      if (this.fits(th, full, hero)) return this.goal(th - p, full);
-    }
+    if (this.duck(p, full, hero)) return;
     // nothing fits (his back to the wall): pull in where he stays nearer his idle size on screen
     const rTop = this.reach(top, keepSize(top, p, full));
     const t = heroSize(p, full);
     const atTop = heroSize(top, Math.max(0.3, rTop)) / t, atP = heroSize(p, Math.max(0.3, r0)) / t;
     if (Math.abs(Math.log(atTop)) < Math.abs(Math.log(atP))) this.goal(top - p, rTop);
     else this.goal(0, r0);
+  }
+
+  /** A lower pitch at `full` that fits (a lintel overhead), as the goal; false when none does. */
+  private duck(p: number, full: number, hero: Vector3): boolean {
+    for (const th of DUCK) {
+      if (p + th < PITCH_MIN) break;
+      if (this.fits(p + th, full, hero)) {
+        this.goal(th, full);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Something solid within OVERHEAD over the camera ray at pitch `th` out to `d` (a ray parallel to it). */
+  private overhead(th: number, d: number): boolean {
+    this.orbitDir(th, this.ray);
+    const k = OVERHEAD;
+    this.from.set(this.pivot.x + Math.sin(this.yaw) * Math.sin(th) * k, this.pivot.y + Math.cos(th) * k, this.pivot.z + Math.cos(this.yaw) * Math.sin(th) * k);
+    return this.solidWithin(this.from, this.ray, d);
   }
 
   private goal(climb: number, dist: number): void {
@@ -390,7 +507,9 @@ export class CameraRig {
       this.ratio = this.ratioGoal;
     } else if (dt > 0) {
       const was = this.climb;
-      this.climb = chase(this.climb, lastClimb, this.climbGoal, this.climbGoal > this.climb ? CLIMB_RISE : CLIMB_FALL, dt);
+      // away from the player's pitch (up a wall, or down under a lintel) fast, back to it slowly
+      const away = this.climbGoal > this.climb ? this.climbGoal > 0 : this.climbGoal < 0;
+      this.climb = chase(this.climb, lastClimb, this.climbGoal, away ? CLIMB_RISE : CLIMB_FALL, dt);
       this.climb = Math.max(was - CLIMB_SPEED * dt, Math.min(was + CLIMB_SPEED * dt, this.climb));
       if (Math.abs(this.climb - this.climbGoal) < 1e-4) this.climb = this.climbGoal;
       this.ratio = this.ratioGoal <= this.ratio ? this.ratioGoal : Math.min(1, chase(this.ratio, lastRatio, this.ratioGoal, DIST_EASE, dt));

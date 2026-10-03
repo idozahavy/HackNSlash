@@ -86,12 +86,17 @@ export function buildFieldColliders(scene: Scene): FieldColliders {
 }
 
 function buildSolid(scene: Scene, root: TransformNode, sd: Solid, drop: number): { mesh: Mesh; agg: PhysicsAggregate } {
-  const box = MeshBuilder.CreateBox(`${sd.kind}Col`, { width: sd.hx * 2, height: sd.y1 - sd.y0, depth: sd.hz * 2 }, scene);
-  box.position.set(sd.x, (sd.y0 + sd.y1) / 2 - drop, sd.z);
-  box.rotation.y = sd.yaw;
-  prep(box, root);
-  const agg = ignoreBodies(new PhysicsAggregate(box, PhysicsShapeType.BOX, { mass: 0, friction: sd.kind === "cliff" || sd.kind === "seal" ? 0 : 0.9 }, scene));
-  return { mesh: box, agg };
+  const h = sd.y1 - sd.y0;
+  // a round solid (a tree trunk) is an upright cylinder, every other one a box
+  const mesh = sd.round
+    ? MeshBuilder.CreateCylinder(`${sd.kind}Col`, { diameter: sd.hx * 2, height: h, tessellation: 12 }, scene)
+    : MeshBuilder.CreateBox(`${sd.kind}Col`, { width: sd.hx * 2, height: h, depth: sd.hz * 2 }, scene);
+  mesh.position.set(sd.x, (sd.y0 + sd.y1) / 2 - drop, sd.z);
+  mesh.rotation.y = sd.yaw;
+  prep(mesh, root);
+  const shape = sd.round ? PhysicsShapeType.CYLINDER : PhysicsShapeType.BOX;
+  const agg = ignoreBodies(new PhysicsAggregate(mesh, shape, { mass: 0, friction: sd.kind === "cliff" || sd.kind === "seal" ? 0 : 0.9 }, scene));
+  return { mesh, agg };
 }
 
 function prep(mesh: Mesh, root: TransformNode): void {
