@@ -1023,5 +1023,542 @@
       }
     ],
     "frames": 30
+  },
+  "fd-shadow-towerfoot-plaza": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      -2.652,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          64.86,
+          -19.45,
+          -2.652
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          63.17,
+          -22.62
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          61,
+          -24
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-hollow-plaza": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -48,
+          40,
+          0
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          -48,
+          43.5
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          -45,
+          45
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-towerfoot-neon": {
+    "look": "neon",
+    "scene": "field",
+    "camera": [
+      -2.652,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          64.86,
+          -19.45,
+          -2.652
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          63.17,
+          -22.62
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          61,
+          -24
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-hollow-neon": {
+    "look": "neon",
+    "scene": "field",
+    "camera": [
+      0,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -48,
+          40,
+          0
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          -48,
+          43.5
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          -45,
+          45
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-towerfoot-golden": {
+    "look": "golden",
+    "scene": "field",
+    "camera": [
+      -2.652,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          64.86,
+          -19.45,
+          -2.652
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          63.17,
+          -22.62
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          61,
+          -24
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-hollow-golden": {
+    "look": "golden",
+    "scene": "field",
+    "camera": [
+      0,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -48,
+          40,
+          0
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          -48,
+          43.5
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          -45,
+          45
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-towerfoot-eclipse": {
+    "look": "eclipse",
+    "scene": "field",
+    "camera": [
+      -2.652,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          64.86,
+          -19.45,
+          -2.652
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          63.17,
+          -22.62
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          61,
+          -24
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-hollow-eclipse": {
+    "look": "eclipse",
+    "scene": "field",
+    "camera": [
+      0,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -48,
+          40,
+          0
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          -48,
+          43.5
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          -45,
+          45
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-towerfoot-top": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      -2.652,
+      1.1
+    ],
+    "setup": [
+      {
+        "call": "weapon",
+        "args": [
+          "scythe"
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          64.86,
+          -19.45,
+          -2.652
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          63.17,
+          -22.62
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          61,
+          -24
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          20
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-open": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0.49,
+      0.45
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          -38,
+          6,
+          0.49
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "brute",
+          1,
+          -36.5,
+          12
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "imp",
+          2,
+          -40.5,
+          12
+        ]
+      },
+      {
+        "call": "spawn",
+        "args": [
+          "gunner",
+          1,
+          -35,
+          9
+        ]
+      },
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      }
+    ],
+    "script": [],
+    "frames": 40
+  },
+  "fd-shadow-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      3.14159,
+      0.38
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          0,
+          6,
+          3.14159
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ]
+      }
+    ],
+    "frames": 30
   }
 }

@@ -293,6 +293,7 @@ export class View {
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
     this.projectiles.update(pv ? this.previewProjectiles() : this.world.projectiles, alpha, this.time);
     placeBlob(this.heroBlob, this.heroPos.x, this.heroPos.z, this.heroPos.y, 0.7);
+    this.stage.followShadows(this.heroPos); // field: the sun's shadow box stays on the hero (playtest 2 #10)
     this.chargeEmbers(dt);
     this.stabFx();
     this.whipFx.update();
