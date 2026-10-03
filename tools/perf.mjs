@@ -345,7 +345,11 @@ async function scenarioOnce(browser, base, name, ablate) {
   const gpu = await rendererOf(page);
   await page.keyboard.press("z"); // a user gesture (unbound key): the game unlocks its AudioContext, as for a player
   await page.evaluate(() => window.__game.setCamera(0, 0.3));
-  for (const [call, a] of sc.setup) await page.evaluate(({ call, a }) => window.__game[call](...a), { call, a });
+  // main-thread time of the setup calls (a spawn builds every rig its pool lacks and draws one frame): the
+  // freeze a fresh wave of this size causes
+  let setupMs = 0;
+  for (const [call, a] of sc.setup) setupMs += await page.evaluate(({ call, a }) => { const t = performance.now(); window.__game[call](...a); return performance.now() - t; }, { call, a });
+  setupMs = round(setupMs, 1);
   if (weapon) await page.evaluate((w) => window.__game.weapon(w), weapon);
   await applyAblations(page, ablate);
   const abS = abList.length * abRounds * 2 * (abWindowS + 0.5);
@@ -384,7 +388,7 @@ async function scenarioOnce(browser, base, name, ablate) {
   await page.evaluate(() => window.__game.setPaused(true));
   await context.close();
   if (errors.some((e) => e.startsWith("pageerror") || e.startsWith("error"))) pageErrors = true;
-  return { scenario: name, desc: sc.desc, ablate, renderer: gpu.renderer, software: gpu.software, boostedProcesses: boosted, systemBusyPct, contended: systemBusyPct > CONTENDED_PCT, ...summarizeFrames(data, warm), sim: { before, after, topUpSpawns: spawned }, shaderLinks, profile: prof, errors };
+  return { scenario: name, desc: sc.desc, ablate, renderer: gpu.renderer, software: gpu.software, boostedProcesses: boosted, systemBusyPct, contended: systemBusyPct > CONTENDED_PCT, ...summarizeFrames(data, warm), setupMs, sim: { before, after, topUpSpawns: spawned }, shaderLinks, profile: prof, errors };
 }
 
 /** Replaces killed enemies once a second (crowd scenarios); returns how many were spawned. */
@@ -852,14 +856,14 @@ function printReport(r) {
   const rows = [...Object.entries(r.scenarios), ...Object.entries(r.ablations)];
   if (rows.length) {
     log("");
-    log(pad("scenario", 22) + pad("fps", 6) + pad("cpu p50/p95/p99/max ms", 26) + pad("gpu p50/p95 ms", 16) + pad("interval p50/p95", 18) + pad("drop%", 7) + pad("draws", 7) + pad("active", 8) + pad("sim/view/hud/scene p50 ms", 28) + pad("enemies", 9) + "sys cpu%");
+    log(pad("scenario", 22) + pad("fps", 6) + pad("cpu p50/p95/p99/max ms", 26) + pad("gpu p50/p95 ms", 16) + pad("interval p50/p95", 18) + pad("drop%", 7) + pad("draws", 7) + pad("active", 8) + pad("sim/view/hud/scene p50 ms", 28) + pad("enemies", 9) + pad("setup ms", 10) + "sys cpu%");
     for (const [name, s] of rows) {
       const ph = s.phases;
       log(pad(name, 22) + pad(fmt(s.fps), 6) + pad(`${fmt(s.cpu?.p50)}/${fmt(s.cpu?.p95)}/${fmt(s.cpu?.p99)}/${fmt(s.cpu?.max)}`, 26) +
         pad(s.gpu ? `${fmt(s.gpu.p50)}/${fmt(s.gpu.p95)}` : "n/a", 16) + pad(`${fmt(s.interval?.p50)}/${fmt(s.interval?.p95)}`, 18) + pad(fmt(s.droppedPct), 7) +
         pad(String(s.draws?.p50 ?? "-"), 7) + pad(String(s.active?.p50 ?? "-"), 8) +
         pad(`${fmt(ph?.stepMs.p50)}/${fmt(ph?.view.p50)}/${fmt(ph?.hud.p50)}/${fmt(ph?.scene.p50)}`, 28) +
-        pad(`${s.sim?.before?.enemiesAlive ?? "-"}->${s.sim?.after?.enemiesAlive ?? "-"}`, 9) + `${fmt(s.systemBusyPct)}${s.contended ? " CONTENDED" : ""}`);
+        pad(`${s.sim?.before?.enemiesAlive ?? "-"}->${s.sim?.after?.enemiesAlive ?? "-"}`, 9) + pad(fmt(s.setupMs), 10) + `${fmt(s.systemBusyPct)}${s.contended ? " CONTENDED" : ""}`);
     }
     for (const [name, s] of rows) {
       if (!s.profile) continue;
