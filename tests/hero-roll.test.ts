@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DODGE } from "../src/sim/player";
 import { FIELD_SEALS } from "../src/sim/ground";
@@ -8,6 +9,11 @@ import { at, bladePoints, floorDepth, heroView, stick, wallDepth, worldRot, yawT
  * Item #25 (reviews after decision 12a's faster dodge, 21 m/s / 5.7 m): the dodge roll as drawn, each sim step
  * rendered 4 times. The sword is never inside the floor or a wall, the hands never inside a wall, and the body never
  * turns more than 10 degrees about the vertical in one frame (out of a run, standing, locked on, reversing, into a wall).
+ * Review of item #25 (step 2): the sword stays in hand the whole roll (put away for the ball, it was gone 12 of 21
+ * frames, 21 at a wall, and popped back), its blade never swings more than 35 degrees in a frame (the roll's end at
+ * a wall: 130), the ball opens into the skid without a pop (a joint turning 64 degrees in one frame as it opened; now
+ * under 45), and a roll that reaches a wall braces before it turns past a quarter turn (from 3 m it rolled on to 2.75
+ * rad, onto its back with its soles 1.09 m up the wall, and braced 4 frames late).
  */
 
 const R2 = (x: number) => Math.round(x * 1000) / 1000;
@@ -30,6 +36,9 @@ describe("item #25: the dodge roll", () => {
     const w = hv.world;
     for (let i = 0; i < lead; i++) hv.step(before(i));
     let floor = 0, wall = 0, handWall = 0, maxTurn = 0, hidden = 0, rendered = 0, travel = 0, onHead = 0;
+    let bladeStep = 0, jointStep = 0, soleHigh = 0;
+    let prevBlade: Vector3 | null = null, prevJoints: Quaternion[] | null = null;
+    const JN = ["torso", "head", "shR", "elR", "hipR", "knR", "hipL", "knL"] as const;
     let prev = worldRot(hv.parts.hips);
     const start = w.player.pos.clone();
     for (let i = 0; i < frames; i++) {
@@ -41,6 +50,18 @@ describe("item #25: the dodge roll", () => {
         rendered++;
         const b = bladePoints(hv.parts);
         if (!b.shown) hidden++;
+        if (k === 4) {
+          // per frame: the blade's direction and the joints' own turns once the ball opens (the whole body turns
+          // with the roll before that)
+          const dir = b.shown ? b.pts.at(-1)!.subtract(b.pts[0]!).normalize() : null;
+          if (dir && prevBlade) bladeStep = Math.max(bladeStep, (Math.acos(Math.min(1, Vector3.Dot(dir, prevBlade))) * 180) / Math.PI);
+          prevBlade = dir;
+          const js = JN.map((n) => hv.parts.j[n]!.rotationQuaternion!.clone());
+          if (prevJoints && w.player.dodge.frame >= 8) js.forEach((q, n) => { jointStep = Math.max(jointStep, (2 * Math.acos(Math.min(1, Math.abs(Quaternion.Dot(q, prevJoints![n]!)))) * 180) / Math.PI); });
+          prevJoints = js;
+        }
+        const hp = at(hv.parts.hips);
+        for (const kn of [hv.parts.j.knR!, hv.parts.j.knL!]) soleHigh = Math.max(soleHigh, at(kn, 0, -0.53, 0.05).y - w.floorAt(hp.x, hp.z, hp.y + 0.3));
         // what the ball rolls on: the head's top must never be its lowest point near the floor (it stood on it)
         const J = hv.parts.j;
         const head = at(J.head!, 0, 0.26, 0);
@@ -61,7 +82,9 @@ describe("item #25: the dodge roll", () => {
       });
     }
     travel = Math.hypot(w.player.pos.x - start.x, w.player.pos.z - start.z);
-    return { swordInFloor: R2(floor), swordInWall: R2(wall), handInWall: R2(handWall), maxYawPerFrame: R2(maxTurn), onHead, swordHidden: hidden, rendered, travel: R2(travel) };
+    const rig = hv.rig as unknown as { rollBlockTurn: number; rollBlockF: number };
+    const braced = rig.rollBlockF >= 0 ? R2(rig.rollBlockTurn) : null;
+    return { swordInFloor: R2(floor), swordInWall: R2(wall), handInWall: R2(handWall), maxYawPerFrame: R2(maxTurn), onHead, swordHidden: hidden, bladeStep: R2(bladeStep), jointStep: R2(jointStep), soleHigh: R2(soleHigh), bracedAtTurn: braced, rendered, travel: R2(travel) };
   }
 
   const check = (label: string, r: ReturnType<typeof roll>) => {
@@ -71,11 +94,15 @@ describe("item #25: the dodge roll", () => {
     expect.soft(r.handInWall, `${label}: hand inside a wall (m)`).toBeLessThanOrEqual(0.01);
     expect.soft(r.maxYawPerFrame, `${label}: turn about the vertical in one frame (deg)`).toBeLessThanOrEqual(10);
     expect.soft(r.onHead, `${label}: renders balanced on the top of the head`).toBe(0);
+    expect.soft(r.swordHidden, `${label}: renders with the sword put away`).toBe(0);
+    expect.soft(r.bladeStep, `${label}: the blade's swing in one frame (deg)`).toBeLessThanOrEqual(35);
   };
 
   it("out of a run, from standing (back roll) and locked on (side roll)", () => {
     arena.place(-12, 0, -4, Math.PI / 2);
-    check("from a run", roll(arena, false, () => stick(Math.PI / 2, 1), 30, () => stick(Math.PI / 2, 1), 40));
+    const run = roll(arena, false, () => stick(Math.PI / 2, 1), 30, () => stick(Math.PI / 2, 1), 40);
+    check("from a run", run);
+    expect.soft(run.jointStep, "from a run: a joint's turn in one frame as the ball opens (deg)").toBeLessThanOrEqual(45);
     arena.place(-4, 0, -4, Math.PI / 2);
     check("standing back roll", roll(arena, false, () => stick(Math.PI / 2, 0), 5, () => stick(Math.PI / 2, 0), 30));
     // locked on the nearest dummy ahead (z 14), rolling to the right and to the left
@@ -94,35 +121,56 @@ describe("item #25: the dodge roll", () => {
     for (const d of [1.6, 3]) {
       const x = ws.x - ws.inX * d - ws.inZ * 4, z = ws.z - ws.inZ * d + ws.inX * 4;
       field.place(x, heightAt(x, z), z, yaw);
-      check(`into a wall from ${d} m`, roll(field, true, () => stick(yaw, 0), 2, () => stick(yaw, 1), 30));
+      const r = roll(field, true, () => stick(yaw, 0), 2, () => stick(yaw, 1), 30);
+      check(`into a wall from ${d} m`, r);
+      expect.soft(r.bracedAtTurn!, `into a wall from ${d} m: the roll's turn as it braces (rad)`).toBeLessThanOrEqual(Math.PI / 2);
+      expect.soft(r.soleHigh, `into a wall from ${d} m: soles over the floor (m)`).toBeLessThanOrEqual(0.8);
     }
   });
 
   /**
    * The roll caps how fast the drawn body turns (no yaw pop in the tuck) and catches up just after; an attack out of
    * the roll must not wait for that (review: half turned toward its target when the hit frames start, 30-45 degrees
-   * off after a locked roll). From its first frame the drawn hero faces where the sim does.
+   * off after a locked roll), nor snap round in one frame (round 2 review: up to 90 degrees). The drawn hero turns
+   * with the move over its first 4 frames, at most 32 degrees a frame (before: the sim's whole 50 degree turn in
+   * one), faces where the sim does from then to its first hit frame, and its blade stays over the floor.
    */
-  it("an attack straight out of a roll faces its target from its first frame", () => {
-    // 2.5 m from the dummies at z 14, a roll to the right (the sim snaps him to face it); the attack after it turns
-    // him back round to the nearest dummy, behind him
-    arena.place(-10, 0, 11.5, 0);
-    for (let i = 0; i < 3; i++) arena.step(stick(0, 0, 0));
-    let worst = 0, frames = 0;
-    for (let i = 0; i < 40; i++) {
-      const inp = stick(0, 0, i < 22 ? 1 : 0);
-      if (i === 0) inp.pressed.rush = inp.held.rush = true;
-      if (i === 22) inp.pressed.attack = inp.held.attack = true;
-      arena.step(inp, () => {
-        const m = arena.world.player.combat.move;
-        if (!m || arena.world.player.combat.frame >= (m.hits[0]?.from ?? 0)) return;
-        frames++;
-        const d = arena.parts.root.rotation.y - arena.world.player.yaw;
-        worst = Math.max(worst, Math.abs((Math.atan2(Math.sin(d), Math.cos(d)) * 180) / Math.PI));
-      });
+  it("an attack straight out of a roll turns him over its first frames, faces its target by its hit frames, blade over the floor", () => {
+    // 2.5 m from the dummies at z 14, a roll to the right; the attack after it turns him back to the nearest dummy.
+    // And 1.4 m from their row, a roll along it: the attack turns him from the roll's way to the dummy beside him.
+    for (const [label, x, z, attackAt] of [["behind", -10, 11.5, 22], ["along the row", -13, 12.6, 21]] as const) {
+      arena.place(x, 0, z, 0);
+      for (let i = 0; i < 3; i++) arena.step(stick(0, 0, 0));
+      let worst = 0, frames = 0, maxStep = 0, bladeLow = Infinity, prevYaw = NaN;
+      for (let i = 0; i < 40; i++) {
+        const inp = stick(0, 0, i < attackAt ? 1 : 0);
+        if (i === 0) inp.pressed.rush = inp.held.rush = true;
+        if (i === attackAt) inp.pressed.attack = inp.held.attack = true;
+        arena.step(inp, (k) => {
+          const p = arena.world.player, m = p.combat.move, y = arena.parts.root.rotation.y;
+          if (k === 4) {
+            if (m && p.combat.frame < 8 && !Number.isNaN(prevYaw)) {
+              const d = y - prevYaw;
+              maxStep = Math.max(maxStep, Math.abs((Math.atan2(Math.sin(d), Math.cos(d)) * 180) / Math.PI));
+            }
+            prevYaw = y;
+          }
+          if (!m) return;
+          if (p.combat.frame < 8) {
+            const b = bladePoints(arena.parts);
+            if (b.shown) for (const q of b.pts) bladeLow = Math.min(bladeLow, q.y - arena.world.floorAt(q.x, q.z, q.y + 0.6));
+          }
+          if (p.combat.frame < 5 || p.combat.frame >= (m.hits[0]?.from ?? 0)) return;
+          frames++;
+          const d = y - p.yaw;
+          worst = Math.max(worst, Math.abs((Math.atan2(Math.sin(d), Math.cos(d)) * 180) / Math.PI));
+        });
+      }
+      log(`attack out of a roll ${label}`, { frames, maxYawStep: R2(maxStep), worstYawOff: R2(worst), bladeLow: R2(bladeLow) });
+      expect(frames, label).toBeGreaterThan(2);
+      expect(maxStep, `${label}: the drawn yaw's turn in one frame as the move starts (deg)`).toBeLessThanOrEqual(32);
+      expect(worst, `${label}: drawn yaw off the sim's from the move's 5th frame to its first hit frame (deg)`).toBeLessThan(2);
+      expect(bladeLow, `${label}: the blade's lowest point over the floor as the move starts (m)`).toBeGreaterThanOrEqual(0);
     }
-    log("attack out of a roll", { frames, worstYawOff: R2(worst) });
-    expect(frames).toBeGreaterThan(4);
-    expect(worst, "drawn yaw off the sim's before the first hit frame (deg)").toBeLessThan(2);
   });
 });

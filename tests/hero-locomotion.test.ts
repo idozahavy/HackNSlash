@@ -4,7 +4,7 @@ import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import { FIELD_SOLIDS } from "../src/sim/ground";
 import { heightAt, STAIRS } from "../src/sim/terrain";
-import { angle, at, bladePoints, bootContact, heroView, soleDepth, stick, worldRot, type HeroView } from "./helpers/heroMotion";
+import { angle, at, bladePoints, bootContact, floorDepth, heroView, soleDepth, stick, worldRot, type HeroView } from "./helpers/heroMotion";
 
 /**
  * Item #25 (reviews after decision #13's faster run): the hero's legs as drawn, against the floor and the stairs. Each
@@ -86,6 +86,77 @@ describe("item #25: feet on the rampart stair", () => {
   }
 });
 
+/**
+ * Review of item #25 (stairs, the an-stair-* screens' scripts: up the rampart stair from its foot, or up, a stop on
+ * the wall walk, a turn and back down; measured on the stair once the turn is done). Before: running down, the hips
+ * rode 0.85 m up and down against the stair's slope (1.3 m walking: level over a tread, then half a metre down in
+ * two frames, both boots in the air for 64 renders in a row: "walks on air, then drops"); walking down, a standing
+ * sole half over a nosing (0.24 m) and stance boots lifted off their tread (49 renders); going up, a standing knee and
+ * shin 0.32-0.35 m into the next riser. Now the steps are a tread long walking (two running: sim/gait.ts stairStride),
+ * the hips ride the stair's slope, the boots go to the back of a tread below a riser, the swinging shin clears it.
+ */
+describe("item #25 review: the stair as the screens play it", () => {
+  const SCREENS = {
+    "up-run": [{ at: 0, move: [1, 0] }],
+    "up-walk": [{ at: 0, move: [0.4, 0] }],
+    "down-run": [{ at: 0, move: [1, 0] }, { at: 47, move: [0, 0] }, { at: 62, move: [-1, 0] }],
+    "down-walk": [{ at: 0, move: [1, 0] }, { at: 47, move: [0, 0] }, { at: 62, move: [-0.4, 0] }],
+  } as const;
+  for (const [name, script] of Object.entries(SCREENS)) {
+    const down = name.startsWith("down"), walk = name.endsWith("walk");
+    it(`${name}: the hips on the stair's slope, no sole over a nosing or in a step, no shin in a riser${walk ? ", always a boot down" : ""}`, async () => {
+      const v = await heroView("field");
+      const w = v.world, z = STAIRS[0]!.z, J = v.parts.j;
+      v.place(-35.5, heightAt(-35.5, z), z, Math.PI / 2);
+      const hub = new InputHub([]);
+      hub.setScript(new ScriptInput(parseScript(script as never)));
+      const x0 = STAIRS[0]!.x - 0.6, x1 = STAIRS.at(-1)!.x + 0.6;
+      // the stair's slope: its floor averaged over a tread (0.75 m) around a point
+      const ramp = (x: number) => {
+        let s = 0;
+        for (let i = 0; i <= 30; i++) s += w.floorAt(x - 0.375 + i * 0.025, z, 20);
+        return s / 31;
+      };
+      let hang = 0, deep = 0, shin = 0, lifted = 0, airRun = 0, maxAirRun = 0, lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < 160; i++) {
+        v.step(hub.sample(0), () => {
+          const p = w.player.pos;
+          if ((down && i < 75) || !(p.x > x0 && p.x < x1) || !w.player.grounded || v.rig.legWeight() < 0.95) return;
+          const hip = at(J.hipR!);
+          if (hip.x > STAIRS[1]!.x - 0.3 && hip.x < STAIRS[7]!.x) {
+            lo = Math.min(lo, hip.y - ramp(hip.x));
+            hi = Math.max(hi, hip.y - ramp(hip.x));
+          }
+          const stance = v.rig.stance();
+          let anyOn = false;
+          v.rig.soles().forEach((sole, n) => {
+            const c = bootContact(w, sole);
+            if (c.on) {
+              anyOn = true;
+              hang = Math.max(hang, c.overhang);
+            }
+            deep = Math.max(deep, soleDepth(w, sole));
+            if (stance[n] && c.low.y - c.support > 0.05) lifted++;
+            const kn = J[n === 0 ? "knR" : "knL"]!;
+            for (let y = 0; y >= -0.45; y -= 0.05) for (const sz of [0.06, -0.06]) shin = Math.max(shin, floorDepth(w, at(kn, 0, y, sz)));
+          });
+          airRun = anyOn ? 0 : airRun + 1;
+          maxAirRun = Math.max(maxAirRun, airRun);
+        });
+      }
+      v.dispose();
+      const bob = hi - lo;
+      log(`stair screen ${name}`, { hang: R2(hang), deep: R2(deep), shin: R2(shin), lifted, maxAirRun, bob: R2(bob) });
+      expect(hang, "the low part of a sole over a nosing (m)").toBeLessThanOrEqual(0.03);
+      expect(deep, "sole inside a step (m)").toBeLessThanOrEqual(0.02);
+      expect(shin, "shin inside a step (m)").toBeLessThanOrEqual(0.06);
+      expect(lifted, "stance renders with the boot lifted off its tread").toBe(0);
+      if (walk) expect(maxAirRun, "renders in a row with no boot on the floor").toBeLessThanOrEqual(4);
+      if (down) expect(bob, "the hips' rise and fall against the stair's slope (m)").toBeLessThanOrEqual(0.3);
+    }, 60000);
+  }
+});
+
 describe("item #25: turning round at the stair's top", () => {
   /**
    * Up the stair, a stop on the wall walk, a turn and a run back down (the an-stair-down-run screen): the run line
@@ -129,8 +200,9 @@ describe("item #25: the walk and the run on flat ground", () => {
     let samples = 0, air = 0, speed = 0;
     let slide = 0;
     const touched: Record<string, Vector3 | null> = {};
-    const kneeAtContact: number[] = [];
+    const kneeAtContact: number[] = [], kneeMid: number[] = [], hipContact: number[] = [], hipMid: number[] = [], headMid: number[] = [], headAir: number[] = [];
     let kneeStance = 0;
+    const armFwd: number[] = [], bladeUp: number[] = [], bladeOverHip: number[] = [];
     const wasStance = [false, false];
     const elR: number[] = [], elL: number[] = [], armR: number[] = [], twist: number[] = [], tipH: number[] = [], tipBack: number[] = [];
     for (let i = 0; i < frames; i++) {
@@ -150,18 +222,33 @@ describe("item #25: the walk and the run on flat ground", () => {
         });
         const J = hv.parts.j;
         const stance = hv.rig.stance();
+        const head = at(J.head!, 0, 0.26, 0).y;
+        if (!stance[0] && !stance[1]) headAir.push(head);
         (["R", "L"] as const).forEach((side, k) => {
           if (stance[k]) {
             const hip = at(J[`hip${side}`]!), knee = at(J[`kn${side}`]!), ankle = at(J[`kn${side}`]!, 0, -0.53, 0);
             const bend = angle(knee.subtract(hip), ankle.subtract(knee));
-            if (!wasStance[k]) kneeAtContact.push(bend);
+            // (a touch-down seen, not a stance already under way as the sampling starts: that one read as a 64-75
+            // degree "contact" when the file ran filtered, the cycle's phase differing)
+            if (!wasStance[k] && samples > 1) {
+              kneeAtContact.push(bend);
+              hipContact.push(hip.y);
+            }
             kneeStance = Math.max(kneeStance, bend);
+            // mid-stance: the sole's middle under the hip joint (facing -z)
+            if (Math.abs((soles[k]![1]!.z - hip.z)) < 0.05) {
+              kneeMid.push(bend);
+              hipMid.push(hip.y);
+              headMid.push(head);
+            }
           }
           wasStance[k] = !!stance[k];
         });
         const sh = at(J.shR!), el = at(J.elR!), wr = at(J.wrR!);
         elR.push(angle(el.subtract(sh), wr.subtract(el)));
         armR.push(angle(el.subtract(sh), new Vector3(0, -1, 0)));
+        const ua = el.subtract(sh).normalize();
+        armFwd.push((Math.asin(Math.max(-1, Math.min(1, -ua.z))) * 180) / Math.PI); // facing -z: forward is -z
         const shl = at(J.shL!), ell = at(J.elL!), hl = at(hv.parts.handL);
         elL.push(angle(ell.subtract(shl), hl.subtract(ell)));
         const fwdYaw = (n: typeof J.torso) => {
@@ -177,15 +264,25 @@ describe("item #25: the walk and the run on flat ground", () => {
           tipH.push(tip.y);
           // facing -z: back is +z
           tipBack.push((tip.z - grip.z) / Vector3.Distance(tip, grip));
+          bladeUp.push((Math.asin((tip.y - grip.y) / Vector3.Distance(tip, grip)) * 180) / Math.PI);
+          // the blade behind the hips over the hip joints (under them it crossed the thighs)
+          const hipR = at(J.hipR!), hipY = Math.min(hipR.y, at(J.hipL!).y);
+          for (const p of b.pts) if (p.z > hipR.z) bladeOverHip.push(p.y - hipY);
         }
       });
     }
     const mm = (a: number[]) => ({ min: R2(Math.min(...a)), max: R2(Math.max(...a)) });
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
     return {
       speed: R2(speed / samples), air, samples, slide: R2(slide),
       kneeStanceMax: R2(kneeStance),
       kneeAtContact: kneeAtContact.length ? { avg: R2(kneeAtContact.reduce((a, b) => a + b) / kneeAtContact.length), max: R2(Math.max(...kneeAtContact)) } : null,
-      elbowR: mm(elR), elbowL: mm(elL), upperArmR: mm(armR), torsoTwist: R2(Math.max(...twist) - Math.min(...twist)),
+      kneeMid: kneeMid.length ? mm(kneeMid) : null,
+      pelvisDip: hipMid.length && hipContact.length ? R2(avg(hipContact) - avg(hipMid)) : null,
+      headMidVsAir: headMid.length && headAir.length ? R2(avg(headAir) - avg(headMid)) : null,
+      elbowR: mm(elR), elbowL: mm(elL), upperArmR: mm(armR), swordArmSwing: R2(Math.max(...armFwd) - Math.min(...armFwd)),
+      torsoTwist: R2(Math.max(...twist) - Math.min(...twist)), twistMin: R2(Math.min(...twist)), twistMax: R2(Math.max(...twist)),
+      bladeUp: bladeUp.length ? mm(bladeUp) : null, bladeOverHip: bladeOverHip.length ? R2(Math.min(...bladeOverHip)) : null,
       bladeTipY: tipH.length ? mm(tipH) : null, bladeBack: tipBack.length ? mm(tipBack) : null,
     };
   }
@@ -218,8 +315,36 @@ describe("item #25: the walk and the run on flat ground", () => {
       expect(r.elbowL.min, `${name}: free elbow bent (deg)`).toBeGreaterThan(name === "walk" ? 15 : 45);
       expect(r.bladeTipY!.min, `${name}: blade tip over the floor (m)`).toBeGreaterThan(0.15);
       expect(r.torsoTwist, `${name}: shoulders turning against the hips (deg, both ways)`).toBeGreaterThan(6);
-      expect(r.torsoTwist).toBeLessThan(25);
+      // (up to +-15 degrees: the item #25 review asked for that even turn at the run)
+      expect(r.torsoTwist).toBeLessThan(32);
     }
     expect(qr.kneeAtContact!.max, "Quick Run: support knee bend at contact (deg)").toBeLessThan(35);
+  }, 60000);
+
+  /**
+   * Review of item #25 (run): the stance leg was straight at mid-stance and the head highest at contact (an inverted
+   * bob: the hips rose through the stance, 0.4 cm under contact at mid-stance, 0.8 cm under it in flight); the torso
+   * turned one way only; the sword arm was locked and its blade (5-13 degrees tip-down) crossed both thighs. Now:
+   * the pelvis a few cm lower at mid-stance than at contact and the head lower there than in flight, the knee bent
+   * at contact and bending on through the stance, the shoulders turning evenly both ways, the sword arm swinging,
+   * its blade trailing tip-up over the hips. (The boot is rigid with the shin, no ankle joint in the model contract:
+   * with the sole's middle under the hip the heel is up and the knee bends 60-85 degrees, never the 30-40 of a
+   * runner's flat foot; the 30-40 degree knee shows at the flat-boot landing.)
+   */
+  it("running: the pelvis low at mid-stance, the knee bending through the stance, an even shoulder turn, the sword arm swinging, the blade tip-up", () => {
+    const run = flat(1, false, 90, 45);
+    log("run body", { kneeAtContact: run.kneeAtContact, kneeMid: run.kneeMid, pelvisDip: run.pelvisDip, headMidVsAir: run.headMidVsAir, twist: [run.twistMin, run.twistMax], swordArmSwing: run.swordArmSwing, bladeUp: run.bladeUp, bladeOverHip: run.bladeOverHip });
+    expect(run.kneeAtContact!.avg, "knee bend at contact (deg)").toBeGreaterThan(15);
+    expect(run.kneeAtContact!.max).toBeLessThan(45);
+    expect(run.kneeMid!.min, "knee bend at mid-stance (deg)").toBeGreaterThan(run.kneeAtContact!.max + 20);
+    expect(run.kneeMid!.max).toBeLessThan(85);
+    expect(run.pelvisDip!, "pelvis lower at mid-stance than at contact (m)").toBeGreaterThan(0.025);
+    expect(run.headMidVsAir!, "head lower at mid-stance than in flight (m)").toBeGreaterThan(0.04);
+    expect(Math.abs(run.twistMin + run.twistMax), "shoulder turn even both ways (deg)").toBeLessThan(5);
+    expect(run.twistMax).toBeGreaterThan(8);
+    expect(run.twistMax).toBeLessThan(18);
+    expect(run.swordArmSwing, "sword arm swing (deg)").toBeGreaterThan(14);
+    expect(run.bladeUp!.min, "blade trailing tip-up (deg over level)").toBeGreaterThan(10);
+    expect(run.bladeOverHip!, "blade behind the hips over the hip joints (m)").toBeGreaterThan(-0.05);
   }, 60000);
 });

@@ -95,7 +95,8 @@ export function floorDepth(world: World, p: Vector3): number {
 
 /**
  * A boot on the floor: its lowest sole point within `near` m of the floor under that point. Then `overhang` = how
- * much of the sole (m) is over a floor more than 5 cm below the one it stands on (a heel hanging off a stair nosing).
+ * much of the sole (m) lies over a floor more than 5 cm below the one it stands on, within 5 cm of that floor's
+ * height (a heel hanging off a stair nosing; not a heel raised high past it as the boot rolls off its toe).
  */
 export function bootContact(world: World, sole: Vector3[], near = 0.03): { on: boolean; overhang: number; support: number; low: Vector3 } {
   const pts = solePoints(sole);
@@ -103,7 +104,7 @@ export function bootContact(world: World, sole: Vector3[], near = 0.03): { on: b
   const support = world.floorAt(low.x, low.z, low.y + 0.1);
   const on = low.y - support < near;
   let over = 0;
-  if (on) for (const p of pts) if (world.floorAt(p.x, p.z, support + 0.1) < support - 0.05) over++;
+  if (on) for (const p of pts) if (p.y < support + 0.05 && world.floorAt(p.x, p.z, support + 0.1) < support - 0.05) over++;
   const step = Vector3.Distance(pts[0]!, pts[1]!);
   return { on, overhang: over * step, support, low };
 }
