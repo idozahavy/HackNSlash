@@ -1,5 +1,7 @@
 import { Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { InputHub } from "../src/input/inputHub";
+import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import { FIELD_SOLIDS } from "../src/sim/ground";
 import { heightAt, STAIRS } from "../src/sim/terrain";
 import { angle, at, bladePoints, bootContact, heroView, soleDepth, stick, worldRot, type HeroView } from "./helpers/heroMotion";
@@ -82,6 +84,37 @@ describe("item #25: feet on the rampart stair", () => {
       expect(r.lifted, "stance renders with the boot lifted off its tread").toBe(0);
     }, 60000);
   }
+});
+
+describe("item #25: turning round at the stair's top", () => {
+  /**
+   * Up the stair, a stop on the wall walk, a turn and a run back down (the an-stair-down-run screen): the run line
+   * turned across the 0.9 m wide stair ran off its side and planned the boots on the ground 5 m below, and the hips
+   * sank into the stair, out of sight. The hips stay within reach of the feet's floor the whole way.
+   */
+  it("the hips never leave the floor's reach, the soles never enter a step", async () => {
+    const v = await heroView("field");
+    const w = v.world, z = STAIRS[0]!.z;
+    v.place(-35.5, heightAt(-35.5, z), z, Math.PI / 2);
+    const hub = new InputHub([]);
+    hub.setScript(new ScriptInput(parseScript([{ at: 0, move: [1, 0] }, { at: 47, move: [0, 0] }, { at: 62, move: [-1, 0] }])));
+    let lowHip = Infinity, highHip = -Infinity, deep = 0;
+    for (let i = 0; i < 110; i++) {
+      v.step(hub.sample(0), () => {
+        if (!w.player.grounded) return;
+        v.parts.j.hipR!.computeWorldMatrix(true);
+        const over = v.parts.j.hipR!.absolutePosition.y - w.floorAt(w.player.pos.x, w.player.pos.z, w.player.pos.y + 0.05);
+        lowHip = Math.min(lowHip, over);
+        highHip = Math.max(highHip, over);
+        if (v.rig.legWeight() > 0.95) for (const sole of v.rig.soles()) deep = Math.max(deep, soleDepth(w, sole));
+      });
+    }
+    v.dispose();
+    log("stair turn round", { lowHip: R2(lowHip), highHip: R2(highHip), deep: R2(deep) });
+    expect(lowHip, "hip joint over the floor under him (m)").toBeGreaterThan(0.25);
+    expect(highHip).toBeLessThan(1.6);
+    expect(deep, "sole inside a step (m)").toBeLessThanOrEqual(0.02);
+  }, 60000);
 });
 
 describe("item #25: the walk and the run on flat ground", () => {

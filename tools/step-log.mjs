@@ -27,8 +27,9 @@ for (const s of scenes) if (s !== "arena" && s !== "field") { console.error(`unk
 const shotsPerGait = Math.max(0, Math.min(12, Number(args.shots ?? 8)));
 /** A planted boot's sole must be within this of the floor (m) around its step. */
 const PLANT_MAX = 0.12;
-/** ...and no higher than the other boot's, give or take this (m): a walk's two boots are both down as one lands. */
-const TIE = 0.01;
+/** ...and no higher than the other boot's, give or take this (m): a walk's two boots are both down as one lands (and moving
+ * off, both still sink a couple of cm with the stance pose they blend out of). */
+const TIE = 0.015;
 /** No step within this many frames after a landing (the landing is the plant). */
 const LAND_GAP = 5;
 /** Frames the view's land pose (0.12 s) and its blend out hold the boots down after a landing. */

@@ -162,6 +162,10 @@ const PROF_FROM = -1.2;
 const PROF_TO = 3.4;
 const PROF_N = Math.round((PROF_TO - PROF_FROM) / PROF_STEP) + 1;
 const PROF_0 = Math.round(-PROF_FROM / PROF_STEP);
+/** The run line is planned along the floor ahead only while he moves within ~45 degrees of the way he faces (cos). */
+const PROF_ALIGN = 0.7;
+/** The run line follows a drop of at most this (m) at a time (a stair's riser); deeper is a ledge's edge. */
+const PROF_DROP = 0.65;
 /** A planted sole keeps this far (m) inside its tread's edges; the ball of the foot (it picks the tread) is BALL ahead of the sole's middle. */
 const TREAD_EDGE = 0.04;
 const BALL = 0.07;
@@ -189,6 +193,8 @@ const WALK_OVERLAP = 0.06;
 const BLADE_CLEAR = 0.12;
 /** On a stair the boots land at most this far (m) ahead of / behind the hips (they reach down a riser from there). */
 const STAIR_REACH = 0.34;
+/** The hips ride at most this far (m) from the pose's height over the sim's feet (a safety net: a step either way). */
+const HIP_SPAN = 0.6;
 /** The hip joint stays at least this far over a standing boot's floor (m): its knee folds no further. */
 const HIP_MIN = 0.42;
 /** How far out from its hip joint a running boot steps (m). */
@@ -214,8 +220,8 @@ const ROLL_BLOCK = 0.12;
 const ROLL_BUMP = 5;
 /** A roll stopped short of this turn (rad: tipped onto its hands) rolls back; further on, it finishes the turn. */
 const ROLL_UNWIND = 1.75;
-/** The coat tails' turn (rad, + back) folded over the seat and back in the roll's ball. */
-const ROLL_TAILS = 2.3;
+/** The coat tails' turn (rad, + back) in the roll's ball: hanging close down the seat (flared, they stood out of it). */
+const ROLL_TAILS = 0.15;
 /** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
 const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
 /** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
@@ -439,6 +445,8 @@ export class HeroRig {
   private readonly nexts = [0, 1].map(() => ({ n: NaN, x: 0, z: 0, y: 0, span: 0, rx: 0, rz: 0 }));
   /** Where the root was and how it faced last frame: a jump (placePlayer, a respawn) or a snap turn drops the plants. */
   private readonly lastAt = new Vector3(NaN, 0, 0);
+  /** The way the root moved last (world, unit). */
+  private readonly moveDir = new Vector3(0, 0, 1);
   private lastYaw = 0;
   /** Scratch: a footprint's place along the run line and its floor (snapFoot). */
   private footA = 0;
@@ -780,6 +788,11 @@ export class HeroRig {
    * @param airborne whether the hero is off the ground
    */
   update(dt: number, t: number, pos: Vector3, yaw: number, speed: number, airborne: boolean, act: HeroAct, rootAt: RootHistory): void {
+    // which way he is moving (the root over this frame): the legs plan footprints along the floor ahead only while
+    // that is the way he faces (turning round on a stair, the line ran off its side)
+    const mx = pos.x - this.at.x, mz = pos.z - this.at.z, md = Math.hypot(mx, mz);
+    if (dt > 0 && md > 0.3 * dt && md < 2) this.moveDir.set(mx / md, 0, mz / md);
+    else if (dt > 0) this.moveDir.set(Math.sin(yaw), 0, Math.cos(yaw)); // standing (or a jump of the root): the way he faces
     this.at.copyFrom(pos);
     this.atYaw = yaw;
     const m = act.move;
@@ -1141,6 +1154,7 @@ export class HeroRig {
       if (bound >= 1) low = Math.max(low, y + HIP_MIN);
     };
     const pace = 2 * stride; // m the hips move a cycle
+    const backReach = SOLE_HALF + Math.sqrt(Math.max(0, PLANT_MAX * PLANT_MAX - (poseH - 0.1) * (poseH - 0.1))) + 0.05;
     for (let k = 0; k < 2; k++) {
       // cycles since this leg's touch-down phase: stance n starts at u = n and lasts the stance it landed with (a
       // stance length changing under a planted boot, at a stair's foot, kept it down while the hips ran on)
@@ -1161,8 +1175,14 @@ export class HeroRig {
         } else if (plant.n !== n) this.lockPlant(plant, n, Math.max(-reach, Math.min(reach, reach - f * pace)), 2 * half);
         g.aX = this.along(plant);
         g.aY = plant.y;
-        anchor(g.aX, g.aY, support(0), 1);
-        continue;
+        // a boot left behind out of the leg's reach (planted standing, then he sped off) lifts now and swings on
+        if (g.aX < -backReach) {
+          plant.span = Math.max(0, f - 1e-6);
+          g.stance = false;
+        } else {
+          anchor(g.aX, g.aY, support(0), 1);
+          continue;
+        }
       }
       // in the air: from the footprint it lifted off (its plant; else where the cycle had it) to the next one
       const s2 = plant.n === n ? plant.span : 2 * half;
@@ -1185,6 +1205,8 @@ export class HeroRig {
     }
     let hipY = sumW > 1e-30 ? sumY / sumW : this.rampAt() + nom;
     hipY = Math.max(low, Math.min(top, hipY));
+    // never further from the pose's own height over the sim's feet than a stair's step either way
+    hipY = Math.max(this.at.y + poseH - HIP_SPAN, Math.min(this.at.y + poseH + HIP_SPAN, hipY));
     this.hips.position.y += sl * (hipY - this.at.y + 0.02 - this.hips.position.y);
     this.hipH = this.hips.position.y - 0.02;
     const hipW = (this.hipW = this.at.y + this.hipH);
@@ -1280,19 +1302,30 @@ export class HeroRig {
       P.fill(this.at.y);
       return;
     }
+    // moving well off the way he faces (a turn, a strafe): the floor he stands on, level all round, and no boot held
+    // where it stood (turning round at a stair's top, a boot left on the top tread held the hips up as he ran down)
+    if (this.moveDir.x * fx + this.moveDir.z * fz < PROF_ALIGN) {
+      P.fill(f(this.at.x, this.at.z, this.at.y + 0.05));
+      this.plants[0].n = this.plants[1].n = this.nexts[0]!.n = this.nexts[1]!.n = NaN;
+      return;
+    }
     // the floor under the hips as seen (the capsule stands on a stair's edge up to a riser below the tread under its
     // axis); a query from the feet alone missed the higher of two overlapping stair boxes there, and the whole
     // profile jumped a riser when the root stepped up
     const y0 = f(ox, oz, this.at.y + 0.6);
+    // a drop deeper than a stair's riser is a ledge: the line carries on level with its edge (no boot is planned 5 m
+    // down off the side of the stair or the wall walk's far edge; the hips sank into the stair as he turned on it)
     let y = (P[PROF_0] = y0);
     for (let i = PROF_0 + 1; i < PROF_N; i++) {
       const d = PROF_FROM + i * PROF_STEP;
-      y = P[i] = f(ox + fx * d, oz + fz * d, y);
+      const fy = f(ox + fx * d, oz + fz * d, y);
+      y = P[i] = fy < y - PROF_DROP ? y : fy;
     }
     y = y0;
     for (let i = PROF_0 - 1; i >= 0; i--) {
       const d = PROF_FROM + i * PROF_STEP;
-      y = P[i] = f(ox + fx * d, oz + fz * d, y);
+      const fy = f(ox + fx * d, oz + fz * d, y);
+      y = P[i] = fy < y - PROF_DROP ? y : fy;
     }
   }
 
@@ -1529,8 +1562,8 @@ export class HeroRig {
     // each panel is pushed forward by its leg (positive swing = right leg forward)
     this.tails.R.rotation.x = base - this.legSwing * 0.45;
     this.tails.L.rotation.x = base + this.legSwing * 0.45;
-    // rolling, the tails fold up over the seat and back (hanging off the hips they stood straight up in the air when
-    // he was upside down, a pair of legs in the wrong place)
+    // rolling, the tails close in down the seat (flared out by the run, they stood straight up in the air when he
+    // was upside down, a pair of legs in the wrong place, and out of a side roll like paddles)
     if (this.rollTuck > 0) {
       this.tails.R.rotation.x = lerp(this.tails.R.rotation.x, ROLL_TAILS, this.rollTuck);
       this.tails.L.rotation.x = lerp(this.tails.L.rotation.x, ROLL_TAILS, this.rollTuck);
