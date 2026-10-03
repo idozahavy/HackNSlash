@@ -924,17 +924,19 @@ export class PauseMenu {
 
   private buildSandbox(): void {
     const sb = this.host.sandbox;
+    // round 12 (playtest 2 #11): two separate difficulty settings, saved with the other settings; they apply in
+    // every scene, so they head the page instead of sitting in the Arena group
+    el("div", "sub", this.pages.sandbox, "Difficulty");
+    this.segRow("sandbox", "Enemy AI difficulty", "Easy: one attacker, in view. Normal: two, in view. Hard: two up close plus every shooter, from anywhere.",
+      LEVELS, () => this.host.settings.aiDifficulty, (v) => this.host.applySettings({ aiDifficulty: v }));
+    this.segRow("sandbox", "Damage difficulty", "How much enemy hits hurt: Easy 60%, Normal 80%, Hard 100%.",
+      LEVELS, () => this.host.settings.damageDifficulty, (v) => this.host.applySettings({ damageDifficulty: v }));
     el("div", "sub", this.pages.sandbox, "Spawn");
     for (const e of ENEMY_ROWS) this.spawnRow(e);
     el("div", "sub", this.pages.sandbox, "Arena");
     this.actionRow("sandbox", "Clear enemies", "Every enemy and enemy shot leaves the arena.", "Clear", "danger", () => sb.clear());
     this.actionRow("sandbox", "Reset sandbox", "Enemies gone, dummies back, full HP, MP and items, Surge, style and readout zeroed.", "Reset", "secondary", () => sb.reset());
     this.toggleRow("sandbox", "Enemy AI", "Off: enemies stand idle but still react to hits.", () => sb.ai, (on) => sb.setAi(on));
-    // round 12 (playtest 2 #11): two separate difficulty settings, saved with the other settings
-    this.segRow("sandbox", "Enemy AI difficulty", "How many attack at once: Easy one, in front only. Normal two, none from behind. Hard the whole crowd.",
-      LEVELS, () => this.host.settings.aiDifficulty, (v) => this.host.applySettings({ aiDifficulty: v }));
-    this.segRow("sandbox", "Damage difficulty", "How much enemy hits hurt: Easy 60%, Normal 80%, Hard 100%.",
-      LEVELS, () => this.host.settings.damageDifficulty, (v) => this.host.applySettings({ damageDifficulty: v }));
     this.segRow("sandbox", "Area", "Lighting and HUD accent.", AREAS, () => sb.area, (v) => sb.setArea(v), "wide");
     this.segRow("sandbox", "Scene", "Arena: the round training plaza. Field: the free-roam terrain and ruins (reloads the page).", SCENES, () => sb.scene, (v) => sb.gotoScene(v));
     this.segRow("sandbox", "Slow motion", "Sim speed while you play.", [{ value: 1, label: "100%" }, { value: 0.5, label: "50%" }, { value: 0.25, label: "25%" }], () => sb.slowmo, (v) => sb.setSlowmo(v));

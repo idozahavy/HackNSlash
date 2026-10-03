@@ -1,8 +1,8 @@
 import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs/core";
 import { ABILITY_IDS } from "../combat/abilities";
 import { DIFFICULTIES, isDifficulty } from "../combat/difficulty";
-import { findFrameData, frameTables } from "../combat/framedata";
-import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
+import { findFrameData, frameData, frameTables } from "../combat/framedata";
+import { ENEMY_ATTACKS, ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import { MELEE } from "../combat/movesets";
 import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
@@ -217,13 +217,19 @@ export function installDebugApi(game: Game): void {
       }
       return structuredClone(game.world.debugShapes());
     },
-    /** Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. */
+    /**
+     * Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. An enemy
+     * attack also comes as the current Enemy AI difficulty runs it (`asRun`: windup stretched, its telegraph).
+     */
     frameData(moveId?: unknown) {
       if (moveId === undefined) return frameTables();
       if (typeof moveId !== "string" || moveId.length > 64) throw new Error("frameData(moveId?) takes a move id string");
       const fd = findFrameData(moveId);
       if (!fd) throw new Error(`unknown move "${moveId}"`);
-      return fd;
+      const att = ENEMY_ATTACKS.get(moveId);
+      if (!att) return fd;
+      const run = game.world.tokens.variant(att);
+      return { ...fd, tell: att.tell, asRun: { difficulty: game.world.difficulty.ai, ...frameData(run.move), tell: run.tell } };
     },
     /** Hitstop in whole frames 0..MAX_HITSTOP (the settings menu stores ms; see hitstopFramesFromMs). */
     setHitstop(frames: unknown) {
@@ -238,7 +244,7 @@ export function installDebugApi(game: Game): void {
       if (level !== undefined) {
         if (!isDifficulty(level)) throw new Error(`enemyAi(level?): one of ${DIFFICULTIES.join(", ")}`);
         game.world.setDifficulty({ ai: level });
-        game.view.settings.aiDifficulty = level;
+        game.pinned.pin(game.view.settings, "aiDifficulty", level); // this page only: never saved
       }
       return game.world.difficulty.ai;
     },
@@ -247,7 +253,7 @@ export function installDebugApi(game: Game): void {
       if (level !== undefined) {
         if (!isDifficulty(level)) throw new Error(`damage(level?): one of ${DIFFICULTIES.join(", ")}`);
         game.world.setDifficulty({ damage: level });
-        game.view.settings.damageDifficulty = level;
+        game.pinned.pin(game.view.settings, "damageDifficulty", level);
       }
       return game.world.difficulty.damage;
     },

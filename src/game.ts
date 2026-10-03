@@ -6,7 +6,7 @@ import type { GameEvent } from "./combat/events";
 import { PLAYER_ID } from "./combat/types";
 import { FixedLoop, STEP } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
-import { loadSettings, saveSettings } from "./core/settings";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "./core/settings";
 import { registerDebug } from "./debug/debugApi";
 import { installDebugView, type DebugViewHook } from "./debugview/devhook";
 import { FramePanel } from "./hud/framePanel";
@@ -20,7 +20,7 @@ import { ScriptInput } from "./input/scriptInput";
 import { hitstopFramesFromMs, World } from "./sim/world";
 import { setArea } from "./ui/area";
 import { isMenuTab, MENU_TABS, PauseMenu, type MenuHost, type MenuTab } from "./ui/menus/pauseMenu";
-import { applySettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
+import { applySettings, PinnedSettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
 import { preloadModels } from "./view/models/modelSet";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
@@ -70,6 +70,8 @@ export class Game {
   onMenuChange: (() => void) | null = null;
   /** Launched paused for tools (captures, input-check): never pause on our own. */
   private toolRun = false;
+  /** Settings pinned for this page load (URL / console), kept out of storage. */
+  pinned = new PinnedSettings({ ...DEFAULT_SETTINGS });
   private menuWasPaused = false;
   /** The menu closed while a gamepad button was still down: the sim waits for its release. */
   private resumePending = false;
@@ -140,9 +142,10 @@ export class Game {
     const [havok, models] = await Promise.all([HavokPhysics(), preloadModels(opts.models)]);
     stage.models = models;
     const settings = loadSettings();
-    // ?ai= / ?damage= pin the difficulties for this page load (they reach storage only if a setting is changed)
-    if (opts.aiDifficulty) settings.aiDifficulty = opts.aiDifficulty;
-    if (opts.damageDifficulty) settings.damageDifficulty = opts.damageDifficulty;
+    // ?ai= / ?damage= pin the difficulties for this page load only: never saved (PinnedSettings)
+    const pinned = new PinnedSettings({ ...settings });
+    if (opts.aiDifficulty) pinned.pin(settings, "aiDifficulty", opts.aiDifficulty);
+    if (opts.damageDifficulty) pinned.pin(settings, "damageDifficulty", opts.damageDifficulty);
     const world = new World(stage.scene, havok, opts.seed, {
       hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene,
       aiDifficulty: settings.aiDifficulty, damageDifficulty: settings.damageDifficulty,
@@ -161,6 +164,7 @@ export class Game {
     silenceLoopsWhenHidden(document, sfx);
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
     const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body), opts.debug);
+    game.pinned = pinned;
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
     // running / gliding sound triggers: no argument = the log; true / false = record on / off; "clear" empties it
     registerDebug("stepLog", (...args: unknown[]) => {
@@ -320,13 +324,14 @@ export class Game {
       get settings() {
         return g.view.settings;
       },
+      // a key the player sets in the menu is his (no longer pinned); pinned keys keep their saved value in storage
       applySettings(change) {
         applySettings(g.view.settings, change, targets);
-        saveSettings(g.view.settings);
+        saveSettings(g.pinned.toStore(g.view.settings, Object.keys(change) as (keyof Settings)[]));
       },
       restoreDefaults() {
         restoreDefaults(g.view.settings, targets);
-        saveSettings(g.view.settings);
+        saveSettings(g.pinned.toStore(g.view.settings, Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]));
       },
       resume: (gesture) => this.closeMenu(gesture),
       loadout: {

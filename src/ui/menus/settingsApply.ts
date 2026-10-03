@@ -28,6 +28,38 @@ export function applySettings(live: Settings, change: Partial<Settings>, t: Sett
   return live;
 }
 
+/**
+ * Settings pinned for this page load only (`?ai=` / `?damage=`, `__game.enemyAi()` / `__game.damage()`): the live
+ * value plays, the saved one stays in storage until the player picks a value for that key in the menu.
+ */
+export class PinnedSettings {
+  private readonly keys = new Set<keyof Settings>();
+
+  constructor(private saved: Settings) {}
+
+  /** Plays `value` for `key` this page load without saving it (writes it into `live`). */
+  pin<K extends keyof Settings>(live: Settings, key: K, value: Settings[K]): void {
+    live[key] = value;
+    this.keys.add(key);
+  }
+
+  has(key: keyof Settings): boolean {
+    return this.keys.has(key);
+  }
+
+  /**
+   * After the player changed `changed` keys (menu / Restore defaults): those are his now, no longer pinned. Returns
+   * what goes to storage: the live settings with every still-pinned key at its saved value.
+   */
+  toStore(live: Settings, changed: readonly (keyof Settings)[]): Settings {
+    for (const k of changed) this.keys.delete(k);
+    const out: Settings = { ...live };
+    for (const k of this.keys) (out as unknown as Record<string, unknown>)[k] = this.saved[k];
+    this.saved = sanitizeSettings(out);
+    return this.saved;
+  }
+}
+
 /** Back to the defaults (Restore defaults), applied like any other change. */
 export function restoreDefaults(live: Settings, t: SettingsTargets): Settings {
   return applySettings(live, { ...DEFAULT_SETTINGS }, t);

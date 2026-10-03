@@ -5,7 +5,7 @@ import { ACTIONS } from "../../src/input/actions";
 import { frameTimeline, moveTimeline, signed } from "../../src/hud/frameTimeline";
 import { hitstopFramesFromMs } from "../../src/sim/world";
 import { bindingRows, keyLabel, padChip } from "../../src/ui/menus/bindingsView";
-import { applySettings, restoreDefaults, SLIDERS, sliderFraction, snapSlider, stepSlider, type SettingsTargets } from "../../src/ui/menus/settingsApply";
+import { applySettings, PinnedSettings, restoreDefaults, SLIDERS, sliderFraction, snapSlider, stepSlider, type SettingsTargets } from "../../src/ui/menus/settingsApply";
 
 function spies() {
   const calls: string[] = [];
@@ -38,6 +38,24 @@ describe("applySettings", () => {
     applySettings(live, { aiDifficulty: "nightmare" as "hard", damageDifficulty: 3 as unknown as "easy" }, t);
     expect(live).toMatchObject({ aiDifficulty: "normal", damageDifficulty: "normal" }); // bad values fall back to the default
     expect(calls).toContain("difficulty normal normal");
+  });
+
+  it("?ai= / ?damage= / console overrides play for the page but never reach storage, until the player picks that row", () => {
+    const saved: Settings = { ...DEFAULT_SETTINGS, aiDifficulty: "easy" };
+    const live: Settings = { ...saved };
+    const pins = new PinnedSettings({ ...saved });
+    pins.pin(live, "aiDifficulty", "hard");
+    pins.pin(live, "damageDifficulty", "hard");
+    expect(live).toMatchObject({ aiDifficulty: "hard", damageDifficulty: "hard" });
+    const { t } = spies();
+    applySettings(live, { shake: 0.5 }, t);
+    expect(pins.toStore(live, ["shake"])).toMatchObject({ shake: 0.5, aiDifficulty: "easy", damageDifficulty: "normal" });
+    expect(live.aiDifficulty).toBe("hard"); // still playing the override
+    applySettings(live, { damageDifficulty: "hard" }, t); // the player chose Hard damage in the menu: his now
+    expect(pins.toStore(live, ["damageDifficulty"])).toMatchObject({ shake: 0.5, aiDifficulty: "easy", damageDifficulty: "hard" });
+    expect(pins.has("aiDifficulty")).toBe(true);
+    expect(pins.toStore(live, Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])).toMatchObject({ aiDifficulty: "hard" }); // Restore defaults etc.
+    expect(pins.has("aiDifficulty")).toBe(false);
   });
 
   it("clamps and rejects bad values instead of passing them on", () => {
