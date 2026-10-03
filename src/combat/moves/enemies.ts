@@ -48,7 +48,7 @@ export interface EnemyStats {
   /** Hurt capsule (feet at pos). */
   radius: number;
   height: number;
-  /** Walk speed (m/s). The hero runs at 7.5. */
+  /** Walk speed (m/s). The hero runs at 11.25 (decision #13; was 7.5). */
   speed: number;
   /** Turn rate (rad/s); slow turners can be flanked. */
   turnRate: number;

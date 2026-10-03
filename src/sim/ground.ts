@@ -18,6 +18,18 @@ export interface Ground {
    */
   floorAt(x: number, z: number, y?: number): number;
   /**
+   * The floor under a standing capsule whose round bottom is at `y` (the hero, round 12): the terrain under its
+   * axis, or the highest solid top at most SUPPORT_RISE above `y` whose footprint comes within `radius` of the axis
+   * (the capsule rests on that edge, as Havok's would). Higher tops are only reached by stepping up onto them.
+   */
+  supportAt(x: number, z: number, y: number, radius: number): number;
+  /**
+   * How high above the terrain under its axis a capsule of `radius` rests at (x, z): 0 on flat ground; on a
+   * slope its round bottom touches the ground uphill of the axis (r (1 / cos a - 1) on a plane), and at a crease
+   * (a ramp's foot) the steeper side lifts it. Terrain only (box tops are flat).
+   */
+  restLift(x: number, z: number, radius: number): number;
+  /**
    * Pushes a standing capsule (feet `pos`, `radius`, `height`) out of every solid it overlaps, sideways
    * only, and removes the velocity into the solid. Solids whose top is within STEP_UP of the feet are
    * stood on instead (floorAt), never pushed out of. `prev` (the body's position a step ago) picks the
@@ -44,6 +56,8 @@ export interface MutVec3 {
 
 /** A body walks up (and is not pushed off) anything this much above its feet (a stair step, a kerb). */
 export const STEP_UP = 0.6;
+/** Ground.supportAt: a solid top this far above a capsule's bottom still holds it up (a lip its round bottom rode onto). */
+export const SUPPORT_RISE = 0.1;
 
 export type SolidKind =
   | "wall" | "pillar" | "step" | "walk" | "tower" | "shelf" | "shell" | "roof"
@@ -247,6 +261,29 @@ function toLocal(sd: Solid, dx: number, dz: number, out: { x: number; z: number 
   out.z = dx * sd.s + dz * sd.c;
 }
 
+/** restLift's samples: 12 directions on three rings (shares of the radius) round the axis. */
+const LIFT_RINGS = [0.35, 0.6, 0.8] as const;
+const LIFT_DIRS = Array.from({ length: 12 }, (_, k) => [Math.cos((k * Math.PI) / 6), Math.sin((k * Math.PI) / 6)] as const);
+
+/**
+ * How high above the ground under its axis a sphere-bottomed capsule of `radius` rests at (x, z) (Ground.restLift):
+ * the ground at distance d from the axis must stay under the sphere, which there is r - sqrt(r^2 - d^2) above its
+ * lowest point. Sampled (36 points); exact on a plane to ~1 cm. 0 on flat ground (exactly).
+ */
+export function capsuleLift(heightFn: (x: number, z: number) => number, x: number, z: number, radius: number): number {
+  const h0 = heightFn(x, z);
+  let lift = 0;
+  for (const f of LIFT_RINGS) {
+    const d = radius * f;
+    const drop = Math.sqrt(radius * radius - d * d) - radius;
+    for (const [c, s] of LIFT_DIRS) {
+      const v = heightFn(x + c * d, z + s * d) - h0 + drop;
+      if (v > lift) lift = v;
+    }
+  }
+  return lift;
+}
+
 /** Terrain slope (rise per metre) from a central difference. */
 export function slopeAt(x: number, z: number, heightFn: (x: number, z: number) => number = heightAt): number {
   const e = 0.6;
@@ -261,6 +298,8 @@ export const FLAT_GROUND: Ground = {
   impactSeal: false,
   terrainAt: () => 0,
   floorAt: () => 0,
+  supportAt: () => 0,
+  restLift: () => 0,
   pushOut: () => false,
   blocked: (_x, y) => y < 0,
   normalAt: (_x, _z, out) => {
@@ -340,6 +379,25 @@ export class FieldGround implements Ground {
       if (Math.abs(this.l.x) <= sd.hx && Math.abs(this.l.z) <= sd.hz) h = sd.y1;
     }
     return h;
+  }
+
+  supportAt(x: number, z: number, y: number, radius: number): number {
+    let h = heightAt(x, z);
+    const reach = y + SUPPORT_RISE;
+    for (const sd of this.near(x, z)) {
+      if (sd.y1 <= h || sd.y1 > reach || !this.on(sd)) continue;
+      const dx = x - sd.x, dz = z - sd.z;
+      const rr = sd.r + radius;
+      if (dx * dx + dz * dz > rr * rr) continue;
+      toLocal(sd, dx, dz, this.l);
+      const ox = Math.max(0, Math.abs(this.l.x) - sd.hx), oz = Math.max(0, Math.abs(this.l.z) - sd.hz);
+      if (ox * ox + oz * oz <= radius * radius) h = sd.y1;
+    }
+    return h;
+  }
+
+  restLift(x: number, z: number, radius: number): number {
+    return capsuleLift(heightAt, x, z, radius);
   }
 
   pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }): boolean {

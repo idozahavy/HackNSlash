@@ -121,6 +121,15 @@ function keepSize(th: number, p: number, full: number): number {
 }
 
 /**
+ * Lock-on turn (review of decision #13). The yaw eases toward the target at `rate` (1/s; 3.5 before the 50 %
+ * faster run, 5.25 keeps a strafe at 11.25 m/s framing the target 43-52 % across the screen), its turn speed
+ * capped at `maxSpin` (rad/s, 630 deg/s: what a 180 deg switch peaked at with 3.5) and its change of speed at
+ * `maxAccel` (rad/s^2: a switch eases in, no first-frame snap). The mouse's offset from it eases back at
+ * `mouseBack` (1/s, the old 3.5), so looking around while locked is pulled back no harder than before.
+ */
+const LOCK_TURN = { rate: 5.25, maxSpin: 11, maxAccel: 110, mouseBack: 3.5 };
+
+/**
  * Scenes whose camera pulls in when static geometry comes between it and the hero. Not the arena: its ring
  * wall is an invisible collider with open floor and sky beyond it, so the camera may sit outside it, and a
  * pull-in there would close in on the hero at the plaza's edge for nothing the player can see.
@@ -182,6 +191,11 @@ export class CameraRig {
   private hitSolid = false;
   private readonly hitP = new Vector3();
   private readonly hitN = new Vector3();
+  /** Lock-on turn (LOCK_TURN): the yaw it eases toward the target, its turn speed (rad/s), the mouse's offset. */
+  private locked = false;
+  private lockYaw = 0;
+  private lockSpin = 0;
+  private lockOff = 0;
 
   constructor(
     private readonly camera: UniversalCamera,
@@ -443,9 +457,30 @@ export class CameraRig {
     const wasSnap = this.snap;
     this.yaw += look.dx;
     this.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.pitch + look.dy));
+    let lockFacing = 1;
     if (lockTarget) {
       const want = Math.atan2(lockTarget.x - hero.x, lockTarget.z - hero.z);
-      this.yaw += angleDiff(this.yaw, want) * (1 - Math.exp(-3.5 * dt));
+      if (!this.locked) {
+        this.locked = true;
+        this.lockYaw = this.yaw;
+        this.lockSpin = 0;
+        this.lockOff = 0;
+      }
+      // the mouse's own offset from the lock yaw eases back at the old rate (decoupled from the turn below)
+      this.lockOff = (this.lockOff + look.dx) * Math.exp(-LOCK_TURN.mouseBack * dt);
+      // the turn toward the target: an ease at LOCK_TURN.rate, its speed and its change of speed capped
+      const h = Math.min(dt, 0.1);
+      const err = angleDiff(this.lockYaw, want);
+      const wantSpin = Math.max(-LOCK_TURN.maxSpin, Math.min(LOCK_TURN.maxSpin, err * LOCK_TURN.rate));
+      this.lockSpin += Math.max(-LOCK_TURN.maxAccel * h, Math.min(LOCK_TURN.maxAccel * h, wantSpin - this.lockSpin));
+      const step = this.lockSpin * h;
+      this.lockYaw += step * err > 0 && Math.abs(step) > Math.abs(err) ? err : step;
+      this.yaw = this.lockYaw + this.lockOff;
+      // the aim shifts toward the target only as far as the view faces it: a switch to a target behind swings round
+      // the hero without the aim sliding across him
+      lockFacing = Math.max(0, Math.cos(angleDiff(this.yaw, want)));
+    } else {
+      this.locked = false;
     }
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
     if (this.snap) {
@@ -462,8 +497,16 @@ export class CameraRig {
     this.lift = this.snap ? up : this.lift + (up - this.lift) * ky;
     this.pivot.y += (hero.y + 1.5 - up * AIR_LAG - this.pivot.y) * ky;
     this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
-    if (lockTarget) Vector3.LerpToRef(this.aim, lockTarget, 0.35, this.wantLook);
-    else this.wantLook.copyFrom(this.aim);
+    if (lockTarget) {
+      Vector3.LerpToRef(this.aim, lockTarget, 0.35 * lockFacing, this.wantLook);
+      // the shift slides the aim down the view's pitch line, so the view tilts as it does unlocked and the hero's
+      // feet stay at ~72 % of the screen (aiming at a ground target's centre sank them to ~81 %, onto the HP bar);
+      // only a target above the aim (airborne) still raises it
+      const along = (this.wantLook.x - this.aim.x) * Math.sin(this.yaw) + (this.wantLook.z - this.aim.z) * Math.cos(this.yaw);
+      this.wantLook.y = this.aim.y - along * Math.tan(this.pitch) + 0.35 * lockFacing * Math.max(0, lockTarget.y - this.aim.y);
+    } else {
+      this.wantLook.copyFrom(this.aim);
+    }
     // across the floor the view aims at the orbit centre itself plus the eased lock-on shift; its height eases
     const ke = this.snap ? 1 : 1 - Math.exp(-AIM_EASE * dt);
     this.lockShift.x += (this.wantLook.x - this.aim.x - this.lockShift.x) * ke;

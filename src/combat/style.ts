@@ -79,11 +79,15 @@ export interface StyleRules {
  * varied play gets there and holds it. Openers, command gestures and reactions shared: random multi-weapon and
  * locked random-stick mashing reached SSS in 15-37 s. The points band and the quiet regain: the letter changed
  * 20-25 times a minute, replayed or cut its slam on short dips, and a held rank showed an empty gauge.
+ * Decision #13 (the run 50 % faster, 11.25 m/s): mashers reached the imps sooner and cleared waves faster, so random
+ * L / H / Q mashing sat at S and the random guns masher's lucky multi-kill finishers (a 5-kill whip finisher: ~74
+ * points in a second) carried it from S to SS. S / SS drain 26 / 27 -> 27.5 / 28 and the kill bonus 5 -> 3: the
+ * mashers sit at A again and peak ~16 points under SS; two weapons still reach SSS by ~24 s, all weapons by ~27 s.
  */
 export const STYLE: StyleRules = {
   rankAt: [0, 20, 60, 120, 200, 280, 350, 420],
   max: 460,
-  drain: [2, 4, 8, 14, 22, 26, 27, 29],
+  drain: [2, 4, 8, 14, 22, 27.5, 28, 29],
   idleAfter: 120,
   idleDrain: [10, 15, 25, 35, 45, 60, 75, 95],
   memory: 12,
@@ -91,7 +95,7 @@ export const STYLE: StyleRules = {
   openers: ["s1", "j1", "l1", "h1", "lh", "hl"],
   gestures: STYLE_GESTURES,
   crowd: [0.35, 0.25, 0.15],
-  killBonus: 5,
+  killBonus: 3,
   hurtDrop: 2,
   hurtLand: 0.3,
   bandSeconds: 0.6,

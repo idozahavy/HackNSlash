@@ -71,6 +71,8 @@ export interface CameraRow {
   inSolid: boolean;
   /** The camera is over a wall-like solid (a wall, courtyard wall, lintel, closed seal, pillar, pier, cliff): above its top, inside its footprint. */
   overWall: boolean;
+  /** The rig's yaw (rad) after this update. */
+  yaw: number;
 }
 
 const NEAR = [[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1]] as const;
@@ -171,6 +173,7 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
         footY: foot.sy,
         chestX: screen(cam, hero.x, hero.y + CHEST, hero.z).sx,
         lockX: lk ? lk.sx : null,
+        yaw: rig.yaw,
       });
     }
     return rows;

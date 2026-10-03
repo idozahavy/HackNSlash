@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 let havokPromise: ReturnType<typeof HavokPhysics> | null = null;
 
 /** Havok's wasm, read from node_modules (the package's exports hide it and Node has no fetch for file URLs). */
-function havok() {
+export function havok() {
   if (!havokPromise) {
     const bytes = readFileSync(path.join(root, "node_modules", "@babylonjs", "havok", "lib", "esm", "HavokPhysics.wasm"));
     const wasmBinary = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
