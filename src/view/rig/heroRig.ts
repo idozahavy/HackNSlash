@@ -764,19 +764,20 @@ export class HeroRig {
   }
 
   /**
-   * Air-jump somersault: whole-body pitch about the hips, easing out of the spin. `still` 0..1 (the gun layer's weight;
-   * review of playtest 2 #14): with the guns out the body stays upright, so they keep pointing along the shots.
+   * Air-jump somersault: whole-body pitch about the hips, easing out of the spin. `still` > 0 (the gun layer is up;
+   * review of playtest 2 #14): the somersault is called off for good, so the body stays upright with the guns pointing
+   * along the shots, and does not catch up on the spin when the guns go away.
    */
   private flipLayer(dt: number, acting: boolean, still: number): void {
     if (this.flipT < 0) return;
     this.flipT += dt / FLIP_TIME;
-    if (this.flipT >= 1 || acting) {
+    if (this.flipT >= 1 || acting || still > 0.01) {
       this.flipT = -1;
       return;
     }
-    const k = (1 - (1 - this.flipT) * (1 - this.flipT)) * (1 - still);
+    const k = 1 - (1 - this.flipT) * (1 - this.flipT);
     Quaternion.RotationYawPitchRollToRef(this.shown.spin * DEG, (this.shown.tip + k * 360) * DEG, 0, this.hips.rotationQuaternion!);
-    this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12 * (1 - still);
+    this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
   }
 
   /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */
