@@ -14,6 +14,7 @@ import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
 import { centerOf } from "../sim/actors";
 import { DODGE, HERO } from "../sim/player";
+import { castRay } from "../sim/wallSense";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
 import { CameraRig, usesObstructionRay } from "./cameraRig";
@@ -72,6 +73,8 @@ interface Preview {
 /** A roll turns the drawn hero at most this fast (rad/s: 9.5 degrees a frame), and keeps doing so this long after (s). */
 const ROLL_TURN = ((9.5 * Math.PI) / 180) * 60;
 const ROLL_TURN_HOLD = 0.3;
+/** The roll's look ahead for a wall casts at this height over the feet (m): a stair's step is rolled up, not into. */
+const ROLL_WALL_Y = 0.9;
 
 /**
  * Draws the world. Holds every visual object and syncs it from sim state each render frame,
@@ -173,6 +176,9 @@ export class View {
   private readonly rollFrom = new Vector3();
   private readonly rollDir = new Vector3(0, 0, 1);
   private rollLastK = -1;
+  /** How far along the roll (m) a wall stops it, from a ray cast as it starts (Infinity = none within the dash). */
+  private rollWall = Infinity;
+  private readonly rollRay = new Vector3();
   /** Seconds the drawn yaw stays rate-limited after a roll (it catches up with the sim's at ROLL_TURN). */
   private rollTurnHold = 0;
   private dodgeFrame = -1;
@@ -398,11 +404,19 @@ export class View {
       const l = Math.hypot(p.vel.x, p.vel.z);
       if (l > 1) this.rollDir.set(p.vel.x / l, 0, p.vel.z / l);
       else this.rollDir.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+      // a wall ahead within the dash (the static world, at chest height: a step is rolled up, not into); the rig
+      // braces before it rolls onto its back against it (HeroRig.roll)
+      this.rollWall = Infinity;
+      if (!preview) {
+        const from = this.rollRay.set(p.prevPos.x, p.prevPos.y + ROLL_WALL_Y, p.prevPos.z);
+        const hit = castRay(this.world.scene, from, this.rollDir, (DODGE.dash * DODGE.dashFrames) / 60 + p.radius);
+        if (hit) this.rollWall = Math.max(0, hit.distance - p.radius);
+      }
     }
     this.rollLastK = k;
     const travel = preview ? (k * DODGE.frames * DODGE.dash) / 60 : (this.heroPos.x - this.rollFrom.x) * this.rollDir.x + (this.heroPos.z - this.rollFrom.z) * this.rollDir.z;
     this.rollTurnHold = ROLL_TURN_HOLD;
-    this.hero.roll(k, this.rollDir.x, this.rollDir.z, travel, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0);
+    this.hero.roll(k, this.rollDir.x, this.rollDir.z, travel, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0, this.rollWall);
   }
 
   private rushFx(): void {
@@ -547,10 +561,11 @@ export class View {
     this.rigs.flushNext();
   }
 
-  /** Debug (npm run step-log): the hero's boot soles as last drawn, right then left (world). */
-  heroBoots(): { R: Vec3; L: Vec3 } {
+  /** Debug (npm run step-log): the hero's boot soles as last drawn, right then left (world), each with the floor under it (a stair's tread). */
+  heroBoots(): { R: Vec3 & { floor: number }; L: Vec3 & { floor: number } } {
     const [r, l] = this.hero.boots();
-    return { R: { x: r.x, y: r.y, z: r.z }, L: { x: l.x, y: l.y, z: l.z } };
+    const f = (p: Vector3) => this.world.floorAt(p.x, p.z, p.y + 0.3);
+    return { R: { x: r.x, y: r.y, z: r.z, floor: f(r) }, L: { x: l.x, y: l.y, z: l.z, floor: f(l) } };
   }
 
   /** Debug (tests): each boot's heel, sole middle and toe (world), right then left. */
@@ -598,6 +613,7 @@ export class View {
       l.dist = p.shimmy.dist;
     } else a.ledge = null;
     a.gait = this.world.gait.at(alpha);
+    a.gaitStair = this.world.gait.stair;
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
     else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
     this.castAct(c.move, a.f);

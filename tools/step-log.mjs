@@ -2,17 +2,18 @@
 /**
  * Running sounds against the feet, in the running game (one command).
  *
- *   npm run step-log                       arena + field
- *   npm run step-log -- --scene field      one scene
+ *   npm run step-log                       arena + field + stair
+ *   npm run step-log -- --scene field      one scene (stair: up the field's rampart stair walking, back down running)
  *   npm run step-log -- --shots 0          numbers only, no screenshots
  *
  * Opens the game (seed 1, paused, ?debug=1), plays run -> Quick Run -> jump -> air jump -> glide -> land -> run
  * one sim frame at a time (side camera) and records per rendered frame the hero's motion, speed, the rendered
- * run-cycle phase and both boot soles' height above his feet (__game.heroBoots), plus every running / gliding
+ * run-cycle phase and both boot soles' height above the floor under each (__game.heroBoots), plus every running / gliding
  * sound trigger (__game.stepLog: footsteps with foot, gait, surface and cycle phase; loop starts / stops).
  * Writes qa/steps/<scene>-log.txt (the triggers, each with the planted boot's height and the other boot's),
  * qa/steps/<scene>-frames.tsv (every frame) and qa/steps/<scene>-sheet.png: the frames at the first steps of
  * each gait and at the glide start / stop / landing, side by side with their log lines.
+ * Boot heights are over the floor under each boot (a stair's tread), not the hero's feet.
  * FAIL when a step fires in the air, its foot is not the lower one (a walk: within TIE) or is more than PLANT_MAX m off the floor,
  * a step lands on top of a landing, the glide loop does not start and stop with the glide, or the page logs an error.
  */
@@ -22,13 +23,15 @@ import { openGame, parseArgs, root, watchErrors, withBrowser } from "./lib/harne
 
 const OUT = path.join(root, "qa", "steps");
 const args = parseArgs(process.argv.slice(2), (m) => { console.error(m); process.exit(2); });
-const scenes = (args.scene ?? "arena,field").split(",");
-for (const s of scenes) if (s !== "arena" && s !== "field") { console.error(`unknown scene "${s}"`); process.exit(2); }
+const scenes = (args.scene ?? "arena,field,stair").split(",");
+for (const s of scenes) if (s !== "arena" && s !== "field" && s !== "stair") { console.error(`unknown scene "${s}"`); process.exit(2); }
 const shotsPerGait = Math.max(0, Math.min(12, Number(args.shots ?? 8)));
 /** A planted boot's sole must be within this of the floor (m) around its step. */
 const PLANT_MAX = 0.12;
 /** ...and no higher than the other boot's (walking, give or take this (m): a walk's two boots are both down as one lands). */
 const TIE = 0.02;
+/** A boot this close to the floor under it (m) is flat on it. */
+const FLAT = 0.005;
 /** No step within this many frames after a landing (the landing is the plant). */
 const LAND_GAP = 5;
 /** Frames the view's land pose (0.12 s) and its blend out hold the boots down after a landing. */
@@ -39,18 +42,20 @@ const LAND_POSE = 10;
  * the dummies), field: down the avenue from the spawn. Run, hold Rush (roll -> Quick Run), jump, air jump, hold
  * Jump to glide with the stick let go, land, run back.
  */
-const SCRIPT = {
-  // the arena is small: the stick is let go for the glide (it lands standing, then runs back)
-  arena: { at: [-12, -4], yaw: Math.PI / 2, camera: [0, 0.04], dir: [1, 0], glideStick: false },
-  // the field has room: it glides on down the avenue and lands running
-  field: { at: [0, 12], yaw: Math.PI, camera: [Math.PI / 2, 0.04], dir: [1, 0], glideStick: true },
-};
 const timeline = (dir, glideStick) => [
   { at: 0, move: dir }, { at: 34, press: ["rush"] }, { at: 92, release: ["rush"] },
   { at: 92, tap: ["jump"] }, { at: 112, tap: ["jump"] }, { at: 114, press: ["jump"], move: glideStick ? dir : [0, 0] }, { at: 200, release: ["jump"] },
   { at: 240, move: [-dir[0], -dir[1]] }, { at: 300, move: [0, 0] },
 ];
-const FRAMES = 320;
+const SCRIPT = {
+  // the arena is small: the stick is let go for the glide (it lands standing, then runs back)
+  arena: { scene: "arena", at: [-12, -4], yaw: Math.PI / 2, camera: [0, 0.04], steps: timeline([1, 0], false), frames: 320, glide: true },
+  // the field has room: it glides on down the avenue and lands running
+  field: { scene: "field", at: [0, 12], yaw: Math.PI, camera: [Math.PI / 2, 0.04], steps: timeline([1, 0], true), frames: 320, glide: true },
+  // item #25 review: the rampart stair (0.55 m risers), the gait clock taking a tread a step walking, two running
+  // (sim/gait.ts stairStride): walked up from its foot, a stop on the wall walk, run back down
+  stair: { scene: "field", at: [-35.5, 28.5], yaw: Math.PI / 2, camera: [0, 0.04], steps: [{ at: 0, move: [0.4, 0] }, { at: 125, move: [0, 0] }, { at: 140, move: [-1, 0] }, { at: 200, move: [0, 0] }], frames: 220, glide: false },
+};
 
 const f2 = (x) => (x >= 0 ? " " : "") + x.toFixed(2);
 const VIEW = { width: 960, height: 540 };
@@ -91,18 +96,18 @@ await withBrowser(5203, async ({ browser, base }) => {
     const S = SCRIPT[scene];
     const page = await context.newPage();
     const errors = watchErrors(page, base);
-    await openGame(page, base, { paused: "1", seed: "1", look: "plaza", debug: "1", scene });
+    await openGame(page, base, { paused: "1", seed: "1", look: "plaza", debug: "1", scene: S.scene });
     await page.evaluate(([x, z, yaw]) => window.__game.placePlayer(x, z, yaw), [S.at[0], S.at[1], S.yaw]);
     // no HUD (it covered the legs at this size), a low, close side camera on the feet
     await page.evaluate(([y, p]) => { window.__game.hudDemo("hidden"); window.__game.setCamera(y, p); window.__game.setCameraDistance(3.4); }, S.camera);
     await page.evaluate(() => { window.__game.stepLog("clear"); window.__game.stepLog(true); });
-    await page.evaluate((steps) => window.__game.runScript(steps, 0), timeline(S.dir, S.glideStick));
+    await page.evaluate((steps) => window.__game.runScript(steps, 0), S.steps);
 
     const frames = [];
     const shots = new Map();
     const shotWant = new Map(); // gait -> shots taken
     let seen = 0;
-    for (let i = 0; i < FRAMES; i++) {
+    for (let i = 0; i < S.frames; i++) {
       const f = await page.evaluate(() => {
         const s = window.__game.advance(1);
         const b = window.__game.heroBoots();
@@ -130,7 +135,7 @@ await withBrowser(5203, async ({ browser, base }) => {
     const drawn = (i) => {
       const f = frames[i], p = frames[i - 1] ?? f;
       const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-      const h = (b) => b.y - p.pos[1];
+      const h = (b) => b.y - (b.floor ?? p.pos[1]);
       const fwd = (b) => (b.x - p.pos[0]) * fx + (b.z - p.pos[2]) * fz;
       return { frame: f.frame, motion: p.motion, grounded: p.grounded, speed: Math.hypot(p.vel[0], p.vel[2]), cycle: p.cycle, R: h(f.boots.R), L: h(f.boots.L), Rf: fwd(f.boots.R), Lf: fwd(f.boots.L) };
     };
@@ -143,7 +148,7 @@ await withBrowser(5203, async ({ browser, base }) => {
     // boot heights at the render the sound plays in (alpha 0: the pose a step behind) -> the next render
     const lines = [
       `${scene}: ${log.length} triggers, audio ${JSON.stringify(stats)}`,
-      "boot heights (m above the feet): at the render the sound plays in -> the next render (the plant lies between them)",
+      "boot heights (m above the floor under each boot): at the render the sound plays in -> the next render (the plant lies between them)",
       "frame  sound            foot  gait  surface  cycle   planted boot     other boot       motion",
     ];
     const fails = [];
@@ -154,8 +159,10 @@ await withBrowser(5203, async ({ browser, base }) => {
         const other = t.foot === "R" ? "L" : "R";
         const planted = Math.min(a[t.foot], b[t.foot]), free = Math.min(a[other], b[other]);
         const air = !frames.find((f) => f.frame === t.frame + 1)?.grounded;
-        // (the walk has both boots down as one lands, item #25: there the landing one may tie with the other within TIE)
-        const ok = planted <= PLANT_MAX && planted < free + (t.gait === "walk" ? TIE : 0) && !air;
+        // (the walk has both boots down as one lands, item #25: there the landing one may tie with the other within TIE;
+        // and both flat on the floor, moving off from standing, either is the planted one)
+        const both = planted <= FLAT && free <= FLAT;
+        const ok = planted <= PLANT_MAX && (planted < free + (t.gait === "walk" ? TIE : 0) || both) && !air;
         if (!ok) fails.push(`f${t.frame} ${t.foot}: planted ${planted.toFixed(3)} m, other ${free.toFixed(3)} m${air ? ", in the air" : ""}`);
         const pair = (s) => `${f2(a[s])} -> ${f2(b[s])}`;
         lines.push(`${String(t.frame).padStart(5)}  ${t.sound.padEnd(16)} ${t.foot.padEnd(5)} ${t.gait.padEnd(5)} ${t.surface.padEnd(8)} ${t.cycle.toFixed(3)}  ${pair(t.foot).padEnd(15)}  ${pair(other).padEnd(15)}  ${a.motion}${ok ? "" : "  <- FAIL"}`);
@@ -172,7 +179,7 @@ await withBrowser(5203, async ({ browser, base }) => {
     const glideOn = frames.findIndex((f) => f.motion === "glide");
     const glideOff = glideOn >= 0 ? frames.findIndex((f, i) => i > glideOn && f.motion !== "glide") : -1;
     const gs = log.find((t) => t.sound === "glideWind start"), ge = log.find((t) => t.sound === "glideWind stop");
-    const glideOk = glideOn >= 0 && gs?.frame === frames[glideOn].frame - 1 && ge?.frame === frames[glideOff]?.frame - 1;
+    const glideOk = !S.glide || (glideOn >= 0 && gs?.frame === frames[glideOn].frame - 1 && ge?.frame === frames[glideOff]?.frame - 1);
     if (!glideOk) fails.push(`glide loop: glide frames ${glideOn}..${glideOff}, start ${gs?.frame}, stop ${ge?.frame}`);
     // where the boots really touch in the stride: the drawn cycle phase at which each boot first comes within 3 cm
     // of the floor. Not in the LAND_POSE frames after a landing: the land pose crouches both boots onto the floor

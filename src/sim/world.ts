@@ -341,7 +341,7 @@ export class World {
     this.ground = this.fieldGround ?? FLAT_GROUND;
     const ground = this.ground;
     this.floorFn = (x, z, y) => ground.floorAt(x, z, y);
-    this.gait = new Gait(seed, (x, z, y) => surfaceAt(ground, x, z, y));
+    this.gait = new Gait(seed, (x, z, y) => surfaceAt(ground, x, z, y), this.floorFn);
     this.zoneHost = {
       rng: this.rng,
       spawn: (kind, count, near) => this.spawn(kind, count, near),

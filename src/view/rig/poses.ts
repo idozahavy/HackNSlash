@@ -80,7 +80,10 @@ export const POSES = {
   // the roll's ball (item #25, HeroRig.rollTarget): back rounded, chin hard on the chest (the head's top tucked inside
   // the ball: it rolls from the hands over the back of the neck and shoulders, never on the head), knees pulled up to
   // the chest, the arms wrapped round the shins
-  rollBall: { torso: [50, 0, 0], head: [72, 0, 0], shR: { d: [0.32, -0.65, 0.62] }, elR: [-132], shL: { d: [-0.32, -0.65, 0.62] }, elL: [-132], hipR: { d: [0.13, 0.25, 1] }, knR: [150], hipL: { d: [-0.13, 0.25, 1] }, knL: [150], crouch: 1 },
+  rollBall: { torso: [80, 0, 0], head: [110, 0, 0], shR: { d: [0.32, -0.65, 0.62] }, elR: [-132], shL: { d: [-0.32, -0.65, 0.62] }, elL: [-132], hipR: { d: [0.13, 0.25, 1] }, knR: [150], hipL: { d: [-0.13, 0.25, 1] }, knL: [150], crouch: 1 },
+  // ...rolling backward (from standing): rounder over the hips, the chin less hard down (tucked as hard, it went over
+  // the top of its head)
+  rollBallBack: { torso: [50, 0, 0], head: [72, 0, 0], shR: { d: [0.32, -0.65, 0.62] }, elR: [-132], shL: { d: [-0.32, -0.65, 0.62] }, elL: [-132], hipR: { d: [0.13, 0.25, 1] }, knR: [150], hipL: { d: [-0.13, 0.25, 1] }, knL: [150], crouch: 1 },
   // ...its arms reaching out ahead for the floor as it tips over (the hands meet the floor before the head would)
   rollReach: { torso: [50, 0, 0], shR: { d: [0.25, -0.17, 0.98] }, elR: [-60], shL: { d: [-0.25, -0.17, 0.98] }, elL: [-60], crouch: 1 },
   // coming up out of the roll onto the feet, low and skidding: one knee forward, the other down behind, the free hand
