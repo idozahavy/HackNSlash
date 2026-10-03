@@ -911,7 +911,7 @@ export class HeroRig {
     this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking, rolling && rf < DODGE.dashFrames);
     if (rolling) this.rollLayer(rf, pos, yaw);
     // (not in the gun stance: the sim's barrel offsets were measured on it as it stands, combat/guns.ts GUN_BARRELS)
-    else if (!airborne && !acting && !act.gunsOut) this.standOnFloor((1 - this.runLegs) * (1 - this.gunK));
+    else if (!airborne && !acting && !act.gunsOut) this.standOnFloor(1 - this.gunK);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
@@ -1192,7 +1192,11 @@ export class HeroRig {
           plant.z = next.z;
           plant.y = next.y;
           plant.span = 2 * half;
-        } else if (plant.n !== n) this.lockPlant(plant, n, Math.max(-reach, Math.min(reach, reach - f * pace)), 2 * half);
+        } else if (plant.n !== n) {
+          // (one already standing as he moves off lifts by the time the other first lands: it outlasted that landing,
+          // both boots down as the step sounded)
+          this.lockPlant(plant, n, Math.max(-reach, Math.min(reach, reach - f * pace)), Math.min(2 * half, 0.49));
+        }
         g.aX = this.along(plant);
         g.aY = plant.y;
         // a boot left behind out of the leg's reach (planted standing, then he sped off) lifts now and swings on
@@ -1451,9 +1455,9 @@ export class HeroRig {
   }
 
   /**
-   * The stance poses' boots on the floor (weight `w`: the part of the legs that is the pose's, not the run cycle's):
-   * the idle pose's soles sat 2-3 cm in the floor, and moving off, the boot still blending out of it was lower than the
-   * one stepping (a step sound on the wrong boot). Lifts only (a pose's raised boot stays raised).
+   * No boot in the floor (weight `w`): the idle pose's soles sat 2-3 cm in it, and moving off, the boot still blending
+   * out of that pose was lower than the one stepping (a step sound on the wrong boot). The run cycle's boots stand on
+   * their floors already; this lifts the hips by what is left. Lifts only (a pose's raised boot stays raised).
    */
   private standOnFloor(w: number): void {
     if (w < 0.01) return;
