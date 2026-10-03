@@ -64,6 +64,9 @@ export class Enemy implements Target {
     this.collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     this.collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
     this.collider.disablePreStep = false;
+    // nothing reads the body back: syncCollider() writes `node` before every physics step, so Babylon's
+    // read-back of every animated body into its node after the step (7% of the 150-enemy sim step) is skipped
+    this.collider.disableSync = true;
     this.syncCollider();
   }
 
