@@ -1,10 +1,10 @@
 [
   {
     "id": "hero",
-    "triangles": 33380,
-    "bytes": 834368,
+    "triangles": 34688,
+    "bytes": 866144,
     "materials": 15,
-    "parts": 111,
+    "parts": 119,
     "budget": 80000
   },
   {

@@ -3,10 +3,11 @@ hair rewrite, and the half-lidded eyes the user liked).
 
 Head-node coordinates, metres: X = the character's left, Y up, Z front. The skull is a loft with the nose as a soft
 bump of its surface; every face detail is a thin closed decal laid onto it (the game draws no ink outline on
-heroEyeWhite / heroIris / heroInk); the hair is one closed mass 20-32 mm off the skull plus 25 round tapering locks
-rooted inside it. The build checks the hair (check_hair): locks rooted at least 10 mm into the mass, bends of at least
-1.5 lock radii, nothing hanging off the head before its tip lifts, no lock in front of the eyes from the front, the 3/4
-views or the game camera, no tip pointing within 30 degrees of the game camera behind the hero.
+heroEyeWhite / heroIris / heroInk); the hair is one closed mass 20-32 mm off the skull plus 33 round tapering locks
+rooted inside it. The build checks the hair (check_hair, check_nape): locks rooted at least 10 mm into the mass, bends of
+at least 1.5 lock radii, nothing hanging off the head before its tip lifts, no lock (its whole width) in front of an eye
+from the front, 3/4, side, low or high views, no tip pointing within 30 degrees of the game camera behind the hero, and
+no bare skin on the back of the head or neck above the collar seen from behind (an ID render of the head).
 """
 from meshlib import *
 
@@ -58,7 +59,7 @@ def _interp(keys,x):
 def _fold(az):return abs((az+180)%360-180)
 
 # Hairline: the polar angle where the mass meets the skin, by |az| (forehead high, temples, over the ears, the nape).
-HAIRLINE=[(0,61),(25,65),(50,78),(68,88),(90,93),(112,102),(145,119),(180,126)]
+HAIRLINE=[(0,61),(25,65),(50,78),(68,88),(90,93),(110,110),(128,128),(150,138),(180,148)]
 # Mass thickness off the skull well above the hairline (front, temples, over the ears, the back of the head).
 THICK=[(0,.022),(60,.023),(90,.026),(130,.030),(180,.032)]
 EDGE=.012     # thickness where the mass meets the hairline
@@ -152,7 +153,7 @@ class Lock:
     `aim` = (az, pol) of a world direction: from `rise` on, the lock leaves the head on a circular arc that turns it
     to point there (upright crest spikes), instead of lifting by `lift`."""
     def __init__(self,name,az,pol,heading,dist,r,lift=0.,curl=0.,rise=.5,lie=.004,root=.014,flatten=.8,tip=None,
-                 spacing=.0105,via=None,aim=None):
+                 spacing=.0115,via=None,aim=None):
         self.name=name;self.r=r;self.flatten=flatten;self.tip=tip;self.rise=rise
         dirs=via_dirs(via) if via else walk(az,pol,heading,dist,curl)
         rough=[add(CENTER,mul(d,envelope(d))) for d in dirs];L=length(rough);pts=[]
@@ -199,9 +200,9 @@ def hair_locks():
     L=[]
     # Crest (top layer): the front swept up and back over the top, the tips rising nearly upright and fanning out:
     # the spiky read from the front; from behind they stand up instead of pointing at the camera.
-    for name,az,pol,hd,dist,r,rise,aim in (('crestR2',-52,58,-18,.15,.033,.42,(-74,24)),('crestR1',-24,54,-8,.175,.037,.40,(-95,14)),
-                                          ('crestC',2,52,0,.205,.041,.40,(175,14)),('crestL1',28,54,9,.19,.038,.40,(95,16)),
-                                          ('crestL2',57,58,20,.16,.034,.42,(80,26))):
+    for name,az,pol,hd,dist,r,rise,aim in (('crestR2',-52,58,-18,.16,.033,.42,(-74,24)),('crestR1',-24,54,-8,.165,.036,.40,(-95,14)),
+                                          ('crestC',2,52,0,.225,.042,.40,(170,12)),('crestL1',28,54,9,.20,.039,.40,(92,15)),
+                                          ('crestL2',57,58,20,.15,.033,.42,(76,22))):
         L.append(Lock(name,az,pol,hd,dist,r,rise=rise,flatten=.72,aim=aim))
     # Crest under layer: shorter spikes between the big ones; temple spikes up and out at its sides.
     for name,az,pol,hd,dist,r,aim in (('crestR3',-36,46,-10,.125,.031,(-95,12)),('crestL3',43,46,12,.13,.031,(95,12))):
@@ -219,6 +220,13 @@ def hair_locks():
         L.append(Lock(name,az,pol,hd,dist,r,lift,rise=.66,flatten=.75))
     for name,az,pol,hd,dist,r in (('crownL',142,8,190,.20,.036),('crownC',180,4,180,.21,.037),('crownR',218,8,170,.20,.036)):
         L.append(Lock(name,az,pol,hd,dist,r,.05,rise=.6,flatten=.75))
+    # Nape (under layer): locks from under the back layer down the neck into the collar's top, and one behind each
+    # ear, so no bare neck shows between the back locks.
+    for name,az,hd,dist in (('napeL3',145,194,.11),('napeL2',159,188,.12),('napeL1',173,182,.125),
+                            ('napeR1',187,178,.125),('napeR2',201,172,.12),('napeR3',215,166,.11)):
+        L.append(Lock(name,az,118,hd,dist,.028,.014,rise=.62,flatten=.75))
+    for s,side in ((-1,'R'),(1,'L')):
+        L.append(Lock('nape'+side+'ear',113*s,98,180-4*s,.14,.032,.018,rise=.62,flatten=.75))
     # Sides: down over and behind the ears, flaring out at the tips.
     for s,side in ((-1,'R'),(1,'L')):
         L.append(Lock('side'+side+'1',94*s,36,180,.13,.029,.045,rise=.52))
@@ -226,7 +234,7 @@ def hair_locks():
     # The long lock: from the left temple down past the eye and the ear's front, then in along the cheek to the jaw,
     # hugging it; its last third ember red.
     L.append(Lock('long',0,0,0,0,.031,lift=.0,rise=.95,lie=.004,tip=.36,flatten=.75,
-                  via=[(54,40),(63,64),(67,90),(64,110),(56,128),(48,143)]))
+                  via=[(56,40),(67,62),(76,86),(77,106),(76,124),(73,141)]))
     return L
 
 # --- Face ------------------------------------------------------------------------------------------------------------
@@ -234,7 +242,7 @@ def hair_locks():
 ALMOND=[(.031,.0835),(.040,.0905),(.053,.0935),(.068,.0945),(.082,.0935),(.093,.0905),(.0995,.0865),
         (.0935,.0815),(.081,.0780),(.066,.0738),(.051,.0750),(.040,.0795)]
 IRIS_C=(.0645,.0825);IRIS_R=.0108;RING_R=.0132;PUPIL_R=.0060;GLINT_C=(.0697,.0848);GLINT_R=.0031
-LID_LOW=[(.027,.0828),(.036,.0860),(.050,.0878),(.066,.0882),(.081,.0862),(.093,.0832),(.1015,.0812),(.1090,.0800)]
+LID_LOW=[(.027,.0828),(.036,.0864),(.050,.0887),(.066,.0892),(.081,.0870),(.093,.0836),(.1015,.0812),(.1090,.0800)]
 LID_UP=[(.027,.0848),(.035,.0918),(.049,.0972),(.066,.0995),(.082,.0990),(.095,.0968),(.104,.0930),(.1100,.0828)]
 LASH_LOW=[(.056,.0732),(.068,.0733),(.081,.0767),(.092,.0810),(.0985,.0838)]
 LASH_W=[.0003,.0007,.0008,.0006,.0002]
@@ -258,21 +266,21 @@ def _band(center,widths,samples=4):
 def face(a,surface):
     """Eyes, brows, mouth and the nose shadow as decals on the skin. The eye is the half-lidded look the user picked
     (face-before.png): a thick ink upper lid and lash mass merging toward a dark brow at the outer end, little white,
-    a dark-ringed iris with a large round pupil and a white glint, a thin lower lash line. Front offsets in mm: whites
-    0.8, iris ring 1.15, iris 1.5, pupil 1.85, glint 2.2, lower lash 2.0, upper lid 2.6, brow 1.2, mouth and nose 1.0;
-    every back face 1 mm inside the skin."""
+    a dark-ringed iris with a large round pupil and a white glint, a thin lower lash line. Front offsets in mm (kept
+    small: from above, a proud lid would slide down over the iris): whites 0.6, iris ring 0.9, iris 1.2, pupil 1.5,
+    glint 1.8, lower lash 1.6, upper lid 2.0, brow 1.0, mouth and nose 1.0; every back face 1 mm inside the skin."""
     mm=.001;back=1*mm
     for s in (-1,1):
         X=lambda pts:[(s*x,y) for x,y in pts]
         almond=X(_smooth2(ALMOND+[ALMOND[0]],4)[:-1]);c=(s*IRIS_C[0],IRIS_C[1])
-        a.put('head',star_decal((s*.064,.084),almond,'heroEyeWhite',surface,.8*mm,back),
-              star_decal(c,circle(c,RING_R,24),'heroInk',surface,1.15*mm,back,clip=almond),
-              star_decal(c,circle(c,IRIS_R,24),'heroIris',surface,1.5*mm,back,clip=almond),
-              star_decal(c,circle(c,PUPIL_R,16),'heroInk',surface,1.85*mm,back,clip=almond),
-              star_decal((s*GLINT_C[0],GLINT_C[1]),circle((s*GLINT_C[0],GLINT_C[1]),GLINT_R,12),'heroEyeWhite',surface,2.2*mm,back))
-        lo,up=_band(LASH_LOW,LASH_W);a.put('head',strip_decal(X(lo),X(up),'heroInk',surface,2.0*mm,back))
-        a.put('head',strip_decal(X(_smooth2(LID_LOW)),X(_smooth2(LID_UP)),'heroInk',surface,2.6*mm,back),
-              strip_decal(X(_smooth2(BROW_LOW)),X(_smooth2(BROW_UP)),'heroInk',surface,1.2*mm,back))
+        a.put('head',star_decal((s*.064,.084),almond,'heroEyeWhite',surface,.6*mm,back),
+              star_decal(c,circle(c,RING_R,24),'heroInk',surface,.9*mm,back,clip=almond),
+              star_decal(c,circle(c,IRIS_R,24),'heroIris',surface,1.2*mm,back,clip=almond),
+              star_decal(c,circle(c,PUPIL_R,16),'heroInk',surface,1.5*mm,back,clip=almond),
+              star_decal((s*GLINT_C[0],GLINT_C[1]),circle((s*GLINT_C[0],GLINT_C[1]),GLINT_R,12),'heroEyeWhite',surface,1.8*mm,back))
+        lo,up=_band(LASH_LOW,LASH_W);a.put('head',strip_decal(X(lo),X(up),'heroInk',surface,1.6*mm,back))
+        a.put('head',strip_decal(X(_smooth2(LID_LOW)),X(_smooth2(LID_UP)),'heroInk',surface,2.0*mm,back),
+              strip_decal(X(_smooth2(BROW_LOW)),X(_smooth2(BROW_UP)),'heroInk',surface,1.0*mm,back))
     lo,up=_band(MOUTH,MOUTH_W);a.put('head',strip_decal(lo,up,'heroInk',surface,1.0*mm,back))
     lo,up=_band(NOSE,NOSE_W);a.put('head',strip_decal(lo,up,'heroInk',surface,1.0*mm,back))
 
@@ -285,6 +293,15 @@ def _inside2(p,poly):
         a=poly[i];b=poly[i-1]
         if (a[1]>p[1])!=(b[1]>p[1]) and p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]:c=not c
     return c
+
+def _near2(p,poly,r):
+    """p inside the polygon or within r of its outline."""
+    if _inside2(p,poly):return True
+    for i in range(len(poly)):
+        a=poly[i-1];b=poly[i];ex,ey=b[0]-a[0],b[1]-a[1];L=ex*ex+ey*ey
+        t=max(0.,min(1.,((p[0]-a[0])*ex+(p[1]-a[1])*ey)/L)) if L>1e-18 else 0.
+        if math.hypot(p[0]-a[0]-t*ex,p[1]-a[1]-t*ey)<r:return True
+    return False
 
 def _hull2(pts):
     pts=sorted(set(pts))
@@ -304,7 +321,9 @@ def _view(p,az,el):
     y=p[1]*math.cos(e)-z*math.sin(e);z2=p[1]*math.sin(e)+z*math.cos(e)
     return x,y,z2
 
-EYE_VIEWS=[(0,0),(30,0),(-30,0),(45,0),(-45,0),(0,25),(30,25),(-30,25),(0,-14)]
+# Views an eye must stay clear in: front, 3/4, the sides, from above and from below (an eye turned away is skipped).
+EYE_VIEWS=[(az,0) for az in (0,30,-30,45,-45,60,-60,75,-75,90,-90)]+\
+          [(az,el) for az in (0,30,-30,45,-45) for el in (25,45,-14,-30)]
 # The game camera's usual places (behind, from level to 35 degrees above; it rests at 17) and the turntable's 3/4-back
 # views from 45 degrees above: no tip may point within END_ON degrees of one.
 BACK_VIEWS=[(az,el) for az in (120,135,150,165,180,195,210,225,240) for el in (0,10,17,25,35)]+[(135,45),(225,45)]
@@ -315,6 +334,10 @@ def check_hair(locks,surface):
     eyes=[]
     for s in (-1,1):
         for zone in EYE_ZONES:eyes.append([(s*x,y,surface(s*x,y)) for x,y in zone])
+    def facing(eye,az,el):
+        c=unit(sub(tuple(sum(q[k] for q in eye)/len(eye) for k in range(3)),CENTER))
+        cam=(math.sin(math.radians(az))*math.cos(math.radians(el)),math.sin(math.radians(el)),math.cos(math.radians(az))*math.cos(math.radians(el)))
+        return dot(c,cam)>.15
     for lk in locks:
         d=unit(sub(lk.path[0],CENTER));az,pol=_azpol(d);depth=envelope(d)-math.dist(lk.path[0],CENTER)
         if depth<.010:bad.append(f'{lk.name}: root only {depth*1000:.1f} mm into the mass')
@@ -333,11 +356,59 @@ def check_hair(locks,surface):
             ang=math.degrees(math.acos(max(-1.,min(1.,dot(tipdir,cam)))))
             if ang<END_ON:bad.append(f'{lk.name}: tip {ang:.0f} deg from end-on seen from az {az} el {el}');break
         for az,el in EYE_VIEWS:
-            for eye in eyes:
+            for eye in [e for e in eyes if facing(e,az,el)]:
                 poly=_hull2([_view(q,az,el)[:2] for q in eye]);front=max(_view(q,az,el)[2] for q in eye)
-                if any(_view(p,az,el)[2]>front-.002 and _inside2(_view(p,az,el)[:2],poly) for p in lk.path):
+                # the lock's whole width counts, not only its centre line
+                if any(_view(p,az,el)[2]>front-.002 and _near2(_view(p,az,el)[:2],poly,r) for p,r in zip(lk.path,lk.radii)):
                     bad.append(f'{lk.name}: in front of an eye seen from az {az} el {el}');break
     return bad
+
+def _raster(parts,az,el,px=.004,box=(-.22,.22,-.16,.36)):
+    """Orthographic ID render seen from (az, el): per pixel (class, head-local y, z) of the nearest surface of
+    `parts` (mesh, class); rows run bottom to top."""
+    W=int((box[1]-box[0])/px);H=int((box[3]-box[2])/px)
+    dep=[[-9.]*W for _ in range(H)];out=[[None]*W for _ in range(H)]
+    for mesh,c in parts:
+        P=[_view(v,az,el) for v in mesh.v]
+        for f in mesh.f:
+            (x0,y0,z0),(x1,y1,z1),(x2,y2,z2)=(P[i] for i in f)
+            den=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2)
+            if abs(den)<1e-14:continue
+            i0=max(0,math.ceil((min(x0,x1,x2)-box[0])/px-.5));i1=min(W-1,math.floor((max(x0,x1,x2)-box[0])/px-.5))
+            j0=max(0,math.ceil((min(y0,y1,y2)-box[2])/px-.5));j1=min(H-1,math.floor((max(y0,y1,y2)-box[2])/px-.5))
+            va,vb,vc=(mesh.v[i] for i in f)
+            for j in range(j0,j1+1):
+                Y=box[2]+(j+.5)*px
+                for i in range(i0,i1+1):
+                    X=box[0]+(i+.5)*px
+                    l0=((y1-y2)*(X-x2)+(x2-x1)*(Y-y2))/den;l1=((y2-y0)*(X-x2)+(x0-x2)*(Y-y2))/den;l2=1-l0-l1
+                    if l0<0 or l1<0 or l2<0:continue
+                    z=l0*z0+l1*z1+l2*z2
+                    if z>dep[j][i]:dep[j][i]=z;out[j][i]=(c,l0*va[1]+l1*vb[1]+l2*vc[1],l0*va[2]+l1*vb[2]+l2*vc[2])
+    return out
+
+# Back and 3/4-back views (az 180 = behind) where no skin may show through the back hair.
+NAPE_VIEWS=[(az,el) for az in (150,165,180,195,210) for el in (0,17)]+[(135,0),(225,0)]
+NAPE_MAX=.004  # share of the hair's pixels
+NAPE_Z=-.02    # the back of the head and neck: behind the ears
+COLLAR_Y=-.03  # head-local height of the coat collar's back edge (torso y 0.685)
+
+def check_nape(skin,ears,hair):
+    """Bare skin on the back of the head or neck above the collar, seen from behind: gaps between the back locks
+    and a nape the hair does not reach (the ears are their own class and may show)."""
+    bad=[];NAPE_STATS.clear()
+    parts=[(m,'skin') for m in skin]+[(m,'ear') for m in ears]+[(m,'hair') for m in hair]
+    for az,el in NAPE_VIEWS:
+        img=_raster(parts,az,el);gap=0;hp=0
+        for row in img:
+            for q in row:
+                if not q:continue
+                if q[0]=='hair':hp+=1
+                elif q[0]=='skin' and q[2]<NAPE_Z and q[1]>COLLAR_Y:gap+=1
+        NAPE_STATS[(az,el)]=(gap,hp)
+        if hp and gap/hp>NAPE_MAX:bad.append(f'skin shows through the back hair from az {az} el {el}: {gap} px ({100*gap/hp:.1f}% of the hair)')
+    return bad
+NAPE_STATS={}
 
 def _skull_angles():
     """Ring angles (0 = +X, 90 = front): 9 degree steps round the head, and at the front the angles whose points
@@ -370,14 +441,14 @@ def skull_mesh(mat='heroSkin'):
     return rings_mesh(rings,mat)
 
 def head(a):
-    skull=skull_mesh()
+    skull=skull_mesh();neck=loft([(-.105,.048,.047),(-.016,.053,.049),(.018,.055,.05)],'heroSkin',20)
+    ears=[ellipsoid((s*.134,.079,-.002),(.022,.039,.025),'heroSkin',12,8) for s in (-1,1)]
     surface=SurfaceZ(skull)
-    a.put('head',loft([(-.105,.048,.047),(-.016,.053,.049),(.018,.055,.05)],'heroSkin',20),skull)
-    for s in (-1,1):a.put('head',ellipsoid((s*.134,.079,-.002),(.022,.039,.025),'heroSkin',12,8))
+    a.put('head',neck,skull,*ears)
     face(a,surface)
-    locks=hair_locks();bad=check_hair(locks,surface)
+    locks=hair_locks();hair=[hair_mass()]+[m for lk in locks for m in lk.meshes()]
+    bad=check_hair(locks,surface)+check_nape([skull,neck],ears,hair)
     if bad and STRICT:raise ValueError('hair check failed:\n  '+'\n  '.join(bad))
     for line in bad:print('  hair check:',line)
-    a.put('head',hair_mass())
-    for lk in locks:a.put('head',*lk.meshes())
+    a.put('head',*hair)
     return locks

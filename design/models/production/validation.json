@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-03T14:38:48.130319+00:00",
+  "generatedAt": "2026-10-03T15:53:10.475299+00:00",
   "audit": "Independent Python stdlib parser of actual embedded GLB data",
   "limitations": [
     "Separate closed shells may intentionally intersect.",
@@ -20,21 +20,21 @@
     "passed": 14,
     "failed": 0,
     "failureGroups": 0,
-    "triangles": 62096,
-    "indexedShells": 427
+    "triangles": 63404,
+    "indexedShells": 435
   },
   "models": [
     {
       "id": "hero",
       "file": "design/models/production/glb/hero.glb",
-      "sha256": "dc5f1d8add4f1f229ada46c3a8e136c1668ff2b4f3d8e314a8f0c24fa31090b8",
-      "bytes": 834368,
+      "sha256": "bc0c895c248c71a88356bb6c14e9986a530036c250b6f6fdb4b805011a636113",
+      "bytes": 866144,
       "status": "pass",
       "stats": {
-        "triangles": 33380,
-        "vertices": 16898,
+        "triangles": 34688,
+        "vertices": 17568,
         "primitives": 43,
-        "closedShellCandidates": 111,
+        "closedShellCandidates": 119,
         "worldMin": [
           -0.38300000220537184,
           -0.029999971389770563,
@@ -42,7 +42,7 @@
         ],
         "worldMax": [
           0.38300000220537184,
-          2.067395747900009,
+          2.0800079417228696,
           0.20999999344348907
         ]
       },
@@ -185,85 +185,85 @@
           "location": "head/mesh[2]/primitive[1]/heroEyeWhite/shell[0]",
           "triangles": 384,
           "vertices": 194,
-          "signedVolumeM3": 1.7763681442873952e-06
+          "signedVolumeM3": 1.5789937643315705e-06
         },
         {
           "location": "head/mesh[2]/primitive[1]/heroEyeWhite/shell[1]",
           "triangles": 96,
           "vertices": 50,
-          "signedVolumeM3": 9.225604732825092e-08
+          "signedVolumeM3": 8.072404320221916e-08
         },
         {
           "location": "head/mesh[2]/primitive[1]/heroEyeWhite/shell[2]",
           "triangles": 384,
           "vertices": 194,
-          "signedVolumeM3": 1.776367637452975e-06
+          "signedVolumeM3": 1.5789929080614583e-06
         },
         {
           "location": "head/mesh[2]/primitive[1]/heroEyeWhite/shell[3]",
           "triangles": 96,
           "vertices": 50,
-          "signedVolumeM3": 9.225604685091336e-08
+          "signedVolumeM3": 8.072405847690869e-08
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[0]",
           "triangles": 192,
           "vertices": 98,
-          "signedVolumeM3": 9.861222260006407e-07
+          "signedVolumeM3": 8.714569171311286e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[1]",
           "triangles": 128,
           "vertices": 66,
-          "signedVolumeM3": 3.141065797561497e-07
+          "signedVolumeM3": 2.755321702206634e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[2]",
           "triangles": 132,
           "vertices": 68,
-          "signedVolumeM3": 1.6857340904843796e-07
+          "signedVolumeM3": 1.460969335448269e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[3]",
           "triangles": 228,
           "vertices": 116,
-          "signedVolumeM3": 3.11323683793105e-06
+          "signedVolumeM3": 2.4454456841019934e-06
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[4]",
           "triangles": 228,
           "vertices": 116,
-          "signedVolumeM3": 2.215735684249695e-06
+          "signedVolumeM3": 2.014305820180487e-06
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[5]",
           "triangles": 192,
           "vertices": 98,
-          "signedVolumeM3": 9.861224856744632e-07
+          "signedVolumeM3": 8.71456058978671e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[6]",
           "triangles": 128,
           "vertices": 66,
-          "signedVolumeM3": 3.141064798495023e-07
+          "signedVolumeM3": 2.75532052522489e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[7]",
           "triangles": 132,
           "vertices": 68,
-          "signedVolumeM3": 1.6857332773744986e-07
+          "signedVolumeM3": 1.4609689575877416e-07
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[8]",
           "triangles": 228,
           "vertices": 116,
-          "signedVolumeM3": 3.1132361587055354e-06
+          "signedVolumeM3": 2.4454463292582897e-06
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[9]",
           "triangles": 228,
           "vertices": 116,
-          "signedVolumeM3": 2.2157356842496957e-06
+          "signedVolumeM3": 2.0143051822574488e-06
         },
         {
           "location": "head/mesh[2]/primitive[2]/heroInk/shell[10]",
@@ -281,175 +281,223 @@
           "location": "head/mesh[2]/primitive[3]/heroIris/shell[0]",
           "triangles": 192,
           "vertices": 98,
-          "signedVolumeM3": 8.532544575669626e-07
+          "signedVolumeM3": 7.508641044654875e-07
         },
         {
           "location": "head/mesh[2]/primitive[3]/heroIris/shell[1]",
           "triangles": 192,
           "vertices": 98,
-          "signedVolumeM3": 8.532544604623866e-07
+          "signedVolumeM3": 7.508640459648962e-07
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[0]",
           "triangles": 2496,
           "vertices": 1250,
-          "signedVolumeM3": 0.005552279488771847
+          "signedVolumeM3": 0.0061105019915832105
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[1]",
           "triangles": 360,
           "vertices": 182,
-          "signedVolumeM3": 0.0001647625267144688
+          "signedVolumeM3": 0.0001748345552284681
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[2]",
-          "triangles": 432,
-          "vertices": 218,
-          "signedVolumeM3": 0.00024180331401069355
+          "triangles": 384,
+          "vertices": 194,
+          "signedVolumeM3": 0.00021615344733177174
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[3]",
           "triangles": 504,
           "vertices": 254,
-          "signedVolumeM3": 0.0003491743012337939
+          "signedVolumeM3": 0.0003995025304326649
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[4]",
           "triangles": 456,
           "vertices": 230,
-          "signedVolumeM3": 0.0002745375178660674
+          "signedVolumeM3": 0.00030328493836593326
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[5]",
-          "triangles": 384,
-          "vertices": 194,
-          "signedVolumeM3": 0.0001855015734143301
+          "triangles": 336,
+          "vertices": 170,
+          "signedVolumeM3": 0.00016414018007387718
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[6]",
-          "triangles": 288,
-          "vertices": 146,
-          "signedVolumeM3": 0.00012315919212864661
+          "triangles": 264,
+          "vertices": 134,
+          "signedVolumeM3": 0.00012330118722238582
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[7]",
-          "triangles": 312,
-          "vertices": 158,
-          "signedVolumeM3": 0.0001276234827717368
+          "triangles": 288,
+          "vertices": 146,
+          "signedVolumeM3": 0.00012752456005492543
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[8]",
-          "triangles": 260,
-          "vertices": 132,
-          "signedVolumeM3": 0.00011044531435593675
+          "triangles": 240,
+          "vertices": 122,
+          "signedVolumeM3": 0.00011018695682330984
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[9]",
-          "triangles": 260,
-          "vertices": 132,
-          "signedVolumeM3": 0.00011045151044631822
+          "triangles": 240,
+          "vertices": 122,
+          "signedVolumeM3": 0.00011019483633328287
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[10]",
-          "triangles": 280,
-          "vertices": 142,
-          "signedVolumeM3": 0.00010173199903451976
+          "triangles": 260,
+          "vertices": 132,
+          "signedVolumeM3": 0.00010106652809770986
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[11]",
-          "triangles": 696,
-          "vertices": 350,
-          "signedVolumeM3": 0.0002675170757035365
+          "triangles": 648,
+          "vertices": 326,
+          "signedVolumeM3": 0.00026621899038601824
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[12]",
-          "triangles": 744,
-          "vertices": 374,
-          "signedVolumeM3": 0.00032923139788792116
+          "triangles": 672,
+          "vertices": 338,
+          "signedVolumeM3": 0.00032125434968354166
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[13]",
-          "triangles": 768,
-          "vertices": 386,
-          "signedVolumeM3": 0.0003623335382303786
+          "triangles": 720,
+          "vertices": 362,
+          "signedVolumeM3": 0.0003764403010476468
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[14]",
-          "triangles": 792,
-          "vertices": 398,
-          "signedVolumeM3": 0.00039747014240580056
+          "triangles": 744,
+          "vertices": 374,
+          "signedVolumeM3": 0.00040952514989600614
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[15]",
-          "triangles": 744,
-          "vertices": 374,
-          "signedVolumeM3": 0.00035625218174777757
+          "triangles": 696,
+          "vertices": 350,
+          "signedVolumeM3": 0.0003651726655788676
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[16]",
-          "triangles": 744,
-          "vertices": 374,
-          "signedVolumeM3": 0.00032923139762152287
+          "triangles": 672,
+          "vertices": 338,
+          "signedVolumeM3": 0.0003212543499789486
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[17]",
-          "triangles": 696,
-          "vertices": 350,
-          "signedVolumeM3": 0.0002675170756393399
+          "triangles": 648,
+          "vertices": 326,
+          "signedVolumeM3": 0.0002662189900928735
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[18]",
-          "triangles": 528,
-          "vertices": 266,
-          "signedVolumeM3": 0.00029859081331280675
+          "triangles": 480,
+          "vertices": 242,
+          "signedVolumeM3": 0.0002979221544675843
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[19]",
-          "triangles": 552,
-          "vertices": 278,
-          "signedVolumeM3": 0.00032591634430680555
+          "triangles": 504,
+          "vertices": 254,
+          "signedVolumeM3": 0.00032467095183295256
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[20]",
-          "triangles": 528,
-          "vertices": 266,
-          "signedVolumeM3": 0.00029859081296587474
+          "triangles": 480,
+          "vertices": 242,
+          "signedVolumeM3": 0.000297922154312846
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[21]",
-          "triangles": 300,
-          "vertices": 152,
-          "signedVolumeM3": 0.00013515237407348856
+          "triangles": 240,
+          "vertices": 122,
+          "signedVolumeM3": 9.588757318063329e-05
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[22]",
-          "triangles": 340,
-          "vertices": 172,
-          "signedVolumeM3": 0.0001484223906751328
+          "triangles": 260,
+          "vertices": 132,
+          "signedVolumeM3": 0.00010385824521129751
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[23]",
-          "triangles": 300,
-          "vertices": 152,
-          "signedVolumeM3": 0.00013515237418030163
+          "triangles": 280,
+          "vertices": 142,
+          "signedVolumeM3": 0.00010662002742449259
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[24]",
-          "triangles": 340,
-          "vertices": 172,
-          "signedVolumeM3": 0.00014842239090736637
+          "triangles": 280,
+          "vertices": 142,
+          "signedVolumeM3": 0.00010662002754637935
         },
         {
           "location": "head/mesh[2]/primitive[4]/heroHair/shell[25]",
-          "triangles": 480,
-          "vertices": 242,
-          "signedVolumeM3": 0.00027446606937732264
+          "triangles": 260,
+          "vertices": 132,
+          "signedVolumeM3": 0.00010385824526154745
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[26]",
+          "triangles": 240,
+          "vertices": 122,
+          "signedVolumeM3": 9.58875732036472e-05
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[27]",
+          "triangles": 336,
+          "vertices": 170,
+          "signedVolumeM3": 0.00016009717218914298
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[28]",
+          "triangles": 336,
+          "vertices": 170,
+          "signedVolumeM3": 0.00016009717230246615
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[29]",
+          "triangles": 280,
+          "vertices": 142,
+          "signedVolumeM3": 0.00013501993448764913
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[30]",
+          "triangles": 300,
+          "vertices": 152,
+          "signedVolumeM3": 0.00014814256985696699
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[31]",
+          "triangles": 280,
+          "vertices": 142,
+          "signedVolumeM3": 0.00013501993438616054
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[32]",
+          "triangles": 300,
+          "vertices": 152,
+          "signedVolumeM3": 0.0001481425695856599
+        },
+        {
+          "location": "head/mesh[2]/primitive[4]/heroHair/shell[33]",
+          "triangles": 432,
+          "vertices": 218,
+          "signedVolumeM3": 0.00026380709709789994
         },
         {
           "location": "head/mesh[2]/primitive[5]/heroHairTip/shell[0]",
-          "triangles": 288,
-          "vertices": 146,
-          "signedVolumeM3": 2.2449550990530194e-05
+          "triangles": 264,
+          "vertices": 134,
+          "signedVolumeM3": 2.2783977016821706e-05
         },
         {
           "location": "shR/mesh[3]/primitive[0]/heroCoat/shell[0]",
