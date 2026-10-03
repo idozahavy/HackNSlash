@@ -19,7 +19,7 @@ import { PULL_ANCHORED } from "../combat/moves/whip";
 import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
 import { HOOK, hookGoal } from "../combat/moves/scythe";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
-import { Projectile } from "../combat/projectiles";
+import { Projectile, PROJ } from "../combat/projectiles";
 import type { FloorFn } from "../combat/reaction";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
 import { Readout } from "../combat/readout";
@@ -1766,7 +1766,9 @@ export class World {
 
   /**
    * Burst where a shot ended (Fire, rockets): every target near it takes the burst hit, pushed outward. Fire's
-   * burst spares the one its orb hit; a rocket's (round 11) hits the enemy it touched too (direct hit + splash).
+   * burst spares the one its orb hit; a rocket's (round 11) hits the enemy it touched too (direct hit + splash). The
+   * ground, a wall or a seal between the blast and a target's chest shields it (review of playtest 2 #14: a rocket
+   * bursting on a wall hit the imps behind it).
    */
   private burst(s: Shot): void {
     const shot = s.p;
@@ -1777,8 +1779,17 @@ export class World {
       if (!t.alive || t.id === this.held?.id || (!rocket && !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age))) continue;
       const d = Math.hypot(t.pos.x - c.x, t.pos.z - c.z);
       if (d > b.radius + t.radius || c.y < t.pos.y - 1 || c.y > t.pos.y + t.height + 1) continue;
+      if (this.lineBlocked(c, centerOf(t))) continue;
       this.applyHit({ move: s.move, use: shot.use, def: b.hit, from: { x: c.x, y: t.pos.y, z: c.z }, fromYaw: shot.yaw, source: c, melee: false, guardFrom: c }, t);
     }
+  }
+
+  /** The ground or a solid (a wall, a closed seal) lies on the line from `a` to `b`, tested every PROJ.sweep m (ends excluded). */
+  private lineBlocked(a: Vec3, b: Vec3): boolean {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const n = Math.ceil(Math.hypot(dx, dy, dz) / PROJ.sweep);
+    for (let k = 1; k < n; k++) if (this.ground.blocked(a.x + (dx * k) / n, a.y + (dy * k) / n, a.z + (dz * k) / n)) return true;
+    return false;
   }
 
   private removeShot(i: number): void {

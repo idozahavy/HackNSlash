@@ -566,6 +566,7 @@ describe("the barrel (playtest 2 #14): point blank, walls, ranges", () => {
     },
   );
 
+  // from the open west side of RUIN_WALLS[0] (its east side is the 2.1 m wall-kick corridor) at the imp in the corridor
   test("no shot skips a thin wall in flight: fired at RUIN_WALLS[0] (0.5 m) from 1.2 to 6 m, none reaches the imp behind it", async () => {
     const h = await headlessWorld(1, "field");
     const w = h.world;
@@ -574,11 +575,11 @@ describe("the barrel (playtest 2 #14): point blank, walls, ranges", () => {
     let shots = 0;
     for (const gun of ["pistols", "shotgun", "rocket", "spread"] as const) {
       for (let d = 1.2; d <= 6.01; d += 0.3) {
-        const hx = east + d;
+        const hx = west - d;
         w.clearEnemies();
-        w.player.place(new Vector3(hx, w.floorAt(hx, 6), 6), -Math.PI / 2);
+        w.player.place(new Vector3(hx, w.floorAt(hx, 6), 6), Math.PI / 2);
         h.idle(3);
-        const [imp] = w.spawn("imp", 1, { x: west - 4, z: 6 }); // out of a rocket's splash from the wall's near face
+        const [imp] = w.spawn("imp", 1, { x: east + 1, z: 6 });
         w.setAi(false);
         const e = w.enemyById(imp!)!;
         e.hp = 999;
@@ -591,11 +592,59 @@ describe("the barrel (playtest 2 #14): point blank, walls, ranges", () => {
         shots++;
         if (hits(ev, imp!).length > 0) through.push(`${gun} from ${d.toFixed(1)} m`);
         // a shot that ends in front of the wall's span ends on the hero's side of it (a wide one may pass its ends)
-        for (const x of ev) if (x.type === "projectileEnd" && Math.abs(x.pos.z - 6) < 3) expect(x.pos.x, `${gun} from ${d.toFixed(1)} m ended beyond the wall`).toBeGreaterThanOrEqual(east - 0.05);
+        for (const x of ev) if (x.type === "projectileEnd" && Math.abs(x.pos.z - 6) < 3) expect(x.pos.x, `${gun} from ${d.toFixed(1)} m ended beyond the wall`).toBeLessThanOrEqual(west + 0.05);
       }
     }
     expect(shots).toBe(4 * 17);
     expect(through).toEqual([]);
+    h.dispose();
+  });
+
+  test("a blast does not go through a wall: a rocket bursting on RUIN_WALLS[0] splashes the imp beside it, not the one behind; the Fire spell's burst the same", async () => {
+    const h = await headlessWorld(1, "field");
+    const w = h.world;
+    const { west, east } = wallFaces(w);
+    // the hero on the wall's open west side facing it; "behind" is in the 2.1 m wall-kick corridor east of it
+    const setup = (hx: number) => {
+      w.clearEnemies();
+      w.player.place(new Vector3(hx, w.floorAt(hx, 6), 6), Math.PI / 2);
+      h.idle(5);
+      w.player.guns.reset();
+      w.player.refill();
+    };
+    const imps = (spots: [number, number][]) => {
+      const ids = spots.map(([x, z]) => w.spawn("imp", 1, { x, z })[0]!);
+      w.setAi(false);
+      for (const id of ids) w.enemyById(id)!.hp = 1e6;
+      return ids;
+    };
+    // rocket: aimed at the imp behind the wall, it bursts on the wall's near face
+    setup(west - 3);
+    const [behind, beside] = imps([[east + 1, 6], [west - 1, 7.5]]);
+    w.lock.target = w.enemyById(behind!)!;
+    w.player.guns.view.gun = "rocket";
+    h.idle(2);
+    w.drainEvents();
+    const ev = run(h, 40, tapShoot);
+    expect(hits(ev, behind!).map((e) => e.type === "hit" && e.damage), "behind the wall").toEqual([]);
+    expect(hits(ev, beside!).map((e) => e.type === "hit" && e.damage), "beside the blast, this side").toEqual([22]);
+    // Fire: the orb homes on an imp against the wall's near face and bursts there
+    setup(west - 4);
+    const [front, behind2, beside2] = imps([[west - 0.6, 6], [east + 0.8, 6], [west - 0.6, 7.6]]);
+    w.lock.target = w.enemyById(front!)!;
+    h.idle(2);
+    w.drainEvents();
+    const fire = run(h, 120, (i) => {
+      const f = emptyFrame(0);
+      f.held.magicDeck = i < 6;
+      f.pressed.magicDeck = i === 0;
+      f.pressed.slot1 = f.held.slot1 = i === 2;
+      return f;
+    });
+    expect(fire.some((e) => e.type === "spell" && e.spell === "fire"), "Fire cast").toBe(true);
+    expect(hits(fire, front!).length, "the orb's target").toBeGreaterThan(0);
+    expect(hits(fire, beside2!).length, "beside the burst, this side").toBeGreaterThan(0);
+    expect(hits(fire, behind2!), "behind the wall").toEqual([]);
     h.dispose();
   });
 
