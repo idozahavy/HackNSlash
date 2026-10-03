@@ -69,8 +69,10 @@ export interface HudState {
   rank: number;
   rankLetter: string;
   rankWord: string;
-  /** 0..1 inside the current rank (the decaying rank bar). */
+  /** 0..1 inside the current rank (the decaying rank bar); above 0 while a rank shows. */
   rankProgress: number;
+  /** The last rank-up went back into a rank lost under a second ago: a quiet crossfade, not the slam. */
+  rankRegain: boolean;
   /** Live combo rows under the rank (hidden when no combo runs). */
   comboShow: boolean;
   comboHits: number;
@@ -138,7 +140,7 @@ export interface HudSource {
   };
   readonly targets: readonly HudTarget[];
   readonly lock: { readonly target: { readonly id: number } | null; readonly armed: boolean };
-  readonly style: { readonly rank: number; readonly progress: number };
+  readonly style: { readonly rank: number; readonly progress: number; readonly regain?: boolean };
   readonly surge: { readonly bars: number; readonly active: boolean; readonly canActivate: boolean };
   readonly readout: { snapshot(): ReadoutSnapshot };
   readonly reaction: ReactionView;
@@ -184,7 +186,7 @@ export function createHudState(): HudState {
     area: "plaza", layout: "stack",
     hp: 100, hpMax: 100, hpTrail: null, lowHp: false, mp: 100, mpMax: 100,
     surgeBars: 0, surge: "charging",
-    rank: 0, rankLetter: "", rankWord: "", rankProgress: 0,
+    rank: 0, rankLetter: "", rankWord: "", rankProgress: 0, rankRegain: false,
     comboShow: false, comboHits: 0, comboDamage: 0, comboPoints: 0,
     enemyShow: false, enemyId: -1, enemyName: "", enemyHp: 0, enemyHpMax: 1, enemyLocked: false, lockArmed: false, enemyTag: "", enemyTrail: null,
     weapon: "blade", nextWeapon: "gauntlets",
@@ -251,6 +253,7 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
   out.rankLetter = r.letter;
   out.rankWord = r.word;
   out.rankProgress = clamp01(src.style.progress);
+  out.rankRegain = src.style.regain === true;
 
   // Readout + live combo rows
   const snap = src.readout.snapshot();

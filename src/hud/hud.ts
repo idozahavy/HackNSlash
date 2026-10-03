@@ -809,7 +809,8 @@ export class Hud {
       if (s.rank > 0) {
         this.setLetter(s.rankLetter, s.rankWord);
         if (instant || !up) this.stopRankUp();
-        else this.rankUp(from > 0 ? fromLetter : "", from > 0 ? fromWord : "", rm);
+        // back into a rank lost under a second ago: the quiet crossfade, not the full slam again
+        else this.rankUp(from > 0 ? fromLetter : "", from > 0 ? fromWord : "", rm || s.rankRegain);
       }
     }
     this.gauge.set(s.rankProgress);
