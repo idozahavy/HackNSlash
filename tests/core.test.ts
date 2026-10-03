@@ -89,6 +89,14 @@ describe("readLaunchOptions (URL parameters are untrusted)", () => {
     expect(readLaunchOptions("?models=../../etc").models).toBe("on");
   });
 
+  it("ai= / damage= pin the two difficulties (easy / normal / hard only; anything else = the stored settings)", () => {
+    expect(readLaunchOptions("")).toMatchObject({ aiDifficulty: null, damageDifficulty: null });
+    expect(readLaunchOptions("?ai=easy&damage=hard")).toMatchObject({ aiDifficulty: "easy", damageDifficulty: "hard" });
+    for (const bad of ["Easy", "insane", "", "normal%00", "<b>"]) {
+      expect(readLaunchOptions(`?ai=${encodeURIComponent(bad)}&damage=${encodeURIComponent(bad)}`)).toMatchObject({ aiDifficulty: null, damageDifficulty: null });
+    }
+  });
+
   it("rejects oversized scripts", () => {
     const big = encodeURIComponent(JSON.stringify(Array.from({ length: 20000 }, (_, i) => ({ at: i }))));
     expect(readLaunchOptions(`?script=${big}`).script).toBeNull();

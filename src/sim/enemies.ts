@@ -1,7 +1,9 @@
 import { PhysicsBody, PhysicsMotionType, PhysicsShapeCapsule, TransformNode, Vector3, type Scene } from "@babylonjs/core";
 import { EnemyMind } from "../combat/enemy";
+import { barrelMuzzle } from "../combat/guns";
 import type { EnemyStats } from "../combat/moves/enemies";
 import { VictimBody } from "../combat/reaction";
+import { StaggerDecay } from "../combat/stagger";
 import { freshHurtView, type EnemyKind, type EnemyView, type Vec3 } from "../combat/types";
 import { angleDiff, forwardOf, localToWorld, yawTo } from "../combat/vec";
 import type { Target } from "./actors";
@@ -42,6 +44,8 @@ export class Enemy implements Target {
   readonly body: VictimBody;
   readonly mind: EnemyMind;
   readonly enemy: EnemyView;
+  /** Low-HP stagger decay (shield brute, combat/stagger.ts), or null. */
+  readonly stagger: StaggerDecay | null;
   private readonly node: TransformNode;
   private readonly collider: PhysicsBody;
 
@@ -58,6 +62,7 @@ export class Enemy implements Target {
     this.body.downFrames = stats.downFrames;
     this.mind = new EnemyMind(id, stats, cooldown);
     this.enemy = this.mind.view;
+    this.stagger = stats.lowHpStagger ? new StaggerDecay(stats.lowHpStagger) : null;
     this.node = new TransformNode(`${stats.kind}Col`, scene);
     this.collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
     const half = Math.max(0, this.height / 2 - this.radius);
@@ -107,9 +112,33 @@ export class Enemy implements Target {
     return true;
   }
 
-  /** Muzzle / cast point (world). */
+  /**
+   * The stun a hit landing on `frame` leaves (the HP already taken off): `stun` as is, or shorter under the
+   * low-HP stagger decay (brute below 40% HP, decision playtest 2 #9 follow-up).
+   */
+  stunFor(stun: number, frame: number): number {
+    return this.stagger ? Math.round(stun * this.stagger.onHit(frame, this.hp / this.hpMax)) : stun;
+  }
+
+  /** Turn rate now (rad/s): the kind's, or (brute) its faster late-fight one below the low-HP line. */
+  get turnRate(): number {
+    const lo = this.stats.lowHpStagger;
+    return lo?.turnRate !== undefined && this.hp < this.hpMax * lo.below ? lo.turnRate : this.stats.turnRate;
+  }
+
+  /** Muzzle / cast point (world): a gun's drawn muzzle along the current aim (stats.barrel, gunner), else the stats' point. */
   muzzle(): Vec3 {
-    return localToWorld(this.pos, this.yaw, this.stats.muzzle);
+    const b = this.stats.barrel;
+    return b ? barrelMuzzle(b, this.pos, this.yaw, this.enemy.aim) : localToWorld(this.pos, this.yaw, this.stats.muzzle);
+  }
+
+  /** Where the aim is taken from: a gun's pivot raised to its barrel (so the barrel points at the hero), else the muzzle. */
+  aimPoint(): Vec3 {
+    const b = this.stats.barrel;
+    if (!b) return this.muzzle();
+    const p = localToWorld(this.pos, this.yaw, b.pivot);
+    p.y += b.up;
+    return p;
   }
 
   /** Applies the mind's output: turning, walking, root motion. Called right after `mind.step`. */
@@ -119,7 +148,7 @@ export class Enemy implements Target {
     if (m.face === "player") want = yawTo(this.pos, player);
     else if (m.face === "move" && (m.walk.x !== 0 || m.walk.z !== 0)) want = Math.atan2(m.walk.x, m.walk.z);
     if (want !== null) {
-      const max = this.stats.turnRate * dt;
+      const max = this.turnRate * dt;
       this.yaw += Math.max(-max, Math.min(max, angleDiff(this.yaw, want)));
     }
     if (m.forward !== null) {
@@ -132,10 +161,10 @@ export class Enemy implements Target {
     }
   }
 
-  /** Ranged aim: unit direction from the muzzle to the hero's chest, unless the current attack has locked it. */
+  /** Ranged aim: unit direction from the aim point (aimPoint) to the hero's chest, unless the current attack has locked it. */
   aimAt(player: Vec3): void {
     if (this.mind.aimLocked) return;
-    const from = this.muzzle();
+    const from = this.aimPoint();
     const dx = player.x - from.x;
     const dy = player.y + AIM_CHEST - from.y;
     const dz = player.z - from.z;

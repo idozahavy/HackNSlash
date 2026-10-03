@@ -1,3 +1,4 @@
+import { DIFFICULTIES, isDifficulty, type Difficulty } from "../combat/difficulty";
 import { LOOK_NAMES, type LookName } from "../view/looks";
 import { parseScript, type ScriptStep } from "../input/scriptInput";
 
@@ -21,6 +22,12 @@ export interface LaunchOptions {
   script: ScriptStep[] | null;
   scene: SceneName;
   models: ModelSource;
+  /**
+   * `ai=` / `damage=`: the Enemy AI and Damage difficulty for this page load (captures and tests pin them), over the
+   * stored settings; null = the stored settings.
+   */
+  aiDifficulty: Difficulty | null;
+  damageDifficulty: Difficulty | null;
 }
 
 const MAX_SCRIPT_CHARS = 64_000;
@@ -39,6 +46,8 @@ export function readLaunchOptions(search: string): LaunchOptions {
     script: null,
     scene: "arena",
     models: "on",
+    aiDifficulty: null,
+    damageDifficulty: null,
   };
   const seed = q.get("seed");
   if (seed !== null) {
@@ -59,6 +68,12 @@ export function readLaunchOptions(search: string): LaunchOptions {
   if (models !== null) {
     if ((MODEL_SOURCES as readonly string[]).includes(models)) opts.models = models as ModelSource;
     else console.warn(`[params] ignored models "${models.slice(0, 20)}": expected ${MODEL_SOURCES.join(", ")}`);
+  }
+  for (const [key, field] of [["ai", "aiDifficulty"], ["damage", "damageDifficulty"]] as const) {
+    const v = q.get(key);
+    if (v === null) continue;
+    if (isDifficulty(v)) opts[field] = v;
+    else console.warn(`[params] ignored ${key} "${v.slice(0, 20)}": expected ${DIFFICULTIES.join(", ")}`);
   }
   const script = q.get("script");
   if (script !== null) {

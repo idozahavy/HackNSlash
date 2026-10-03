@@ -1,7 +1,8 @@
 import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs/core";
 import { ABILITY_IDS } from "../combat/abilities";
-import { findFrameData, frameTables } from "../combat/framedata";
-import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
+import { DIFFICULTIES, isDifficulty } from "../combat/difficulty";
+import { findFrameData, frameData, frameTables } from "../combat/framedata";
+import { ENEMY_ATTACKS, ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import { MELEE } from "../combat/movesets";
 import type { FrameProbe, Game } from "../game";
 import { parseScript, ScriptInput } from "../input/scriptInput";
@@ -216,18 +217,45 @@ export function installDebugApi(game: Game): void {
       }
       return structuredClone(game.world.debugShapes());
     },
-    /** Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. */
+    /**
+     * Frame data: every table (blade, gauntlets, spells, items, reactions, enemies), or one move by id. An enemy
+     * attack also comes as the current Enemy AI difficulty runs it (`asRun`: windup stretched, its telegraph).
+     */
     frameData(moveId?: unknown) {
       if (moveId === undefined) return frameTables();
       if (typeof moveId !== "string" || moveId.length > 64) throw new Error("frameData(moveId?) takes a move id string");
       const fd = findFrameData(moveId);
       if (!fd) throw new Error(`unknown move "${moveId}"`);
-      return fd;
+      const att = ENEMY_ATTACKS.get(moveId);
+      if (!att) return fd;
+      const run = game.world.tokens.variant(att);
+      return { ...fd, tell: att.tell, asRun: { difficulty: game.world.difficulty.ai, ...frameData(run.move), tell: run.tell } };
     },
     /** Hitstop in whole frames 0..MAX_HITSTOP (the settings menu stores ms; see hitstopFramesFromMs). */
     setHitstop(frames: unknown) {
       if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`setHitstop(frames) takes an integer 0..${MAX_HITSTOP}`);
       game.world.setHitstop(frames);
+    },
+    /**
+     * Enemy AI difficulty (the attack director's preset): enemyAi("easy" | "normal" | "hard") sets it for this page
+     * (the pause menu shows it; not saved), enemyAi() returns it.
+     */
+    enemyAi(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`enemyAi(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ ai: level });
+        game.pinned.pin(game.view.settings, "aiDifficulty", level); // this page only: never saved
+      }
+      return game.world.difficulty.ai;
+    },
+    /** Damage difficulty (damage the hero takes): damage("easy" | "normal" | "hard") sets it for this page, damage() returns it. */
+    damage(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`damage(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ damage: level });
+        game.pinned.pin(game.view.settings, "damageDifficulty", level);
+      }
+      return game.world.difficulty.damage;
     },
     /** Enemy AI on / off (off: they stand still but still react to hits). */
     setAi(on: unknown) {

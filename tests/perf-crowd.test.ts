@@ -124,6 +124,10 @@ describe("100+ enemies: Havok never pairs the enemy / dummy capsules (PERF-012..
         expect(b.shape!.filterCollideMask & BODY_LAYER).toBe(0);
       }
       for (const b of statics) expect(b.shape!.filterCollideMask & BODY_LAYER).toBe(0);
+      // the hero must still meet both: his capsule is on its own layer, which the two filters keep
+      const hero = (w.player as unknown as { cc: { shape: { filterMembershipMask: number } } }).cc.shape.filterMembershipMask;
+      expect(hero & BODY_LAYER).toBe(0);
+      for (const b of [...capsules, ...statics]) expect(b.shape!.filterCollideMask & hero).not.toBe(0);
       h.dispose();
     });
   }

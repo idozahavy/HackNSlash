@@ -149,7 +149,7 @@ function combo(frames, { surge = false, spells = false } = {}) {
     for (const d of [8, 16, 30, 44]) s.push({ at: f + d, tap: ["attack"] });
     f += 70;
     if (spells) {
-      s.push({ at: f, press: ["magicDeck"] }, { at: f + 2, tap: [slots[k++ % 3]] }, { at: f + 4, release: ["magicDeck"] });
+      s.push({ at: f + 2, tap: [slots[k++ % 3]] }); // 1-4 alone cast (decision 2a)
       f += 42;
     }
   }

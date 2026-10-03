@@ -311,7 +311,7 @@ describe("KH mobility (round 8, headless World)", () => {
     h.world.setSpellLoadout(["fire", "ice", "thunder", "gravity"]);
     expect(h.world.player.deck.magic[3]).toMatchObject({ id: "gravity", name: "Gravity", cost: 26 });
     const b0 = h.world.enemyById(brute!)!.pos.clone();
-    const r = play(h, 170, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot4"] }, { at: 6, release: ["magicDeck"] }]);
+    const r = play(h, 170, [...taps("lock", 0), { at: 4, tap: ["slot4"] }]);
     expect(of(r, "spell")).toMatchObject([{ spell: "gravity" }]);
     // no more a one-shot dome projectile: a pull, then a crush, both reported as gravityWell events
     expect(of(r, "projectile").some((e) => e.kind === "gravity")).toBe(false);
@@ -344,7 +344,7 @@ describe("KH mobility (round 8, headless World)", () => {
     m.world.setAi(false);
     m.world.enemyById(imp!)!.hp = 10;
     m.world.setSpellLoadout(["gravity", "ice", "thunder", "heal"]);
-    const rm = play(m, 110, [...taps("lock", 0), { at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: 6, release: ["magicDeck"] }]);
+    const rm = play(m, 110, [...taps("lock", 0), { at: 4, tap: ["slot1"] }]);
     expect(rm.byHero.find((e) => e.target === imp)).toMatchObject({ damage: 6 });
     h.dispose();
     m.dispose();
@@ -470,7 +470,7 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     h.world.setSpellLoadout(["aero", "ice", "thunder", "heal"]);
     const castAt = 6; // press/tap/release below
     const frames = castAt + 10 /* spawn frame */ + AERO.frames + 30; // full duration + margin
-    const r = play(h, frames, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: castAt + 2, release: ["magicDeck"] }]);
+    const r = play(h, frames, [{ at: 4, tap: ["slot1"] }]);
     expect(of(r, "spell")).toMatchObject([{ spell: "aero" }]);
     expect(of(r, "aero")).toHaveLength(1);
     const impHits = r.byHero.filter((e) => e.target === imp);
@@ -492,7 +492,7 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     const castAt = 6;
     const spawnAt = castAt + 14;
     const frames = spawnAt + MAGNET.pullFrames + MAGNET.holdFrames + 40;
-    const r = play(h, frames, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: castAt + 2, release: ["magicDeck"] }]);
+    const r = play(h, frames, [{ at: 4, tap: ["slot1"] }]);
     expect(of(r, "spell")).toMatchObject([{ spell: "magnet" }]);
     const well = of(r, "magnetWell");
     expect(well.some((e) => e.phase === "pull")).toBe(true);
@@ -539,7 +539,7 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
       return Math.hypot(e.pos[0] - s.player.pos[0], e.pos[2] - s.player.pos[2]);
     };
     const s0 = h.world.snapshot();
-    const r = play(h, 60, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot1"] }, { at: 8, release: ["magicDeck"] }]);
+    const r = play(h, 60, [{ at: 4, tap: ["slot1"] }]);
     const cast = of(r, "aero")[0]!;
     expect(cast.radius).toBeGreaterThanOrEqual(4);
     const pulse = r.byHero.filter((e) => e.at === cast.at && e.move === "magic.aero");
@@ -559,7 +559,7 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     h.idle(2);
     h.world.setSpellLoadout(["gravity", "magnet", "thunder", "heal"]);
     const dummy = h.world.targets.find((t) => !t.enemy)!;
-    const r = play(h, 16 + GRAVITY.pullFrames + GRAVITY.holdFrames + 140, [{ at: 0, press: ["magicDeck"] }, { at: 1, tap: ["slot1"] }, { at: 4, release: ["magicDeck"] }]);
+    const r = play(h, 16 + GRAVITY.pullFrames + GRAVITY.holdFrames + 140, [{ at: 1, tap: ["slot1"] }]);
     const pulled = r.snaps[16 + GRAVITY.pullFrames]!.targets.find((t) => t.id === dummy.id)!;
     expect(pulled.pos[1]).toBeGreaterThan(1); // up in the clump
     const crushAt = of(r, "gravityWell").find((e) => e.phase === "crush")!.at;
@@ -576,7 +576,7 @@ describe("crowd control (round 9): Aero, Magnet, an empty magic slot", () => {
     const h = await arena({ dummies: false });
     h.world.setSpellLoadout(["fire", null, "thunder", "heal"]);
     const mp0 = h.world.player.mp.value;
-    const r = play(h, 20, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot2"] }, { at: 6, release: ["magicDeck"] }]);
+    const r = play(h, 20, [{ at: 4, tap: ["slot2"] }]);
     expect(of(r, "spell")).toEqual([]);
     expect(of(r, "castFail")).toMatchObject([{ reason: "empty", deck: "magic", index: 1, slot: "" }]);
     expect(moves(r)).toEqual([]);

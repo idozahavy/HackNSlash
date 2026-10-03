@@ -1,11 +1,12 @@
 import HavokPhysics from "@babylonjs/havok";
 import { playEvents } from "./audio/eventSounds";
+import { MotionLoops, silenceLoopsWhenHidden, TriggerLog } from "./audio/footsteps";
 import { Sfx } from "./audio/sfx";
 import type { GameEvent } from "./combat/events";
 import { PLAYER_ID } from "./combat/types";
 import { FixedLoop, STEP } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
-import { loadSettings, saveSettings } from "./core/settings";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "./core/settings";
 import { registerDebug } from "./debug/debugApi";
 import { installDebugView, type DebugViewHook } from "./debugview/devhook";
 import { FramePanel } from "./hud/framePanel";
@@ -19,7 +20,7 @@ import { ScriptInput } from "./input/scriptInput";
 import { hitstopFramesFromMs, World } from "./sim/world";
 import { setArea } from "./ui/area";
 import { isMenuTab, MENU_TABS, PauseMenu, type MenuHost, type MenuTab } from "./ui/menus/pauseMenu";
-import { applySettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
+import { applySettings, PinnedSettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
 import { preloadModels } from "./view/models/modelSet";
 import { Stage } from "./view/stage";
 import { View } from "./view/view";
@@ -56,6 +57,10 @@ export class Game {
   private hudClock = 0;
   /** Sim time of the next low-HP heartbeat (0 = not beating). */
   private nextBeat = 0;
+  /** Glide wind and Quick Run wind loops (audio/footsteps.ts), steered every render from the hero's state. */
+  private readonly motionLoops = new MotionLoops();
+  /** Running / gliding sound triggers with frame and run-cycle phase (?debug=1 prints them; __game.stepLog()). */
+  readonly triggers: TriggerLog;
   /** Hitbox / hurtbox overlay (__game.hitboxes(true)); costs nothing while off. */
   private readonly debugView: DebugViewHook;
   /** Pause menu (Esc / Start / lost pointer lock) and the frame-data panel (sandbox tool). */
@@ -65,6 +70,8 @@ export class Game {
   onMenuChange: (() => void) | null = null;
   /** Launched paused for tools (captures, input-check): never pause on our own. */
   private toolRun = false;
+  /** Settings pinned for this page load (URL / console), kept out of storage. */
+  pinned = new PinnedSettings({ ...DEFAULT_SETTINGS });
   private menuWasPaused = false;
   /** The menu closed while a gamepad button was still down: the sim waits for its release. */
   private resumePending = false;
@@ -78,7 +85,9 @@ export class Game {
     readonly keyboardMouse: KeyboardMouse,
     readonly sfx: Sfx,
     readonly hud: Hud,
+    debug = false,
   ) {
+    this.triggers = new TriggerLog(debug, debug);
     this.loop = new FixedLoop({
       step: (dt) => {
         const pr = this.probe, t0 = pr ? performance.now() : 0;
@@ -98,6 +107,9 @@ export class Game {
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
         playEvents(this.sfx, events, (id) => this.actorPos(id));
+        // glide / Quick Run winds follow the hero's state; the pause menu fades them out
+        const loops = this.motionLoops.update(this.sfx, this.world.player, !this.loop.paused);
+        this.triggers.add(events, loops, this.world.frame - 1, this.world.gait.cycle);
         setArea(this.stage.lookName);
         const t2 = pr ? performance.now() : 0;
         this.drawHud(events, alpha);
@@ -130,7 +142,14 @@ export class Game {
     const [havok, models] = await Promise.all([HavokPhysics(), preloadModels(opts.models)]);
     stage.models = models;
     const settings = loadSettings();
-    const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene });
+    // ?ai= / ?damage= pin the difficulties for this page load only: never saved (PinnedSettings)
+    const pinned = new PinnedSettings({ ...settings });
+    if (opts.aiDifficulty) pinned.pin(settings, "aiDifficulty", opts.aiDifficulty);
+    if (opts.damageDifficulty) pinned.pin(settings, "damageDifficulty", opts.damageDifficulty);
+    const world = new World(stage.scene, havok, opts.seed, {
+      hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene,
+      aiDifficulty: settings.aiDifficulty, damageDifficulty: settings.damageDifficulty,
+    });
     const view = new View(stage, world, opts.look, settings);
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
@@ -141,15 +160,35 @@ export class Game {
     const unlock = () => sfx.unlock();
     canvas.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    // a hidden tab stops the render loop that steers the glide / Quick Run winds: fade them out then
+    silenceLoopsWhenHidden(document, sfx);
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
-    const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body));
+    const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body), opts.debug);
+    game.pinned = pinned;
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
+    // running / gliding sound triggers: no argument = the log; true / false = record on / off; "clear" empties it
+    registerDebug("stepLog", (...args: unknown[]) => {
+      const [a] = args;
+      if (args.length > 1 || (a !== undefined && typeof a !== "boolean" && a !== "clear")) throw new Error('stepLog(): no argument, true / false, or "clear"');
+      if (a === "clear") game.triggers.entries.length = 0;
+      else if (typeof a === "boolean") game.triggers.on = a;
+      return { on: game.triggers.on, entries: game.triggers.entries.map((t) => ({ ...t })) };
+    });
+    // boot soles as last drawn (does the planted foot touch the floor on its step?) and the audio graph's size
+    registerDebug("heroBoots", (...args: unknown[]) => {
+      if (args.length) throw new Error("heroBoots() takes no arguments");
+      return game.view.heroBoots();
+    });
+    registerDebug("audioStats", (...args: unknown[]) => {
+      if (args.length) throw new Error("audioStats() takes no arguments");
+      return game.sfx.stats();
+    });
     // which external models are in use (?models=on|off|fixtures): loaded / failed (with the reason) / absent
     registerDebug("models", (...args: unknown[]) => {
       if (args.length) throw new Error("models() takes no arguments");
       return { source: stage.models.source, models: stage.models.status.map((s) => ({ ...s })) };
     });
-    registerDebug("menu", (tab: unknown) => game.debugMenu(tab));
+    registerDebug("menu", (tab: unknown, row?: unknown) => game.debugMenu(tab, row));
     // Captures / tests: opens the Abilities tab at the magic deck and opens slot 0-3's spell picker popup.
     registerDebug("spellPicker", (slot: unknown) => {
       if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot > 3) throw new Error("spellPicker(slot): slot must be an integer 0-3");
@@ -267,11 +306,13 @@ export class Game {
     this.onMenuChange?.();
   }
 
-  /** Debug (__game.menu): open a tab for captures, or "closed". Validated. */
-  debugMenu(tab: unknown): { open: boolean; tab: MenuTab } {
+  /** Debug (__game.menu): open a tab for captures, or "closed"; `row` focuses (and scrolls to) a row by its name. Validated. */
+  debugMenu(tab: unknown, row?: unknown): { open: boolean; tab: MenuTab } {
+    if (row !== undefined && (typeof row !== "string" || row.length === 0 || row.length > 60)) throw new Error("menu(tab, row?): row is a row name (1-60 characters)");
     if (tab === "closed") this.closeMenu(false);
     else if (isMenuTab(tab)) this.openMenu(tab);
-    else throw new Error(`menu(tab): one of closed, ${MENU_TABS.join(", ")}`);
+    else throw new Error(`menu(tab, row?): one of closed, ${MENU_TABS.join(", ")}`);
+    if (typeof row === "string" && !this.menu.focusRow(row)) throw new Error(`menu(tab, row?): no row named "${row}" on ${this.menu.currentTab}`);
     this.loop.advance(0);
     return { open: this.menu.isOpen, tab: this.menu.currentTab };
   }
@@ -283,13 +324,14 @@ export class Game {
       get settings() {
         return g.view.settings;
       },
+      // a key the player sets in the menu is his (no longer pinned); pinned keys keep their saved value in storage
       applySettings(change) {
         applySettings(g.view.settings, change, targets);
-        saveSettings(g.view.settings);
+        saveSettings(g.pinned.toStore(g.view.settings, Object.keys(change) as (keyof Settings)[]));
       },
       restoreDefaults() {
         restoreDefaults(g.view.settings, targets);
-        saveSettings(g.view.settings);
+        saveSettings(g.pinned.toStore(g.view.settings, Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]));
       },
       resume: (gesture) => this.closeMenu(gesture),
       loadout: {

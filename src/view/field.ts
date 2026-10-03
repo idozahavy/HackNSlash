@@ -6,6 +6,7 @@ import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
 import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
 import type { LookName } from "./looks";
+import { FIELD_SHADOW_BOX } from "./shadowBox";
 import { hex, type Stage } from "./stage";
 
 /**
@@ -167,6 +168,8 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   stage.sun.intensity = look.sun.intensity * pal.sun;
   if (pal.skyTint) stage.hemi.diffuse = hex(pal.skyTint);
   if (pal.sunTint) stage.sun.diffuse = hex(pal.sunTint);
+  // the sun's shadows in a box that follows the hero (playtest 2 #10): a map fit to the whole field cut them off
+  stage.useShadowBox(FIELD_SHADOW_BOX);
 
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);

@@ -274,6 +274,11 @@ export interface EnemyView {
   frame: number;
   /** Frames until the current attack turns dangerous (telegraph), 0 = no telegraph running. */
   tell: number;
+  /**
+   * Full telegraph length (frames) of the current attack as this difficulty runs it (the attack director stretches
+   * windups on Easy / Normal, combat/director.ts); unset = the attack's authored `tell`.
+   */
+  tellLen?: number;
   /** Shield brute: frontal guard raised. */
   guarding: boolean;
   /** Unit aim direction for ranged enemies (gunner, wisp), world space. */
@@ -314,10 +319,17 @@ export interface GunView {
   level: 0 | 1;
   /** Sim frame of the last shot (-1 = never), for muzzle flashes. */
   lastShot: number;
-  /** Unit aim direction of the last shot (world). */
+  /** Unit aim direction of the last shot (world): both arms point along it (each shot flies from its muzzle to the target). */
   aim: Vec3;
   /** Gun in hand (round 9: R cycles). */
   gun: GunId;
+  /** The hand whose gun fired the last shot (playtest 2 #14: the twin pistols alternate; the two-handed guns "R"). */
+  hand: "R" | "L";
+  /**
+   * The hero's move use (Fighter.useId) the last shot was fired in, during its recovery (past its cancel frame); -1 = fired
+   * from neutral. The view raises the guns over that move's recovery, so the arms point where the shot left.
+   */
+  shotUse: number;
 }
 
 /** One deck slot for the HUD. */
@@ -333,8 +345,9 @@ export interface DeckSlotView {
   usable: boolean;
 }
 
-/** Shortcut decks (decision 3b / 4c): hold Shift = magic, hold Tab = items, then 1-4. */
+/** Shortcut decks (decision 3b / 4c; keyboard 2a): 1-4 = magic, hold Tab = items, then 1-4. */
 export interface DeckView {
+  /** The deck whose modifier is held (Tab / RT = items, LT = magic), else null (slots then cast magic). */
   open: "magic" | "items" | null;
   magic: DeckSlotView[];
   items: DeckSlotView[];
@@ -385,6 +398,11 @@ export interface ProjectileView {
   phase?: "fly" | "hover" | "return";
   /** An enemy shot the hero sent back (perfect guard or a swing): now the hero's, homing on its shooter. */
   reflected?: boolean;
+  /**
+   * Where its current flight started (World: the muzzle, or the point it was sent back from): the view never draws a
+   * tracer tail behind it. Unset for previews.
+   */
+  from?: Vec3;
 }
 
 export function freshFighterView(): FighterView {
