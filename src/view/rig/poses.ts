@@ -77,6 +77,17 @@ export const POSES = {
   glide: { torso: [4, 0, 0], head: [-38, 0, 0], shR: { d: [0.66, -0.5, -0.56], r: -10 }, elR: [-4], shL: { d: [-0.66, -0.5, -0.56] }, elL: [-4], hipR: { d: [0.05, -1, -0.22] }, knR: [10], hipL: { d: [-0.05, -1, -0.26] }, knL: [16], tip: 38, crouch: 0 },
   // dodge roll: a tight ball (the roll layer turns it along the roll direction)
   dodge: { torso: [50, 0, 0], head: [-10, 0, 0], shR: { d: [0.3, -0.5, 0.75], r: -20 }, elR: [-90], shL: { d: [-0.3, -0.5, 0.75] }, elL: [-100], hipR: { d: [0.14, -0.1, 1] }, knR: [150], hipL: { d: [-0.14, -0.15, 1] }, knL: [150], crouch: 1 },
+  // the roll's ball (item #25, HeroRig.rollTarget): back rounded, chin hard on the chest (the head's top tucked inside
+  // the ball: it rolls from the hands over the back of the neck and shoulders, never on the head), knees pulled up to
+  // the chest, the arms wrapped round the shins
+  rollBall: { torso: [50, 0, 0], head: [72, 0, 0], shR: { d: [0.32, -0.65, 0.62] }, elR: [-132], shL: { d: [-0.32, -0.65, 0.62] }, elL: [-132], hipR: { d: [0.13, 0.25, 1] }, knR: [150], hipL: { d: [-0.13, 0.25, 1] }, knL: [150], crouch: 1 },
+  // ...its arms reaching out ahead for the floor as it tips over (the hands meet the floor before the head would)
+  rollReach: { torso: [50, 0, 0], shR: { d: [0.25, -0.17, 0.98] }, elR: [-60], shL: { d: [-0.25, -0.17, 0.98] }, elL: [-60], crouch: 1 },
+  // coming up out of the roll onto the feet, low and skidding: one knee forward, the other down behind, the free hand
+  // trailing near the floor, the sword arm out (the blade trails back and up: HeroRig.rollLayer)
+  rollSkid: { torso: [26, 0, 0], head: [-14, 0, 0], shR: { d: [0.7, -0.6, -0.1], r: -20 }, elR: [-40], shL: { d: [-0.45, -0.85, 0.3] }, elL: [-20], hipR: { d: [0.12, -0.5, 0.82] }, knR: [112], hipL: { d: [-0.14, -0.95, -0.25] }, knL: [105], crouch: 0.62 },
+  // a roll stopped short (a wall): the ball opens into a braced recoil, leaning back off it, hands up in front
+  rollBump: { torso: [-14, 0, 0], head: [8, 0, 0], shR: { d: [0.45, -0.8, 0.25] }, elR: [-125], shL: { d: [-0.45, -0.8, 0.25] }, elL: [-125], hipR: { d: [0.12, -0.72, 0.5] }, knR: [92], hipL: { d: [-0.12, -0.88, 0.22] }, knL: [70], crouch: 0.5 },
   // quick run: a hard forward lean, both arms swept back (the legs cycle from the run layer)
   rush: { torso: [36, 0, 0], head: [-28, 0, 0], shR: { d: [0.3, -0.45, -0.85], r: -20 }, elR: [-15], shL: { d: [-0.3, -0.45, -0.85] }, elL: [-15], crouch: 0.16 },
   // ledge hang (field scene, round 9): both arms straight up gripping the edge, body hanging, knees bent

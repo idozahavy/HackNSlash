@@ -69,6 +69,10 @@ interface Preview {
   charge: 0 | 1 | 2 | null;
 }
 
+/** A roll turns the drawn hero at most this fast (rad/s: 9.5 degrees a frame), and keeps doing so this long after (s). */
+const ROLL_TURN = ((9.5 * Math.PI) / 180) * 60;
+const ROLL_TURN_HOLD = 0.3;
+
 /**
  * Draws the world. Holds every visual object and syncs it from sim state each render frame,
  * interpolating between the last two sim steps. Feedback (sparks, shake, dust, flashes) is driven
@@ -165,6 +169,12 @@ export class View {
   private lastBeatF = -1;
   /** Dodge roll direction (world, from the dodge event; velocity until one arrives). */
   private readonly dodgeDir = new Vector3(0, 0, 1);
+  /** The roll in progress (item #25): where it started, its direction (world), last frame's progress. */
+  private readonly rollFrom = new Vector3();
+  private readonly rollDir = new Vector3(0, 0, 1);
+  private rollLastK = -1;
+  /** Seconds the drawn yaw stays rate-limited after a roll (it catches up with the sim's at ROLL_TURN). */
+  private rollTurnHold = 0;
   private dodgeFrame = -1;
   private motionPreview: MotionPreview | null = null;
   private heroBlob!: Mesh;
@@ -281,7 +291,7 @@ export class View {
     const shimmy = motion === "shimmy" ? (Math.floor(p.shimmy.dist / 0.3) % 2 === 0 ? (p.shimmy.dir > 0 ? "shimmyR" : "shimmyL") : "hang") : null;
     const loco = this.landT > 0 && motion !== "dodge" ? "land" : shimmy ?? (specialLoco ? motion : motion === "climb" ? "hang" : ground);
     if (motion === "dodge") this.rollPose(alpha);
-    this.hero.setPose(loco, this.landT > 0 ? 0.05 : motion === "glide" ? 0.2 : 0.14);
+    this.hero.setPose(loco, this.landT > 0 || motion === "dodge" ? 0.05 : motion === "glide" ? 0.2 : 0.14);
 
     // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
     this.rigs.sync(this.world.targets, dt, this.time, alpha, this.world.frame);
@@ -374,14 +384,25 @@ export class View {
     this.mobility.dodge(this.heroPos, this.dodgeDir.x, this.dodgeDir.z);
   }
 
-  /** Dodge roll: progress from the sim's roll frame, direction turned into the hero's own frame. */
+  /**
+   * Dodge roll: progress from the sim's roll frame, its direction (world: the roll's velocity) and how far along it
+   * the hero has come since it started (short of the dash: a wall stopped him). A roll starts afresh when the motion
+   * turns to dodge or its frame goes back (a roll straight out of another).
+   */
   private rollPose(alpha: number): void {
     const p = this.world.player, d = p.dodge;
     const preview = this.motionPreview === "dodge";
     const k = preview ? ((this.time * 60) % DODGE.frames) / DODGE.frames : Math.min(1, (d.frame + alpha) / DODGE.frames);
-    const yaw = this.heroYaw, c = Math.cos(yaw), sn = Math.sin(yaw);
-    const wx = this.dodgeDir.x, wz = this.dodgeDir.z;
-    this.hero.roll(k, wx * c - wz * sn, wx * sn + wz * c, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0);
+    if (this.lastMotion !== "dodge" || k < this.rollLastK - 0.2) {
+      this.rollFrom.copyFrom(p.prevPos);
+      const l = Math.hypot(p.vel.x, p.vel.z);
+      if (l > 1) this.rollDir.set(p.vel.x / l, 0, p.vel.z / l);
+      else this.rollDir.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    }
+    this.rollLastK = k;
+    const travel = preview ? (k * DODGE.frames * DODGE.dash) / 60 : (this.heroPos.x - this.rollFrom.x) * this.rollDir.x + (this.heroPos.z - this.rollFrom.z) * this.rollDir.z;
+    this.rollTurnHold = ROLL_TURN_HOLD;
+    this.hero.roll(k, this.rollDir.x, this.rollDir.z, travel, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0);
   }
 
   private rushFx(): void {
@@ -501,7 +522,18 @@ export class View {
       // ease back onto the sim yaw after getting up instead of snapping
       this.yawHold = Math.max(0, this.yawHold - dt);
       this.heroYaw += wrap(simYaw - this.heroYaw) * (1 - Math.exp(-16 * dt));
-    } else this.heroYaw = simYaw;
+    } else if (this.rollTurnHold > 0 && !this.act.move) {
+      // a roll turns the drawn body at most ROLL_TURN (the sim snaps him to the roll's direction, and a locked roll
+      // swings him round to the target: a pop in the tuck); it catches up just after, or at once when a move starts
+      // (an attack out of a roll was half turned toward its target when its hit frames started)
+      const diff = wrap(simYaw - this.heroYaw), step = ROLL_TURN * dt;
+      this.heroYaw += Math.max(-step, Math.min(step, diff));
+      this.rollTurnHold = Math.abs(diff) <= step ? Math.max(0, this.rollTurnHold - dt) : this.rollTurnHold;
+      if (this.world.player.motion !== "dodge") this.rollTurnHold = Math.max(0, this.rollTurnHold - dt);
+    } else {
+      this.heroYaw = simYaw;
+      this.rollTurnHold = 0;
+    }
     return this.heroYaw;
   }
 
