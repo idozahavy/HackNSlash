@@ -79,13 +79,14 @@ const SCYTHE_BACK: Omit<BackFit, "half" | "radius"> = {
   zFallback: -0.276,
 };
 /**
- * The carried scythe hides from the frame any of it would be drawn under the floor he stands on (a 2.2 m pole strapped
- * to his back goes through the ground when he rolls over his head or lies knocked down) and shows again once all of it
- * has stayed `clear` m above that floor for `hold` s. Both stop it blinking: lying down, hero.glb's blade sways 0.3-3.2
- * cm under the floor, and a single cut-off at 3 cm (playtest 2 follow-up) turned it on and off with the sway; coming
- * out of the dodge roll the blade dips back to the floor for two frames.
+ * A 2.2 m pole strapped to his back goes through the ground when he rolls over his head or lies knocked down. The
+ * carried scythe is hidden for the whole ground roll (dodge, Quick Run's burst) and back the first frame after it that
+ * all of it is `clear` m above the floor he stands on. Otherwise it hides from the frame any of it would be drawn under
+ * that floor and shows again once it has stayed `clear` above it for `hold` s. Playtest 2 follow-ups: a single 3 cm
+ * cut-off blinked with hero.glb's lying sway (its blade rocks 0.3-3.2 cm under the floor), and a floor check alone
+ * popped the crescent in for one frame mid-roll (the butt dips 1-2 cm under the floor again as he rises).
  */
-const SCYTHE_FLOOR = { clear: 0.02, hold: 0.05 } as const;
+const SCYTHE_FLOOR = { clear: 0.02, hold: 0.1 } as const;
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -343,9 +344,10 @@ export class HeroGear {
 
   /**
    * The scythe in the right hand, on the back (round 11: not attacking) or not shown (another weapon, thrown). Call
-   * every frame after the pose is applied: on the back it hides while it would be drawn in the floor.
+   * every frame after the pose is applied: on the back it hides while he rolls on the ground (`rolling`) and while it
+   * would be drawn in the floor (SCYTHE_FLOOR).
    */
-  placeScythe(where: "hand" | "back" | "off"): void {
+  placeScythe(where: "hand" | "back" | "off", rolling = false): void {
     const r = this.scythe.root;
     if (where !== this.scytheWhere) {
       this.scytheWhere = where;
@@ -357,7 +359,11 @@ export class HeroGear {
       }
     }
     if (where !== "back") this.scytheSunk = false;
-    else if (!this.scytheSunk) this.scytheSunk = !this.aboveFloor(0);
+    else if (rolling) {
+      // the hold is already served: the first frame after the roll that it is clear, it is back
+      this.scytheSunk = true;
+      this.scytheClearFor = SCYTHE_FLOOR.hold;
+    } else if (!this.scytheSunk) this.scytheSunk = !this.aboveFloor(0);
     else {
       this.scytheClearFor = this.aboveFloor(SCYTHE_FLOOR.clear) ? this.scytheClearFor + Math.max(0, this.now - this.placedAt) : 0;
       if (this.scytheClearFor >= SCYTHE_FLOOR.hold) this.scytheSunk = false;

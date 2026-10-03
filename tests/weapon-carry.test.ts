@@ -28,9 +28,9 @@ import { headlessWorld } from "./helpers/headlessWorld";
  *
  * Follow-ups: the carry's tilt is fitted so the straight shaft rests on both the shoulder blades and the lower back
  * (each within CONTACT of the body standing; it first touched only at the waist and stood ~10 cm off the shoulder blades)
- * without touching the head (HEAD_CLEAR); and it hides while it would be drawn in the floor he stands on (rolls,
- * knocked down): shown, it is never more than FLOOR_SINK under it, and it hides and shows at most once per scenario
- * (no blinking with the lying sway).
+ * without touching the head (HEAD_CLEAR); and it hides for the whole ground roll (every direction, standing, running,
+ * locked on) and while it would be drawn in the floor he stands on (knocked down): shown, it is never more than
+ * FLOOR_SINK under it, and it hides and shows at most once per scenario (no blinking with the lying sway or mid-roll).
  */
 const GAP_MIN = -0.015;
 const GAP_MAX = 0.03;
@@ -50,6 +50,16 @@ interface Scenario {
   hurt?: Hurt;
   /** The scythe must be shown in every frame from this one on (default: no frame; it may hide near the floor). */
   shownFrom?: number;
+  /** A training dummy stands here (x, z; the hero starts at 0, -6 facing +z) for the script to lock on to. */
+  dummy?: [number, number];
+}
+const DIRS = { right: [1, 0], left: [-1, 0], forward: [0, 1], back: [0, -1] } as const satisfies Record<string, [number, number]>;
+/** Dodge rolls (tap Rush with a direction), each hidden and shown once: from standing, out of a run, locked on. */
+const ROLLS: Record<string, Scenario> = {};
+for (const [dir, move] of Object.entries(DIRS)) {
+  ROLLS[`dodge roll ${dir}`] = { script: [{ at: 0, move, tap: ["rush"] }, { at: 3, move: [0, 0] }], frames: 30, shownFrom: 30 };
+  ROLLS[`run, dodge roll ${dir}`] = { script: [{ at: 0, move: [0, 1] }, { at: 20, move, tap: ["rush"] }, { at: 23, move: [0, 0] }], frames: 50, shownFrom: 50 };
+  ROLLS[`locked on, dodge roll ${dir}`] = { script: [{ at: 0, tap: ["lock"] }, { at: 3, move, tap: ["rush"] }, { at: 6, move: [0, 0] }], frames: 40, shownFrom: 40, dummy: [0, -3] };
 }
 const SCENARIOS: Record<string, Scenario> = {
   idle: { script: [], frames: 40, shownFrom: 1 },
@@ -57,7 +67,7 @@ const SCENARIOS: Record<string, Scenario> = {
   run: { script: [{ at: 0, move: [0, 1] }], frames: 50, shownFrom: 1 },
   // the burst roll ends by frame ~18: the scythe is back for the run itself
   "Quick Run and its roll": { script: [{ at: 0, move: [0, 1] }, { at: 2, press: ["rush"] }], frames: 50, shownFrom: 25 },
-  "dodge roll": { script: [{ at: 0, move: [1, 0], tap: ["rush"] }, { at: 3, move: [0, 0] }], frames: 30, shownFrom: 30 },
+  ...ROLLS,
   "air-jump flip": { script: [{ at: 0, tap: ["jump"] }, { at: 16, tap: ["jump"] }], frames: 50, shownFrom: 1 },
   glide: { script: [{ at: 0, tap: ["jump"] }, { at: 16, press: ["jump"], move: [0, 1] }], frames: 80, shownFrom: 1 },
   "stagger (hurt)": { script: [], frames: 20, hurt: "stagger" },
@@ -222,17 +232,27 @@ describe.each([
 
   test.each(Object.keys(SCENARIOS))(`${label}: %s: on the back, rigid on the torso, resting on it, clear of the head, never drawn in the floor`, (name) => {
     const s = SCENARIOS[name]!;
+    const dummy = world.targets[0]!, away = dummy.pos.clone();
+    if (s.dummy) {
+      dummy.pos.set(s.dummy[0], 0, s.dummy[1]);
+      dummy.prevPos.copyFrom(dummy.pos);
+    }
+    world.lock.clear();
     reset();
     if (s.hurt) debug.previewHero!(s.hurt, 0);
     const hub = new InputHub([]);
     hub.setScript(new ScriptInput(parseScript(s.script)));
     const gaps: number[] = [];
-    let moved = 0, head = Infinity, shownLow = Infinity, hidden = 0, flips = 0, was: boolean | null = null;
+    let moved = 0, head = Infinity, shownLow = Infinity, hidden = 0, flips = 0, was: boolean | null = null, frames = "", locked = false;
     for (let f = 1; f <= s.frames; f++) {
       step(hub);
+      locked ||= world.lock.target !== null;
       const sc = node("heroScythe");
       expect(sc.parent?.name, `${name} frame ${f}: the scythe is on the back`).toBe("heroScytheBack");
       const shown = sc.isEnabled(), low = aboveFloor();
+      frames += shown ? "B" : "-";
+      // the whole ground roll hides it (a floor check alone popped the crescent in mid-roll for one frame)
+      if (world.player.motion === "dodge") expect(shown, `${name} frame ${f}: hidden while he rolls`).toBe(false);
       if (s.shownFrom !== undefined && f >= s.shownFrom) expect(shown, `${name} frame ${f}: shown (lowest point ${low.toFixed(3)} m over the floor)`).toBe(true);
       if (shown) shownLow = Math.min(shownLow, low);
       else hidden++;
@@ -243,9 +263,15 @@ describe.each([
       gaps.push(shaftGap().all);
       head = Math.min(head, headClearance());
     }
+    if (s.dummy) {
+      world.lock.clear();
+      dummy.pos.copyFrom(away);
+      dummy.prevPos.copyFrom(away);
+      expect(locked, `${name}: locked on`).toBe(true);
+    }
     const lo = Math.min(...gaps), hi = Math.max(...gaps);
-    console.log(`${label} / ${name}: gap ${lo.toFixed(3)} .. ${hi.toFixed(3)} m, moved vs torso ${moved.toFixed(3)} m, head ${head.toFixed(3)} m, shown lowest ${shownLow.toFixed(3)} m over the floor, hidden ${hidden}/${s.frames}, flips ${flips}`);
-    expect(flips, `${name}: hidden / shown changes`).toBeLessThanOrEqual(2);
+    console.log(`${label} / ${name}: gap ${lo.toFixed(3)} .. ${hi.toFixed(3)} m, moved vs torso ${moved.toFixed(3)} m, head ${head.toFixed(3)} m, shown lowest ${shownLow.toFixed(3)} m over the floor, hidden ${hidden}/${s.frames}, frames ${frames}`);
+    expect(flips, `${name}: hidden / shown changes (B shown, - hidden): ${frames}`).toBeLessThanOrEqual(2);
     expect(moved, `${name}: the scythe moved relative to the torso (m)`).toBeLessThan(RIGID_TOL);
     expect(lo, `${name}: closest shaft-to-back gap (m, < 0 = inside the body)`).toBeGreaterThanOrEqual(GAP_MIN);
     expect(hi, `${name}: closest shaft-to-back gap (m, floating off the back)`).toBeLessThanOrEqual(GAP_MAX);
