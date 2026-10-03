@@ -1706,5 +1706,230 @@
       }
     ],
     "frames": 4
+  },
+  "fd-walltop": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      3.3416,
+      0.35
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -24.762,
+          -7.575,
+          3.3416
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          6.5
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ]
+      },
+      {
+        "at": 0,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 13,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 26,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 39,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 52,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 65,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 78,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 91,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 97,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 112,
+        "move": [
+          0,
+          0
+        ]
+      },
+      {
+        "at": 140,
+        "move": [
+          1,
+          0
+        ]
+      },
+      {
+        "at": 146,
+        "tap": [
+          "jump"
+        ]
+      }
+    ],
+    "frames": 150
+  },
+  "fd-tree-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0.3028,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          8.37,
+          17.203,
+          -0.2972
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          6
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          -0.565,
+          0.825
+        ]
+      }
+    ],
+    "frames": 44
+  },
+  "fd-door-exit": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      -0.08,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          8.9025,
+          59.3362,
+          -0.08
+        ]
+      },
+      {
+        "call": "advance",
+        "args": [
+          2
+        ]
+      },
+      {
+        "call": "clearEnemies",
+        "args": []
+      },
+      {
+        "call": "advance",
+        "args": [
+          80
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          8.9025,
+          59.3362,
+          -0.08
+        ]
+      },
+      {
+        "call": "setCamera",
+        "args": [
+          -0.08,
+          0.3
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ]
+      },
+      {
+        "at": 0,
+        "press": [
+          "quickRun"
+        ]
+      }
+    ],
+    "frames": 36
   }
 }

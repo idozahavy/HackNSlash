@@ -66,6 +66,14 @@ export class RampGround implements Ground {
   clampIn(): boolean {
     return false;
   }
+
+  capsuleClear(): boolean {
+    return true;
+  }
+
+  roundTop(): boolean {
+    return false;
+  }
 }
 
 export interface RampSample {

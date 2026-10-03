@@ -5,7 +5,7 @@ import { centerOf } from "../../src/sim/actors";
 import { FieldGround, type Ground } from "../../src/sim/ground";
 import { MOBILITY, MOVE } from "../../src/sim/player";
 import type { SceneKind, World } from "../../src/sim/world";
-import { CameraRig, usesObstructionRay } from "../../src/view/cameraRig";
+import { CameraRig, sceneTrees, usesObstructionRay } from "../../src/view/cameraRig";
 import { headlessWorld } from "./headlessWorld";
 
 /** The capture size the screen fractions refer to (screens are judged at 1280x720). */
@@ -121,7 +121,7 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
     cam.minZ = 0.1;
     cam.maxZ = 700;
     p.setup?.(w);
-    const rig = new CameraRig(cam, { shake: 0 }, (p.ray ?? usesObstructionRay(w.sceneKind)) ? w.scene : null, w.ground);
+    const rig = new CameraRig(cam, { shake: 0 }, (p.ray ?? usesObstructionRay(w.sceneKind)) ? w.scene : null, w.ground, sceneTrees(w.sceneKind));
     rig.yaw = p.camYaw;
     rig.pitch = p.pitch ?? 0.3;
     rig.cut();

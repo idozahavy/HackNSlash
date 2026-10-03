@@ -6,6 +6,15 @@ export class Rng {
     this.s = seed >>> 0;
   }
 
+  /**
+   * Jumps `n` draws ahead in O(1), as if next() had been called n times (mulberry32's state only ever adds its
+   * constant): lets a stream start where another one's draws left it.
+   */
+  skip(n: number): this {
+    this.s = (this.s + Math.imul(n >>> 0, 0x6d2b79f5)) >>> 0;
+    return this;
+  }
+
   next(): number {
     let t = (this.s = (this.s + 0x6d2b79f5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);

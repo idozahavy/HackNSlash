@@ -1,5 +1,6 @@
+import { placeTrees, solidClearance, TREE, trunkAxisAt, type TreeDef } from "./fieldProps";
 import {
-  BRIDGE, COLONNADE_BEAMS, COURT, courtPieces, clampInsideRim, FIELD_HALF, heightAt, MOON_GATE, PILLARS, RIM, RUIN_WALLS, STAIRS, SWORD, TOWER, WALL_WALK, ZONES,
+  BRIDGE, COLONNADE_BEAMS, COURT, courtPieces, courtTrim, clampInsideRim, FIELD_HALF, heightAt, MOON_GATE, PILLARS, RIM, RUIN_WALLS, STAIRS, SWORD, TOWER, WALL_WALK, ZONES,
 } from "./terrain";
 
 /**
@@ -46,6 +47,13 @@ export interface Ground {
   normalAt(x: number, z: number, out: MutVec3): MutVec3;
   /** Moves (x, z) inside the play area, `margin` m from its edge (the field's rim cliffs; the arena has its own round bound). */
   clampIn(pos: { x: number; z: number }, margin: number): boolean;
+  /**
+   * No solid overlaps a standing capsule (feet at `y`, `radius`, `height`): where a root-motion move (a ledge climb)
+   * may put the hero. A solid whose top is at or under the feet holds him up instead.
+   */
+  capsuleClear(x: number, y: number, z: number, radius: number, height: number): boolean;
+  /** The floor at (x, z) at height `y` is the top of a round solid (a tree trunk): no edge to hang from. */
+  roundTop(x: number, z: number, y: number): boolean;
 }
 
 export interface MutVec3 {
@@ -61,9 +69,13 @@ export const SUPPORT_RISE = 0.1;
 
 export type SolidKind =
   | "wall" | "pillar" | "step" | "walk" | "tower" | "shelf" | "shell" | "roof"
-  | "court" | "lintel" | "seal" | "cliff" | "blade" | "guard" | "grip" | "pommel" | "ring" | "deck" | "pier" | "rail" | "beam";
+  | "court" | "lintel" | "seal" | "merlon" | "pilaster" | "keystone" | "cliff" | "blade" | "guard" | "grip" | "pommel" | "ring" | "deck" | "pier" | "rail" | "beam"
+  | "trunk";
 
-/** A yaw-rotated box: centre (x, z), half extents along its local x / z, vertical span y0..y1 (world). */
+/**
+ * A yaw-rotated box: centre (x, z), half extents along its local x / z, vertical span y0..y1 (world). A `round` one
+ * (a tree trunk) is an upright cylinder of radius hx (= hz) instead.
+ */
 export interface Solid {
   readonly kind: SolidKind;
   readonly x: number;
@@ -85,6 +97,10 @@ export interface Solid {
   readonly fence?: boolean;
   /** A zone seal (index into FIELD_SEALS): solid only while its FieldGround says it is closed. */
   readonly seal?: number;
+  /** An upright cylinder of radius hx (tree trunks) instead of a box. */
+  readonly round?: boolean;
+  /** The courtyard (ZONES index) a wall, lintel, seal or piece of dressing belongs to. */
+  readonly zone?: number;
 }
 
 /** A zone seal: its box, the zone and opening it closes, which way is into the courtyard, gate or rubble. */
@@ -97,10 +113,30 @@ export interface SealSolid extends Solid {
   readonly sealKind: "gate" | "rubble";
 }
 
-function solid(kind: SolidKind, x: number, z: number, yaw: number, width: number, depth: number, y0: number, y1: number, fence = false): Solid {
+function solid(kind: SolidKind, x: number, z: number, yaw: number, width: number, depth: number, y0: number, y1: number, fence = false, zone?: number): Solid {
   const hx = width / 2, hz = depth / 2;
   const sd: Solid = { kind, x, z, yaw, hx, hz, y0, y1, c: Math.cos(yaw), s: Math.sin(yaw), r: Math.hypot(hx, hz) };
-  return fence ? { ...sd, fence } : sd;
+  return fence || zone !== undefined ? { ...sd, ...(fence ? { fence } : {}), ...(zone !== undefined ? { zone } : {}) } : sd;
+}
+
+/** An upright cylinder (a tree trunk) of `radius` from y0 to y1. */
+function roundSolid(kind: SolidKind, x: number, z: number, radius: number, y0: number, y1: number): Solid {
+  return { kind, x, z, yaw: 0, hx: radius, hz: radius, y0, y1, c: 1, s: 0, r: radius, round: true };
+}
+
+/**
+ * (x, z) is within `pad` m of the solid's footprint (pad 0: inside it). Boxes by their local x / z, round solids by
+ * the distance to their axis.
+ */
+export function inFootprint(sd: Solid, x: number, z: number, pad = 0): boolean {
+  const dx = x - sd.x, dz = z - sd.z;
+  const rr = sd.r + pad;
+  if (dx * dx + dz * dz > rr * rr) return false;
+  if (sd.round) return true;
+  const lx = Math.abs(dx * sd.c - dz * sd.s) - sd.hx, lz = Math.abs(dx * sd.s + dz * sd.c) - sd.hz;
+  if (pad === 0) return lx <= 0 && lz <= 0;
+  const ox = Math.max(0, lx), oz = Math.max(0, lz);
+  return ox * ox + oz * oz <= pad * pad;
 }
 
 /**
@@ -131,7 +167,7 @@ function worldOf(x: number, z: number, yaw: number, u: number, v: number): [numb
 export const CLIFF = { thick: 6, height: 200 };
 
 /** Every static box of the field scene, in world space (bases sunk into the terrain under each one), and the zone seals. */
-function buildSolids(): { solids: Solid[]; seals: SealSolid[] } {
+function buildSolids(): { solids: Solid[]; seals: SealSolid[]; trees: TreeDef[] } {
   const out: Solid[] = [];
   const seals: SealSolid[] = [];
   for (const w of RUIN_WALLS) {
@@ -216,13 +252,14 @@ function buildSolids(): { solids: Solid[]; seals: SealSolid[] } {
     });
   }
 
-  // the courtyards: walls and lintels are fences; the seals exist from the start but stay off until a wave
+  // the courtyards: walls and lintels are fences; the seals exist from the start but stay off until a wave; the
+  // dressing on them (merlons, jamb pilasters, keystones: terrain.ts courtTrim) is as solid as it looks
   ZONES.forEach((_z, zi) => {
     const pieces = courtPieces(zi);
     const base = Math.min(...pieces.map((p) => baseUnder(p.x, p.z, p.yaw, p.length, p.thick)));
     for (const p of pieces) {
-      if (p.part === "wall") out.push(solid("court", p.x, p.z, p.yaw, p.length, p.thick, base, base + p.height, true));
-      else if (p.part === "lintel") out.push(solid("lintel", p.x, p.z, p.yaw, p.length, p.thick, base + COURT.doorHeight, base + p.height, true));
+      if (p.part === "wall") out.push(solid("court", p.x, p.z, p.yaw, p.length, p.thick, base, base + p.height, true, zi));
+      else if (p.part === "lintel") out.push(solid("lintel", p.x, p.z, p.yaw, p.length, p.thick, base + COURT.doorHeight, base + p.height, true, zi));
       else {
         const sd = solid("seal", p.x, p.z, p.yaw, p.length, p.thick, base, base + p.height, true);
         const seal: SealSolid = { ...sd, seal: seals.length, zone: zi, opening: p.opening!, inX: p.inX!, inZ: p.inZ!, sealKind: p.seal! };
@@ -230,6 +267,7 @@ function buildSolids(): { solids: Solid[]; seals: SealSolid[] } {
         out.push(seal);
       }
     }
+    for (const t of courtTrim(zi)) out.push(solid(t.part, t.x, t.z, t.yaw, t.length, t.thick, base + t.y0, base + t.y1, false, zi));
   });
 
   // the rim: one tall cliff box per edge, its inner face on the edge (ends overlap at the corners)
@@ -247,13 +285,24 @@ function buildSolids(): { solids: Solid[]; seals: SealSolid[] } {
     const b = baseUnder(cx, cz, yaw, len + CLIFF.thick, CLIFF.thick) - 3;
     out.push(solid("cliff", cx, cz, yaw, len + CLIFF.thick, CLIFF.thick, b, b + CLIFF.height, true));
   }
-  return { solids: out, seals };
+
+  // the trees (playtest 2 #17): rolled clear of everything above, each trunk an upright cylinder of its base radius
+  // standing where the leaning trunk is 1 m up, from under its foot to its top inside the crown
+  const trees = placeTrees((x, z) => solidClearance(out, x, z, TREE.clear));
+  for (const t of trees) {
+    const [x, z] = trunkAxisAt(t, 1);
+    const r = TREE.trunk.rBottom * t.s;
+    out.push(roundSolid("trunk", x, z, r, baseUnder(x, z, 0, 2 * r, 2 * r), t.y + TREE.trunk.height * t.s * Math.cos(t.lean)));
+  }
+  return { solids: out, seals, trees };
 }
 
 const BUILT = buildSolids();
 export const FIELD_SOLIDS: readonly Solid[] = BUILT.solids;
 /** The zone seals, by index (Solid.seal); `zone` / `opening` say which courtyard doorway each one closes. */
 export const FIELD_SEALS: readonly SealSolid[] = BUILT.seals;
+/** The field's trees (fieldProps.ts placeTrees): the view draws these, each trunk is a "trunk" solid. */
+export const FIELD_TREES: readonly TreeDef[] = BUILT.trees;
 
 /** Local (box) coordinates of a world x/z offset from the box centre: Babylon's rotation.y convention. */
 function toLocal(sd: Solid, dx: number, dz: number, out: { x: number; z: number }): void {
@@ -309,11 +358,14 @@ export const FLAT_GROUND: Ground = {
     return out;
   },
   clampIn: () => false,
+  capsuleClear: () => true,
+  roundTop: () => false,
 };
 
 /**
  * Spatial hash for the solids (8 m cells over the field square): a query only walks the solids whose
- * footprint (plus GRID_PAD, more than any body radius) touches its cell. ~200 solids, 30-60 bodies a step.
+ * footprint (plus GRID_PAD, more than any body radius) touches its cell. ~470 solids (~280 of them merlons,
+ * pilasters, keystones and tree trunks), 30-60 bodies a step.
  */
 const CELL = 8;
 const GRID_ORIGIN = -FIELD_HALF - 8;
@@ -373,10 +425,7 @@ export class FieldGround implements Ground {
     const reach = y + STEP_UP;
     for (const sd of this.near(x, z)) {
       if (sd.y1 <= h || sd.y1 > reach || !this.on(sd)) continue;
-      const dx = x - sd.x, dz = z - sd.z;
-      if (dx * dx + dz * dz > sd.r * sd.r) continue;
-      toLocal(sd, dx, dz, this.l);
-      if (Math.abs(this.l.x) <= sd.hx && Math.abs(this.l.z) <= sd.hz) h = sd.y1;
+      if (inFootprint(sd, x, z)) h = sd.y1;
     }
     return h;
   }
@@ -386,14 +435,24 @@ export class FieldGround implements Ground {
     const reach = y + SUPPORT_RISE;
     for (const sd of this.near(x, z)) {
       if (sd.y1 <= h || sd.y1 > reach || !this.on(sd)) continue;
-      const dx = x - sd.x, dz = z - sd.z;
-      const rr = sd.r + radius;
-      if (dx * dx + dz * dz > rr * rr) continue;
-      toLocal(sd, dx, dz, this.l);
-      const ox = Math.max(0, Math.abs(this.l.x) - sd.hx), oz = Math.max(0, Math.abs(this.l.z) - sd.hz);
-      if (ox * ox + oz * oz <= radius * radius) h = sd.y1;
+      if (inFootprint(sd, x, z, radius)) h = sd.y1;
     }
     return h;
+  }
+
+  capsuleClear(x: number, y: number, z: number, radius: number, height: number): boolean {
+    for (const sd of this.near(x, z)) {
+      if (sd.y1 <= y + 1e-3 || sd.y0 >= y + height || !this.on(sd)) continue;
+      if (inFootprint(sd, x, z, radius)) return false;
+    }
+    return true;
+  }
+
+  roundTop(x: number, z: number, y: number): boolean {
+    for (const sd of this.near(x, z)) {
+      if (sd.round && Math.abs(sd.y1 - y) < 0.05 && inFootprint(sd, x, z, 0.05)) return true;
+    }
+    return false;
   }
 
   restLift(x: number, z: number, radius: number): number {
@@ -410,6 +469,27 @@ export class FieldGround implements Ground {
       const dx = pos.x - sd.x, dz = pos.z - sd.z;
       const reach = sd.r + radius;
       if (dx * dx + dz * dz >= reach * reach) continue;
+      if (sd.round) {
+        // a trunk: out along the line from its axis; a body that went past the axis in one step backs out the way it came
+        let wx = dx, wz = dz;
+        if (prev && (prev.x - sd.x) * dx + (prev.z - sd.z) * dz < 0) {
+          wx = prev.x - sd.x;
+          wz = prev.z - sd.z;
+        }
+        let wl = Math.hypot(wx, wz);
+        if (wl < 1e-6) {
+          wx = 1;
+          wz = 0;
+          wl = 1;
+        }
+        wx /= wl;
+        wz /= wl;
+        pos.x = sd.x + wx * reach;
+        pos.z = sd.z + wz * reach;
+        this.stopInto(vel, wx, wz, sd);
+        moved = true;
+        continue;
+      }
       const l = this.l;
       toLocal(sd, dx, dz, l);
       if (Math.abs(l.x) >= sd.hx + radius || Math.abs(l.z) >= sd.hz + radius) continue;
@@ -463,30 +543,30 @@ export class FieldGround implements Ground {
       const wx = nx * sd.c + nz * sd.s, wz = -nx * sd.s + nz * sd.c;
       pos.x += wx * depth;
       pos.z += wz * depth;
-      if (vel) {
-        const vn = vel.x * wx + vel.z * wz;
-        if (vn < 0) {
-          vel.x -= vn * wx;
-          vel.z -= vn * wz;
-          if (-vn > this.impact) {
-            this.impact = -vn;
-            this.impactSeal = sd.seal !== undefined;
-          }
-        }
-      }
+      this.stopInto(vel, wx, wz, sd);
       moved = true;
     }
     return moved;
+  }
+
+  /** Removes the velocity into a solid along its outward normal (wx, wz), keeping the largest such speed as the impact. */
+  private stopInto(vel: MutVec3 | undefined, wx: number, wz: number, sd: Solid): void {
+    if (!vel) return;
+    const vn = vel.x * wx + vel.z * wz;
+    if (vn >= 0) return;
+    vel.x -= vn * wx;
+    vel.z -= vn * wz;
+    if (-vn > this.impact) {
+      this.impact = -vn;
+      this.impactSeal = sd.seal !== undefined;
+    }
   }
 
   blocked(x: number, y: number, z: number): boolean {
     if (y < heightAt(x, z)) return true;
     for (const sd of this.near(x, z)) {
       if (y < sd.y0 || y > sd.y1 || !this.on(sd)) continue;
-      const dx = x - sd.x, dz = z - sd.z;
-      if (dx * dx + dz * dz > sd.r * sd.r) continue;
-      toLocal(sd, dx, dz, this.l);
-      if (Math.abs(this.l.x) <= sd.hx && Math.abs(this.l.z) <= sd.hz) return true;
+      if (inFootprint(sd, x, z)) return true;
     }
     return false;
   }
@@ -497,6 +577,7 @@ export class FieldGround implements Ground {
    */
   overlaps(sd: Solid, x: number, y: number, z: number, radius: number, height: number): boolean {
     if (y >= sd.y1 || y + height <= sd.y0) return false;
+    if (sd.round) return Math.hypot(x - sd.x, z - sd.z) < sd.hx + radius;
     toLocal(sd, x - sd.x, z - sd.z, this.l);
     return Math.abs(this.l.x) < sd.hx + radius && Math.abs(this.l.z) < sd.hz + radius;
   }
