@@ -82,6 +82,11 @@ export interface HudState {
   enemyHp: number;
   enemyHpMax: number;
   enemyLocked: boolean;
+  /**
+   * Lock-on armed (G / R3 on; it stays on across fights). With no enemy bar the bar folds into one dashed
+   * "lock on / searching" line; beside an enemy that is not the lock target the lock mark shows hollow.
+   */
+  lockArmed: boolean;
   /** Tag under the enemy bar ("Stagger"), "" = none. */
   enemyTag: string;
   enemyTrail: number | null;
@@ -132,7 +137,7 @@ export interface HudSource {
     readonly guns: { readonly view: { readonly gun: GunId; readonly charge: number; readonly level: 0 | 1 } };
   };
   readonly targets: readonly HudTarget[];
-  readonly lock: { readonly target: { readonly id: number } | null };
+  readonly lock: { readonly target: { readonly id: number } | null; readonly armed: boolean };
   readonly style: { readonly rank: number; readonly progress: number };
   readonly surge: { readonly bars: number; readonly active: boolean; readonly canActivate: boolean };
   readonly readout: { snapshot(): ReadoutSnapshot };
@@ -181,7 +186,7 @@ export function createHudState(): HudState {
     surgeBars: 0, surge: "charging",
     rank: 0, rankLetter: "", rankWord: "", rankProgress: 0,
     comboShow: false, comboHits: 0, comboDamage: 0, comboPoints: 0,
-    enemyShow: false, enemyId: -1, enemyName: "", enemyHp: 0, enemyHpMax: 1, enemyLocked: false, enemyTag: "", enemyTrail: null,
+    enemyShow: false, enemyId: -1, enemyName: "", enemyHp: 0, enemyHpMax: 1, enemyLocked: false, lockArmed: false, enemyTag: "", enemyTrail: null,
     weapon: "blade", nextWeapon: "gauntlets",
     gun: "pistols", nextGun: "shotgun", gunCharge: 0, gunReady: false,
     magic: deck(), items: deck(),
@@ -291,6 +296,7 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
     }
   }
   if (target && !target.alive) target = null;
+  out.lockArmed = src.lock.armed === true;
   out.enemyShow = target !== null;
   out.enemyTrail = null;
   if (target) {

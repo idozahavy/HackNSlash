@@ -351,6 +351,10 @@ export class Hud {
   private readonly enemyName: Txt;
   private readonly enemyPct: Txt;
   private readonly enemyLock: Show;
+  /** Lock armed but not on the enemy shown (or on none): the mark is drawn hollow, without its core. */
+  private readonly enemyLockArmed: Flag;
+  /** Armed with no target: the enemy bar folds into the dashed "lock on / searching" line. */
+  private readonly enemyNone: Flag;
   private readonly enemyFill: ScaleX;
   private readonly enemyTrailBar: ScaleX;
   private readonly enemyTrailOpacity: Opacity;
@@ -457,11 +461,18 @@ export class Hud {
     /* ---- enemy bar (top centre) ---- */
     const enemy = el("div", "hud-enemy", tc);
     this.enemy = new Show(enemy);
+    this.enemyNone = new Flag(enemy, "none");
     const nmrow = el("div", "nmrow", enemy);
     svg(LOCK_ICON, nmrow);
-    this.enemyLock = new Show(nmrow.lastElementChild as SVGElement);
+    const lockMark = nmrow.lastElementChild as SVGElement;
+    this.enemyLock = new Show(lockMark);
+    this.enemyLockArmed = new Flag(lockMark, "armed");
     this.enemyName = new Txt(text(el("span", "nm", nmrow)));
     this.enemyPct = new Txt(text(el("span", "pct", nmrow)));
+    // lock armed with no target (playtest 2): the bar folds into this one dashed line
+    const seek = el("span", "seek", nmrow);
+    el("b", "", seek).textContent = "Lock on";
+    el("em", "", seek).textContent = "searching";
     const ebar = el("div", "hud-bar enemy", enemy);
     const etrail = el("i", "trail", ebar);
     this.enemyTrailBar = new ScaleX(etrail);
@@ -761,7 +772,11 @@ export class Hud {
 
   /* ---------------- enemy ---------------- */
   private updateEnemy(s: HudState, dt: number, rm: boolean, instant: boolean): void {
-    this.enemy.set(s.enemyShow);
+    const armedLine = !s.enemyShow && s.lockArmed;
+    this.enemy.set(s.enemyShow || armedLine);
+    this.enemyNone.set(armedLine);
+    this.enemyLock.set(s.enemyLocked || s.lockArmed);
+    this.enemyLockArmed.set(!s.enemyLocked || !s.enemyShow);
     if (!s.enemyShow) {
       this.enemyId = -1;
       return;
@@ -774,7 +789,6 @@ export class Hud {
     this.enemyTrail.step(frac, dt, this.m, rm);
     this.enemyName.str(s.enemyName);
     this.enemyPct.num(Math.ceil(frac * 100), (n) => `${n}%`);
-    this.enemyLock.set(s.enemyLocked);
     this.enemyFill.set(frac);
     this.enemyTrailBar.set(s.enemyTrail ?? this.enemyTrail.trail);
     this.enemyTrailOpacity.set(s.enemyTrail !== null ? 1 : this.enemyTrail.fade);

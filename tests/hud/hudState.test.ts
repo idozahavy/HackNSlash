@@ -11,14 +11,14 @@ function target(id: number, over: Partial<HudTarget> & { lastHit?: number; react
   return { id, kind: "dummy", alive: true, hp: 300, hpMax: 300, hurt: { lastHitFrame: over.lastHit ?? -1, reaction: over.reaction ?? null }, ...over };
 }
 
-function source(over: Partial<{ targets: HudTarget[]; lock: number | null; hp: number; hpMax: number; readout: Readout; surge: HudSource["surge"]; reaction: string | null }> = {}): HudSource {
+function source(over: Partial<{ targets: HudTarget[]; lock: number | null; armed: boolean; hp: number; hpMax: number; readout: Readout; surge: HudSource["surge"]; reaction: string | null }> = {}): HudSource {
   const targets = over.targets ?? [target(1), target(2), target(3)];
   const lockId = over.lock ?? null;
   return {
     frame: 100,
     player: { hp: over.hp ?? 100, hpMax: over.hpMax ?? 100, mp: { value: 30, max: 100 }, deck: freshDeckView(), combat: freshFighterView(), guns: { view: { gun: "pistols", charge: 0, level: 0 } } },
     targets,
-    lock: { target: lockId === null ? null : { id: lockId } },
+    lock: { target: lockId === null ? null : { id: lockId }, armed: over.armed ?? lockId !== null },
     style: { rank: 0, progress: 0 },
     surge: over.surge ?? { bars: 0, active: false, canActivate: false },
     readout: over.readout ?? new Readout(),
@@ -46,6 +46,16 @@ describe("buildHudState: enemy bar", () => {
     const dead = buildHudState(source({ targets: [target(1, { lastHit: 90, alive: false })] }), ctx());
     expect(dead.enemyShow).toBe(false);
     expect(buildHudState(source(), ctx()).enemyShow).toBe(false);
+  });
+
+  it("lock armed with no target (the fight is over): no enemy bar, the armed line instead; beside an unlocked enemy, armed too", () => {
+    const empty = buildHudState(source({ targets: [target(1, { alive: false })], armed: true }), ctx());
+    expect(empty.enemyShow).toBe(false);
+    expect(empty.lockArmed).toBe(true);
+    const lastHit = buildHudState(source({ targets: [target(1, { lastHit: 90 })], armed: true }), ctx());
+    expect([lastHit.enemyShow, lastHit.enemyLocked, lastHit.lockArmed]).toEqual([true, false, true]);
+    expect(buildHudState(source(), ctx()).lockArmed).toBe(false);
+    expect(hudPreset("lock-armed", "plaza", "stack")).toMatchObject({ enemyShow: false, lockArmed: true });
   });
 
   it("hides a dead lock target and clamps bad numbers", () => {
