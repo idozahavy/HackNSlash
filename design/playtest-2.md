@@ -10,7 +10,7 @@ may be parked for their own session so each fix gets a clear context.
 | 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Built on branch (7f4359b); being verified |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Verified; fix in progress |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
-| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Verified; fix in progress |
+| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Decided (Shift runs, 1-4 cast directly); building |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
@@ -283,3 +283,11 @@ shadows pixel-identical, no perf regression): one cheap tuning before merge: the
 the normal camera (a tree shadow ~30 m ahead disappears). Recommended in `src/view/shadowBox.ts:120`:
 half 45, falloff 0.2, back 120, depth 230, bias 0.00057 (full shadows to 40 m, fade by 45 m, 4.4 cm
 texels; covers the measured -116..+107 m depth sweep). Harder shadow edges: keep (match the arena).
+
+**#5 / #15 / #13 built** (branch a099be72e68789ed8: 5fe75f1 slopes + steps, d14a49c run 11.25 m/s;
+619 tests, 8 of 12 new fail on old code): all 68 doorway walks pass (worst 1.10x flat; 12 never got
+through before); walkable to 33 deg, runs onto 38 deg at 11.25 m/s and 46 deg at 18 m/s, decay above
+the limit 0.75 g sin a, slide back, 0.6 m steps (rampart stair walkable), buffered Jump cleared on a
+ledge grab; approach ramps added at 5 gates. Havok does not clamp 18 m/s. Needs: independent review,
+then merge; then set the run cadence in the gait clock's FOOTFALL (walk 2.4 steps/s, run 5, Quick Run 6
+with a flight phase, +-39 / 42 / 50 deg swing) once the sounds branch is merged.
