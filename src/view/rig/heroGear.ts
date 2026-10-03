@@ -1,4 +1,4 @@
-import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, VertexBuffer, type IndicesArray, type Node, type StandardMaterial } from "@babylonjs/core";
 import { GUN_ORDER, type GunId } from "../../combat/guns";
 import type { Weapon } from "../../combat/types";
 import { AERO_COLOR, GRAVITY_COLOR, MAGNET_COLOR } from "../fx/spellFx";
@@ -6,6 +6,7 @@ import type { Look } from "../looks";
 import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import type { V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
+import { POSE_QUATS } from "./poses";
 import { buildScythe, SCYTHE, type ScytheParts } from "./scytheMesh";
 
 const DEG = Math.PI / 180;
@@ -52,18 +53,79 @@ export function castColor(look: Look, id: string): string {
 }
 
 /**
- * Round 11 scythe on the back, in the hero root's frame (x right, y up, z forward): the roll that tips the shaft
- * off vertical (deg; local -y, the head, points up and LEFT: the shaft crosses hero.glb's harness strap, which runs
- * from the right shoulder to the left hip, in an X instead of continuing its line), the scythe turned about its own
- * shaft (SCYTHE_BACK_FLIP) so the crescent still curls over the head (to the right), a backward tilt (deg) so the
- * long head end clears the head, where the shaft's middle sits relative to the torso joint, and how much of the
- * torso's lean / twist it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
+ * Round 11 scythe on the back, strapped to the torso like the sword's scabbard, in the torso's frame (x right, y up,
+ * z forward): the roll that tips the shaft off vertical (deg; local -y, the head, points up and LEFT: the shaft
+ * crosses hero.glb's harness strap, which runs from the right shoulder to the left hip, in an X instead of continuing
+ * its line), the scythe turned about its own shaft (SCYTHE_BACK_FLIP) so the crescent still curls over the head (to
+ * the right), a backward tilt (deg) so the long head end clears the head, and where the shaft's middle sits (x, y from
+ * the torso joint). Its depth is fitted to the body that was built (backRestZ). Playtest 2: a carry in the hero root's
+ * frame that followed only part of the torso's lean and twist floated 0.13-0.75 m off the back and swung through the
+ * body in the rolls and the air-jump somersault.
  */
 const SCYTHE_BACK_ROLL = -170;
 const SCYTHE_BACK_FLIP = Quaternion.RotationAxis(Vector3.Up(), Math.PI);
 const SCYTHE_BACK_TILT = -9;
-const SCYTHE_BACK_MID: V3 = [-0.08, 0.5, -0.36];
-const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.35 } as const;
+const SCYTHE_BACK_MID = [-0.08, 0.5] as const;
+/**
+ * How far the shaft's surface rests off the body (m): off the torso it is strapped to, and off the pelvis as it sits
+ * under the torso in the idle stance (negative: the pelvis turns under the strap, 25 deg in that stance, and may sink
+ * that deep into the shaft at the waist, out of sight between the two).
+ */
+const SCYTHE_BACK_REST = { torso: 0.005, pelvis: -0.005 } as const;
+/** Carry depth (torso z) when no body mesh lies behind the shaft: the primitive body's fit. */
+const SCYTHE_BACK_Z = -0.276;
+
+/**
+ * Torso z of the scythe's carry node at which the shaft rests on the back: rays from behind (along the torso's +z)
+ * through points 1 cm apart along the shaft, against the meshes on the torso and on the hips (placed under the torso
+ * as in the idle stance); the shaft's surface ends SCYTHE_BACK_REST off them. Measured once, when the rig is built:
+ * hero.glb's back and the primitive body's lie at different depths.
+ */
+function backRestZ(torso: TransformNode, carry: TransformNode): number {
+  const chain: TransformNode[] = [];
+  for (let n: Node | null = torso; n instanceof TransformNode; n = n.parent) chain.unshift(n);
+  for (const n of chain) n.computeWorldMatrix(true);
+  const hips = torso.parent instanceof TransformNode ? torso.parent : null;
+  // triangles (x, y, z per corner) in the torso's frame, each with the gap it wants
+  const tris: number[] = [], rest: number[] = [];
+  const v = new Vector3();
+  const add = (owner: TransformNode, toTorso: Matrix, want: number) => {
+    for (const m of owner.getChildMeshes(true)) {
+      const pos = m.getVerticesData(VertexBuffer.PositionKind), idx: IndicesArray | null = m.getIndices();
+      if (!pos || !idx) continue;
+      const mt = m.computeWorldMatrix(true).multiply(toTorso);
+      for (const i of idx) {
+        Vector3.TransformCoordinatesFromFloatsToRef(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!, mt, v);
+        tris.push(v.x, v.y, v.z);
+      }
+      for (let k = 0; k < idx.length; k += 3) rest.push(want);
+    }
+  };
+  add(torso, torso.getWorldMatrix().clone().invert(), SCYTHE_BACK_REST.torso);
+  if (hips) {
+    const idle = Matrix.Compose(Vector3.OneReadOnly, POSE_QUATS.idle.torso, torso.position).invert();
+    add(hips, hips.getWorldMatrix().clone().invert().multiply(idle), SCYTHE_BACK_REST.pelvis);
+  }
+  // the shaft runs along the carry node's y, its middle at the node (placeScythe), the node at depth 0 for now
+  const local = Matrix.Compose(Vector3.OneReadOnly, carry.rotationQuaternion!, new Vector3(carry.position.x, carry.position.y, 0));
+  const half = (SCYTHE.head + SCYTHE.butt) / 2, N = Math.ceil(2 * half / 0.01);
+  let z = Infinity;
+  for (let i = 0; i <= N; i++) {
+    const s = Vector3.TransformCoordinatesFromFloatsToRef(0, half - (2 * half * i) / N, 0, local, v);
+    for (let t = 0, k = 0; t < tris.length; t += 9, k++) {
+      const ax = tris[t]!, ay = tris[t + 1]!, bx = tris[t + 3]!, by = tris[t + 4]!, cx = tris[t + 6]!, cy = tris[t + 7]!;
+      if ((s.x < ax && s.x < bx && s.x < cx) || (s.x > ax && s.x > bx && s.x > cx) || (s.y < ay && s.y < by && s.y < cy) || (s.y > ay && s.y > by && s.y > cy)) continue;
+      const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((s.x - ax) * (cy - ay) - (cx - ax) * (s.y - ay)) / d, w = ((bx - ax) * (s.y - ay) - (s.x - ax) * (by - ay)) / d;
+      if (u < 0 || w < 0 || u + w > 1) continue;
+      // the body's surface along this ray, less the shaft's radius and the wanted gap, is as deep as the axis may sit
+      const surface = tris[t + 2]! + u * (tris[t + 5]! - tris[t + 2]!) + w * (tris[t + 8]! - tris[t + 2]!);
+      z = Math.min(z, surface - s.z - SCYTHE.shaft / 2 - rest[k]!);
+    }
+  }
+  return z === Infinity ? SCYTHE_BACK_Z : z;
+}
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -290,43 +352,14 @@ export class HeroGear {
     this.scythe = buildScythe(stage, "heroScythe");
     this.scythe.root.parent = handR;
     this.scythe.root.setEnabled(false);
-    // shaft diagonal across the back, the head up behind the right shoulder and the crescent curving over the
-    // head to the left (the reaper silhouette from the chase camera), the butt down by the left hip; the blade
-    // lies flat against the back. The node sits in the hero root's frame (followBack places it every frame):
-    // parented to the torso, a pose's lean and twist swung the long pole through the chest.
-    this.torso = torso;
+    // shaft diagonal across the back, the head up behind the left shoulder and the crescent curving over the head
+    // to the right (the reaper silhouette from the chase camera), the butt down behind the right hip; the blade lies
+    // flat against the back. Strapped to the torso like the sword: it leans, twists, rolls and falls with him.
     this.scytheBack = new TransformNode("heroScytheBack", scene);
-    this.scytheBack.rotationQuaternion = new Quaternion();
-  }
-
-  private readonly torso: TransformNode;
-  private readonly tv = new Vector3();
-  private readonly tm = new Matrix();
-  private readonly tm2 = new Matrix();
-
-  /**
-   * Round 11: puts the back carry on the torso: at the torso joint (root space) plus SCYTHE_BACK_MID, following
-   * part of the torso's twist and forward lean (SCYTHE_BACK_FOLLOW). Call after the pose is applied.
-   */
-  followBack(): void {
-    if (this.scytheWhere !== "back") return;
-    const root = this.torso.parent?.parent;
-    if (!root) return;
-    if (this.scytheBack.parent !== root) this.scytheBack.parent = root;
-    root.computeWorldMatrix(true);
-    this.torso.computeWorldMatrix(true);
-    root.getWorldMatrix().invertToRef(this.tm);
-    this.torso.getWorldMatrix().multiplyToRef(this.tm, this.tm2); // torso in root space
-    const up = Vector3.TransformNormalToRef(Vector3.UpReadOnly, this.tm2, this.tv);
-    const lean = Math.atan2(up.z, up.y);
-    const fw = Vector3.TransformNormalToRef(Vector3.Forward(), this.tm2, this.tv);
-    const twist = Math.atan2(fw.x, fw.z) * SCYTHE_BACK_FOLLOW.twist;
-    Quaternion.RotationYawPitchRollToRef(twist, lean * SCYTHE_BACK_FOLLOW.lean + SCYTHE_BACK_TILT * DEG, SCYTHE_BACK_ROLL * DEG, this.scytheBack.rotationQuaternion!);
-    this.scytheBack.rotationQuaternion!.multiplyInPlace(SCYTHE_BACK_FLIP);
-    // the shaft's middle at the torso joint + the offset turned by the followed twist
-    const c = Math.cos(twist), s = Math.sin(twist), [ox, oy, oz] = SCYTHE_BACK_MID;
-    this.tm2.getTranslationToRef(this.tv);
-    this.scytheBack.position.set(this.tv.x + ox * c + oz * s, this.tv.y + oy, this.tv.z - ox * s + oz * c);
+    this.scytheBack.parent = torso;
+    this.scytheBack.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, SCYTHE_BACK_TILT * DEG, SCYTHE_BACK_ROLL * DEG).multiplyInPlace(SCYTHE_BACK_FLIP);
+    this.scytheBack.position.set(SCYTHE_BACK_MID[0], SCYTHE_BACK_MID[1], 0);
+    this.scytheBack.position.z = backRestZ(torso, this.scytheBack);
   }
 
   /** The scythe (round 9): in the right hand or on the back, its trail anchors and its edge glow material. */
@@ -346,7 +379,6 @@ export class HeroGear {
     // on the back the scythe's frame is shifted so the shaft's middle sits at the carry node
     r.position.set(0, where === "back" ? (SCYTHE.head - SCYTHE.butt) / 2 : 0, 0);
     r.rotationQuaternion = Quaternion.Identity();
-    this.followBack();
   }
 
   /**

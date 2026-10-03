@@ -597,7 +597,6 @@ export class HeroRig {
     if (act.ledge && !acting) this.ledgeHands(act.ledge, pos);
     this.scytheShown = scy;
     this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off");
-    this.gear.followBack();
     if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);
     else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut, this.swordGripL);
     // a blocked hit shoves the guard back toward the body, then it springs out again
