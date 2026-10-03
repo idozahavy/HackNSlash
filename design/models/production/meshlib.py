@@ -199,6 +199,160 @@ def box(c,size,mat,bevel=.14):
     p=[(-x/2+k,-y/2),(x/2-k,-y/2),(x/2,-y/2+k),(x/2,y/2-k),(x/2-k,y/2),(-x/2+k,y/2),(-x/2,y/2-k),(-x/2,-y/2+k)]
     return plate(p,z,mat,bevel=bevel/2).move(c)
 
+# --- Curves, locks and face decals (round 12: hero hair rewrite and eyes) ---
+
+def catmull(points,samples=8):
+    """Centripetal Catmull-Rom through `points` (tuples of equal length; the first three components set the knot
+    spacing, the rest are carried along, e.g. a height). `samples` points per span, ends included."""
+    pts=[tuple(float(x) for x in p) for p in points]
+    if len(pts)<2:return pts
+    ext=[tuple(2*a-b for a,b in zip(pts[0],pts[1]))]+pts+[tuple(2*a-b for a,b in zip(pts[-1],pts[-2]))]
+    def knot(a,b):return max(1e-9,math.dist(a[:3],b[:3])**.5)
+    def mix(a,b,ta,tb,t):return tuple(((tb-t)*x+(t-ta)*y)/(tb-ta) for x,y in zip(a,b))
+    out=[]
+    for i in range(1,len(ext)-2):
+        p0,p1,p2,p3=ext[i-1:i+3]
+        t0=0.;t1=t0+knot(p0,p1);t2=t1+knot(p1,p2);t3=t2+knot(p2,p3)
+        for j in range(samples):
+            t=t1+(t2-t1)*j/samples
+            a1=mix(p0,p1,t0,t1,t);a2=mix(p1,p2,t1,t2,t);a3=mix(p2,p3,t2,t3,t)
+            b1=mix(a1,a2,t0,t2,t);b2=mix(a2,a3,t1,t3,t);out.append(mix(b1,b2,t1,t2,t))
+    out.append(pts[-1]);return out
+
+def resample(points,count):
+    """`count` points spaced evenly by arc length along a polyline (ends kept)."""
+    d=[0.]
+    for a,b in zip(points,points[1:]):d.append(d[-1]+math.dist(a,b))
+    out=[];k=0
+    for i in range(count):
+        s=d[-1]*i/(count-1)
+        while k<len(points)-2 and d[k+1]<s:k+=1
+        seg=d[k+1]-d[k];t=(s-d[k])/seg if seg>1e-12 else 0.
+        out.append(lerp(points[k],points[k+1],min(1.,max(0.,t))))
+    return out
+
+def length(points):return sum(math.dist(a,b) for a,b in zip(points,points[1:]))
+
+def bend_ratio(path,radii):
+    """Smallest (bend radius / tube radius) along a polyline: under 1 the tube folds through itself."""
+    worst=float('inf')
+    for i in range(1,len(path)-1):
+        a=sub(path[i],path[i-1]);b=sub(path[i+1],path[i])
+        la=math.sqrt(dot(a,a));lb=math.sqrt(dot(b,b))
+        if la<1e-12 or lb<1e-12:continue
+        ang=math.acos(max(-1.,min(1.,dot(a,b)/(la*lb))))
+        if ang>1e-9:worst=min(worst,(la+lb)/2/ang/max(radii[i],1e-9))
+    return worst
+
+def transport(path,up):
+    """Tangents and twist-free normals along a polyline: the normal starts along `up` (made perpendicular to the
+    first tangent) and is carried by parallel transport (projected onto each next ring's plane)."""
+    T=[unit(sub(path[min(i+1,len(path)-1)],path[max(i-1,0)])) for i in range(len(path))]
+    N=[unit(sub(up,mul(T[0],dot(up,T[0]))))]
+    for t in T[1:]:N.append(unit(sub(N[-1],mul(t,dot(N[-1],t)))))
+    return T,N
+
+def tube(path,radii,mat,n=12,flatten=1.,up=(0.,1.,0.),frames=None):
+    """A closed tapering tube (a hair lock): elliptic rings along `path` (half-width radii[i], half-depth
+    radii[i]*flatten; the depth axis starts along `up` and is carried without twist by parallel transport, or
+    `frames` = (tangents, normals) per point), a flat cap at the root and a pointed tip: the last path point is the
+    apex (its radius is ignored)."""
+    T,N=frames or transport(path,up);rings=[]
+    for i in range(len(path)-1):
+        B=cross(T[i],N[i]);r=radii[i]
+        rings.append([add(path[i],add(mul(B,r*math.cos(2*PI*j/n)),mul(N[i],r*flatten*math.sin(2*PI*j/n)))) for j in range(n)])
+    v=[p for ring in rings for p in ring];f=[]
+    for r in range(len(rings)-1):
+        for j in range(n):
+            k=(j+1)%n;a=r*n+j;b=(r+1)*n+j;c=(r+1)*n+k;d=r*n+k
+            f.extend([(a,b,c),(a,c,d)])
+    root=len(v);v.append(tuple(sum(p[k] for p in rings[0])/n for k in range(3)))
+    apex=len(v);v.append(tuple(path[-1]));last=(len(rings)-1)*n
+    for j in range(n):
+        f.append((root,j,(j+1)%n));f.append((apex,last+(j+1)%n,last+j))
+    return Mesh(v,f,mat)
+
+class SurfaceZ:
+    """Height of a mesh's front surface: the largest z where a ray along -z through (x, y) meets it."""
+    def __init__(self,mesh,cell=.01):
+        self.cell=cell;self.grid=defaultdict(list)
+        for f in mesh.f:
+            a,b,c=(mesh.v[i] for i in f)
+            for gx in range(math.floor(min(a[0],b[0],c[0])/cell),math.floor(max(a[0],b[0],c[0])/cell)+1):
+                for gy in range(math.floor(min(a[1],b[1],c[1])/cell),math.floor(max(a[1],b[1],c[1])/cell)+1):
+                    self.grid[(gx,gy)].append((a,b,c))
+    def __call__(self,x,y):
+        best=None
+        for a,b,c in self.grid[(math.floor(x/self.cell),math.floor(y/self.cell))]:
+            d=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
+            if abs(d)<1e-16:continue
+            l1=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/d;l2=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/d
+            if min(l1,l2,1-l1-l2)<-1e-9:continue
+            z=l1*a[2]+l2*b[2]+(1-l1-l2)*c[2]
+            if best is None or z>best:best=z
+        if best is None:raise ValueError(f'no surface under ({x:.4f}, {y:.4f})')
+        return best
+
+def strip_decal(lower,upper,mat,surface,front,back):
+    """A thin closed band laid on a surface seen along -z (brows, lids, lash and mouth lines): `lower` and `upper`
+    are its two long edges as equal-length (x, y) lists (keep them apart at the ends); its front face sits `front`
+    in front of the surface, its back face `back` behind it, so the skin never shows through or past it."""
+    if len(lower)!=len(upper):raise ValueError('strip_decal: edges of different length')
+    m=len(lower);v=[]
+    for edge,dz in ((lower,front),(upper,front),(lower,-back),(upper,-back)):
+        v.extend((x,y,surface(x,y)+dz) for x,y in edge)
+    FL,FU,BL,BU=0,m,2*m,3*m;f=[]
+    for i in range(m-1):
+        j=i+1
+        f.extend([(FL+i,FL+j,FU+j),(FL+i,FU+j,FU+i),(BL+i,BU+j,BL+j),(BL+i,BU+i,BU+j),
+                  (FL+i,BL+i,BL+j),(FL+i,BL+j,FL+j),(FU+i,FU+j,BU+j),(FU+i,BU+j,BU+i)])
+    e=m-1;f.extend([(FL,FU,BU),(FL,BU,BL),(FL+e,BU+e,FU+e),(FL+e,BL+e,BU+e)])
+    return Mesh(v,f,mat)
+
+def _ray_poly(o,d,poly):
+    """Distance along the ray o + t*d (d unit) to the first edge of a closed (x, y) polygon, or None."""
+    best=None
+    for i in range(len(poly)):
+        a=poly[i];b=poly[(i+1)%len(poly)];e=(b[0]-a[0],b[1]-a[1])
+        den=d[0]*e[1]-d[1]*e[0]
+        if abs(den)<1e-15:continue
+        w=(a[0]-o[0],a[1]-o[1]);t=(w[0]*e[1]-w[1]*e[0])/den;u=(w[0]*d[1]-w[1]*d[0])/den
+        if t>1e-12 and -1e-9<=u<=1+1e-9 and (best is None or t<best):best=t
+    return best
+
+def star_decal(center,rim,mat,surface,front,back,clip=None,fracs=(.5,.9,1.)):
+    """A thin closed disc-like decal laid on a surface seen along -z (eye whites, irises, pupils, glints): `rim` is
+    its outline, star-shaped around `center`; inner rings at `fracs` of the way out keep it on a curved surface.
+    `clip`: a convex (x, y) outline it is cut to (each spoke from the centre is shortened to stay inside it)."""
+    area=sum(rim[i][0]*rim[(i+1)%len(rim)][1]-rim[(i+1)%len(rim)][0]*rim[i][1] for i in range(len(rim)))
+    if area<0:rim=rim[::-1]
+    spokes=[]
+    for x,y in rim:
+        dx,dy=x-center[0],y-center[1];r=math.hypot(dx,dy);d=(dx/r,dy/r);k=1.
+        if clip:
+            t=_ray_poly(center,d,clip)
+            if t is not None:k=min(1.,t/r)
+        spokes.append((d,r*k))
+    m=len(rim);v=[];f=[]
+    for dz in (front,-back):
+        v.append((center[0],center[1],surface(*center)+dz))
+        for fr in fracs:
+            for d,r in spokes:
+                x=center[0]+d[0]*r*fr;y=center[1]+d[1]*r*fr;v.append((x,y,surface(x,y)+dz))
+    rings=len(fracs);F=0;K=1+rings*m
+    def ring(base,k,j):return base+1+k*m+j%m
+    for j in range(m):
+        f.append((F,ring(F,0,j),ring(F,0,j+1)));f.append((K,ring(K,0,j+1),ring(K,0,j)))
+        for k in range(rings-1):
+            f.extend([(ring(F,k,j),ring(F,k+1,j),ring(F,k+1,j+1)),(ring(F,k,j),ring(F,k+1,j+1),ring(F,k,j+1)),
+                      (ring(K,k,j),ring(K,k+1,j+1),ring(K,k+1,j)),(ring(K,k,j),ring(K,k,j+1),ring(K,k+1,j+1))])
+        o=rings-1
+        f.extend([(ring(F,o,j),ring(K,o,j),ring(K,o,j+1)),(ring(F,o,j),ring(K,o,j+1),ring(F,o,j+1))])
+    return Mesh(v,f,mat)
+
+def circle(c,r,n=16,phase=0.):
+    return [(c[0]+r*math.cos(phase+2*PI*j/n),c[1]+r*math.sin(phase+2*PI*j/n)) for j in range(n)]
+
 class Asset:
     def __init__(self,spec,finishes):
         self.spec=spec;self.finishes=finishes;self.parts=defaultdict(list)
