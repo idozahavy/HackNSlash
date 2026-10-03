@@ -2,7 +2,8 @@ import "./helpers/viewShims";
 import { MeshBuilder, NullEngine, OutlineRenderer, VertexBuffer, type Mesh, type SubMesh } from "@babylonjs/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../src/core/settings";
-import { InkOutline } from "../src/view/inkOutline";
+import { INK_HULL_SCALE, InkOutline } from "../src/view/inkOutline";
+import { LOOKS } from "../src/view/looks";
 import { NO_MODELS } from "../src/view/models/modelSet";
 import { Stage } from "../src/view/stage";
 import { View } from "../src/view/view";
@@ -28,7 +29,7 @@ describe("ink outline", () => {
     stage = new Stage(new NullEngine());
     const { scene, engine } = stage;
     stage.applyLook("plaza");
-    const draws: { mesh: string; pass: number; overlay: boolean; state: unknown[]; depthWrite: boolean }[] = [];
+    const draws: { mesh: string; pass: number; overlay: boolean; state: unknown[]; depthWrite: boolean; width: number }[] = [];
     let state: unknown[] = [];
     let depthWrite = true;
     const setState = engine.setState.bind(engine);
@@ -36,7 +37,7 @@ describe("ink outline", () => {
     const setDepthWrite = engine.setDepthWrite.bind(engine);
     vi.spyOn(engine, "setDepthWrite").mockImplementation((v: boolean) => { depthWrite = v; setDepthWrite(v); });
     vi.spyOn(stage.ink, "render").mockImplementation((sm: SubMesh, _b, overlay = false, pass?: number) => {
-      draws.push({ mesh: sm.getMesh().name, pass: pass ?? -1, overlay, state, depthWrite });
+      draws.push({ mesh: sm.getMesh().name, pass: pass ?? -1, overlay, state, depthWrite, width: sm.getRenderingMesh().outlineWidth });
     });
     const mk = (name: string, outline: boolean) => {
       const m = MeshBuilder.CreateBox(name, { size: 1 }, scene);
@@ -87,6 +88,9 @@ describe("ink outline", () => {
       expect(culling, `${d.mesh} culling`).toBe(true); // also for a double-sided material: the hull's front faces never draw
       expect(cullBackFaces, `${d.mesh} culls back faces`).toBe(false);
       expect(zOffset, d.mesh).toBe(0);
+      // inflated by the look width x the measured hull scale, only for this draw
+      expect(d.width, d.mesh).toBeCloseTo(LOOKS.plaza.outline.width * INK_HULL_SCALE, 9);
+      expect(scene.getMeshByName(d.mesh)!.outlineWidth, d.mesh).toBe(LOOKS.plaza.outline.width);
       // the winding follows the mesh: a mirrored world matrix turns which faces are front
       expect(reverse, `${d.mesh} reverse`).toBe(d.mesh === "mirrored");
     }

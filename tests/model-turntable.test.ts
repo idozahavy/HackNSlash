@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
-  GAME_LOWEST_PITCH, cameraPosition, classify, closeLayers, closestOnTriangle, countCoverage, countMagenta, fitDistance,
-  hiddenByOutline, idPalette, isMagenta, sheetLayout, shellCheck, viewLabel, views,
+  GAME_LOWEST_PITCH, cameraPosition, classify, closeLayers, closestOnTriangle, countCoverage, countDiff, countMagenta, fitDistance,
+  hiddenByOutline, idPalette, isMagenta, sheetLayout, shellCheck, silhouetteInk, viewLabel, views,
 } from "../tools/model-turntable/audit.mjs";
 
 /** An axis-aligned box as the GLB files have it: 4 vertices per face (split normals), 12 triangles. */
@@ -73,6 +73,25 @@ describe("pixel counting", () => {
     expect(isMagenta(200, 120, 200)).toBe(false); // a blend with grey is not counted
     expect(countMagenta(px)).toBe(2);
     expect(countCoverage(px, [43, 46, 54])).toBe(4);
+  });
+
+  test("silhouette ink: a 4x4 model with a 1 px ring outside and one inked edge pixel inside", () => {
+    const w = 8, h = 8, off = new Int16Array(w * h).fill(-1), on = new Int16Array(w * h).fill(-1);
+    for (let y = 2; y < 6; y++) for (let x = 2; x < 6; x++) { off[y * w + x] = 0; on[y * w + x] = 0; }
+    for (let y = 1; y < 7; y++) for (let x = 1; x < 7; x++) if (off[y * w + x]! < 0) on[y * w + x] = -2;
+    on[2 * w + 3] = -2; // edge pixel inked (distance 1)
+    on[3 * w + 3] = -2; // one step in (distance 2)
+    const r = silhouetteInk(off, on, w, h, 4);
+    expect(r.perimeter).toBe(12);
+    expect(r.outer).toBe(36 - 16);
+    expect(r.inner).toEqual([1, 1, 0, 0]);
+  });
+
+  test("stale pixels: a frame equal to the clean one within the tolerance counts 0, a left-over pixel counts", () => {
+    const clean = new Uint8Array([43, 46, 54, 255, 43, 46, 54, 255, 43, 46, 54, 255]);
+    expect(countDiff(clean, new Uint8Array([44, 45, 56, 255, 43, 46, 54, 255, 43, 46, 54, 255]))).toBe(0);
+    expect(countDiff(clean, new Uint8Array([43, 46, 54, 255, 120, 60, 200, 255, 43, 46, 54, 255]))).toBe(1);
+    expect(() => countDiff(clean, new Uint8Array(4))).toThrow();
   });
 
   test("ID palette: distinct colours away from the backgrounds, magenta and the ink", () => {

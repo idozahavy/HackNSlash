@@ -24,8 +24,8 @@ import { gunColor } from "../../src/view/rig/heroGear";
 import { heroOutlined } from "../../src/view/rig/heroRig";
 import { hex, Stage } from "../../src/view/stage";
 import {
-  cameraPosition, classify, closeLayers, countCoverage, countMagenta, fitDistance, hiddenByOutline, idPalette,
-  sheetLayout, shellCheck, viewLabel, views,
+  cameraPosition, classify, closeLayers, countCoverage, countDiff, countMagenta, fitDistance, hiddenByOutline, idPalette,
+  sheetLayout, shellCheck, silhouetteInk, viewLabel, views,
 } from "./audit.mjs";
 
 type Mode = "neutral" | LookName;
@@ -36,6 +36,10 @@ interface Job {
   focus: string;
   tile: number;
   cols?: number;
+  /** Camera distance in metres instead of framing the model (e.g. the game camera's 6.4 m with a 720 px tile). */
+  distance?: number;
+  /** Only these views (default: the 24 of audit.mjs views()). */
+  views?: { az: number; el: number }[];
   /** Also return the first view's two ID renders (with / without the outline) as images. */
   debug?: boolean;
 }
@@ -264,12 +268,25 @@ function placeCamera(center: Vector3, distance: number, view: { az: number; el: 
 
 const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
+/**
+ * One frame on a cleared canvas. The DefaultRenderingPipeline sets `scene.autoClear = false` (its first post process
+ * clears instead), so with the post chain off (neutral) nothing cleared the canvas colour and the views piled onto
+ * each other (each tile showed every earlier view, and the previous sheet's model). Every frame is cleared
+ * explicitly (colour, depth, stencil) before it is drawn, in every mode; the empty-frame guard in run() checks it.
+ */
+function renderFrame(): void {
+  const engine = stage.engine;
+  engine.restoreDefaultFramebuffer();
+  engine.clear(scene.clearColor, true, true, true);
+  scene.render();
+}
+
 /** Waits until every material and outline shader is compiled: two renders in a row read the same. */
 async function settle(probe: () => Uint8ClampedArray): Promise<void> {
   await scene.whenReadyAsync();
   let last = "";
   for (let i = 0; i < 30; i++) {
-    scene.render();
+    renderFrame();
     await raf();
     const px = probe();
     let h = 0;
@@ -285,6 +302,42 @@ function readCanvas(ctx: CanvasRenderingContext2D): Uint8ClampedArray {
   return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 }
 
+function sizeCanvas(tile: number): void {
+  if (canvas.width === tile && canvas.height === tile) return;
+  canvas.width = canvas.height = tile;
+  canvas.style.width = canvas.style.height = `${tile}px`;
+  stage.engine.resize();
+}
+
+/**
+ * A frame with nothing in view, from where every model stands (built at the origin): the check that a sheet starts
+ * on a clean canvas and leaves nothing behind. Any pixel of an earlier view or model shows up in it.
+ */
+function emptyFrame(ctx: CanvasRenderingContext2D): Uint8ClampedArray {
+  placeCamera(new Vector3(0, 0.9, 0), 3.4, { az: 30, el: 10 });
+  renderFrame();
+  return readCanvas(ctx);
+}
+
+/**
+ * The empty frame of every mode at the run's tile size, rendered before any model was built: what a clean empty
+ * frame of that mode looks like (looks: sky colour, vignette, bloom of nothing; neutral: the flat background).
+ */
+const cleanEmpty = new Map<string, Uint8ClampedArray>();
+async function cleanReference(mode: Mode, tile: number, ctx: CanvasRenderingContext2D): Promise<Uint8ClampedArray> {
+  const key = `${mode}@${tile}`;
+  let ref = cleanEmpty.get(key);
+  if (!ref) {
+    sizeCanvas(tile);
+    setMode(mode);
+    await scene.whenReadyAsync();
+    emptyFrame(ctx);
+    ref = emptyFrame(ctx);
+    cleanEmpty.set(key, ref);
+  }
+  return ref;
+}
+
 interface ViewOut {
   az: number;
   el: number;
@@ -294,15 +347,32 @@ interface ViewOut {
   magenta?: number;
   /** looks: per class [visible with the outline off, hidden by the outline]. */
   ink?: Record<string, [number, number]>;
+  /** looks: the ink along the silhouette (audit.mjs silhouetteInk): ring width = outer / perimeter px. */
+  line?: { perimeter: number; outer: number; inner: number[] };
 }
 
-async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: number; outlined: number; distance: number; debug: { on?: string; off?: string } | null }> {
+interface RunResult {
+  png: string;
+  views: ViewOut[];
+  meshes: number;
+  outlined: number;
+  distance: number;
+  debug: { on?: string; off?: string } | null;
+  /** Pixels of the empty frame that differ from a clean one, before the model is built and after it is hidden (must be 0). */
+  stale: { before: number; after: number };
+}
+
+async function run(job: Job): Promise<RunResult> {
   const model = models.get(job.id);
   if (!model) throw new Error(`${job.id}: not loaded (${models.status.find((s) => s.id === job.id)?.status ?? "unknown"})`);
-  canvas.width = canvas.height = job.tile;
-  canvas.style.width = canvas.style.height = `${job.tile}px`;
-  stage.engine.resize();
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = job.tile;
+  const sc = scratch.getContext("2d", { willReadFrequently: true })!;
+  const clean = await cleanReference(job.mode, job.tile, sc);
+  sizeCanvas(job.tile);
   setMode(job.mode);
+  // the canvas must hold nothing of the previous sheet (its views or its model)
+  const before = countDiff(emptyFrame(sc), clean);
   const nodes = buildTree(model);
   const part = job.focus !== "model" && job.focus !== "head" ? job.focus : null;
   const keep = (node: string) => !part || rootOf(job.id, node) === part;
@@ -311,8 +381,8 @@ async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: n
   const framed = job.focus === "head" ? pieces.filter((p) => p.node === "head") : pieces;
   if (!framed.length) throw new Error(`${job.id}: no parts on the head node`);
   const { center, radius } = bounds(framed.map((p) => p.mesh));
-  const distance = fitDistance(radius, FOV, job.focus === "head" ? 1.18 : 1.08);
-  const list = views();
+  const distance = job.distance ?? fitDistance(radius, FOV, job.focus === "head" ? 1.18 : 1.08);
+  const list = job.views ?? views();
   const cols = job.cols ?? 8;
   const layout = sheetLayout(list.length, job.tile, cols);
   const sheet = document.createElement("canvas");
@@ -321,9 +391,6 @@ async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: n
   const g = sheet.getContext("2d")!;
   g.fillStyle = "#15171c";
   g.fillRect(0, 0, sheet.width, sheet.height);
-  const scratch = document.createElement("canvas");
-  scratch.width = scratch.height = job.tile;
-  const sc = scratch.getContext("2d", { willReadFrequently: true })!;
   const neutral = job.mode === "neutral";
   const lightDir = new Vector3();
   const neutralLight = () => {
@@ -340,7 +407,7 @@ async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: n
   for (const [i, v] of list.entries()) {
     placeCamera(center, distance, v);
     neutralLight();
-    scene.render();
+    renderFrame();
     const o: ViewOut = { az: v.az, el: v.el, coverage: 0 };
     if (neutral) {
       const px = readCanvas(sc);
@@ -367,6 +434,9 @@ async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: n
   }
   const debug = job.debug && !neutral ? {} : null;
   if (!neutral) await inkPasses(pieces, center, distance, list, out, job.tile, debug);
+  // with the model hidden the frame must be clean again
+  for (const n of nodes.values()) if (!n.parent || n.parent === stage.root) n.setEnabled(false);
+  const after = countDiff(emptyFrame(sc), clean);
   // header
   const what = job.focus === "model" ? "whole model" : job.focus === "head" ? "head close-up (whole model in place)" : `part: ${job.focus}`;
   const how = neutral
@@ -386,7 +456,16 @@ async function run(job: Job): Promise<{ png: string; views: ViewOut[]; meshes: n
     outlined: pieces.filter((p) => p.holder.renderOutline).length,
     distance,
     debug,
+    stale: { before, after },
   };
+}
+
+/** The clean empty frames of every mode at the run's tile size, before any model is built (the CLI calls it first). */
+async function prepare(tile: number): Promise<void> {
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = tile;
+  const sc = scratch.getContext("2d", { willReadFrequently: true })!;
+  for (const mode of ["neutral", "plaza", "neon", "golden", "eclipse"] as const) await cleanReference(mode, tile, sc);
 }
 
 /**
@@ -442,6 +521,7 @@ async function inkPasses(pieces: Piece[], center: Vector3, distance: number, lis
     const byClass: Record<string, [number, number]> = {};
     classes.forEach((c, k) => { if (visible[k]! > 0) byClass[c] = [visible[k]!, hidden[k]!]; });
     out[i]!.ink = byClass;
+    out[i]!.line = silhouetteInk(off, on, size, size);
     out[i]!.coverage = visible.reduce((s: number, x: number) => s + x, 0);
   }
   rtt.dispose();
@@ -495,6 +575,7 @@ declare global {
       source: string;
       outline: string;
       status: typeof models.status;
+      prepare: typeof prepare;
       run: typeof run;
       audit: typeof audit;
       /** The page's Stage (scripts that inspect the last build). */
@@ -502,4 +583,4 @@ declare global {
     };
   }
 }
-window.turntable = { ready: true, source, outline: outlineMode, status: models.status, run, audit, stage };
+window.turntable = { ready: true, source, outline: outlineMode, status: models.status, prepare, run, audit, stage };

@@ -3,6 +3,7 @@ dist/
 qa/captures/
 qa/audio/
 qa/turntable/
+qa/steps/
 *.log
 .env
 .env.*

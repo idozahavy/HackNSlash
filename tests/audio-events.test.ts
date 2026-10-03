@@ -47,17 +47,35 @@ describe("event -> sound mapping", () => {
     playEvents(sfx, [
       { type: "styleRank", rank: 4, up: true },
       { type: "styleRank", rank: 3, up: false },
-      { type: "lock", target: 2 },
-      { type: "lock", target: null },
+      { type: "lock", target: 2, armed: true, press: true },
+      { type: "lock", target: null, armed: true, press: false }, // the fight is over, still armed: silent
+      { type: "lock", target: null, armed: false, press: true },
       { type: "moveStart", actor: 0, move: "blade.s1" },
       { type: "reactionAvailable", command: null },
     ], () => null);
-    expect(calls).toEqual([["rankUp", { rank: 4 }], ["rankDown", undefined], ["lockOn", undefined], ["lockOff", undefined]]);
+    expect(calls).toEqual([["rankUp", { rank: 4 }], ["lockOn", undefined], ["lockOff", undefined]]);
+  });
+
+  it("a style rank drop plays nothing (user decision: no sound on lowering style rank)", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [{ type: "styleRank", rank: 2, up: false }, { type: "styleRank", rank: 1, up: false }], () => null);
+    expect(calls).toEqual([]);
+  });
+
+  it("G with nothing in range (armed, no target) gets a softer, lower lock-on chirp; the automatic pick chirps normally", () => {
+    const { sfx, calls } = recorder();
+    playEvents(sfx, [{ type: "lock", target: null, armed: true, press: true }], () => null);
+    playEvents(sfx, [{ type: "lock", target: 4, armed: true, press: false }], () => null);
+    expect(calls.map((c) => c[0])).toEqual(["lockOn", "lockOn"]);
+    const soft = calls[0]![1] as { gain: number; pitch: number };
+    expect(soft.gain).toBeLessThan(1);
+    expect(soft.pitch).toBeLessThan(0);
+    expect(calls[1]![1]).toBeUndefined();
   });
 
   it("a lock switch ticks once instead of also chirping lock-on", () => {
     const { sfx, calls } = recorder();
-    playEvents(sfx, [{ type: "lockSwitch", from: 1, to: 2 }, { type: "lock", target: 2 }], () => null);
+    playEvents(sfx, [{ type: "lockSwitch", from: 1, to: 2 }, { type: "lock", target: 2, armed: true, press: false }], () => null);
     expect(calls).toEqual([["lockSwitch", undefined]]);
   });
 

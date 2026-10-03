@@ -71,6 +71,12 @@ plain runs are not comparable to the table (crowd30 / crowd60 CPU p95 19.6 / 28.
 +1.0 ms and +0.1 / +1.3 / +1.0 / 0.0 ms, GPU p95 -0.4 / +1.7 / +0.3 / -0.8 ms and +0.3 / -0.7 / +1.4 / -0.8 ms, draws
 -33 to -95 per window; no clean round (system CPU 90-100%): within noise either way. `baseline.json` not re-measured
 (contended); re-run the draws metrics on a quiet machine.
+The outline pass's own CPU cost, isolated (review of the above): performance.now() around the outline component's
+mesh steps in the real game, crowd60 mix (36 imps, 8 wisps, 8 brutes, 8 gunners, paused, 1920x1080, 82 outlined
+meshes), 240 frames per block, 4 alternating blocks each: ink hull 0.37-0.46 ms per frame (median 0.46) vs Babylon's
+two-step outline 0.89-1.14 ms (median 1.04); draws 640 vs 732. The hull's own per-draw JS adds no allocation or matrix
+work (cached determinant, one state switch); what remains is Babylon's OutlineRenderer.render, which the old outline
+called twice per mesh.
 
 ## Intentional tradeoffs (never reported as findings)
 
