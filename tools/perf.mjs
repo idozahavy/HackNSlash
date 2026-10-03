@@ -18,7 +18,9 @@
  * Options: --size 1920x1080  --dpr 1 (2 = HiDPI: 4K pixels at 1920x1080)  --cpu-throttle 1 (N = main thread
  * N times slower through CDP, a weaker CPU; the GPU is untouched)  --warmup 3  --window 5 (seconds)  --serve dist|dev (default dist: a fresh
  * `vite build` into prof/perf-dist; --profile uses dev so function names map to src files)
- * --no-build (reuse prof/perf-dist)  --gpu hw|swiftshader  --no-gpu-timer  --no-isolate  --json
+ * --no-build (reuse prof/perf-dist)  --dist <dir> (serve a build made elsewhere, e.g. the code before a change, for
+ * alternated before / after rounds: `npx vite build --outDir <dir> --emptyOutDir` on the old commit; implies --no-build)
+ * --gpu hw|swiftshader  --no-gpu-timer  --no-isolate  --json
  * --models on|off|fixtures (the external 3D models, design/models/README.md: fixtures = the test models)
  *
  * Scenarios (seed 1, look plaza, scripted input; the sim is fixed-step so what happens is the same every
@@ -58,7 +60,7 @@ import path from "node:path";
 import { root, watchErrors } from "./lib/harness.mjs";
 
 const OUT = path.join(root, "prof", "perf");
-const DIST = path.join(root, "prof", "perf-dist");
+const DEFAULT_DIST = path.join(root, "prof", "perf-dist");
 const ISOLATION = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
 const HW_ARGS = ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"];
 const SW_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
@@ -102,6 +104,8 @@ if (gpuMode !== "hw" && gpuMode !== "swiftshader") fail("--gpu must be hw or swi
 const profile = !!args.profile;
 const serve = args.serve ?? (profile ? "dev" : "dist");
 if (serve !== "dist" && serve !== "dev") fail("--serve must be dist or dev");
+const DIST = args.dist ? path.resolve(args.dist) : DEFAULT_DIST;
+if (args.dist && serve !== "dist") fail("--dist needs --serve dist");
 const waitQuietS = num(args["wait-quiet"] ?? "90", 0, 1800, "--wait-quiet");
 const printKey = args.print ?? null;
 const log = printKey || args.json ? (...a) => console.error(...a) : (...a) => console.log(...a);
@@ -189,6 +193,9 @@ const ABLATIONS = {
   autoextend: "sun.autoUpdateExtends = false (shadow frustum no longer refit to every caster each frame)",
   static: "static arena meshes (houses, roofs, windows, lamps, floor, tower...) get freezeWorldMatrix() + doNotSyncBoundingInfo",
   enemydraw: "every enemy rig mesh isVisible = false (upper bound of what batching / instancing enemy draws can save; world matrices still update)",
+  enemyskin: "the enemy skin part meshes (the kind parts' thin-instance meshes, names ending in Src) isVisible = false",
+  enemyglow: "the enemy rigs' own glow meshes (eyes, visor, halo, emblem, orb: every enemy mesh but the skin parts and blobs) isVisible = false",
+  blobs: "every blob shadow (the soft disc under each body, names ending in Blob) isVisible = false",
   instance: "PROTOTYPE (timing only, flash / tint colours wrong): every enemy part mesh replaced by an InstancedMesh of the first rig's same part (same parent, outline, shadow)",
   fullres: "render resolution: off = 0.7 of the CSS pixel resolution (engine.setHardwareScalingLevel(1 / 0.7)), a weak-GPU setting",
 };
@@ -200,10 +207,11 @@ for (const a of [...ablations.flatMap((x) => x.split("+")), ...abList]) if (!ABL
 
 await mkdir(OUT, { recursive: true });
 const t0 = Date.now();
-const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, wave: null, build: null };
+const result = { ab: {}, date: new Date().toISOString(), dist: args.dist ? DIST : null, viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, wave: null, build: null };
 let pageErrors = false;
 
-if (serve === "dist" && (!args["no-build"] || !(await exists(path.join(DIST, "index.html"))))) {
+if (args.dist && !(await exists(path.join(DIST, "index.html")))) fail(`--dist ${args.dist}: no index.html there`);
+if (serve === "dist" && !args.dist && (!args["no-build"] || !(await exists(path.join(DIST, "index.html"))))) {
   const b0 = Date.now();
   await build({ root, logLevel: "error", build: { outDir: DIST, emptyOutDir: true } });
   result.build = { ms: Date.now() - b0, sizes: await distSizes(DIST) };
@@ -460,9 +468,26 @@ async function applyAblations(page, ablate, on = false) {
       else if (a === "autoextend") {
         // braces matter: an unbraced for / if here swallowed every later else-if (dangling else)
         for (const l of scene.lights) if (l.getClassName() === "DirectionalLight") l.autoUpdateExtends = on;
-      } else if (a === "enemydraw") {
-        if (!on) { keep.hidden = scene.meshes.filter((m) => m.isVisible && /^(imp|wisp|brute|gun)[A-Z]/.test(m.name)); for (const m of keep.hidden) m.isVisible = false; }
-        else { for (const m of keep.hidden ?? []) if (!m.isDisposed()) m.isVisible = true; keep.hidden = null; }
+      } else if (a === "enemydraw" || a === "enemyskin" || a === "enemyglow" || a === "blobs") {
+        const enemy = (m) => /^(imp|wisp|brute|gun)[A-Z]/.test(m.name);
+        const which = {
+          enemydraw: enemy,
+          enemyskin: (m) => enemy(m) && m.name.endsWith("Src"),
+          enemyglow: (m) => enemy(m) && !m.name.endsWith("Src") && !m.name.endsWith("Blob"),
+          blobs: (m) => m.name.endsWith("Blob"),
+        }[a];
+        keep.hiddenBy ??= {};
+        // meshes that appear later (top-up spawns build rigs) are hidden by the per-frame hook while the switch is off
+        if (!on) {
+          const hide = () => { for (const m of scene.meshes) if (m.isVisible && which(m)) { m.isVisible = false; (keep.hiddenBy[a] ??= new Set()).add(m); } };
+          hide();
+          keep.hooks ??= {};
+          keep.hooks[a] = scene.onBeforeRenderObservable.add(hide);
+        } else {
+          if (keep.hooks?.[a]) scene.onBeforeRenderObservable.remove(keep.hooks[a]);
+          for (const m of keep.hiddenBy[a] ?? []) if (!m.isDisposed()) m.isVisible = true;
+          keep.hiddenBy[a] = null;
+        }
       } else if (a === "instance") {
         if (!on) {
           const sg = scene.lights.map((l) => l.getShadowGenerator?.()).find(Boolean);

@@ -1,6 +1,9 @@
 import { MaterialPluginBase, type AbstractMesh, type Material, type MaterialDefines } from "@babylonjs/core";
 
-/** Per-instance vec4 each instanced enemy part carries: x = hit flash, yzw = flat tint (Ice slow). */
+/**
+ * Per-instance vec4 each enemy part carries: x = hit flash, yzw = flat tint (Ice slow). A thin-instance attribute
+ * of the kind part's mesh in the game (thinParts.ts), an instanced buffer of the source's InstancedMeshes in tools.
+ */
 export const FLASH_BUFFER = "flash";
 
 /** The emissive fresnel line of Babylon's default.fragment the plugin replaces ("!" = a regex injection point). */
@@ -62,6 +65,7 @@ export class InstanceFlashPlugin extends MaterialPluginBase {
 }
 
 function hasFlash(mesh: AbstractMesh | undefined): boolean {
-  const b = (mesh as { instancedBuffers?: Record<string, unknown> } | undefined)?.instancedBuffers;
-  return !!b && FLASH_BUFFER in b;
+  const m = mesh as { instancedBuffers?: Record<string, unknown>; _userThinInstanceBuffersStorage?: { data: Record<string, unknown> } } | undefined;
+  const b = m?.instancedBuffers;
+  return (!!b && FLASH_BUFFER in b) || !!m?._userThinInstanceBuffersStorage?.data[FLASH_BUFFER];
 }
