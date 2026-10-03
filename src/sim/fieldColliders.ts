@@ -1,4 +1,5 @@
 import { Mesh, MeshBuilder, PhysicsAggregate, PhysicsShapeType, TransformNode, VertexData, type Scene } from "@babylonjs/core";
+import { ignoreBodies } from "./arenaColliders";
 import { FIELD_SEALS, FIELD_SOLIDS, type Solid } from "./ground";
 import { FIELD_HALF, GRID_CELLS, GRID_STEP, HEIGHT_GRID } from "./terrain";
 
@@ -62,7 +63,7 @@ export function buildFieldColliders(scene: Scene): FieldColliders {
   const root = new TransformNode("fieldColliders", scene);
   const ground = buildTerrainMesh(scene);
   prep(ground, root);
-  new PhysicsAggregate(ground, PhysicsShapeType.MESH, { mass: 0, friction: 0.85 }, scene);
+  ignoreBodies(new PhysicsAggregate(ground, PhysicsShapeType.MESH, { mass: 0, friction: 0.85 }, scene));
 
   const seals: { mesh: Mesh; y: number }[] = [];
   for (const sd of FIELD_SOLIDS) {
@@ -89,7 +90,7 @@ function buildSolid(scene: Scene, root: TransformNode, sd: Solid, drop: number):
   box.position.set(sd.x, (sd.y0 + sd.y1) / 2 - drop, sd.z);
   box.rotation.y = sd.yaw;
   prep(box, root);
-  const agg = new PhysicsAggregate(box, PhysicsShapeType.BOX, { mass: 0, friction: sd.kind === "cliff" || sd.kind === "seal" ? 0 : 0.9 }, scene);
+  const agg = ignoreBodies(new PhysicsAggregate(box, PhysicsShapeType.BOX, { mass: 0, friction: sd.kind === "cliff" || sd.kind === "seal" ? 0 : 0.9 }, scene));
   return { mesh: box, agg };
 }
 

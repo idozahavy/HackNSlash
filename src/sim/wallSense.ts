@@ -11,7 +11,9 @@ export interface RayHit {
  * membership; the training dummies' and enemies' ANIMATED capsules move to BODY_LAYER so world probes can
  * skip them (a wall kick off an imp's back, or the camera zooming in whenever an enemy walks behind the
  * hero, were both bugs). The hero's character controller still collides with every layer. BODY_LAYER capsules
- * do not collide with each other (filterCollideMask = ~BODY_LAYER): animated bodies cannot push one another.
+ * do not collide with each other (filterCollideMask = ~BODY_LAYER): animated bodies cannot push one another;
+ * the static world's colliders ignore them too (arenaColliders.ts ignoreBodies), so they pair with nothing
+ * and only the hero's controller queries meet them.
  */
 export const BODY_LAYER = 2;
 const STATIC_ONLY: IRaycastQuery = { collideWith: ~BODY_LAYER };
