@@ -52,7 +52,7 @@ describe("field: the sun's shadow map covers the floor round the hero", () => {
     h.dispose();
   });
 
-  /** Floor samples (terrain inside the rim, 1 m grid) within 25 m of the hero that get no full-strength shadow from the map. */
+  /** Floor samples (terrain inside the rim, 1 m grid) within 40 m of the hero that get no full-strength shadow from the map. */
   const uncovered = (x: number, z: number): { bad: number; n: number; first: string } => {
     world.player.place(new Vector3(x, world.groundY(x, z), z), 0);
     draw();
@@ -61,9 +61,9 @@ describe("field: the sun's shadow map covers the floor round the hero", () => {
     const full = 1 - stage.shadows.frustumEdgeFalloff; // clip-space radius^2 where the edge fade starts
     const p = new Vector3(), c = new Vector3();
     let bad = 0, n = 0, first = "";
-    for (let dx = -25; dx <= 25; dx++) {
-      for (let dz = -25; dz <= 25; dz++) {
-        if (dx * dx + dz * dz > 25 * 25 || rimDistance(x + dx, z + dz) < 0) continue; // past the rim: cliffs, no floor
+    for (let dx = -40; dx <= 40; dx++) {
+      for (let dz = -40; dz <= 40; dz++) {
+        if (dx * dx + dz * dz > 40 * 40 || rimDistance(x + dx, z + dz) < 0) continue; // past the rim: cliffs, no floor
         p.set(x + dx, heightAt(x + dx, z + dz), z + dz);
         Vector3.TransformCoordinatesToRef(p, t, c);
         n++;
@@ -87,7 +87,7 @@ describe("field: the sun's shadow map covers the floor round the hero", () => {
     ["the east rim", 82, 0],
   ] as const)("%s", (_name, x, z) => {
     const r = uncovered(x, z);
-    expect(r.n).toBeGreaterThan(1300);
+    expect(r.n).toBeGreaterThan(2500);
     expect(r.bad, `${r.bad} of ${r.n} floor samples without shadow, first ${r.first}`).toBe(0);
   });
 

@@ -96,7 +96,8 @@ for (let x = -92; x <= 92; x += 2) for (let z = -92; z <= 92; z += 2) if (rimDis
 const CASTER_TOP = 20;
 
 describe("shadow box: what it covers in the field", () => {
-  test.each(LOOK_NAMES)("%s: the floor within 25 m of the hero gets full-strength shadows", (look) => {
+  // 40 m: what the 6.4 m camera shows ahead of the hero (a tree ~30 m ahead lost its shadow in a 35 m box, review of 6fa93eb)
+  test.each(LOOK_NAMES)("%s: the floor within 40 m of the hero gets full-strength shadows", (look) => {
     const a = lightAxes(sunOf(look));
     const eye = vec(), l = vec();
     const full = (1 - box.falloff) * box.half * box.half; // the frustum-edge fade starts at this light-space radius^2
@@ -106,7 +107,7 @@ describe("shadow box: what it covers in the field", () => {
       shadowBoxEye(a, hero, box, eye);
       for (const f of FLOOR) {
         const dx = f.x - hero.x, dy = f.y - hero.y, dz = f.z - hero.z;
-        if (dx * dx + dy * dy + dz * dz > 25 * 25) continue;
+        if (dx * dx + dy * dy + dz * dz > 40 * 40) continue;
         toLight(a, eye, f, l);
         n++;
         if (l.x * l.x + l.y * l.y > full || l.z < 0 || l.z > box.depth) bad.push(`hero (${hero.x}, ${hero.z}) floor (${f.x}, ${f.z}): light space ${l.x.toFixed(1)}, ${l.y.toFixed(1)}, ${l.z.toFixed(1)}`);

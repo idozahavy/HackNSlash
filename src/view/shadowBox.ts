@@ -39,14 +39,15 @@ export interface ShadowBoxSpec {
 export const SHADOW_MAP_SIZE = 2048;
 
 /**
- * The field's box. half 35 m: 3.4 cm texels, full-strength shadows to ~29 m round the hero across the sun's
- * azimuth (they fade out by 35 m; along it the floor footprint stretches by 1 / sin(sun elevation)).
- * back 110 / depth 210: plaza's low sun (33 deg) is the worst case, points 20 m over the floor (the tower's
- * roof, the Giant Sword, the Moon Gate stand up to ~18.4 m) up to ~105 m up-sun of the hero, and the floor
- * ~90 m down-sun of him on the tower's roof. bias 0.00062 = 6.5 cm (x 210 / 2), what the arena's 0.0015 over
+ * The field's box. half 45 m / falloff 0.2: 4.4 cm texels, full-strength shadows to ~40 m round the hero
+ * across the sun's azimuth, faded out by 45 m (along it the floor footprint stretches by 1 / sin(sun
+ * elevation)); at 35 m / 0.3 a tree's shadow ~30 m ahead of the 6.4 m camera faded out (review of 6fa93eb).
+ * back 120 / depth 230: plaza's low sun (33 deg) is the worst case, points 20 m over the floor (the tower's
+ * roof, the Giant Sword, the Moon Gate stand up to ~18.4 m) up to ~116 m up-sun of the hero, and the floor
+ * ~107 m down-sun of him on the tower's roof. bias 0.00057 = 6.6 cm (x 230 / 2), what the arena's 0.0015 over
  * its 1-90 m slab gives.
  */
-export const FIELD_SHADOW_BOX: ShadowBoxSpec = { half: 35, back: 110, depth: 210, bias: 0.00062, falloff: 0.3 };
+export const FIELD_SHADOW_BOX: ShadowBoxSpec = { half: 45, back: 120, depth: 230, bias: 0.00057, falloff: 0.2 };
 
 /** The shadow view's axes: x, y across the map, d along the sun (normalised). */
 export interface LightAxes {
