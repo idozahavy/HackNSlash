@@ -58,7 +58,7 @@ const SOUTH = [0, -1] as const;
 
 describe("running sounds: footsteps on the run cycle's foot plants (headless World)", () => {
   it("walk / run / Quick Run step at the cycle's rate, alternating feet, with the gait's label", async () => {
-    // run: full stick, 7.5 m/s -> 4.77 steps/s (the rig's earlier fixed 15 rad/s cycle)
+    // run: full stick, 11.25 m/s -> 5 steps/s (decision #13 speeds)
     const h = await field();
     const run = play(h, 240, [{ at: 0, move: SOUTH }]);
     const runSpeed = Math.hypot(run.snaps[120]!.player.vel[0], run.snaps[120]!.player.vel[2]);
@@ -70,7 +70,7 @@ describe("running sounds: footsteps on the run cycle's foot plants (headless Wor
     runWin.forEach((s, i) => i > 0 && expect(s.foot).not.toBe(runWin[i - 1]!.foot));
     h.dispose();
 
-    // walk: a part-tilted stick (0.4 -> 3 m/s), slower steps, labelled walk
+    // walk: a part-tilted stick (0.4 -> 4.5 m/s), slower steps, labelled walk
     const w = await field();
     const walk = play(w, 300, [{ at: 0, move: [0, -0.4] }]);
     const walkSpeed = Math.hypot(walk.snaps[150]!.player.vel[0], walk.snaps[150]!.player.vel[2]);
@@ -79,7 +79,7 @@ describe("running sounds: footsteps on the run cycle's foot plants (headless Wor
     expect(walk.steps.filter((s) => s.at >= 30).every((s) => s.gait === "walk")).toBe(true);
     w.dispose();
 
-    // Quick Run: the held roll flows into it (12 m/s), quicker steps labelled rush; the roll itself is silent
+    // Quick Run: the held roll flows into it (18 m/s), quicker steps labelled rush; the roll itself is silent
     const q = await field();
     const rush = play(q, 200, [{ at: 0, move: SOUTH }, { at: 20, press: ["rush"] }]);
     const rushAt = rush.events.find((e) => e.type === "rush")!.at;
@@ -98,18 +98,19 @@ describe("running sounds: footsteps on the run cycle's foot plants (headless Wor
 
   it("run -> Quick Run -> jump -> air jump -> glide -> land: no steps in the air or gliding, the glide loop follows the glide", async () => {
     const h = await field();
+    // 40 frames of Quick Run (18 m/s since decision #13; 70 frames carried the glide past the bridge's gap)
     const r = play(h, 260, [
-      { at: 0, move: SOUTH }, { at: 30, press: ["rush"] }, { at: 100, release: ["rush"] },
-      { at: 100, tap: ["jump"] }, { at: 122, tap: ["jump"] }, { at: 124, press: ["jump"] }, { at: 190, release: ["jump"] },
+      { at: 0, move: SOUTH }, { at: 30, press: ["rush"] }, { at: 70, release: ["rush"] },
+      { at: 70, tap: ["jump"] }, { at: 92, tap: ["jump"] }, { at: 94, press: ["jump"] }, { at: 160, release: ["jump"] },
     ]);
     const air = (i: number) => !r.snaps[i]!.player.grounded;
     expect(r.snaps.some((s) => s.player.motion === "glide")).toBe(true);
     expect(r.events.some((e) => e.type === "airJump")).toBe(true);
     // no footstep on a frame the hero ends in the air (jump, air jump, glide, fall)
     expect(r.steps.filter((s) => air(s.at))).toEqual([]);
-    expect(r.steps.some((s) => s.at < 100)).toBe(true);
+    expect(r.steps.some((s) => s.at < 70)).toBe(true);
     // landing: its own thud; the next step comes about half a cycle later, never on top of it
-    const land = r.events.filter((e) => e.type === "land" && e.at > 130)[0]!;
+    const land = r.events.filter((e) => e.type === "land" && e.at > 100)[0]!;
     expect(land).toBeDefined();
     const after = r.steps.filter((s) => s.at >= land.at);
     expect(after.length).toBeGreaterThan(2);

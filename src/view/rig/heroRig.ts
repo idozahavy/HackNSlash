@@ -1,6 +1,7 @@
 import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
+import { cadenceAt } from "../../sim/gait";
 import { Ribbon } from "../fx/ribbon";
 import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
 import type { ModelData, V3 } from "../models/rebase";
@@ -18,6 +19,37 @@ const easeOut3 = (t: number) => 1 - Math.pow(1 - t, 3);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const DEG = Math.PI / 180;
 const SIDES = ["R", "L"] as const;
+/** Hip joint to boot sole, the leg straight (m): the thigh 0.46 + the shin and boot 0.53 (design/models/contract.json). */
+const LEG = 0.99;
+
+/**
+ * How far forward and back a leg reaches in its stance, by the stride (m a step): a walk's full step (1.25 m, 39
+ * degrees either side), past that longer strides only a little further (42 degrees at the run's 2.25 m, 50 at
+ * Quick Run's 3 m, 55 at most) and the rest of the stride is in the air.
+ */
+function legCap(stride: number): number {
+  const deg = stride <= 2.25 ? 39.2 + ((Math.max(1.25, stride) - 1.25) / 1) * 2.8 : Math.min(55, 42 + ((stride - 2.25) / 0.75) * 8);
+  return deg * DEG;
+}
+
+const LEG_POSE = { x: 0, knee: 0 };
+/**
+ * One leg of the run cycle, `w` cycles from its mid-stance: its boot's offset ahead of the hip (m) and the knee bend
+ * (deg). In the stance (|w| <= half) the boot moves back from +reach to -reach evenly (it stays put on the ground);
+ * in the swing it comes forward again, the knee lifting it. Returns a shared scratch object.
+ */
+function runLeg(w: number, reach: number, half: number): { readonly x: number; readonly knee: number } {
+  w = w - Math.floor(w + 0.5); // -0.5 .. 0.5
+  if (Math.abs(w) <= half) {
+    LEG_POSE.x = -reach * (w / half);
+    LEG_POSE.knee = 0;
+  } else {
+    const t = (w > 0 ? w - half : w + 1 - half) / (1 - 2 * half);
+    LEG_POSE.x = reach * (2 * t * t * (3 - 2 * t) - 1);
+    LEG_POSE.knee = 80 * Math.sin(Math.PI * t);
+  }
+  return LEG_POSE;
+}
 /** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
 const STOW_POSES: ReadonlySet<string> = new Set(["glide", "hang", "shimmyR", "shimmyL"]);
 
@@ -196,6 +228,8 @@ export class HeroRig {
   private blendDur = 0.1;
   private snapNext = false;
   private run = 0;
+  /** The run cycle's weight on the legs (full from a walk on; `run` keeps easing the arms and torso in with speed). */
+  private runLegs = 0;
   private airLegs = 0;
   /** Air-jump flip progress 0..1 (-1 idle): one forward somersault over FLIP_TIME. */
   private flipT = -1;
@@ -784,19 +818,33 @@ export class HeroRig {
 
   /** Run cycle blended over the pose by speed; fades out while a move or stance plays. `ph` = cycle phase (rad). */
   private runLayer(dt: number, ph: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
-    this.run = lerp(this.run, !acting && !airborne && speed > 0.5 ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
-    if (this.run <= 0.01) {
+    const moving = !acting && !airborne && speed > 0.5;
+    this.run = lerp(this.run, moving ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
+    // the legs take the full cycle from a walk on (the arms and torso keep easing in with speed): at part weight the
+    // swing was too short for the stride and the planted boot slid
+    this.runLegs = lerp(this.runLegs, moving ? Math.min(1, speed / 1.5) : 0, 1 - Math.exp(-12 * dt));
+    if (this.run <= 0.01 && this.runLegs <= 0.01) {
       this.legSwing = 0;
       return;
     }
-    const J = this.j, s = this.run, q = this.q;
+    const J = this.j, s = this.run, sl = this.runLegs, q = this.q;
     const swing = Math.sin(ph);
-    this.legSwing = swing * s;
-    const mix = (n: TransformNode) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, s, n.rotationQuaternion!);
-    aimQuatToRef([0.1, -1, swing * 0.9], 0, undefined, q); mix(J.hipR);
-    aimQuatToRef([-0.1, -1, -swing * 0.9], 0, undefined, q); mix(J.hipL);
-    eulerQuatToRef(Math.max(0, Math.cos(ph)) * 80, 0, 0, q); mix(J.knR);
-    eulerQuatToRef(Math.max(0, -Math.cos(ph)) * 80, 0, 0, q); mix(J.knL);
+    const mix = (n: TransformNode, k = s) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, k, n.rotationQuaternion!);
+    // The legs by the stride (speed / the gait clock's cadence, sim/gait.ts FOOTFALL). A planted boot moves back
+    // under the hip at the ground speed, in a straight line, so it stays put; a run's stride is longer than the
+    // legs reach, so its stance is shorter than a step (a flight phase). The right leg is mid-stance at cycle 0.5
+    // (FOOTFALL.contact plants it a little before), the left half a cycle on.
+    const stride = speed / cadenceAt(speed);
+    const reach = Math.min(stride / 2, LEG * Math.sin(legCap(stride)));
+    const half = Math.max(0.05, Math.min(0.25, reach / (2 * stride))); // half the stance, in cycles
+    const cyc = ph / (Math.PI * 2);
+    const legR = runLeg(cyc - 0.5, reach, half), legRx = legR.x, legRk = legR.knee;
+    const legL = runLeg(cyc, reach, half);
+    this.legSwing = (reach > 1e-3 ? legRx / reach : 0) * sl;
+    aimQuatToRef([0.1, -1, legRx / Math.sqrt(LEG * LEG - legRx * legRx)], 0, undefined, q); mix(J.hipR, sl);
+    aimQuatToRef([-0.1, -1, legL.x / Math.sqrt(LEG * LEG - legL.x * legL.x)], 0, undefined, q); mix(J.hipL, sl);
+    eulerQuatToRef(legRk, 0, 0, q); mix(J.knR, sl);
+    eulerQuatToRef(legL.knee, 0, 0, q); mix(J.knL, sl);
     // the free (left) arm swings against the legs; the sword arm only bobs so the blade stays readable.
     // Rush keeps both arms swept back instead.
     if (legsOnly) return;

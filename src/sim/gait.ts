@@ -11,15 +11,16 @@ import { insideZone, ZONES } from "./terrain";
  */
 export const FOOTFALL = {
   /**
-   * Steps per second by ground speed (m/s), linear between the points (held past the ends). The run (7.5 m/s)
-   * keeps the rig's earlier fixed cycle (15 rad/s = 4.77 steps/s); a walk (part-tilted stick) steps slower,
-   * Quick Run (12 m/s) quicker. The rig's legs follow this clock, so the sound and the feet stay together.
+   * Steps per second by ground speed (m/s), linear between the points (held past the ends), for the decision #13
+   * speeds: a walk at 3 m/s 2.4 steps/s (1.25 m a step), the run at 11.25 m/s 5 (2.25 m), Quick Run at 18 m/s 6
+   * (3 m). The rig's legs follow this clock and swing by the stride (speed / cadence: heroRig runLayer), so the
+   * sound and the feet stay together and the planted boot stays put.
    */
-  cadence: [[0.5, 1.4], [2.5, 2.1], [7.5, 4.77], [12, 5.7]] as readonly (readonly [number, number])[],
+  cadence: [[0.5, 1.4], [3, 2.4], [11.25, 5], [18, 6]] as readonly (readonly [number, number])[],
   /** Below this ground speed (m/s) the legs stop (the rig's run layer fades out under 0.5 m/s too). */
   minSpeed: 0.5,
-  /** Below this ground speed (m/s) a step is a walk: quieter and softer. */
-  walkBelow: 4.5,
+  /** Below this ground speed (m/s) a step is a walk: quieter and softer (a part-tilted stick: 60 % of the run). */
+  walkBelow: 6.75,
   /**
    * Where in the cycle (0..1) the right foot plants; the left plants half a cycle later. The rig's leg swing
    * is sin(2 pi cycle): the right leg is straight under the hips (on the floor) at 0.5, and its boot first
@@ -46,9 +47,9 @@ export const FOOTFALL = {
   /** Per-step seeded spread: +- semitones and +- dB (the recipe's filter / heel-toe spread comes from `tone`). */
   spread: { pitch: 0.6, db: 1.5 },
   /** Glide wind + cloth loop: level, fade-in / fade-out time constants (s), the glide speed (m/s) where it is fullest. */
-  glide: { gain: 1, attack: 0.12, release: 0.16, fullSpeed: 9.75 },
-  /** Quick Run wind under the steps: level, fades (s), drive from `fromSpeed` to `fullSpeed` (m/s). */
-  rushWind: { gain: 0.8, attack: 0.08, release: 0.22, fromSpeed: 6, fullSpeed: 12 },
+  glide: { gain: 1, attack: 0.12, release: 0.16, fullSpeed: 14.6 },
+  /** Quick Run wind under the steps: level, fades (s), drive from `fromSpeed` to `fullSpeed` (m/s; decision #13 speeds). */
+  rushWind: { gain: 0.8, attack: 0.08, release: 0.22, fromSpeed: 9, fullSpeed: 18 },
 };
 
 /** What the gait reads from the hero (the sim's Player has all of it). */
