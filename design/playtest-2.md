@@ -6,22 +6,29 @@ may be parked for their own session so each fix gets a clear context.
 
 | # | Note | Kind | Status |
 |---|------|------|--------|
-| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Verified; tool + #16 in progress, hair needs a decision |
-| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Verified; options for the user |
+| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided (rewrite hair in generator); after the turntable tool lands |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Decided (DMC drain); building |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Verified; fix in progress |
-| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Verified; plan ready, needs decisions |
+| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Verified; fix in progress |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Open |
-| 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Verified; fix in progress |
-| 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed on branch (1b894ae); fix being verified |
+| 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed on branch (dabf61e); fix being verified |
+| 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Verified; fix in progress |
-| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Verified; options for the user |
+| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
-| 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Open |
-| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Verified; fix in progress |
+| 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
+| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed on branch (81da501); fix being verified |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Verified; fix in progress |
+| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
+| 18 | Add running and gliding sounds | Feature (user specified) | In progress |
+| 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | In progress (with #18) |
+| 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
+| 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | In progress |
+| 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
+| 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
 
 ## Images
 
@@ -176,3 +183,39 @@ shield sweep or a turn-around shove) is a design choice. Builder choices to conf
 an attack only within 30 deg of facing the hero; a flanked brute turns on the spot and walks slower the
 further it faces away; Gravity / Magnet turn their victims at 10 rad/s instead of instantly. With the
 sandbox AI off, an enemy hit in the back now stays turned away (before, it faced every hit).
+
+**#8 fix** (dabf61e, before review): field camera-to-chest running at the camera 6.20 / 6.04 / 5.96 m at
+7.5 / 12 / 18 m/s (was 0.76 / 0.52 / 0.40); arena hero size +2.5 / +4.8 / +6.3% (was +7.2 / +13.6 /
++19.7), feet 73-75% of screen height (was 79-89%); courtyard walls still pull the camera in. The arena
+ray stays off: its ring wall is an invisible collider with open plaza beyond, and the ray pulled the
+camera to 1.2 m there. Leftovers: lock-on strafe target at 43-48% across (was 49-50%); courtyard
+pull-in leaves the camera 1.4 m from the chest with the feet under the HP bar (pre-existing); arena
+lamp posts near the camera outside the ring wall.
+
+**#3 fix** (e4b5bd2, follow-up in progress): the carried scythe is a torso child with a fixed transform
+and a rest depth fitted once per body by rays from behind (primitives z -0.276, hero.glb -0.245); its
+slide relative to the torso went from up to 2.07 m per frame to 0. Gap to the back, models on: idle
+0.173 -> -0.003 m, Quick Run -0.43..0.95 -> 0.025..0.033, dodge roll -0.42..0.97 -> -0.003..0.033,
+blown -0.52 -> -0.007, down -0.71 -> 0.014. New artifact sent back: strapped, the long pole stabs up to
+1.27 m through the floor for 5-7 frames of each ground roll (rule being added: the carried scythe hides
+while it would sink below the floor), and the 9 deg tilt leaves it ~10 cm off the shoulder blades (tilt
+being fitted for two-point contact). Found in passing (hero rig, pre-existing): Quick Run cuts the
+dodge roll at ~80% and the whole body snaps ~90 deg in one frame.
+
+**#20 enemies reaching a hero on a wall** (investigated): enemies are direct-chase walkers on the
+ground plane with no pathfinding and no vertical logic (`src/combat/ai.ts:103-165`; `Enemy.act` moves
+only in x / z, `src/sim/enemies.ts:109`); they step up 0.6 m (`src/sim/ground.ts:46`) and treat
+courtyard walls (9.2-11 m, fence solids) as infinitely tall. With the hero on a wall top, melee enemies
+stall at its base and their attacks miss on the height check (`src/combat/geometry.ts:28`); gunners and
+wisps still hit him. A courtyard wall top counts as inside the courtyard, so the wave stays live
+(`src/sim/zones.ts:156`). The imp is the natural climber: long clawed arms, speed 6, a lunge pose to
+reuse; `MotionSeg.up` / `gravity` exist for the hero and could drive an enemy leap.
+
+**#8 fix review** (independent, PASS WITH NOTES; 622 tests green): no regression from the hero capsule
+joining `BODY_LAYER` (10 headless scenarios incl. wall kicks, ledge climb, tower climb, courtyard escape,
+seals closing, a crowd and grapple throws: every frame identical old vs new); running at the camera the
+hero grows +2.8 / +5.3 / +6.3% at 7.5 / 12 / 18 m/s and the camera stays at 5.96 m or more; lock-on
+framing balanced around the centre (target 43-48%, hero 53-60%). Follow-up applied before merge: the
+follow made refresh-rate independent (was +1 point at 144 Hz). Open (pre-existing): a courtyard wall
+still pulls the camera to ~1.4 m from the chest (hero fills half the screen, feet under the HP bar),
+right where courtyard fights happen; arena lamp posts outside the ring wall sweep past the camera.
