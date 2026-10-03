@@ -51,7 +51,8 @@ export type GameEvent =
   | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId; hand?: GunHand }
   | { type: "spell"; actor: number; spell: MagicId; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
-  | { type: "styleRank"; rank: number; up: boolean }
+  /** `regain`: a rank-up back into a rank lost less than a second ago (no slam, no rank-up sound). */
+  | { type: "styleRank"; rank: number; up: boolean; regain?: boolean }
   | { type: "surge"; on: boolean }
   /** A reaction command became available (command name) or went away (null). */
   | { type: "reactionAvailable"; command: string | null }

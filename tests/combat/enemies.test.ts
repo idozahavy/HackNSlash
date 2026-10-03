@@ -324,12 +324,12 @@ describe("hovering victim (wisp body)", () => {
 });
 
 describe("style meter vs damage", () => {
-  it("taking damage drops one rank", () => {
+  it("taking damage drops two ranks, landing 30% into the new rank (playtest 2 #2)", () => {
     const s = new StyleMeter();
-    s.points = STYLE.rankAt[3]! + 5;
-    s.rank = 3;
+    s.points = STYLE.rankAt[4]! + 5;
+    s.rank = 4;
     s.hurt();
     expect(s.rank).toBe(2);
-    expect(s.points).toBe(STYLE.rankAt[2]);
+    expect(s.points).toBeCloseTo(STYLE.rankAt[2]! + 0.3 * (STYLE.rankAt[3]! - STYLE.rankAt[2]!), 6);
   });
 });
