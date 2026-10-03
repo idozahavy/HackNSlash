@@ -20,6 +20,7 @@
     "sfx-check": "node tools/sfx-check.mjs",
     "step-log": "node tools/step-log.mjs",
     "model-check": "node tools/model-check.mjs",
+    "model-turntable": "node tools/model-turntable.mjs",
     "model-prompts": "node design/models/build-prompts.mjs",
     "model-fixtures": "node tools/model-fixtures.mjs",
     "model-densify": "node tools/model-densify.mjs",

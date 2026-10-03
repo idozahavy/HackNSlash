@@ -5,6 +5,7 @@ import {
 } from "@babylonjs/core";
 import { FLAT_GROUND, type Ground } from "../sim/ground";
 import { CharacterLight } from "./charLight";
+import { InkOutline } from "./inkOutline";
 import { LOOKS, type Look, type LookName } from "./looks";
 import { NO_MODELS, type ModelSet } from "./models/modelSet";
 import { lightAxes, SHADOW_MAP_SIZE, shadowBoxEye, type ShadowBoxSpec, type Vec3 } from "./shadowBox";
@@ -48,6 +49,8 @@ export class Stage {
    * the world hemi / sun or the arena's lamps. Rigs call `chars.tag(root, group)` once built.
    */
   readonly chars: CharacterLight;
+  /** The ink outline of every `outline()`d mesh (inkOutline.ts: an inverted hull, so it never inks layered parts). */
+  readonly ink: InkOutline;
   /** The sun's shadow box while it follows the hero (the field; shadowBox.ts), null while it fits every caster (the arena). */
   private shadowBox: ShadowBoxSpec | null = null;
   private readonly shadowAxes = lightAxes({ x: 0, y: -1, z: 0 });
@@ -59,6 +62,8 @@ export class Stage {
     // pointerdown, which makes the browser drop mousedown/mousemove/mouseup while a button is held.
     scene.detachControl();
     scene.physicsEnabled = false; // physics is stepped by the fixed-step sim, not by rendering
+    // the scene's outline renderer, before any mesh asks for Babylon's own (renderOutline makes one on first use)
+    this.ink = InkOutline.install(scene);
     this.camera = new UniversalCamera("cam", new Vector3(0, 3, -10), scene);
     this.camera.fov = 0.9;
     this.camera.minZ = 0.1;
@@ -195,6 +200,7 @@ export class Stage {
     return m;
   }
 
+  /** The ink outline (drawn by `ink`): the look's colour and width, along the mesh's normals in its own units. */
   outline<T extends AbstractMesh>(mesh: T): T {
     mesh.renderOutline = true;
     mesh.outlineColor = hex(this.look.outline.color);

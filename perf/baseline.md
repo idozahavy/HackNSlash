@@ -69,6 +69,23 @@ the world hemi + sun + arena lamp + hero key, plus a few ALU in the character sh
 crowd30,crowd60,empty --runs 3`, same session, busy machine (system CPU 10-14%, CONTENDED runs retried), CPU / GPU
 p95 ms before -> after: crowd30 12.00 / 8.38 -> 10.85 / 8.22, crowd60 16.05 / 9.18 -> 16.60 / 9.32, empty 5.58 / 5.54
 -> 4.98 / 5.25; draw calls unchanged (626-629 / 742 / 400). Within noise; `baseline.json` not re-measured.
+Playtest 2 #16 ink outline (`src/view/inkOutline.ts`: the inverted hull draws ONE outline pass per outlined batch, after
+the mesh; Babylon's outline drew two, the hull's front faces before the mesh and its depth after it): draw calls,
+deterministic, this tree before -> after: crowd30 602 -> 506-515 (median 509, -15%), crowd60 718-719 -> 626 (-13%).
+Timing: the machine ran other agents' captures the whole session (system CPU 86-100%, every run CONTENDED), so the
+plain runs are not comparable to the table (crowd30 / crowd60 CPU p95 19.6 / 28.4 -> 20.2 / 29.1 ms, GPU p95 11.3 /
+14.5 -> 12.5 / 15.0 ms, before / after in separate windows). The same-page A/B
+(`npm run perf -- --scenario crowd30,crowd60 --ab inkhull --ab-rounds 3`, ink hull vs Babylon's outline in alternating
+3 s windows, two sessions), hull minus Babylon's, runs crowd30, crowd30, crowd60, crowd60: CPU p95 -0.3 / -0.8 / -1.0 /
++1.0 ms and +0.1 / +1.3 / +1.0 / 0.0 ms, GPU p95 -0.4 / +1.7 / +0.3 / -0.8 ms and +0.3 / -0.7 / +1.4 / -0.8 ms, draws
+-33 to -95 per window; no clean round (system CPU 90-100%): within noise either way. `baseline.json` not re-measured
+(contended); re-run the draws metrics on a quiet machine.
+The outline pass's own CPU cost, isolated (review of the above): performance.now() around the outline component's
+mesh steps in the real game, crowd60 mix (36 imps, 8 wisps, 8 brutes, 8 gunners, paused, 1920x1080, 82 outlined
+meshes), 240 frames per block, 4 alternating blocks each: ink hull 0.37-0.46 ms per frame (median 0.46) vs Babylon's
+two-step outline 0.89-1.14 ms (median 1.04); draws 640 vs 732. The hull's own per-draw JS adds no allocation or matrix
+work (cached determinant, one state switch); what remains is Babylon's OutlineRenderer.render, which the old outline
+called twice per mesh.
 
 ## Intentional tradeoffs (never reported as findings)
 

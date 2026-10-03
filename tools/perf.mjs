@@ -178,6 +178,7 @@ const ABLATIONS = {
   glow: "every effect layer (GlowLayer) disabled",
   shadows: "scene.shadowsEnabled = false (2048 PCF shadow map)",
   outline: "renderOutline = false on every mesh",
+  inkhull: "off = the ink outline drawn by Babylon's own two-step outline (__game.outline('babylon'), as before playtest 2) instead of the inverted hull",
   msaa: "rendering pipeline samples 4 -> 1",
   hud: "HUD hidden (__game.hudDemo('hidden'))",
   pdb: "WebGL context created with preserveDrawingBuffer: false (init script)",
@@ -443,7 +444,8 @@ async function applyAblations(page, ablate, on = false) {
       else if (a === "outline") {
         if (!on) { keep.outlined = scene.meshes.filter((m) => m.renderOutline); for (const m of keep.outlined) m.renderOutline = false; }
         else { for (const m of keep.outlined ?? []) if (!m.isDisposed()) m.renderOutline = true; keep.outlined = null; }
-      } else if (a === "msaa") {
+      } else if (a === "inkhull") g.outline(on ? "ink" : "babylon");
+      else if (a === "msaa") {
         for (const p of scene.postProcessRenderPipelineManager.supportedPipelines) {
           if (!("samples" in p)) continue;
           if (!on) { keep.samples.set(p, p.samples); p.samples = 1; } else p.samples = keep.samples.get(p) ?? p.samples;
