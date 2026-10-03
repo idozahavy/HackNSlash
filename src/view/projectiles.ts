@@ -87,6 +87,8 @@ export class ProjectileViews {
   private readonly smokeV = new Vector3();
   private readonly fireHalo: Color4;
   private lastT = -1;
+  /** Metres from the projectile being drawn back to where its flight started (update): the longest its tail may be. */
+  private flown = 0;
 
   constructor(private readonly stage: Stage, private readonly vfx: Vfx) {
     for (let i = 0; i < 2; i++) this.pool.push(this.buildBlade(i));
@@ -369,6 +371,9 @@ export class ProjectileViews {
       this.p.set(pr.prevPos.x + (pr.pos.x - pr.prevPos.x) * alpha, pr.prevPos.y + (pr.pos.y - pr.prevPos.y) * alpha, pr.prevPos.z + (pr.pos.z - pr.prevPos.z) * alpha);
       this.d.set(pr.pos.x - pr.prevPos.x, pr.pos.y - pr.prevPos.y, pr.pos.z - pr.prevPos.z); // per frame
       const age = pr.age + alpha;
+      // how far the drawn head is from where this flight started: a tracer tail never reaches behind that point (it
+      // would stick out of the shooter's arm on the first frames); previews have no start: the old ramp by age
+      this.flown = pr.from ? Math.hypot(this.p.x - pr.from.x, this.p.y - pr.from.y, this.p.z - pr.from.z) : (age + 0.5) * this.d.length();
       if (v.kind === "bladeThrow") this.drawBlade(v, pr, age);
       else if (v.kind === "scytheOrbit") this.drawScythe(v, pr, age);
       else if (v.kind === "wave") this.drawWave(v, pr, age, t);
@@ -376,8 +381,8 @@ export class ProjectileViews {
       else if (v.kind === "fire") this.drawFire(v, age, t);
       else if (v.kind === "ice") this.drawIce(v, pr, age);
       else if (v.kind === "thunder") this.drawBolt(v, pr.id, t, 1);
-      else if (v.kind === "rocket" || v.kind === "rocketCharged") this.drawRocket(v, age);
-      else this.drawBullet(v, age, refl);
+      else if (v.kind === "rocket" || v.kind === "rocketCharged") this.drawRocket(v);
+      else this.drawBullet(v, refl);
       v.node.setEnabled(true);
     }
     for (const v of this.pool) {
@@ -547,10 +552,10 @@ export class ProjectileViews {
     this.vfx.streak(this.p, this.tip, 0.1, 0.035, 0.03, this.orbCore);
   }
 
-  private drawBullet(v: Visual, age: number, refl = false): void {
-    // tracer: from the round back along its flight, shorter for the first frame out of the barrel
+  private drawBullet(v: Visual, refl = false): void {
+    // tracer: from the round back along its flight, never past the muzzle it left (shorter on its first frames)
     const cfg = TRACER_CFG[v.kind as "bullet" | "pellet" | "spreadShot"];
-    const len = Math.min(cfg.len, (age + 0.5) * Math.hypot(this.d.x, this.d.y, this.d.z));
+    const len = Math.min(cfg.len, this.flown);
     const l = Math.hypot(this.d.x, this.d.y, this.d.z) || 1;
     this.base.set(this.p.x - (this.d.x / l) * len, this.p.y - (this.d.y / l) * len, this.p.z - (this.d.z / l) * len);
     v.beam!.set(this.p, this.base, refl ? cfg.width * 1.6 : cfg.width, refl ? 1.4 : 1, this.vfx.cam);
@@ -561,12 +566,13 @@ export class ProjectileViews {
   /**
    * Rocket: a hot exhaust tracer and flame at its tail, and a column of smoke behind it: one puff every
    * ROCKET_SMOKE_STEP m of flight (filled in between frames, so it never breaks up into dots), each
-   * drifting up and swelling as it fades. The charged rocket burns bigger and smokes thicker.
+   * drifting up and swelling as it fades. The charged rocket burns bigger and smokes thicker. The tail (and its flame
+   * and smoke) never reaches back past the tube's mouth.
    */
-  private drawRocket(v: Visual, age: number): void {
+  private drawRocket(v: Visual): void {
     const big = v.kind === "rocketCharged";
     const step = Math.hypot(this.d.x, this.d.y, this.d.z);
-    const len = Math.min(big ? 1.3 : 0.95, (age + 0.5) * step);
+    const len = Math.min(big ? 1.3 : 0.95, this.flown);
     const l = step || 1;
     const ux = this.d.x / l, uy = this.d.y / l, uz = this.d.z / l;
     this.base.set(this.p.x - ux * len, this.p.y - uy * len, this.p.z - uz * len);

@@ -47,10 +47,11 @@ await withBrowser(5198, async ({ browser, base }) => {
   snap = await step(60);
   await tapKey("KeyG");
   snap = await step();
-  check("G locks on", snap.lock !== null, `lock=${snap.lock}`);
+  check("G locks on", snap.lock !== null && snap.lockArmed === true, `lock=${snap.lock} armed=${snap.lockArmed}`);
   await tapKey("KeyG");
   snap = await step();
-  check("G again releases", snap.lock === null, `lock=${snap.lock}`);
+  // playtest 2: G arms the lock until pressed again; the second press disarms it (no target, nothing armed)
+  check("G again releases", snap.lock === null && snap.lockArmed === false, `lock=${snap.lock} armed=${snap.lockArmed}`);
 
   // 3. Mouse movement while a button is held still turns the camera.
   const before = await g("window.__game.camera()");

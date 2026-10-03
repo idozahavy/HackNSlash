@@ -53,6 +53,8 @@ export interface HeroAct {
   weapon: Weapon;
   /** Guns in hand (just fired or charging) and where they point (world, unit). */
   gunsOut: boolean;
+  /** The last shot was fired during the current move's recovery (playtest 2 #14): the guns come up over the move. */
+  gunsInMove: boolean;
   gunAim: Vec3;
   /** Current gun (round 9: pistols, shotgun, rocket launcher, spread burst). */
   gun: GunId;
@@ -73,6 +75,8 @@ export interface HeroAct {
    * (direction -1 / 0 / 1, distance for the hand-over-hand cycle): the hands are placed on its lip.
    */
   ledge?: { top: number; nx: number; nz: number; dir: number; dist: number } | null;
+  /** The sim's run cycle (World.gait, cycles, render-interpolated): the legs plant on its footsteps. Undefined = the rig's own clock (previews). */
+  gait?: number;
 }
 
 /**
@@ -83,6 +87,9 @@ export interface HeroAct {
 export const SWORD_ANCHORS = { bladeBase: [0, -0.5, 0], bladeTip: [0, -1.34, 0], gripL: [0, 0.13, 0] } as const satisfies Record<string, Readonly<V3>>;
 /** hero.glb face details: thin decals on the face, no ink outline (it would swallow them). */
 const FACE_DECALS = new Set(["heroEyeWhite", "heroIris", "heroInk"]);
+
+/** A gun's kick starts this long (s of game time: one sim frame, less a hair) after the shot is first drawn. */
+const KICK_DELAY = 1 / 60 - 1e-4;
 
 /** Ready stance: how far it leans from the finished move's last pose toward the branch's windup. */
 const READY_LEAN = 0.7;
@@ -222,6 +229,15 @@ export class HeroRig {
   private kick = 0;
   private kickGun: GunId = "pistols";
   private kickSide: "R" | "L" = "R";
+  /** A shot was fired this render (recoil): the guns come up at once (playtest 2 #14). */
+  private firedNow = false;
+  /**
+   * Game time (update's `t`) the last shot was first drawn at, and a shot waiting for it. The kick starts one sim frame
+   * later: every render of the shot's own frame (a paused capture or a fast screen draws it several times) shows the gun on
+   * the aim line its flash and bullet left from.
+   */
+  private kickAt = -Infinity;
+  private kickPending = false;
   private readonly aimW = new Vector3();
   private readonly upW = new Vector3();
   private readonly rightW = new Vector3();
@@ -562,7 +578,8 @@ export class HeroRig {
 
     // 5. apply
     this.applyPose(this.shown, t);
-    this.flipLayer(dt, acting);
+    // guns out (a shot this frame, or the gun layer up): no somersault, the guns keep pointing along the shots
+    this.flipLayer(dt, acting, Math.max(this.firedNow && act.gunsOut ? 1 : 0, this.gunK));
     if (this.rollK >= 0 && !acting) {
       // one full turn over the roll, eased so it lands upright
       const e = this.rollK < 1 ? this.rollK * this.rollK * (3 - 2 * this.rollK) : 1;
@@ -578,20 +595,30 @@ export class HeroRig {
     }
     // a walking hold (human shield) keeps its arms on the victim but its legs walk
     const walking = m?.walk !== undefined;
-    this.runLayer(dt, t, speed, airborne, acting && !walking, walking);
+    this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
     // guns: arms thrown along the aim while shooting from neutral / the air (twin pistols spread a
     // little so both read from behind; the two-handed guns bring both hands together on one weapon)
     // hanging / shimmying / gliding needs both hands: guns and melee weapons are stowed meanwhile
+    // (playtest 2 #14) a shot fired during a move's recovery raises the guns over that move too
     const handsBusy = !acting && STOW_POSES.has(this.pose);
     const gunsOut = act.gunsOut && !handsBusy;
-    const gunWant = gunsOut && !m && !act.hurt && act.state !== "guard" ? 1 : 0;
-    this.gunK = this.snapLayers ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(gunsOut ? 30 : 10) * dt));
+    const gunWant = gunsOut && (!m || act.gunsInMove) && !act.hurt && act.state !== "guard" ? 1 : 0;
+    // a shot's frame has the guns fully up (its flash and its bullet leave the raised muzzle, never a lowered hand)
+    this.gunK = this.snapLayers || (this.firedNow && gunWant === 1) ? gunWant : lerp(this.gunK, gunWant, 1 - Math.exp(-(gunsOut ? 30 : 10) * dt));
     this.snapLayers = false;
-    this.kick = Math.max(0, this.kick - dt * (this.kickGun === "rocket" ? 3.5 : this.kickGun === "shotgun" ? 5 : 9));
+    // the kick starts one sim frame after the shot (on the shot's own frame the gun is on the aim line the shot left
+    // along) and fades out, by game time
+    if (this.kickPending) {
+      this.kickAt = t;
+      this.kickPending = false;
+    }
+    const sinceKick = t - this.kickAt - KICK_DELAY;
+    this.kick = sinceKick < 0 ? 0 : Math.max(0, 1 - sinceKick * (this.kickGun === "rocket" ? 3.5 : this.kickGun === "shotgun" ? 5 : 9));
     if (this.gunK > 0.01) this.gunLayer(act.gunAim, this.gunK, act.gun);
+    this.firedNow = false;
     const castK = act.cast ? act.cast.k : 0;
     this.gear.update(t, act.weapon, act.gun, gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, handsBusy);
     if (act.ledge && !acting) this.ledgeHands(act.ledge, pos);
@@ -738,11 +765,15 @@ export class HeroRig {
     Quaternion.RotationYawPitchRollToRef(p.spin * DEG, p.tip * DEG, 0, this.hips.rotationQuaternion!);
   }
 
-  /** Air-jump somersault: whole-body pitch about the hips, easing out of the spin. */
-  private flipLayer(dt: number, acting: boolean): void {
+  /**
+   * Air-jump somersault: whole-body pitch about the hips, easing out of the spin. `still` > 0 (the gun layer is up;
+   * review of playtest 2 #14): the somersault is called off for good, so the body stays upright with the guns pointing
+   * along the shots, and does not catch up on the spin when the guns go away.
+   */
+  private flipLayer(dt: number, acting: boolean, still: number): void {
     if (this.flipT < 0) return;
     this.flipT += dt / FLIP_TIME;
-    if (this.flipT >= 1 || acting) {
+    if (this.flipT >= 1 || acting || still > 0.01) {
       this.flipT = -1;
       return;
     }
@@ -751,15 +782,14 @@ export class HeroRig {
     this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
   }
 
-  /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */
-  private runLayer(dt: number, t: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
+  /** Run cycle blended over the pose by speed; fades out while a move or stance plays. `ph` = cycle phase (rad). */
+  private runLayer(dt: number, ph: number, speed: number, airborne: boolean, acting: boolean, legsOnly = false): void {
     this.run = lerp(this.run, !acting && !airborne && speed > 0.5 ? Math.min(1, speed / 7.5) : 0, 1 - Math.exp(-12 * dt));
     if (this.run <= 0.01) {
       this.legSwing = 0;
       return;
     }
     const J = this.j, s = this.run, q = this.q;
-    const ph = t * 15;
     const swing = Math.sin(ph);
     this.legSwing = swing * s;
     const mix = (n: TransformNode) => Quaternion.SlerpToRef(n.rotationQuaternion!, q, s, n.rotationQuaternion!);
@@ -780,6 +810,12 @@ export class HeroRig {
     }
     J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * 8 * s, 0, this.q2));
     this.hips.position.y += Math.abs(Math.sin(ph)) * 0.06 * s;
+  }
+
+  /** Debug (npm run step-log): the boot soles' world positions, right then left, as last drawn. */
+  boots(): [Vector3, Vector3] {
+    const sole = (kn: TransformNode) => Vector3.TransformCoordinates(new Vector3(0, -0.53, 0.05), kn.computeWorldMatrix(true));
+    return [sole(this.j.knR), sole(this.j.knL)];
   }
 
   /** Coat flare. Capped well below horizontal: past ~60 degrees the open coat pointed at the
@@ -812,7 +848,9 @@ export class HeroRig {
   }
 
   /**
-   * Guns out (round 9: a hold per gun), weight `k` over the pose. Twin pistols: both arms straight
+   * Guns out (round 9: a hold per gun), weight `k` over the pose. The upper body takes the gun's stance (the standing
+   * one: the idle torso turned by the hold) whatever the legs do, so the guns are where the sim fires them from
+   * (combat/guns.ts GUN_BARRELS were measured on this stance; playtest 2 #14). Twin pistols: both arms straight
    * along the aim, spread a little so both read from behind, the firing one kicking up. The two-handed
    * guns turn the torso side-on (a rifle stance) and solve both arms: the right hand at the grip
    * (shotgun stock and rocket tube to the shoulder, the spread burst at the chest), the barrel along
@@ -823,7 +861,9 @@ export class HeroRig {
     const J = this.j;
     const hold = gun === "pistols" ? null : GUN_HOLD[gun];
     const kick = this.kickGun === gun ? this.kick * this.kick : 0;
-    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(((hold?.pitch ?? -6) + kick * (hold?.kickBack ?? -2)) * k, (hold?.yaw ?? 0) * k, 0, this.q));
+    eulerQuatToRef((hold?.pitch ?? -6) + kick * (hold?.kickBack ?? -2), hold?.yaw ?? 0, 0, this.q);
+    POSE_QUATS.idle.torso.multiplyToRef(this.q, this.q2);
+    Quaternion.SlerpToRef(J.torso.rotationQuaternion!, this.q2, k, J.torso.rotationQuaternion!);
     for (const n of this.gripChain) n.computeWorldMatrix(true);
     const A = this.aimW.set(aim.x, aim.y, aim.z).normalize();
     const U = this.upW.set(0, 1, 0);
@@ -934,14 +974,18 @@ export class HeroRig {
     return this.gear.breechWorld(out);
   }
 
-  /** A shot fired (view feedback): the gun kicks back and up; `side` is the pistol that fired. */
+  /**
+   * A shot fired (view feedback, before this frame's update): the guns come up at once and the gun kicks back and up
+   * from the next frame; `side` is the pistol that fired (the sim's hand).
+   */
   recoil(gun: GunId, side: "R" | "L" = "R"): void {
     this.kickGun = gun;
     this.kickSide = side;
-    this.kick = 1;
+    this.kickPending = true;
+    this.firedNow = true;
   }
 
-  /** Muzzle of the current gun in world space (pistols: alternating hands; the rest: one two-handed muzzle). */
+  /** Muzzle of the current gun in world space (pistols: the hand that fired; the rest: one two-handed muzzle). */
   muzzle(gun: GunId, side: "R" | "L", out: Vector3): Vector3 {
     return this.gear.muzzleWorld(gun, side, out);
   }

@@ -315,7 +315,7 @@ describe("HUD deck (decision 2a)", () => {
     return {
       frame: 1,
       player: { hp: 100, hpMax: 100, mp: { value: 30, max: 100 }, deck, combat: freshFighterView(), guns: { view: { gun: "pistols", charge: 0, level: 0 } } },
-      targets: [], lock: { target: null }, style: { rank: 0, progress: 0 }, surge: { bars: 0, active: false, canActivate: false },
+      targets: [], lock: { target: null, armed: false }, style: { rank: 0, progress: 0 }, surge: { bars: 0, active: false, canActivate: false },
       readout: new Readout(), reaction: { command: null, target: null },
     };
   };
