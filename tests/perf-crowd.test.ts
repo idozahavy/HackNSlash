@@ -108,9 +108,9 @@ describe("100+ enemies: the fast separate() is the old one bit for bit (PERF-011
   }
 });
 
-describe("100+ enemies: Havok never pairs the enemy / dummy capsules (PERF-012..014)", () => {
+describe("100+ enemies: Havok filters for crowds (PERF-012, PERF-014)", () => {
   for (const scene of ["arena", "field"] as const) {
-    it(`${scene}: capsules skip read-back and ignore each other and the static world`, async () => {
+    it(`${scene}: capsules skip read-back, the static world ignores them, they still meet each other and the hero`, async () => {
       const h = await headlessWorld(1, scene);
       const w = h.world;
       w.spawn("imp", 3, { x: scene === "field" ? 20 : 0, z: scene === "field" ? 15 : 3 });
@@ -121,10 +121,11 @@ describe("100+ enemies: Havok never pairs the enemy / dummy capsules (PERF-012..
       expect(statics.length).toBeGreaterThan(0);
       for (const b of capsules) {
         expect(b.disableSync).toBe(true);
-        expect(b.shape!.filterCollideMask & BODY_LAYER).toBe(0);
+        // capsule-capsule pairs stay: filtering them (PERF-013) changed the hero's contacts in a packed crowd
+        expect(b.shape!.filterCollideMask & BODY_LAYER).not.toBe(0);
       }
       for (const b of statics) expect(b.shape!.filterCollideMask & BODY_LAYER).toBe(0);
-      // the hero must still meet both: his capsule is on its own layer, which the two filters keep
+      // the hero must still meet both: his capsule is on its own layer, which the static filter keeps
       const hero = (w.player as unknown as { cc: { shape: { filterMembershipMask: number } } }).cc.shape.filterMembershipMask;
       expect(hero & BODY_LAYER).toBe(0);
       for (const b of [...capsules, ...statics]) expect(b.shape!.filterCollideMask & hero).not.toBe(0);

@@ -13,14 +13,13 @@ export interface RayHit {
  * whenever an enemy walks behind the hero, were both bugs) and the hero's own character-controller capsule
  * to HERO_LAYER (the camera ray, which starts behind him while he runs at the camera, hit his back and pulled
  * the camera into his face: playtest-2 #8). The hero's controller still collides with every layer.
- * BODY_LAYER capsules do not collide with each other (filterCollideMask = ~BODY_LAYER): animated bodies
- * cannot push one another; the static world's colliders ignore them too (arenaColliders.ts ignoreBodies), so
- * they pair with nothing and only the hero meets them (perf PERF-013 / 014: Havok built a manifold for every
- * enemy-enemy and enemy-floor pair of a packed crowd). The hero has his own layer so those two filters, which
- * leave out BODY_LAYER, still collide with him.
+ * The static world's colliders do not collide with BODY_LAYER (filterCollideMask = ~BODY_LAYER, arenaColliders.ts
+ * ignoreBodies): an animated capsule gets no response from the floor anyway, and Havok built a manifold for every
+ * capsule-floor pair of a crowd (perf PERF-014). The hero has his own layer so that filter still collides with
+ * him. (Filtering the capsule-capsule pairs as well, PERF-013, changed the simulation and was reverted.)
  */
 export const BODY_LAYER = 2;
-/** The hero's character-controller capsule (separate from BODY_LAYER: enemies and the world collide with it). */
+/** The hero's character-controller capsule (separate from BODY_LAYER: the static world collides with it). */
 export const HERO_LAYER = 4;
 const STATIC_ONLY: IRaycastQuery = { collideWith: ~(BODY_LAYER | HERO_LAYER) };
 
