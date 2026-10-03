@@ -6,6 +6,8 @@ import { K, at, bone, node, paint, part, spike } from "./kit";
 import { buildEnemyModel } from "./modelParts";
 
 const PELVIS = 0.45; // m: hip height standing (the baked legs are this long)
+/** How far its feet sit from the pivot of a turn on the spot (m): at its 14 rad/s a quick hop round. */
+const PIVOT_R = 0.22;
 /** Skin that casts no shadow (thin limbs read fine without; fewer caster draws in a swarm). */
 const IMP_NO_SHADOW: ReadonlySet<string> = new Set(["impLegR", "impLegL", "impTail"]);
 
@@ -132,10 +134,11 @@ export class ImpRig extends EnemyRig {
     const aR = this.aR.set(-0.3 + sway, 0, 0.3), aL = this.aL.set(-0.3 - sway, 0, -0.3);
     // leg swing (rad, + = forward) from the hip
     let fR = 0, fL = 0, rate = 18;
-    // hop-walk: stride follows ground speed
-    if (a.speed > 0.4 && p < 0) {
-      this.stride += dt * (6 + a.speed * 1.8);
-      const s = Math.sin(this.stride), k = Math.min(1, a.speed / 6);
+    // hop-walk: stride follows ground speed, or how fast its feet travel round a turn on the spot
+    const gait = Math.max(a.speed, p < 0 ? Math.abs(a.turn) * PIVOT_R : 0);
+    if (gait > 0.4 && p < 0) {
+      this.stride += dt * (6 + gait * 1.8);
+      const s = Math.sin(this.stride), k = Math.min(1, gait / 6);
       lean = 0.5 + 0.1 * k;
       hop = Math.abs(s) * 0.09 * k;
       fR = s * 0.6 * k;

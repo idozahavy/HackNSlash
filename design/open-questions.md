@@ -83,3 +83,8 @@ Still open: `design/style-guide.html` declares `@font-face` rules for `design/fo
 2. **The deck always holds four:** each slot's picker cycles through the five spells; picking one already in the deck swaps the two slots (an info line names the swap), so an invalid deck can't be made. Spare spells are listed under the slots.
 3. **Refusals are inline:** an equip over the AP budget shows a danger notice in the tab ("Not enough AP: ... needs 3, 1 left"), nothing modal.
 4. **Spell glyphs** (fire, ice, thunder, cure, gravity) now sit before each spell name in the HUD magic deck and the tab; all draw in the text colour except Gravity, which is dark violet (`color.gravity` rim, ink core), like its dome.
+
+## 7. Lock-on armed state (playtest 2; improvised, please confirm or change)
+
+1. **Armed, no target** uses the designed M9 "empty" state (the dashed line, with the scheme's ink rim): the lock mark smaller (0.62 chip), thinner and without its core (a hollow `color.reticle` diamond, the only colour in the line), "LOCK ON SEARCHING" in `color.text-muted`, caption type and weight, no key chip. G with nothing in range plays the lock-on chirp softer and lower. No motion: the line stays up while exploring, so a loop would nag. It replaces 4.2's "the No target line is not shown" only while lock-on is armed; unarmed with no enemy, the top centre stays empty. Tried and dropped: the reference's dotted mark (reads as a round spinner at HUD size) and corner-only brackets (read as a four-way arrow).
+2. **Armed beside an unlocked enemy** (the enemy bar shows the last enemy hit while the lock waits): the lock mark shows small and hollow instead of hidden (the locked mark keeps its size, thick ring and pink core).
