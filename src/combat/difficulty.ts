@@ -54,12 +54,12 @@ export interface DirectorRules {
  * The presets (numbers measured with tests/helpers/crowd.ts, table in `npm run crowd-check`):
  * - Easy: one attacker at a time (ranged included), 40-frame breather, only enemies in front of the camera,
  *   cooldowns x1.3, windups x1.25 with at least 22 frames of telegraph.
- * - Normal: two attackers (at most one ranged), 25-frame breather, nobody from behind the camera (110 degrees),
+ * - Normal: two attackers (at most one ranged), 25-frame breather, nobody from out of the frame (100 degrees),
  *   at least 18 frames (0.3 s) of telegraph (the imp claw's 12 becomes 18).
  * - Hard: the round 7 rules plus a 10-frame breather: two melee attackers, ranged ones beside them, from anywhere.
  */
 export const AI_RULES: Readonly<Record<Difficulty, DirectorRules>> = {
   easy: { slots: 1, rangedShared: true, rangedMax: 1, gap: 40, cone: 90 * DEG, cooldownMul: 1.3, windupMul: 1.25, minTell: 22 },
-  normal: { slots: 2, rangedShared: true, rangedMax: 1, gap: 25, cone: 110 * DEG, cooldownMul: 1, windupMul: 1, minTell: 18 },
+  normal: { slots: 2, rangedShared: true, rangedMax: 1, gap: 25, cone: 100 * DEG, cooldownMul: 1, windupMul: 1, minTell: 18 },
   hard: { slots: 2, rangedShared: false, rangedMax: 8, gap: 10, cone: null, cooldownMul: 1, windupMul: 1, minTell: 0 },
 };

@@ -9,10 +9,11 @@ import { headlessWorld } from "./helpers/headlessWorld";
 
 /**
  * Crowd pressure per Enemy AI difficulty (playtest 2 #11: "more than 3 enemies ... all attack at once").
- * Mixed crowds of 4 / 6 / 10 round a hero who stands still or guards (locked on), seeds 1-3, 22 s each,
- * Damage difficulty set to the same level. Before the attack director (the round 7 rule: 2 melee tokens, ranged
- * free, a freed token taken the next step) the same runs measured: up to 3 / 4 / 5 attackers at once, attack starts
- * on the same frame, 31-53% of them from more than 110 degrees off the camera, 11-13 HP/s standing (KO in 3-5 s).
+ * Mixed crowds of 4 / 6 / 10 round a hero who stands still, guards (locked on) or fights (locked on, mashing
+ * blade attacks), seeds 1-3, 22 s each, Damage difficulty set to the same level. Before the attack director (the
+ * round 7 rule: 2 melee tokens, ranged free, a freed token taken the next step) the same runs measured: up to 3 / 4 / 5
+ * attackers at once, attack starts on the same frame, 31-53% of them from more than 110 degrees off the camera,
+ * 11-13 HP/s standing (KO in 3-5 s).
  */
 
 const SEEDS = [1, 2, 3];
@@ -50,7 +51,7 @@ describe("attack director: crowd pressure per Enemy AI difficulty", () => {
         const r = await crowd("normal", name, mode);
         expect(r.maxAttackers, mode).toBeLessThanOrEqual(2);
         expect(r.minStartGap, mode).toBeGreaterThanOrEqual(25);
-        expect(r.maxOff, mode).toBeLessThanOrEqual(110.5);
+        expect(r.maxOff, mode).toBeLessThanOrEqual(100.5);
       }
       const stand = await crowd("normal", name, "stand");
       const guard = await crowd("normal", name, "guard");
@@ -58,6 +59,16 @@ describe("attack director: crowd pressure per Enemy AI difficulty", () => {
       expect(stand.dps).toBeLessThan(9);
       expect(stand.koS === null || stand.koS >= 9).toBe(true);
       expect(guard.dps).toBeLessThan(stand.dps * 0.7); // guarding pays off: the attacks come from where he can see them
+    }, 60000);
+
+    // review of round 12: waiting enemies used to idle behind the camera (61-65% of their ready time on Normal)
+    it(`Normal, ${name}: waiting enemies wait in the frame, and a lock-on fighter never goes long without an attack`, async () => {
+      for (const mode of ["stand", "guard"] as const) expect((await crowd("normal", name, mode)).readyBehind, mode).toBeLessThan(0.15);
+      const fight = await crowd("normal", name, "fight");
+      expect(fight.maxOff).toBeLessThanOrEqual(100.5);
+      expect(fight.readyBehind).toBeLessThan(0.5);
+      expect(fight.startsPer10s).toBeGreaterThan(4);
+      expect(fight.longestGapS).toBeLessThan(6);
     }, 60000);
 
     it(`Hard, ${name}: the old pressure (ranged beside the 2 melee slots, from anywhere), only a 10-frame breather between melee starts`, async () => {

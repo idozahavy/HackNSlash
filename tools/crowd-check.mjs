@@ -44,11 +44,11 @@ const report = { date: new Date().toISOString(), seeds, frames, crowd: {}, flank
 try {
   const { CROWDS, runCrowd, mergeRuns } = await server.ssrLoadModule("/tests/helpers/crowd.ts");
   console.log(`seeds ${seeds.join(",")}, ${(frames / 60).toFixed(0)} s each; damage ${damage ?? "= AI"}`);
-  console.log("AI      crowd  maxAtt  minGap  >90deg  >110deg  stand HP/s  guard HP/s  stand KO");
+  console.log("AI      crowd  maxAtt  minGap  >90deg  >110deg  stand HP/s  guard HP/s  stand KO  | fight: starts/10s  longest gap  ready off-frame  clear");
   for (const ai of levels) {
     for (const c of crowds) {
       const row = {};
-      for (const mode of ["stand", "guard"]) {
+      for (const mode of ["stand", "guard", "fight"]) {
         const rs = [];
         for (const seed of seeds) rs.push(await runCrowd({ mix: CROWDS[c], mode, seed, frames, ai, damage: damage ?? ai }));
         row[mode] = mergeRuns(rs);
@@ -57,10 +57,12 @@ try {
       report.crowd[`${ai}.${c}`] = row;
       const s = row.stand;
       const g = row.guard;
-      const gap = Math.min(s.minStartGap, g.minStartGap);
+      const fi = row.fight;
+      const gap = Math.min(s.minStartGap, g.minStartGap, fi.minStartGap);
       console.log(
-        `${ai.padEnd(8)}${c.padEnd(7)}${String(Math.max(s.maxAttackers, g.maxAttackers)).padEnd(8)}${(Number.isFinite(gap) ? String(gap) : "-").padEnd(8)}` +
-          `${pct((s.behind90 + g.behind90) / 2).padEnd(8)}${pct((s.behind110 + g.behind110) / 2).padEnd(9)}${s.dps.toFixed(1).padEnd(12)}${g.dps.toFixed(1).padEnd(12)}${s.koS === null ? "none" : `${s.koS.toFixed(1)} s`}`,
+        `${ai.padEnd(8)}${c.padEnd(7)}${String(Math.max(s.maxAttackers, g.maxAttackers, fi.maxAttackers)).padEnd(8)}${(Number.isFinite(gap) ? String(gap) : "-").padEnd(8)}` +
+          `${pct((s.behind90 + g.behind90) / 2).padEnd(8)}${pct((s.behind110 + g.behind110) / 2).padEnd(9)}${s.dps.toFixed(1).padEnd(12)}${g.dps.toFixed(1).padEnd(12)}${(s.koS === null ? "none" : `${s.koS.toFixed(1)} s`).padEnd(10)}` +
+          `| ${fi.startsPer10s.toFixed(1).padEnd(18)}${`${fi.longestGapS.toFixed(1)} s`.padEnd(13)}${pct((s.readyBehind + g.readyBehind + fi.readyBehind) / 3).padEnd(17)}${fi.fightS.toFixed(1)} s`,
       );
     }
   }

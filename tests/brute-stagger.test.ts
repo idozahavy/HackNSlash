@@ -73,21 +73,32 @@ describe("low-HP stagger decay: a flanked brute comes round", () => {
     expect(after.bruteAttacks).toBeGreaterThan(before.bruteAttacks);
   }, 60000);
 
-  it("a bot that circles back behind it after every string now has to run round: it turns ~100-155 degrees per string, not 0-84", async () => {
+  it("in its last 40% it also turns faster (2.2 -> 3.3 rad/s): bots that circle back behind it after every string are faced after 2 strings (never before)", async () => {
     const perfect: FlankOpts = { recenter: true, hp: 0.3, holdHp: 0.3, frames: 60 * 20 };
     const human: FlankOpts = { recenter: true, react: 15, rush: false, hp: 0.3, holdHp: 0.3, frames: 60 * 20 };
-    const p0 = await withoutRule(perfect);
-    const p1 = await runFlank(perfect);
-    const h0 = await withoutRule(human);
-    const h1 = await runFlank(human);
-    expect(p0.maxTurnBetweenStrings).toBeLessThan(5);
-    expect(p1.maxTurnBetweenStrings).toBeGreaterThan(90);
-    expect(h0.maxTurnBetweenStrings).toBeLessThan(90);
-    expect(h1.maxTurnBetweenStrings).toBeGreaterThan(140);
-    // it does not make the brute tanky: a full-HP brute still falls in about the same time to the perfect flanker
-    const k0 = await withoutRule({ recenter: true });
-    const k1 = await runFlank({ recenter: true });
-    expect(k0.killS).not.toBe(null);
-    expect(k1.killS!).toBeLessThan(k0.killS! * 1.15);
+    for (const o of [perfect, human]) {
+      const before = await withoutRule(o);
+      const after = await runFlank(o);
+      expect(before.stringsBeforeCameRound).toBe(null);
+      expect(before.bruteAttacks).toBe(0);
+      expect(after.stringsBeforeCameRound).not.toBe(null);
+      expect(after.stringsBeforeCameRound!).toBeLessThanOrEqual(3);
+      expect(after.bruteAttacks).toBeGreaterThan(0);
+    }
+  }, 60000);
+
+  it("only below the line: above 40% HP it turns at its own 2.2 rad/s and a flanker is never faced", async () => {
+    const h = await headlessWorld(1);
+    const [id] = h.world.spawn("brute", 1, { x: 0, z: 0 });
+    const b = h.world.enemyById(id!)!;
+    expect(b.turnRate).toBeCloseTo(ENEMIES.brute.turnRate, 9);
+    b.hp = Math.round(b.hpMax * 0.41);
+    expect(b.turnRate).toBeCloseTo(ENEMIES.brute.turnRate, 9);
+    b.hp = Math.round(b.hpMax * 0.39);
+    expect(b.turnRate).toBeCloseTo(3.3, 9);
+    h.dispose();
+    const early = await runFlank({ recenter: true, hp: 0.9, holdHp: 0.9, frames: 60 * 10 });
+    expect(early.stringsBeforeCameRound).toBe(null);
+    expect(early.bruteAttacks).toBe(0);
   }, 60000);
 });

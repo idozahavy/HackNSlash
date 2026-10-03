@@ -1,7 +1,7 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
 import { AI, ENGAGE, type Sense } from "../combat/ai";
 import { DAMAGE_TAKEN, isDifficulty, type Difficulty } from "../combat/difficulty";
-import { AttackDirector, SurroundRing } from "../combat/director";
+import { AttackDirector, DIRECTOR, SurroundRing, type RingArc } from "../combat/director";
 import type { EquipResult } from "../combat/abilities";
 import {
   AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, AERO_PULSE_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_CRUSH_HIT, MAGNET_TICK_HIT,
@@ -239,6 +239,8 @@ export class World {
   private readonly ring = new SurroundRing(AI.imp.circle);
   private readonly ringSlots = new Map<number, { x: number; z: number }>();
   private readonly ringMembers: Enemy[] = [];
+  private readonly ringFree: boolean[] = [];
+  private readonly ringArc: RingArc = { center: 0, half: 0, focus: -1 };
   readonly lock = new LockOn(BLADE.timing.farMax);
   /** Live projectiles for the view (same objects every step until they end). */
   readonly projectiles: ProjectileView[] = [];
@@ -1345,6 +1347,16 @@ export class World {
     const dz = p.pos.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
     const toPlayer = dist > 1e-4 ? { x: dx / dist, z: dz / dist } : { x: Math.sin(e.yaw), z: Math.cos(e.yaw) };
+    // Easy / Normal: out of the camera's frame (no slot there) -> the nearest spot inside it to walk round to
+    const cone = this.tokens.rules.cone;
+    let view: { x: number; z: number } | null = null;
+    if (cone !== null && dist > 1e-4) {
+      const off = angleDiff(this.camYaw, Math.atan2(-toPlayer.x, -toPlayer.z));
+      if (Math.abs(off) > cone - DIRECTOR.viewMargin) {
+        const a = this.camYaw + (off < 0 ? -1 : 1) * (cone - DIRECTOR.viewInset);
+        view = { x: Math.sin(a), z: Math.cos(a) };
+      }
+    }
     return {
       dist,
       toPlayer,
@@ -1353,6 +1365,7 @@ export class World {
       cooldown: e.mind.cooldown,
       token: this.tokens.holds(e.id),
       slot: slot ?? { x: -toPlayer.x, z: -toPlayer.z },
+      view,
       side: e.id % 2 === 0 ? 1 : -1,
       pos: { x: e.pos.x, z: e.pos.z },
       arena: this.bounds,
@@ -1392,9 +1405,22 @@ export class World {
    */
   private impSlots(dt: number): Map<number, { x: number; z: number }> {
     const imps = this.ringMembers;
-    imps.length = 0;
-    for (const e of this.enemies) if (e.alive && e.kind === "imp" && e.id !== this.held?.id) imps.push(e);
-    this.ring.step(dt, this.player.pos.x, this.player.pos.z, imps, this.ringSlots);
+    const free = this.ringFree;
+    imps.length = free.length = 0;
+    for (const e of this.enemies) {
+      if (!e.alive || e.kind !== "imp" || e.id === this.held?.id) continue;
+      imps.push(e);
+      free.push(!e.stunned && e.mind.attack === null && !this.tokens.holds(e.id));
+    }
+    // Easy / Normal: the spots stay in the camera's frame (the director gives no slot outside its cone); Hard: all round
+    const cone = this.tokens.rules.cone;
+    const arc = cone === null ? null : this.ringArc;
+    if (arc) {
+      arc.center = this.camYaw;
+      arc.half = cone! - DIRECTOR.viewInset;
+      arc.focus = this.lock.target?.id ?? -1; // the camera follows the lock target
+    }
+    this.ring.step(dt, this.player.pos.x, this.player.pos.z, imps, free, this.ringSlots, arc);
     return this.ringSlots;
   }
 

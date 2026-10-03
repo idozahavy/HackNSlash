@@ -15,7 +15,7 @@ const DT = 1 / 60;
 /** Hero straight ahead (+z) at `dist`; the enemy stands at the origin. */
 function sense(over: Partial<Sense> = {}): Sense {
   return {
-    dist: 5, toPlayer: { x: 0, z: 1 }, facing: 0, playerDown: false, cooldown: 0, token: true, slot: { x: 0, z: -1 }, side: 1,
+    dist: 5, toPlayer: { x: 0, z: 1 }, facing: 0, playerDown: false, cooldown: 0, token: true, slot: { x: 0, z: -1 }, view: null, side: 1,
     pos: { x: 0, z: 0 }, arena: 15, roll: 0.99, ...over,
   };
 }

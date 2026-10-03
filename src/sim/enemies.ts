@@ -113,6 +113,12 @@ export class Enemy implements Target {
     return this.stagger ? Math.round(stun * this.stagger.onHit(frame, this.hp / this.hpMax)) : stun;
   }
 
+  /** Turn rate now (rad/s): the kind's, or (brute) its faster late-fight one below the low-HP line. */
+  get turnRate(): number {
+    const lo = this.stats.lowHpStagger;
+    return lo?.turnRate !== undefined && this.hp < this.hpMax * lo.below ? lo.turnRate : this.stats.turnRate;
+  }
+
   /** Muzzle / cast point (world): a gun's drawn muzzle along the current aim (stats.barrel, gunner), else the stats' point. */
   muzzle(): Vec3 {
     const b = this.stats.barrel;
@@ -135,7 +141,7 @@ export class Enemy implements Target {
     if (m.face === "player") want = yawTo(this.pos, player);
     else if (m.face === "move" && (m.walk.x !== 0 || m.walk.z !== 0)) want = Math.atan2(m.walk.x, m.walk.z);
     if (want !== null) {
-      const max = this.stats.turnRate * dt;
+      const max = this.turnRate * dt;
       this.yaw += Math.max(-max, Math.min(max, angleDiff(this.yaw, want)));
     }
     if (m.forward !== null) {

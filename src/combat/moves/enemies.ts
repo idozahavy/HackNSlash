@@ -128,7 +128,7 @@ export const ENEMIES: Record<EnemyKind, EnemyStats> = {
     slot: { cost: 1, priority: 0 },
     // decision (playtest 2 #9 follow-up): below 40% HP each hit stuns it less, so a flanked brute comes round
     // (flank bots, tests/brute-stagger.test.ts: a masher staying behind it is faced after 3 strings, not 8)
-    lowHpStagger: { below: 0.4, mul: 0.7, floor: 0.25, resetFrames: 180 },
+    lowHpStagger: { below: 0.4, mul: 0.7, floor: 0.25, resetFrames: 180, turnRate: 3.3 },
     attacks: [
       { id: M.bruteBash.id, move: M.bruteBash, tell: 16, melee: true, cooldown: [60, 90], armor: true },
       { id: M.bruteSlam.id, move: M.bruteSlam, tell: 30, melee: true, cooldown: [80, 110], armor: true },

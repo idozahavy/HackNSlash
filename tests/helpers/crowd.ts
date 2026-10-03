@@ -18,7 +18,8 @@ import { headlessWorld } from "./headlessWorld";
  */
 
 export type Mix = Partial<Record<EnemyKind, number>>;
-export type CrowdMode = "stand" | "guard";
+/** stand: no input; guard: locked on, guarding; fight: locked on, mashing blade attacks (the reviewer's play-feel bot). */
+export type CrowdMode = "stand" | "guard" | "fight";
 
 /** The analysis agent's mixes (scratchpad enemies/probe.test.ts.txt), so before / after compare. */
 export const CROWDS = {
@@ -74,6 +75,17 @@ export interface CrowdRun {
   hits: number;
   /** Share of landed hits that came from behind the hero (his facing, the guard's blind side). */
   hitsFromBehind: number;
+  /** Seconds measured: the whole window, or (fight) until the last enemy fell. */
+  fightS: number;
+  /** Enemy attack starts per 10 s of that time. */
+  startsPer10s: number;
+  /** Longest stretch (s) of that time without an enemy attack starting (from the window start, between starts, to its end). */
+  longestGapS: number;
+  /**
+   * Share of the time enemies were ready to attack (free, cooldown done, not reeling, the hero up) that they spent
+   * further than 100 degrees off the camera's forward (seen from the hero): out of the frame at the default orbit.
+   */
+  readyBehind: number;
 }
 
 /** Applies the presets through the World API (absent before the director existed: the run then measures the old rules). */
@@ -115,7 +127,8 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
     h.idle(2);
     w.drainEvents();
     const hub = new InputHub([]);
-    hub.setScript(new ScriptInput(parseScript(o.mode === "guard" ? [{ at: 0, tap: ["lock"] }] : [])));
+    const mash = o.mode === "fight" ? Array.from({ length: Math.ceil((warm + o.frames) / 9) }, (_, k) => ({ at: 2 + k * 9, tap: ["attack"] })) : [];
+    hub.setScript(new ScriptInput(parseScript(o.mode === "stand" ? [] : [{ at: 0, tap: ["lock"] }, ...mash])));
     const enemyIds = new Set(w.enemies.map((e) => e.id));
     const starts: { at: number; id: number; off: number }[] = [];
     let cam = 0;
@@ -124,6 +137,9 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
     let hitsBehind = 0;
     let maxAttackers = 0;
     let ko: number | null = null;
+    let ready = 0;
+    let readyBehind = 0;
+    let end = o.frames;
     for (let i = 0; i < warm + o.frames; i++) {
       const inp = hub.sample(cam);
       if (o.mode === "guard") inp.held.guard = true;
@@ -147,16 +163,34 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
       }
       if (ko === null && p.ko) ko = f;
       let busy = 0;
+      let alive = 0;
       for (const e of w.enemies) {
+        if (!e.alive) continue;
+        alive++;
         const s = e.enemy.state;
-        if (e.alive && (s === "windup" || s === "attack" || s === "recover")) busy++;
+        if (s === "windup" || s === "attack" || s === "recover") busy++;
+        if (!p.downed && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1) {
+          ready++;
+          if (Math.abs(angleDiff(seen, yawTo(p.pos, e.pos))) * DEG > 100) readyBehind++;
+        }
       }
       maxAttackers = Math.max(maxAttackers, busy);
+      if (alive === 0) {
+        end = f + 1;
+        break;
+      }
     }
     let minStartGap = Infinity;
     for (let k = 1; k < starts.length; k++) minStartGap = Math.min(minStartGap, starts[k]!.at - starts[k - 1]!.at);
     const seconds = o.frames / 60;
     const share = (deg: number) => (starts.length ? starts.filter((s) => s.off > deg).length / starts.length : 0);
+    let longest = 0;
+    let prev = 0;
+    for (const s of starts) {
+      longest = Math.max(longest, s.at - prev);
+      prev = s.at;
+    }
+    longest = Math.max(longest, end - prev);
     return {
       seconds,
       starts: starts.length,
@@ -170,6 +204,10 @@ export async function runCrowd(o: CrowdOpts): Promise<CrowdRun> {
       koS: ko === null ? null : ko / 60,
       hits,
       hitsFromBehind: hits ? hitsBehind / hits : 0,
+      fightS: end / 60,
+      startsPer10s: (starts.length / end) * 600,
+      longestGapS: longest / 60,
+      readyBehind: ready ? readyBehind / ready : 0,
     };
   } finally {
     h.dispose();
@@ -193,5 +231,9 @@ export function mergeRuns(rs: readonly CrowdRun[]): CrowdRun {
     koS: kos.length ? Math.min(...kos) : null,
     hits: mean("hits"),
     hitsFromBehind: mean("hitsFromBehind"),
+    fightS: mean("fightS"),
+    startsPer10s: mean("startsPer10s"),
+    longestGapS: Math.max(...rs.map((r) => r.longestGapS)),
+    readyBehind: mean("readyBehind"),
   };
 }

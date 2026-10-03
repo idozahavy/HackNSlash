@@ -15,6 +15,8 @@ export interface StaggerDecayDef {
   floor: number;
   /** Frames without a hit that start the chain over. */
   resetFrames: number;
+  /** Below `below` it also turns at this rate (rad/s) instead of its kind's (review of round 12: "so he can turn faster"). */
+  turnRate?: number;
 }
 
 export class StaggerDecay {

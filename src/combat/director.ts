@@ -66,6 +66,13 @@ export const DIRECTOR = {
   claimTimeout: 150,
   /** A waiting holder that drifts this far past the camera cone loses its slot (hysteresis against flicker at the edge). */
   coneSlack: 15 * DEG,
+  /**
+   * Easy / Normal (review of round 12): enemies wait where the camera shows them. Waiting spots (imps) span the cone
+   * less this inset either side, and an enemy waiting further out than the cone less `viewMargin` walks round to a
+   * spot `viewInset` inside it (ai.ts Sense.view).
+   */
+  viewInset: 20 * DEG,
+  viewMargin: 10 * DEG,
 } as const;
 
 interface Holder {
@@ -172,9 +179,10 @@ export class AttackDirector implements AttackSlots {
     if (q.length === 0) return;
     if (q.length > 1) q.sort((a, b) => b.priority - a.priority || this.waited.get(a.id)! - this.waited.get(b.id)! || a.dist - b.dist || a.id - b.id);
     let open = this.frame - Math.max(this.lastGrant, this.lastStart, this.lastEnd) >= r.gap;
-    let blocked = -Infinity; // a waiter of this priority found no room: nobody of a lower one overtakes it
+    // the shared slots go strictly in queue order: once the first waiter in line finds no room (a cost-2 kind
+    // waiting for two free slots), the room that frees up is kept for it, nobody behind it takes a slot first
+    let reserved = false;
     for (const c of q) {
-      if (c.priority < blocked) break;
       if (c.ranged && ranged >= r.rangedMax) continue;
       const shared = !c.ranged || r.rangedShared;
       if (!shared) {
@@ -182,9 +190,10 @@ export class AttackDirector implements AttackSlots {
         ranged++;
         continue;
       }
+      if (reserved || !open) continue;
       const cost = Math.max(1, Math.min(c.cost, r.slots));
-      if (!open || used + cost > r.slots) {
-        blocked = Math.max(blocked, c.priority);
+      if (used + cost > r.slots) {
+        reserved = true;
         continue;
       }
       this.grant(c, true);
@@ -298,28 +307,53 @@ export function stretchWindup(a: EnemyAttack, k: number): EnemyAttack {
   return { ...a, move, tell };
 }
 
+/** Where the waiting spots go this step: a front arc round the camera's view, or (null) the whole ring. */
+export interface RingArc {
+  /** The camera's yaw (seen from the hero, the arc's middle). */
+  center: number;
+  /** Half the arc (rad). */
+  half: number;
+  /**
+   * The member the camera is locked on (it follows that one), or -1. It gets the middle spot and the rest spread
+   * to its sides: were it off the middle, the camera turning after it would turn the whole arc after it, for ever.
+   */
+  focus: number;
+}
+
 /**
- * The waiting ring (decision: waiting enemies hold a ~4.5 m ring and circle slowly): evenly spaced slots round
- * the hero, handed out in the order the members already stand round him (nobody cuts through the middle), the
- * whole ring turning at `circle` rad/s but never more than `lead` rad ahead of its members. Re-forms (anchored on
- * the first member) whenever it was empty.
+ * The waiting spots (decision: waiting enemies hold a ~4.5 m ring and circle slowly; review of round 12: on Easy /
+ * Normal they wait where the camera shows them). With an arc (Easy / Normal) the spots spread evenly across the
+ * camera's front arc and the group sways slowly side to side (`sway` rad, one swing per `swayPeriod` s), so every
+ * waiting imp stays in the frame, ready to take its turn. Without one (Hard) they spread evenly round the whole ring,
+ * which turns at `circle` rad/s but never runs more than `lead` rad ahead of its free members (one that is reeling
+ * or attacking neither drags it nor is chased round by it). Spots are handed out in the order the members already
+ * stand round the hero (nobody cuts through the middle). Pure and deterministic.
  */
 export class SurroundRing {
   private yaw = 0;
   private formed = false;
-  /** Members sorted by their angle round the hero, measured from the ring's yaw (pooled entries). */
-  private readonly order: { id: number; a: number }[] = [];
+  /** Seconds since the ring formed (the arc's sway). */
+  private t = 0;
+  /** Members sorted by their angle round the hero (pooled entries). */
+  private readonly order: { id: number; a: number; free: boolean }[] = [];
   private readonly dirs: { x: number; z: number }[] = [];
 
   /** `lead` 0.1 rad (~0.45 m on the ring): above the ~0.07 rad a follower lags while circling, so it never brakes that. */
-  constructor(readonly circle: number, readonly lead = 0.1) {}
+  constructor(readonly circle: number, readonly lead = 0.1, readonly sway = 0.17, readonly swayPeriod = 9) {}
 
-  /** Writes each member's unit direction hero -> slot into `out` (cleared first). Members come in id order. */
-  step(dt: number, hx: number, hz: number, members: readonly { id: number; pos: { x: number; z: number } }[], out: Map<number, { x: number; z: number }>): void {
+  /**
+   * Writes each member's unit direction hero -> spot into `out` (cleared first). Members come in id order; `free`
+   * (same order) marks the ones actually waiting (not reeling, not attacking, not holding a slot).
+   */
+  step(
+    dt: number, hx: number, hz: number, members: readonly { id: number; pos: { x: number; z: number } }[], free: readonly boolean[],
+    out: Map<number, { x: number; z: number }>, arc: RingArc | null = null,
+  ): void {
     out.clear();
     const n = members.length;
     if (n === 0) {
       this.formed = false;
+      this.t = 0;
       return;
     }
     const TAU = Math.PI * 2;
@@ -328,18 +362,36 @@ export class SurroundRing {
       this.yaw = Math.atan2(m.pos.x - hx, m.pos.z - hz);
       this.formed = true;
     } else {
+      this.t += dt;
       this.yaw = (this.yaw + this.circle * dt) % TAU;
     }
+    // angles round the hero measured from the arc's middle (-PI..PI) or from the ring's yaw (0..TAU)
+    const from = arc ? arc.center : this.yaw;
     const o = this.order;
     for (let i = 0; i < n; i++) {
       const m = members[i]!;
-      const a = Math.atan2(m.pos.x - hx, m.pos.z - hz) - this.yaw;
-      const e = (o[i] ??= { id: 0, a: 0 });
+      const r = (((Math.atan2(m.pos.x - hx, m.pos.z - hz) - from) % TAU) + TAU) % TAU;
+      const e = (o[i] ??= { id: 0, a: 0, free: true });
       e.id = m.id;
-      e.a = ((a % TAU) + TAU) % TAU;
+      e.a = arc && r > Math.PI ? r - TAU : r;
+      e.free = free[i] ?? true;
     }
     o.length = n;
     o.sort((p, q) => p.a - q.a || p.id - q.id);
+    if (arc) {
+      const k = arc.focus < 0 ? -1 : o.findIndex((e) => e.id === arc.focus);
+      if (k >= 0) {
+        // the camera follows member k: it stands in the middle, the others spread left / right of it in order
+        const w = Math.min((2 * arc.half) / n, arc.half / Math.max(1, k, n - 1 - k));
+        for (let i = 0; i < n; i++) this.put(out, i, arc.center + (i - k) * w);
+        return;
+      }
+      // left to right across the frame, the group swaying slowly
+      const swing = Math.min(this.sway, Math.max(0, arc.half * 0.25)) * Math.sin((TAU * this.t) / this.swayPeriod);
+      const w = (2 * arc.half) / n;
+      for (let i = 0; i < n; i++) this.put(out, i, arc.center + swing - arc.half + (i + 0.5) * w);
+      return;
+    }
     // members keep their order round him; the ring's offset (whole spots) is the circular mean of how far each
     // stands from its spot in that order, so the ring moves them least
     const w = TAU / n;
@@ -351,24 +403,29 @@ export class SurroundRing {
       sz += Math.cos(d);
     }
     const best = (((Math.round(Math.atan2(sx, sz) / w) % n) + n) % n) || 0;
-    // the ring leads its members round by at most `lead` (rad): one that was away (attacking, knocked back) comes
-    // back to a spot next to where it is instead of running round after a ring that kept turning without it
+    // the ring leads its free members round by at most `lead` (rad): one that was away (attacking, knocked back)
+    // comes back to a spot next to where it is instead of running round after a ring that kept turning without it
     let rx = 0;
     let rz = 0;
     for (let i = 0; i < n; i++) {
+      if (!o[i]!.free) continue;
       const e = o[i]!.a - ((i + best) % n) * w;
       rx += Math.sin(e);
       rz += Math.cos(e);
     }
-    const m = Math.atan2(rx, rz); // members' mean offset from their spots (+ = ahead round the ring)
-    if (m < -this.lead) this.yaw += m + this.lead;
-    else if (m > this.lead) this.yaw += m - this.lead;
-    for (let i = 0; i < n; i++) {
-      const a = this.yaw + ((i + best) % n) * w;
-      const d = (this.dirs[i] ??= { x: 0, z: 0 });
-      d.x = Math.sin(a);
-      d.z = Math.cos(a);
-      out.set(o[i]!.id, d);
+    if (rx !== 0 || rz !== 0) {
+      const m = Math.atan2(rx, rz); // free members' mean offset from their spots (+ = ahead round the ring)
+      if (m < -this.lead) this.yaw += m + this.lead;
+      else if (m > this.lead) this.yaw += m - this.lead;
     }
+    for (let i = 0; i < n; i++) this.put(out, i, this.yaw + ((i + best) % n) * w);
+  }
+
+  private put(out: Map<number, { x: number; z: number }>, i: number, a: number): void {
+    const d = (this.dirs[i] ??= { x: 0, z: 0 });
+    d.x = Math.sin(a);
+    d.z = Math.cos(a);
+    out.set(this.order[i]!.id, d);
   }
 }
+
