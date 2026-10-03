@@ -32,6 +32,11 @@ export function paint<T extends Mesh>(m: T, color: string): T {
 export interface PartOpts {
   outline?: boolean;
   shadow?: boolean;
+  /**
+   * A glow part (a rig's own emissive material) that the rig shows or hides itself (the wisp's orb): false keeps it out
+   * of the shared idle glow mesh (thinParts.ts GlowSlot), which disables the rig's mesh while it is shared.
+   */
+  share?: boolean;
 }
 
 /** A rig's skin parts: thin instances (the game's rigs) or InstancedMeshes (tools), and their hit flash. */
@@ -60,6 +65,8 @@ interface RigBuild {
   skin: StandardMaterial;
   /** Skin parts built so far: the n-th part() call of a kind is always the same geometry. */
   index: number;
+  /** Glow parts built so far (the same order for every rig of a kind). */
+  glowIndex: number;
   out: RigSkin;
 }
 let building: RigBuild | null = null;
@@ -126,7 +133,7 @@ export function sharedSkin(stage: Stage, kind: string, rim: Color3): StandardMat
  */
 export function beginRig(stage: Stage, kind: string, skin: StandardMaterial, root: TransformNode | null = null): RigSkin {
   const out = new RigSkin(root ? thinCrowd(stage).crowd.rig(root) : null);
-  building = { stage, kind, skin, index: 0, out };
+  building = { stage, kind, skin, index: 0, glowIndex: 0, out };
   return out;
 }
 
@@ -148,7 +155,35 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   if (o.outline !== false) stage.outline(m);
   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
+  if (b && b.stage === stage && o.share !== false) rigGlow(stage, m, mat);
   return m;
+}
+
+/**
+ * A glow mesh of the rig being built (its own unlit emissive material: eyes, visor, halo, emblem): while that material
+ * shows its build colour, the rig draws it through the kind's shared thin-instance copy (thinParts.ts GlowSlot,
+ * PERF-020). Lit materials and builds without a ThinRig (tools) are left alone.
+ */
+export function rigGlow(stage: Stage, m: Mesh, mat: StandardMaterial): void {
+  const b = building;
+  const thin = b?.out.thin;
+  if (!b || b.stage !== stage || !thin || !mat.disableLighting) return;
+  const key = `${b.kind}:glow${b.glowIndex++}`;
+  const { crowd, holder } = thinCrowd(stage);
+  let src = crowd.sources.get(key);
+  if (!src) {
+    const s = m.clone(m.name + "Shared", holder, true);
+    s.makeGeometryUnique(); // its thin-instance buffers live in its geometry: not in the rig mesh's
+    s.material = mat.clone(mat.name + "Shared");
+    s.position.setAll(0);
+    s.rotationQuaternion = null;
+    s.rotation.setAll(0);
+    s.scaling.setAll(1);
+    s.isPickable = false;
+    stage.chars.mark(s); // a character, like the rig's mesh (unlit: the layer only keeps the world lights off it)
+    crowd.sources.set(key, (src = new ThinSource(s, false)));
+  }
+  thin.addGlow(src, m, mat);
 }
 
 /**

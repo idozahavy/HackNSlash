@@ -1,4 +1,4 @@
-import { Matrix, Quaternion, TransformNode, Vector3, type Mesh, type Observer, type Scene } from "@babylonjs/core";
+import { Matrix, Quaternion, TransformNode, Vector3, type Color3, type Mesh, type Observer, type Scene, type StandardMaterial } from "@babylonjs/core";
 import { FLASH_BUFFER } from "./instanceFlash";
 
 /**
@@ -40,7 +40,8 @@ export class ThinSource {
   private readonly min = new Vector3();
   private readonly max = new Vector3();
 
-  constructor(readonly mesh: Mesh) {
+  /** @param flash whether the instances carry a hit flash vec4 (the skin parts; not the glow parts). */
+  constructor(readonly mesh: Mesh, private readonly flash = true) {
     mesh.computeWorldMatrix(true);
     const L = mesh.getWorldMatrix().clone(); // its parent (the look's part holder) sits at the origin
     this.local = L.isIdentity() ? null : L;
@@ -72,12 +73,12 @@ export class ThinSource {
   }
 
   /** One shown part: its node's world matrix and its rig's flash (x = hit flash, yzw = tint). */
-  push(world: Matrix, flash: Float32Array): void {
+  push(world: Matrix, flash: Float32Array | null): void {
     if (this.count * 16 >= this.matrices.length) this.grow(this.count * 2);
     const i = this.count++;
     if (this.local) this.local.multiplyToArray(world, this.matrices, i * 16);
     else world.copyToArray(this.matrices, i * 16);
-    this.flashes.set(flash, i * 4);
+    if (flash) this.flashes.set(flash, i * 4);
     const m = world.m;
     this.min.minimizeInPlaceFromFloats(m[12]!, m[13]!, m[14]!);
     this.max.maximizeInPlaceFromFloats(m[12]!, m[13]!, m[14]!);
@@ -92,7 +93,7 @@ export class ThinSource {
     }
     mesh.thinInstanceCount = n;
     mesh.thinInstanceBufferUpdated("matrix");
-    mesh.thinInstanceBufferUpdated(FLASH_BUFFER);
+    if (this.flash) mesh.thinInstanceBufferUpdated(FLASH_BUFFER);
     // the box: every part's node origin, grown by the part's (scaled) radius; the mesh's own world matrix is identity
     const r = this.radius;
     this.min.subtractFromFloatsToRef(r, r, r, this.min);
@@ -106,12 +107,14 @@ export class ThinSource {
     const cap = Math.max(32, n);
     const m = new Float32Array(cap * 16);
     m.set(this.matrices);
-    const f = new Float32Array(cap * 4);
-    f.set(this.flashes);
     this.matrices = m;
-    this.flashes = f;
     this.mesh.thinInstanceSetBuffer("matrix", m, 16, false);
-    this.mesh.thinInstanceSetBuffer(FLASH_BUFFER, f, 4, false);
+    if (this.flash) {
+      const f = new Float32Array(cap * 4);
+      f.set(this.flashes);
+      this.flashes = f;
+      this.mesh.thinInstanceSetBuffer(FLASH_BUFFER, f, 4, false);
+    }
     this.mesh.thinInstanceCount = 0;
   }
 }
@@ -123,11 +126,30 @@ interface Slot {
   at: number;
 }
 
+/**
+ * A rig's own glow mesh (eyes, visor, halo, emblem; PERF-020). Its material is the rig's (telegraphs brighten it,
+ * a death fades it), so the mesh stays; but while that material shows exactly its build colour (`base`: an idle
+ * enemy) the part is drawn as a thin instance of the kind's shared copy (same geometry, a material clone at the
+ * build colour) and the rig's mesh is disabled, so Babylon neither evaluates nor draws it. The rig must not toggle
+ * the mesh itself (the wisp's orb does: it is not shared).
+ */
+interface GlowSlot {
+  readonly src: ThinSource;
+  readonly own: Mesh;
+  readonly mat: StandardMaterial;
+  readonly base: Color3;
+  readonly alpha: number;
+  /** Index of the mesh's parent node in the rig's chain (set by prepare). */
+  at: number;
+  readonly world: Matrix;
+}
+
 /** One rig's thin parts: the nodes they hang from, their world matrices this frame, the rig's hit flash. */
 export class ThinRig {
   /** x = hit flash, yzw = flat tint: written by the rig every frame (RigSkin.setFlash), copied into each part. */
   readonly flash = new Float32Array(4);
   private readonly slots: Slot[] = [];
+  private readonly glows: GlowSlot[] = [];
   /** Every node from the root down to the part nodes, parents before children; `parent[i]` < i, -1 for the root. */
   private chain: TransformNode[] = [];
   private parent: number[] = [];
@@ -139,6 +161,13 @@ export class ThinRig {
 
   add(src: ThinSource, node: TransformNode): void {
     this.slots.push({ src, node, at: -1 });
+    this.dirty = true;
+  }
+
+  /** A glow mesh of this rig, shared through `src` while `mat` shows the colour it has now (call at build). */
+  addGlow(src: ThinSource, own: Mesh, mat: StandardMaterial): void {
+    if (!(own.parent instanceof TransformNode)) throw new Error(`glow part ${own.name} has no parent node`);
+    this.glows.push({ src, own, mat, base: mat.emissiveColor.clone(), alpha: mat.alpha, at: -1, world: new Matrix() });
     this.dirty = true;
   }
 
@@ -165,6 +194,10 @@ export class ThinRig {
       return i;
     };
     for (const s of this.slots) s.at = visit(s.node);
+    for (const g of this.glows) {
+      if (g.own.billboardMode !== 0 || !g.own.getPivotMatrix().isIdentity()) throw new Error(`glow part ${g.own.name}: no pivot / billboard`);
+      g.at = visit(g.own.parent as TransformNode);
+    }
     this.chain = chain;
     this.parent = parent;
     this.world = chain.map(() => new Matrix());
@@ -188,6 +221,19 @@ export class ThinRig {
       TM.multiplyToRef(p < 0 ? rootParent : world[p]!, world[i]!);
     }
     for (const s of this.slots) if (shown[s.at]) s.src.push(world[s.at]!, this.flash);
+    for (const g of this.glows) {
+      // under a hidden node (the brute's ripped-off shield) Babylon hides the rig's mesh with it; nothing to share
+      if (!shown[g.at]) continue;
+      const e = g.mat.emissiveColor, b = g.base;
+      if (e.r === b.r && e.g === b.g && e.b === b.b && g.mat.alpha === g.alpha) {
+        const n = g.own;
+        if (n.isEnabled(false)) n.setEnabled(false);
+        const q = n.rotationQuaternion ?? Quaternion.RotationYawPitchRollToRef(n.rotation.y, n.rotation.x, n.rotation.z, TQ);
+        Matrix.ComposeToRef(n.scaling, q, n.position, TM);
+        TM.multiplyToRef(world[g.at]!, g.world);
+        g.src.push(g.world, null);
+      } else if (!g.own.isEnabled(false)) g.own.setEnabled(true);
+    }
   }
 }
 

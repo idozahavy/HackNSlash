@@ -84,7 +84,8 @@ export class WispRig extends EnemyRig {
       }
     }
     this.orbMat = stage.emissive("wispOrbM", e.horn, 1.8);
-    this.orb = part(stage, "wispOrb", this.float, [at(S.CreateSphere("orb", { diameter: 0.34, segments: 12 }, scene), [0, 0, 0])], this.orbMat, { outline: false, shadow: false });
+    // the orb shows only while it casts (pose() toggles it): never in the shared idle glow mesh (kit.ts rigGlow)
+    this.orb = part(stage, "wispOrb", this.float, [at(S.CreateSphere("orb", { diameter: 0.34, segments: 12 }, scene), [0, 0, 0])], this.orbMat, { outline: false, shadow: false, share: false });
     this.aura = Color4.FromColor3(hex(e.horn), 1);
     this.lieOnDeath = 0.6;
   }

@@ -2,7 +2,7 @@ import type { AbstractMesh, Material, StandardMaterial, TransformNode } from "@b
 import { hex, type Stage } from "../../stage";
 import { meshFromParts, partNodes } from "../../models/modelMeshes";
 import type { ModelData, ModelPart, V3 } from "../../models/rebase";
-import { modelSkinPart } from "./kit";
+import { modelSkinPart, rigGlow } from "./kit";
 
 export interface EnemyModelOpts {
   /** Contract node -> the rig's node of that name (the contract's root is the rig's `facing` node). */
@@ -49,7 +49,9 @@ export function buildEnemyModel(stage: Stage, model: ModelData, o: EnemyModelOpt
       if (!model.materials.get(p.material)!.glow) continue;
       const m = meshFromParts(stage.scene, `${name}_${p.material}`, [p]);
       m.parent = parent;
-      m.material = o.glow(name, p.material) as Material;
+      const mat = o.glow(name, p.material);
+      m.material = mat as Material;
+      rigGlow(stage, m, mat); // idle: drawn through the kind's shared copy (kit.ts rigGlow)
       list.push(m);
     }
     out.set(name, list);

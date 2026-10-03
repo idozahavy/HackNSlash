@@ -306,9 +306,13 @@ describe("the fixtures in a real View", () => {
       expect(mine[0]!.thinInstanceCount, node).toBeGreaterThanOrEqual(2);
     }
     // glow parts stay per rig (telegraphs): the imp's eyes use its own emissive material
-    const eyes = stage.scene.meshes.filter((m) => m.name === "impEyes_glow" && m.isEnabled());
+    // (an idle rig draws them through the kind's shared copy, PERF-020: the rig's own mesh is disabled meanwhile)
+    const eyes = stage.scene.meshes.filter((m) => m.name === "impEyes_glow" && m.parent?.isEnabled());
     expect(eyes.length).toBeGreaterThanOrEqual(2);
     expect(new Set(eyes.map((m) => m.material)).size).toBe(eyes.length);
+    const shared = stage.scene.meshes.filter((m) => m.name === "impEyes_glowShared") as Mesh[];
+    expect(shared.length).toBe(1);
+    expect(shared[0]!.thinInstanceCount + eyes.filter((m) => m.isEnabled()).length).toBe(eyes.length);
     // no primitive enemy parts
     for (const n of ["impTorso", "wispShell", "bruteChest", "gunChest"]) expect(stage.scene.meshes.some((m) => m.name === n + "Src"), n).toBe(false);
     expect(stage.scene.meshes.some((m) => m.name === "dummy_wood" && m.isEnabled())).toBe(true);

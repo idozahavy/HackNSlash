@@ -462,3 +462,35 @@ buffer refills 10.6 %, glow main texture 10 %, shadow map 6.2 %, the arena's aut
 - Trade: the rig nodes' world matrices are composed twice where a glow mesh (eyes) still hangs below them (Babylon
   for the eyes, the flush for the parts); enemy parts are no longer separate scene meshes (picking, per-mesh debug
   tools see one mesh per kind part; tools/model-turntable keeps InstancedMeshes).
+
+After PERF-015, what each remaining pass costs at 150 (`npm run perf -- --dist <thin build> --scenario crowd150 --ab
+enemyglow,blobs,shadows,autoextend,outline,glow,enemyskin --ab-rounds 3`, two pages, loaded; saving when switched
+off, CPU p50 / p95, GPU p50 ms, draws): enemy glow meshes 1.9-2.3 / 4.9-5.3, 1.8-2.1, 330 draws; the glow layer
+1.4-3.9 / 1.4-6.0, 0.6-2.5, 204-249; blobs -0.2..1.1 / -1.7..2.3, 0.2-0.8, 132; the skin parts themselves
+0.2-0.9 / -1.1..-0.3, 0.2-1.0, 85-114; shadows -0.2..0.7 / -0.6..0.6, 0.1-0.3, 91-95; autoextend 0.1-0.5 / 0.5-0.9;
+outline -0.3..0.1 / -1.2..0.2, 0.2-0.3, 90-95. Profile (dev): the flush 6.5 % of busy (emit 4.8 %), computeWorldMatrix
+still 18.9 % (eyes, blobs, the arena), TargetRigs.sync 7.2 %, glow main texture 12.7 %.
+So the proposals (2)-(4) of the round brief no longer pay: a far LOD can only save part of the skin parts' ~0.2-0.9 ms,
+near-only shadow casters part of the shadow pass's ~0-0.7 ms (plus autoextend's 0.1-0.5 ms: with ~40 casters instead
+of ~920 the arena's refit is cheap), near-only outlines part of the outline's ~0.1-0.3 ms; each under the 10 % rule at
+150 (frame p50 ~12-13 ms). Not applied. The enemy glow meshes are next.
+
+### PERF-020 - every enemy's eyes / visor / halo / emblem were their own scene meshes and materials (fixed)
+- Cause: glow parts keep a material per rig (telegraphs brighten it, a death fades it), so each was a separate mesh,
+  evaluated by Babylon (with its node chain: the eyes sit 8 nodes deep) and drawn twice (main pass + glow layer):
+  ~210 meshes / ~420 draws at 150.
+- Fix (thinParts.ts GlowSlot, kit.ts rigGlow): per kind glow part a shared copy (same geometry, a clone of the
+  material at its build colour) drawn with thin instances. Each frame the flush puts every rig whose glow material
+  shows exactly its build colour (an idle enemy: no telegraph, no attack flare, no block flash, alive) into the
+  shared copy and disables the rig's own mesh; a rig whose material deviates shows its own mesh as before. The
+  wisp's orb (toggled by its rig) is left out (`share: false`).
+- Before -> after (PERF-015 build vs this, 3 alternated rounds, loaded 30-65 %; CPU p50 / p95, GPU p50 / p95, draws):
+  crowd30 7.10 / 9.48, 6.06 / 7.76, 507 -> 5.49 / 7.70, 5.51 / 6.65, 451;
+  crowd60 8.79 / 12.89, 6.72 / 8.37, 614 -> 6.31 / 8.93, 5.91 / 7.45, 481;
+  crowd100 10.26 / 14.76, 6.97 / 8.70, 761 -> 8.30 / 11.91, 5.73 / 7.51, 530;
+  crowd150 14.68 / 20.77, 7.67 / 10.32, 949 -> 9.46 / 14.27, 5.94 / 7.58, 583. b beat a in every round.
+- Look: before (the base build) / after diffs at the noise floor on every crowd screen (telegraphs and blocks run
+  in them) and the cr-hit burst.
+- Trade: an idle enemy's glow is drawn from a shared material: a future per-rig glow effect must change the rig's
+  material (which takes the rig out of the shared copy) or mark the part `share: false`; the rig's own glow mesh is
+  disabled while shared (nothing may toggle it but the flush).

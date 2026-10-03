@@ -128,6 +128,12 @@ called twice per mesh.
   per-mesh debug tools see one mesh per kind part), rig nodes must stay plain TransformNodes (no pivot / billboard),
   and the nodes above a glow mesh (eyes) are composed twice (Babylon for the eyes, the flush for the parts). To undo:
   revert the commit (kit.ts falls back to PERF-007's InstancedMeshes).
+- **PERF-020 idle enemies' glow parts drawn from a shared copy (thinParts.ts GlowSlot, kit.ts rigGlow).** While a
+  rig's glow material (eyes, visor, halo, emblem) shows exactly its build colour, its part is a thin instance of the
+  kind's shared copy and the rig's own mesh is disabled; telegraphs, flares and death fades switch the rig back to its
+  own mesh. crowd100 / crowd150 CPU p95 14.8 / 20.8 -> 11.9 / 14.3 ms, draws 761 / 949 -> 530 / 583 (alternated,
+  loaded). Paid for with: a per-rig glow effect must go through the rig's material (or `share: false`), and nothing
+  but the flush may toggle a shared glow mesh. To undo: revert the commit.
 - **PERF-019 rigs built 4 per frame (targetRigs.ts RIG_BUILDS_PER_FRAME): a big wave pops in over a few frames.**
   A fresh wave larger than the pools used to build every missing rig in one frame (worst frame 134 ms at 100, 168 ms
   at 150); now 56 / 45 ms, and every rig shows after 19 / 32 frames (~0.5 s at 150). Debug spawns / captures flush
