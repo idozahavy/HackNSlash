@@ -7,8 +7,8 @@ import { Material, OutlineRenderer, SceneComponentConstants, type AbstractMesh, 
  * 1.3 m: both inflate by the same 14 mm). Babylon's line only looked wider because it also inked the hero's layered
  * surfaces next to his edges (coat edge over the lining, sleeves, straps): ring + ink inside within one line width
  * of the edge was 2.09 px at 6.4 m and 4.23 px at 3 m against the hull's 1.80 / 3.80. At 1.15 the hull's line is
- * 2.06 / 4.29 px: the hero's line reads as before; enemies and dummies, whose old line had little such ink, get
- * ~15% bolder lines. (scratchpad lines.mjs; `line` per view in qa/turntable/report.json.)
+ * 2.06 / 4.33 px: the hero's line reads as before (close-up 8.8 vs 7.9 px); enemies and dummies, whose old line had little
+ * such ink, get 9-19% bolder lines. (`line` per view in qa/turntable/report.json at --tile 720.)
  */
 export const INK_HULL_SCALE = 1.15;
 
