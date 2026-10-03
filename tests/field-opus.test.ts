@@ -209,11 +209,11 @@ describe("field, Opus pass: wall kick / ledge edge cases", () => {
 
   it("the climb onto a shallow tower shelf ends standing on it, clear of the shaft behind it", async () => {
     const h = await headlessWorld(1, "field");
-    // the fd-tower-climb start: a 7.5 m/s approach (2/3 stick at the 11.25 m/s run of decision #13), 0.134 m further
-    // out for the run's quicker acceleration, so the jump leaves from where it always did
-    const sx = TOWER.x + 6.334, sz = TOWER.z - 1.2;
+    // the fd-tower-climb start: a full-stick approach (a keyboard has no 2/3 stick) at the 11.25 m/s run of
+    // decision #13, from 7 m out so the jump leaves 1.5 m before the shelf
+    const sx = TOWER.x + 7, sz = TOWER.z - 1.2;
     h.world.player.place(new Vector3(sx, h.world.groundY(sx, sz), sz), -Math.PI / 2);
-    play(h, 40, [{ at: 0, move: [0, 0.6667] }, { at: 10, tap: ["jump"] }, { at: 17, tap: ["jump"] }, { at: 37, move: [0, 0] }], -Math.PI / 2);
+    play(h, 40, [{ at: 0, move: [0, 1] }, { at: 10, tap: ["jump"] }, { at: 17, tap: ["jump"] }, { at: 37, move: [0, 0] }], -Math.PI / 2);
     const p = h.world.player;
     const shelfTop = heightAt(TOWER.x, TOWER.z) + TOWER.blocks[0]!.y1;
     expect(p.grounded).toBe(true);
