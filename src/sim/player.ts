@@ -23,9 +23,15 @@ export { angleDiff };
 
 /** Movement tuning. Snappy action-game values: high accel, strong gravity, short coyote/buffer windows. */
 export const MOVE = {
-  runSpeed: 7.5,
-  groundAccel: 70,
-  groundDecel: 90,
+  /** Run speed (m/s). Decision #13 (playtest 2, 1b): 50% faster, 7.5 -> 11.25; Quick Run (x1.6) 18, glide (x1.3) 14.6. */
+  runSpeed: 11.25,
+  /**
+   * Ground acceleration / braking (m/s^2), scaled with the run speed (70 / 90 at 7.5) so the times stay snappy:
+   * 0 -> full run in 0.11 s (6-7 frames), a full stop in 0.08 s (5 frames, 0.47 m; was 0.31 m at 7.5).
+   */
+  groundAccel: 105,
+  groundDecel: 135,
+  /** Air control (m/s^2): kept, so wall kicks and the ledge / tower routes fly as before. */
   airAccel: 24,
   /** KH high jump (round 8): apex ~2.6 m (was 10.5 / 1.8 m). */
   jumpSpeed: 12.5,
@@ -88,7 +94,8 @@ export const MOBILITY = {
   /** Quick Run: hold Rush at least `rushHold` frames while moving -> x`rushRun` run speed (the dodge roll is its burst). */
   rushRun: 1.6,
   rushHold: 8,
-  rushAccel: 60,
+  /** Quick Run acceleration (m/s^2): scaled with the run speed (60 at 7.5), out of the dodge's 14 m/s to 18 in 0.04 s. */
+  rushAccel: 90,
   /** Air guard: raising it hangs the hero this many frames (once per airtime), then a slow drift down (m/s). */
   airGuardHang: 18,
   airGuardDrift: 1.5,

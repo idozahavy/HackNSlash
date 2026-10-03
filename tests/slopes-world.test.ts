@@ -5,7 +5,7 @@ import { emptyFrame, type InputFrame } from "../src/input/actions";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import { FIELD_SEALS, FIELD_SOLIDS, type SealSolid } from "../src/sim/ground";
-import { MOVE } from "../src/sim/player";
+import { MOBILITY, MOVE } from "../src/sim/player";
 import { heightAt, STAIRS, ZONES } from "../src/sim/terrain";
 import { headlessWorld } from "./helpers/headlessWorld";
 import { rampWorld, type RampSample } from "./helpers/rampWorld";
@@ -81,7 +81,7 @@ const doorName = (sd: SealSolid) => `${ZONES[sd.zone]!.id}/${ZONES[sd.zone]!.ope
 describe("slopes and steps (round 12): doorways", () => {
   it("every courtyard doorway is run through both ways, at run and Quick Run, within 15% of the flat-ground time", async () => {
     const ref = { run: await flatRun(false), rush: await flatRun(true) };
-    expect(ref.run).toBeGreaterThan(60);
+    expect(ref.run).toBeGreaterThan(40);
     const h = await headlessWorld(1, "field");
     h.world.setAi(false);
     for (const z of h.world.zones.zones) z.state = "cleared"; // no waves, no seals: only the ground is tested
@@ -107,7 +107,10 @@ describe("slopes and steps (round 12): doorways", () => {
 
 describe("slopes and steps (round 12): the slope rules on a synthetic ramp", () => {
   it("walkable slopes keep the run going, slowed by (1 - 0.4 sin a): 20 and 30 degrees at run and Quick Run", async () => {
-    for (const [deg, run, rush] of [[20, 6.47, 10.36], [30, 6.0, 9.6]] as const) {
+    for (const deg of [20, 30]) {
+      // the run (11.25 m/s, decision #13) and Quick Run (x1.6) targets x (1 - 0.4 sin a)
+      const k = 1 - 0.4 * Math.sin((deg * Math.PI) / 180);
+      const run = MOVE.runSpeed * k, rush = MOVE.runSpeed * MOBILITY.rushRun * k;
       const a = await rampRun(deg, false);
       const b = await rampRun(deg, true);
       expect(a.speed).toBeGreaterThan(run - 0.25);
@@ -120,12 +123,12 @@ describe("slopes and steps (round 12): the slope rules on a synthetic ramp", () 
     }
   }, 60000);
 
-  it("momentum: a run carries him ~1-3 m up a 36 degree bank, Quick Run 4+ m; then he slides back down", async () => {
+  it("momentum: a run carries him ~2-4 m up a 36 degree bank, Quick Run 6+ m; then he slides back down", async () => {
     const run = await rampRun(36, false);
     const rush = await rampRun(36, true);
-    expect(run.maxX).toBeGreaterThan(1);
-    expect(run.maxX).toBeLessThan(3);
-    expect(rush.maxX).toBeGreaterThan(4);
+    expect(run.maxX).toBeGreaterThan(2);
+    expect(run.maxX).toBeLessThan(4.5);
+    expect(rush.maxX).toBeGreaterThan(6);
     expect(rush.maxX).toBeGreaterThan(run.maxX + 2);
     // the speed decays on the bank (no grip above the walking limit) and he ends back at its foot
     for (const r of [run, rush]) {
@@ -145,13 +148,13 @@ describe("slopes and steps (round 12): the slope rules on a synthetic ramp", () 
     expect(rush.last.x).toBeLessThan(rush.maxX - 1);
   }, 60000);
 
-  it("55 degrees is never climbed, whatever the speed (Quick Run at 1.5x the run speed too)", async () => {
+  it("55 degrees is never climbed, whatever the speed (Quick Run at 1.5x the run speed too, 27 m/s)", async () => {
     const run = await rampRun(55, false, 120);
     const rush = await rampRun(55, true, 120);
     expect(run.maxX).toBeLessThan(0.4);
     expect(rush.maxX).toBeLessThan(0.4);
     const speed = MOVE.runSpeed;
-    MOVE.runSpeed = speed * 1.5; // Quick Run 18 m/s
+    MOVE.runSpeed = speed * 1.5; // Quick Run 27 m/s
     try {
       const fast = await rampRun(55, true, 120);
       expect(fast.maxX).toBeLessThan(0.6); // into the ramp's foot (the slope there reads 45-55 degrees), no further
@@ -189,7 +192,12 @@ describe("slopes and steps (round 12): the slope rules on a synthetic ramp", () 
     r.dispose();
   }, 30000);
 
-  it("Havok's character controller does not cap the speed: Quick Run reaches 18 m/s on flat ground at 1.5x the run speed", async () => {
+  it("Havok's character controller does not cap the speed: Quick Run reaches 18 m/s on flat ground, 27 at 1.5x the run speed", async () => {
+    const q = await rampWorld(0);
+    q.place(-60);
+    const qs = q.run(90, 1, true);
+    q.dispose();
+    expect(qs.at(-1)!.speed).toBeCloseTo(18, 1); // MOVE.runSpeed 11.25 x MOBILITY.rushRun 1.6
     const speed = MOVE.runSpeed;
     MOVE.runSpeed = speed * 1.5;
     try {
@@ -197,7 +205,7 @@ describe("slopes and steps (round 12): the slope rules on a synthetic ramp", () 
       r.place(-60);
       const s = r.run(90, 1, true);
       r.dispose();
-      expect(s.at(-1)!.speed).toBeCloseTo(18, 1);
+      expect(s.at(-1)!.speed).toBeCloseTo(27, 1);
     } finally {
       MOVE.runSpeed = speed;
     }
@@ -219,7 +227,7 @@ describe("slopes and steps (round 12): steps, walls and fences on the field", ()
         const p = w.player;
         if (p.pos.y >= walk.y1 - 0.01) top = i;
         else expect(p.grounded).toBe(true);
-        if (stick === 1 && i > 8) expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(7.4);
+        if (stick === 1 && i > 10) expect(Math.hypot(p.vel.x, p.vel.z)).toBeGreaterThan(MOVE.runSpeed - 0.1);
       }
       expect(top).toBeGreaterThan(0);
       expect(top).toBeLessThan(stick === 1 ? 80 : 200);
@@ -254,7 +262,7 @@ describe("slopes and steps (round 12): steps, walls and fences on the field", ()
     h.dispose();
   }, 60000);
 
-  it("walls, rim cliffs, the Moon Gate's 1.2 m rows and 55+ degree banks are not climbed by running into them (18 m/s too)", async () => {
+  it("walls, rim cliffs, the Moon Gate's 1.2 m rows and 55+ degree banks are not climbed by running into them (Quick Run 18 m/s, and 27)", async () => {
     const h = await headlessWorld(1, "field");
     const w = h.world;
     w.setAi(false);

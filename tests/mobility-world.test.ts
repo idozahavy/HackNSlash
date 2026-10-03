@@ -99,7 +99,7 @@ describe("KH mobility (round 8, headless World)", () => {
     const diff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
     const h = await arena({ at: [0, -4] });
     const r = play(h, 60, [{ at: 0, tap: ["lock"] }, { at: 2, move: [1, 0], press: ["rush"] }]);
-    const s = r.snaps[55]!;
+    const s = r.snaps[38]!; // mid-run: at 18 m/s (decision #13) frame 55 is already at the arena's ring
     expect(s.player.motion).toBe("rush");
     expect(s.lock).not.toBe(null);
     expect(diff(s.player.yaw, yawOfVel(s))).toBeLessThan(0.15);

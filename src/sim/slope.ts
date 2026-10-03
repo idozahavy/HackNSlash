@@ -16,17 +16,24 @@
 export const SLOPE = {
   /** Walkable at any speed, standing still included (deg). */
   walkMax: 33,
-  /** Steepest bank the hero can run onto, by the horizontal speed he brings: linear through these anchors (m/s, deg). */
+  /**
+   * Steepest bank the hero can run onto, by the horizontal speed he brings: linear through these anchors (m/s, deg),
+   * the run and Quick Run of decision #13 (11.25 / 18 m/s; a dodge's 14 m/s gets onto 41 deg, a walk under 7 m/s
+   * nothing past walkMax, 27 m/s would reach the cap).
+   */
   climb: [
-    { speed: 7.5, deg: 38 }, // run
-    { speed: 12, deg: 45 }, // Quick Run
+    { speed: 11.25, deg: 38 }, // run
+    { speed: 18, deg: 46 }, // Quick Run: clears highcourt's 41-46 degree banks
   ] as readonly { readonly speed: number; readonly deg: number }[],
   /** This steep and steeper is never climbable, at any speed (deg): the Moon Gate cut, the gorge walls. */
   climbCap: 55,
   /** Uphill run target x (1 - uphillLoss * sin a) on a walkable slope (a = the climb along the run). */
   uphillLoss: 0.4,
-  /** Above walkMax the uphill speed decays at steepDecay * gravity * sin a (m/s^2); the same pull slides him back. */
-  steepDecay: 0.5,
+  /**
+   * Above walkMax the uphill speed decays at steepDecay * gravity * sin a (m/s^2); the same pull slides him back.
+   * 0.75 with the 11.25 m/s run (0.5 at 7.5): a run coasts ~3 m up a 36 degree bank, Quick Run ~6-7 m up 40-45.
+   */
+  steepDecay: 0.75,
   /** Slide speed cap (m/s). */
   slideMax: 9,
 };
