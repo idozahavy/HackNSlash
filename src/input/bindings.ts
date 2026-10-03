@@ -35,8 +35,12 @@ export const DEFAULT_BINDINGS: Record<Action, Binding[]> = {
   lockNext: [],
   lockPrev: [],
   rush: [key("KeyX")],
-  /** Decision 2a: Shift (either one) held while moving = Quick Run with no dodge roll first. */
-  quickRun: [key("ShiftLeft"), key("ShiftRight")],
+  /**
+   * Decision 2a: left Shift held while moving = Quick Run with no dodge roll first. Left only: with both
+   * Shifts held Windows drops the first keyup (Quick Run would stick), and holding right Shift 8 s opens
+   * Windows' Filter Keys prompt.
+   */
+  quickRun: [key("ShiftLeft")],
 };
 
 /** Mouse wheel actions (not buttons: each notch is a press). +1 = wheel down, -1 = wheel up. */

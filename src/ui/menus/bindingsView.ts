@@ -42,7 +42,7 @@ export function keyLabel(code: string): string {
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
   const named: Record<string, string> = {
-    Space: "Space", Escape: "Esc", Tab: "Tab", ShiftLeft: "Shift", ShiftRight: "Shift",
+    Space: "Space", Escape: "Esc", Tab: "Tab", ShiftLeft: "Left Shift", ShiftRight: "Right Shift",
     ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→",
   };
   return named[code] ?? code;
@@ -91,7 +91,7 @@ export function bindingRows(): BindingRow[] {
   const itemRows: BindingRow[] = [];
   for (const a of ORDER) {
     const slot = PAD_DECK_SLOTS[a as keyof typeof PAD_DECK_SLOTS];
-    // one chip per label (Shift Left and Shift Right both read "Shift")
+    // one chip per label
     const keys = [...DEFAULT_BINDINGS[a].map(bindingChip), ...(WHEEL_BINDINGS[a] ? [{ label: WHEEL_LABEL[WHEEL_BINDINGS[a]], shape: "key" as const }] : [])]
       .filter((c, i, all) => all.findIndex((x) => x.label === c.label) === i);
     if (slot === undefined) {

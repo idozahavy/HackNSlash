@@ -33,7 +33,7 @@ export const ACTIONS = [
   "lockPrev",
   /** Rush (X / L3): tap = dodge roll; hold while moving on the ground = the roll flows into Quick Run. */
   "rush",
-  /** Quick Run (keyboard Shift, decision 2a): held while moving on the ground = Quick Run at once, no roll first. */
+  /** Quick Run (keyboard: left Shift, decision 2a): held while moving on the ground = Quick Run at once, no roll first. */
   "quickRun",
 ] as const;
 

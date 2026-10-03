@@ -114,17 +114,31 @@ export class KeyboardMouse implements InputSource {
       for (const a of ACTIONS) if (WHEEL_BINDINGS[a] === dir) this.edges[a] = true;
     }, { passive: false });
     window.addEventListener("keydown", (e) => {
+      this.syncShift(e);
       if (!this.gameHasFocus() || !this.gameCodes.has(e.code)) return;
       e.preventDefault();
       if (!e.repeat && !this.keys.has(e.code)) this.markEdges({ kind: "key", code: e.code });
       this.keys.add(e.code);
     });
-    window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+    window.addEventListener("keyup", (e) => {
+      this.keys.delete(e.code);
+      this.syncShift(e);
+    });
     // Losing focus must not leave keys stuck down.
     window.addEventListener("blur", () => {
       this.keys.clear();
       this.buttons.clear();
     });
+  }
+
+  /**
+   * Quick Run is held Shift (decision 2a), and a key is released only by its own keyup, which Windows can drop
+   * (both Shifts held): any key event that reports Shift up clears it, so Quick Run never sticks.
+   */
+  private syncShift(e: KeyboardEvent): void {
+    if (e.shiftKey) return;
+    this.keys.delete("ShiftLeft");
+    this.keys.delete("ShiftRight");
   }
 
   /** Makes the held-button set match the event's bitmask; newly pressed buttons fire action edges. */

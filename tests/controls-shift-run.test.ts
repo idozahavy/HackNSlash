@@ -29,9 +29,9 @@ type Ev = GameEvent & { at: number };
 const keyCodes = (a: keyof typeof DEFAULT_BINDINGS) => DEFAULT_BINDINGS[a].flatMap((b) => (b.kind === "key" ? [b.code] : []));
 
 describe("bindings (decision 2a)", () => {
-  it("Shift (both) is Quick Run and nothing else; X stays Rush; 1-4 are the slots; Tab / mouse 5 the items deck; no keyboard magic modifier", () => {
+  it("left Shift is Quick Run and nothing else (right Shift unbound); X stays Rush; 1-4 are the slots; Tab / mouse 5 the items deck; no keyboard magic modifier", () => {
     expect(ACTIONS).toContain("quickRun");
-    expect(DEFAULT_BINDINGS.quickRun).toEqual([{ kind: "key", code: "ShiftLeft" }, { kind: "key", code: "ShiftRight" }]);
+    expect(DEFAULT_BINDINGS.quickRun).toEqual([{ kind: "key", code: "ShiftLeft" }]);
     expect(DEFAULT_BINDINGS.rush).toEqual([{ kind: "key", code: "KeyX" }]);
     expect(DEFAULT_BINDINGS.magicDeck).toEqual([]);
     expect(DEFAULT_BINDINGS.itemDeck).toEqual([{ kind: "key", code: "Tab" }, { kind: "mouse", button: 4 }]);
@@ -78,7 +78,14 @@ function fakeDom() {
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", doc);
   const km = new KeyboardMouse(canvas as unknown as HTMLCanvasElement);
-  const key = (type: "keydown" | "keyup", code: string) => win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false }));
+  // like a browser, every key event reports whether a Shift is down (`shift` overrides it: a lost keyup)
+  const down = new Set<string>();
+  const key = (type: "keydown" | "keyup", code: string, shift?: boolean) => {
+    if (type === "keydown") down.add(code);
+    else down.delete(code);
+    const shiftKey = shift ?? (down.has("ShiftLeft") || down.has("ShiftRight"));
+    win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false, shiftKey }));
+  };
   const mouse = (buttons: number) => canvas.dispatchEvent(Object.assign(new Event("pointerdown"), { buttons, button: 4, pointerType: "mouse" }));
   return { km, key, mouse, canvas };
 }
@@ -86,7 +93,7 @@ function fakeDom() {
 describe("KeyboardMouse mapping (decision 2a)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("Shift held = quickRun (never the magic deck); 1 alone = slot 1 with no deck held -> magic; Tab + 2 -> items", () => {
+  it("left Shift held = quickRun (never the magic deck), right Shift = nothing; 1 alone = slot 1 with no deck held -> magic; Tab + 2 -> items", () => {
     const { km, key } = fakeDom();
     key("keydown", "ShiftLeft");
     key("keydown", "KeyW");
@@ -96,8 +103,9 @@ describe("KeyboardMouse mapping (decision 2a)", () => {
     expect(s.held.rush).toBe(false);
     expect(s.moveY).toBe(1);
     key("keyup", "ShiftLeft");
+    expect(km.poll().held.quickRun).toBe(false);
     key("keydown", "ShiftRight");
-    expect(km.poll().held.quickRun).toBe(true);
+    expect(km.poll().held.quickRun).toBe(false);
     key("keyup", "ShiftRight");
     key("keyup", "KeyW");
     expect(km.poll().held.quickRun).toBe(false);
@@ -114,6 +122,31 @@ describe("KeyboardMouse mapping (decision 2a)", () => {
     s = km.poll();
     expect(s.held.itemDeck).toBe(true);
     expect(decks.step(s.held.magicDeck, s.held.itemDeck, slots(s))).toEqual({ deck: "items", slot: 1 });
+  });
+
+  it("a lost Shift keyup (both Shifts held on Windows) cannot leave Quick Run stuck: any key event with Shift up clears it", () => {
+    const { km, key } = fakeDom();
+    // both held, left released first: Windows drops that keyup; the right Shift's keyup reports no Shift down
+    key("keydown", "ShiftLeft");
+    key("keydown", "ShiftRight");
+    key("keydown", "KeyW");
+    expect(km.poll().held.quickRun).toBe(true);
+    key("keyup", "ShiftRight", false);
+    expect(km.poll().held.quickRun).toBe(false);
+    // any other key event that reports Shift up clears it too (keydown and keyup)
+    key("keydown", "ShiftLeft");
+    expect(km.poll().held.quickRun).toBe(true);
+    key("keydown", "KeyD", false);
+    expect(km.poll().held.quickRun).toBe(false);
+    key("keydown", "ShiftLeft");
+    expect(km.poll().held.quickRun).toBe(true);
+    key("keyup", "KeyD", false);
+    expect(km.poll().held.quickRun).toBe(false);
+    // while Shift is really down, other keys keep it held
+    key("keydown", "ShiftLeft");
+    key("keydown", "KeyA");
+    key("keyup", "KeyA");
+    expect(km.poll().held.quickRun).toBe(true);
   });
 
   it("Shift + wheel (a sideways scroll in browsers: deltaX, deltaY 0) still switches the lock target", () => {

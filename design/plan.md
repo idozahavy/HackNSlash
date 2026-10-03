@@ -73,7 +73,7 @@ Work split (parallel agents, one owner per folder): combat rules + sim (`src/com
 | Trigger Surge | F |
 | Reaction command | E |
 | Dodge | X (hold while moving: dodge into Quick Run) |
-| Quick Run | Hold Shift while moving (no dodge first; decision 2a, playtest 2 #7) |
+| Quick Run | Hold left Shift while moving (no dodge first; decision 2a, playtest 2 #7) |
 | Magic deck | 1-4 (no hold key; decision 2a) |
 | Items deck | Hold Tab + 1-4 (or mouse forward button) |
 | Pause / settings | Esc |

@@ -119,6 +119,13 @@ await withBrowser(5198, async ({ browser, base }) => {
   check("Shift + W = Quick Run at once, no dodge", motions.every((m) => m === "rush") && !rolled && speed(snap) > runSpeed * 1.3,
     `motion ${[...new Set(motions)].join("/")} from frame 1, dodge=${rolled}, ${runSpeed.toFixed(1)} -> ${speed(snap).toFixed(1)} m/s`);
   await step(60);
+  await page.keyboard.down("ShiftRight");
+  await page.keyboard.down("KeyW");
+  snap = await step(10);
+  await page.keyboard.up("KeyW");
+  await page.keyboard.up("ShiftRight");
+  check("right Shift + W is a normal run (Quick Run is left Shift only)", snap.player.motion === "run", `motion=${snap.player.motion}`);
+  await step(60);
   await page.keyboard.down("KeyW");
   await step(5);
   await tapKey("KeyX");
