@@ -30,7 +30,7 @@ may be parked for their own session so each fix gets a clear context.
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Done (merged): sim 2x faster, render: 100 enemies within 16.7 ms CPU p95 |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
 | 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); open decisions D1-D12 for the user |
-| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Round 2 PASS on flat ground; roll-attack ease then merge; stairs / roll edge cases parked (round 3) |
+| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Rounds 1-2 merged (flat ground reads right); round 3 (stairs, chase / wall roll, coat tails) next session |
 
 ## Images
 
@@ -325,3 +325,26 @@ gets out of every courtyard (pre-existing; under the rule "climbing out resets t
 the wave resets). Options: keep it / lower the launcher's rise / raise the courtyard walls.
 
 **#25 round 2 review:** PASS on flat ground (run: bob the right way round ~8 cm, sword arm swinging, blade tip-up over the hips, no splits; Quick Run: no splits / punched arm, slip < 4 cm; walk: always a boot down, heel-to-toe, upright; side-view roll: one clean turn, sword in hand, no exit pop; locked roll and wall-roll soles fixed). Parked for a fresh session (round 3): stairs down reads as a crouched scramble (toe tips at the front edge, landings in the front third of a tread, one walk frame with no boot down); stairs up still bounds three treads a step and lands near the nosing; the chase-view roll's ball lasts only 3 frames then pops to an upright kneeling float with the blade at neck height; the wall roll still flips ~150-180 deg in one frame and stands up in one frame; the walk's planted boot drifts 10-20 px when the chase camera swings; nits: run head nod, far-arm "chicken wing", Quick Run push-off leg never extends, crouched walk, camera vertical judder on stairs, coat tails (rigid planks crossing the sword). No ankle joint (the reviewer advises against a contract change; the leftovers are foot placement). The gait clock now also shortens steps on slopes (call it a slope rule in the docs).
+
+## End of session (2026-10-04)
+
+Merged into main (all reviewed by an independent sub-agent, main green after every merge: 1025 tests,
+lint, agents-sync, step-log, sfx-check, model-turntable --strict): #1, #2, #3, #5, #6, #7, #8 (+ 11a
+camera near walls), #9, #10, #11, #12, #13 (+ 12a dodge), #14, #15, #16, #17, #18, #19, #21, #22, and
+#25 rounds 1-2. The "Session state" table above is superseded by this section.
+
+Next sessions, in a sensible order:
+1. #25 round 3: stairs (down: toe tips at the front edge, scramble; up: three treads a step, landings at
+   the nosing), the chase-view roll (ball too short, upright kneeling float), the wall roll (one-frame
+   flip and stand-up), the walk's planted boot drifting when the chase camera swings, coat tails, run
+   nits (head nod, far-arm chicken wing, Quick Run push-off leg), camera vertical judder on stairs.
+2. #4 seamless scene switch (decided: fade + loading card, carry loadout / weapons / toggles, menu
+   closes; plan in the #4 notes above).
+3. #24 big procedural scenes: answer D1-D12 in design/round12/worlds.md, then M1 (recipe + 2D map).
+4. #20 climbing imps and #23 the five new enemy types (decided; plug into the attack director).
+
+Open questions for the user: sword carry while running (in hand trailing, as built, or on the back);
+the heavy launcher + 1 wall kick courtyard escape (keep / lower the launcher / raise the walls).
+Small follow-ups noticed: colonnade capitals sit 0.28 m above the pillar collider and plinths stick out
+0.14 m; enemy bullets look like the hero's; arena lamp posts sweep close to the camera outside the ring
+wall; the field courtyard at 150 enemies is over the frame budget (19 ms CPU p95).
