@@ -286,11 +286,11 @@ describe("field, Opus pass: bodies on terrain", () => {
     w.spawn("imp", 7, { x: 26, z: 4.5 });
     w.setAi(false);
     w.setSpellLoadout(["fire", "ice", "gravity", "magnet"]);
-    play(h, 90, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot3"] }, { at: 6, release: ["magicDeck"] }], 0, (_i, _inp, ww) => {
+    play(h, 90, [{ at: 4, tap: ["slot3"] }], 0, (_i, _inp, ww) => {
       for (const e of ww.enemies) if (e.alive) expect(e.pos.y).toBeGreaterThanOrEqual(ww.floorAt(e.pos.x, e.pos.z) - 0.02);
     });
     let orb: { y: number } | null = null;
-    play(h, 60, [{ at: 2, press: ["magicDeck"] }, { at: 4, tap: ["slot4"] }, { at: 6, release: ["magicDeck"] }], 0, (_i, _inp, ww) => {
+    play(h, 60, [{ at: 4, tap: ["slot4"] }], 0, (_i, _inp, ww) => {
       for (const e of ww.drainEvents()) if (e.type === "magnetWell" && e.phase === "pull") orb = e.pos;
       ww.emit({ type: "deck", deck: "magic", open: false }); // keep the queue non-empty is harmless
     });

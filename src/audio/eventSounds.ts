@@ -1,6 +1,7 @@
 import { EXPLOSION_MOVE } from "../combat/abilities";
 import type { GameEvent } from "../combat/events";
 import type { Vec3 } from "../combat/types";
+import { playStep } from "./footsteps";
 import type { Sfx } from "./sfx";
 
 /**
@@ -10,6 +11,8 @@ import type { Sfx } from "./sfx";
  */
 /** Round 9 grapple moves whose slam is a body driven into the floor (a heavier crunch than a plain slam hit). */
 const GRAPPLE_SLAMS = new Set(["gauntlets.piledriver", "gauntlets.groundSlam", "gauntlets.suplex"]);
+/** Lock-on armed with nothing in range (playtest 2): the lock-on chirp, softer and a fourth lower. */
+const LOCK_ARM = { gain: 0.55, pitch: -5 } as const;
 
 export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor: number) => Vec3 | null): void {
   // A lock switch also emits `lock` in the same step; the switch tick replaces the lock-on chirp.
@@ -78,8 +81,8 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("item");
         break;
       case "styleRank":
+        // a rank drop is silent (user decision: no sound on lowering style rank); the HUD still shows it
         if (e.up) sfx.play("rankUp", { rank: e.rank });
-        else sfx.play("rankDown");
         break;
       case "surge":
         sfx.play(e.on ? "surgeOn" : "surgeOff");
@@ -103,8 +106,12 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("swap");
         break;
       case "lock":
-        if (e.target === null) sfx.play("lockOff");
-        else if (!switched) sfx.play("lockOn");
+        // armed with no target: G / R3 with nothing in range gets a softer, lower lock-on chirp (the press is heard);
+        // the fight just ending stays silent; lock-off plays only when the lock is switched off
+        if (e.target === null) {
+          if (!e.armed) sfx.play("lockOff");
+          else if (e.press) sfx.play("lockOn", LOCK_ARM);
+        } else if (!switched) sfx.play("lockOn");
         break;
       case "lockSwitch":
         sfx.play("lockSwitch");
@@ -193,6 +200,9 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         break;
       case "lash":
         sfx.play("whipReel", { pos: e.pos, pitch: e.kind === "reel" ? -2 : 0 });
+        break;
+      case "footstep":
+        playStep(sfx, e);
         break;
       case "moveStart":
       case "spawn":

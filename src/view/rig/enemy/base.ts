@@ -235,7 +235,7 @@ export abstract class EnemyRig implements TargetRig {
     const m = v.move;
     a.f = m ? Math.max(0, v.frame - 1 + alpha) : 0;
     a.p = m && (v.state === "windup" || v.state === "attack" || v.state === "recover") ? movePhase(m, a.f) : -1;
-    const maxTell = m ? ENEMY_ATTACKS.get(m.id)?.tell ?? 0 : 0;
+    const maxTell = m ? (v.tellLen ?? ENEMY_ATTACKS.get(m.id)?.tell ?? 0) : 0;
     a.tell = v.tell > 0 && maxTell > 0 ? 1 - Math.max(0, v.tell - alpha) / maxTell : -1;
     a.speed = v.state === "move" ? this.walkSpeed : this.walkSpeed * 0.3;
     a.turn = (v.state === "idle" || v.state === "guard" || v.state === "move") && !tg.hurt.airborne ? this.turnRate : 0;

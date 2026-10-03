@@ -1,5 +1,7 @@
 import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
-import { AttackTokens, type Sense } from "../combat/ai";
+import { AI, ENGAGE, type Sense } from "../combat/ai";
+import { DAMAGE_TAKEN, isDifficulty, type Difficulty } from "../combat/difficulty";
+import { AttackDirector, DIRECTOR, SurroundRing, type RingArc } from "../combat/director";
 import type { EquipResult } from "../combat/abilities";
 import {
   AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, AERO_PULSE_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_CRUSH_HIT, MAGNET_TICK_HIT,
@@ -10,16 +12,16 @@ import type { GameEvent } from "../combat/events";
 import { activeShape, arcScratch, contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
 import { BURST } from "../combat/burst";
-import { GUN_MOVES, GUN_PROJECTILES, GUNS, pelletDamage, randomSpreadDirs, SHOTGUN, SPREAD, spreadDirs } from "../combat/guns";
+import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, ROCKET, SHOTGUN, SPREAD, spreadDirs, type GunHand } from "../combat/guns";
 import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
-import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
+import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind, isRangedKind } from "../combat/moves/enemies";
 import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
 import { PULL_ANCHORED } from "../combat/moves/whip";
 import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
 import { HOOK, hookGoal } from "../combat/moves/scythe";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
-import { Projectile } from "../combat/projectiles";
+import { Projectile, PROJ } from "../combat/projectiles";
 import type { FloorFn } from "../combat/reaction";
 import { freshReactionView, pickReaction, REACTIONS, SHIELD_CRASH_FRAMES, type ReactionCandidate, type ReactionCommand } from "../combat/reactions";
 import { Readout } from "../combat/readout";
@@ -38,6 +40,7 @@ import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
 import { CORPSE_FRAMES, Enemy } from "./enemies";
 import { buildFieldColliders, type FieldColliders } from "./fieldColliders";
+import { Gait, surfaceAt } from "./gait";
 import { FieldGround, FLAT_GROUND, type Ground, type SealSolid } from "./ground";
 import { LockOn } from "./lockon";
 import { DODGE, Player } from "./player";
@@ -94,6 +97,9 @@ export interface WorldOptions {
   hitstopFrames?: number;
   /** arena (default): the round training plaza. field: the free-roam terrain + ruins (round 9). */
   scene?: SceneKind;
+  /** Enemy AI difficulty (the attack director's preset) and Damage difficulty (damage the hero takes); default normal. */
+  aiDifficulty?: Difficulty;
+  damageDifficulty?: Difficulty;
 }
 
 /** Settings store hitstop in ms; the sim counts whole frames. */
@@ -110,6 +116,29 @@ interface Shot {
   team: Team;
   /** Sent back by the hero: its hit (double damage + stagger for a perfect guard) and style use. */
   reflected?: { hit: HitDef; use: number };
+  /**
+   * A gun shot's barrel (playtest 2 #14), walked in its first stepProjectiles before it flies (World.walkBarrel);
+   * `credit` = the range it counts as flown at the muzzle (Projectile credit).
+   */
+  barrel?: BarrelSpec & { credit: number };
+}
+
+/**
+ * A gun shot's barrel: from `start` (on the shooter's axis, inside its body) out to the `muzzle` it spawned at; hit checks
+ * start `skin` m out (past the shooter's own body); `rangeFrom` is the point its range counts from (Projectile credit).
+ */
+interface BarrelSpec {
+  start: Vec3;
+  muzzle: Vec3;
+  rangeFrom: Vec3;
+  skin: number;
+}
+
+/** Barrel walk spacing (m): finer than any shot radius plus the thinnest body or wall. */
+const BARREL_STEP = 0.1;
+/** Range a gun shot has covered at `at`: how far past its range point `from` it is along its flight `dir` (unit). */
+function rangeAlong(at: Vec3, from: Vec3, dir: Vec3): number {
+  return (at.x - from.x) * dir.x + (at.y - from.y) * dir.y + (at.z - from.z) * dir.z;
 }
 
 /**
@@ -197,8 +226,21 @@ export class World {
   readonly targets: Target[] = [];
   /** Enemies, in spawn (id) order; dead ones stay CORPSE_FRAMES with state "dead", then leave both lists. */
   readonly enemies: Enemy[] = [];
-  /** Melee attack tokens (at most 2 melee attackers at once). */
-  readonly tokens = new AttackTokens();
+  /**
+   * The attack director (combat/director.ts; the field keeps its round 7 name): every enemy attack needs one of
+   * its slots, handed out per the Enemy AI difficulty.
+   */
+  readonly tokens = new AttackDirector();
+  /** Damage difficulty: enemy hits on the hero are scaled by DAMAGE_TAKEN[damageLevel] (combat/difficulty.ts). */
+  damageLevel: Difficulty = "normal";
+  /** The camera's yaw this step (InputFrame.cameraYaw): the director gives no slot to enemies behind it. */
+  private camYaw = 0;
+  /** The imps' waiting ring (turns slowly) and this step's spot per imp. */
+  private readonly ring = new SurroundRing(AI.imp.circle);
+  private readonly ringSlots = new Map<number, { x: number; z: number }>();
+  private readonly ringMembers: Enemy[] = [];
+  private readonly ringFree: boolean[] = [];
+  private readonly ringArc: RingArc = { center: 0, half: 0, focus: -1 };
   readonly lock = new LockOn(BLADE.timing.farMax);
   /** Live projectiles for the view (same objects every step until they end). */
   readonly projectiles: ProjectileView[] = [];
@@ -228,6 +270,10 @@ export class World {
   private readonly fieldCol: FieldColliders | null = null;
   /** Field only: the floor API with its per-world seal state (the same object as `ground`). */
   private readonly fieldGround: FieldGround | null = null;
+  /** The hero's run cycle (sim/gait.ts): footstep events, and the clock the rig's legs swing to. */
+  readonly gait: Gait;
+  /** emit() bound once (the gait is stepped every frame). */
+  private readonly emitFn = (e: GameEvent): void => this.emit(e);
   /** Enemy AI on (sandbox toggle). Off: enemies stand still but still react to hits. */
   ai = true;
   /** Perfect-guard stagger window: the Counter reaction is offered on `target` while `left` > 0. */
@@ -272,6 +318,7 @@ export class World {
   private readonly gunRng: Rng;
   private regenAcc = 0;
   private lastLock: number | null = null;
+  private lastArmed = false;
   private events: GameEvent[] = [];
   /** Hitbox view: collect DebugShapes at the end of each step. */
   private debugOn = false;
@@ -284,12 +331,14 @@ export class World {
     this.gunRng = new Rng((seed ^ 0x5eed5) >>> 0);
     const hs = opts.hitstopFrames ?? 0;
     this.hitstopFrames = Number.isInteger(hs) ? Math.max(0, Math.min(MAX_HITSTOP, hs)) : 0;
+    this.setDifficulty({ ai: opts.aiDifficulty, damage: opts.damageDifficulty });
     this.sceneKind = opts.scene === "field" ? "field" : "arena";
     this.bounds = this.sceneKind === "field" ? FIELD_BOUNDS : ARENA_RADIUS;
     if (this.sceneKind === "field") this.fieldGround = new FieldGround();
     this.ground = this.fieldGround ?? FLAT_GROUND;
     const ground = this.ground;
     this.floorFn = (x, z, y) => ground.floorAt(x, z, y);
+    this.gait = new Gait(seed, (x, z, y) => surfaceAt(ground, x, z, y));
     this.zoneHost = {
       rng: this.rng,
       spawn: (kind, count, near) => this.spawn(kind, count, near),
@@ -328,15 +377,20 @@ export class World {
 
   step(input: InputFrame, dt: number): void {
     const p = this.player;
+    this.camYaw = Number.isFinite(input.cameraYaw) ? input.cameraYaw : 0;
     if (this.debugOn) this.dbgConnected.clear();
     if (this.slowMo > 0) this.slowMo--;
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
-    this.lock.step(input, p.pos, p.yaw, this.targets);
+    // no automatic pick while knocked out or on a ledge (hang / shimmy / climb): the lock would turn the camera
+    // and the camera-relative stick would read as "push away" and drop him
+    const ledge = p.ledge.on || p.motion === "hang" || p.motion === "shimmy" || p.motion === "climb";
+    this.lock.step(input, p.pos, p.yaw, this.targets, !p.ko && !ledge);
     if (this.lock.switched) this.emit({ type: "lockSwitch", from: this.lock.switched.from, to: this.lock.switched.to });
     const lockId = this.lock.target?.id ?? null;
-    if (lockId !== this.lastLock) {
+    if (lockId !== this.lastLock || this.lock.armed !== this.lastArmed) {
       this.lastLock = lockId;
-      this.emit({ type: "lock", target: lockId });
+      this.lastArmed = this.lock.armed;
+      this.emit({ type: "lock", target: lockId, armed: this.lock.armed, press: input.pressed.lock });
     }
     this.stepSurge(input.pressed.surge, dt);
     if (input.pressed.reaction) this.useReaction();
@@ -347,13 +401,14 @@ export class World {
       frame: this.frame,
       emit: (e) => this.emit(e),
       spawn: (kind, move, use) => this.spawnProjectile(kind, move, use),
-      shoot: (charged) => this.shoot(charged),
+      shoot: (charged, hand) => this.shoot(charged, hand),
       effect: (id, move) => this.effect(id, move),
       release: (move) => this.release(move),
       heldHit: (move, index) => this.heldHit(move, index),
       heldId: this.held?.id ?? null,
       burst: () => this.surge.spend(BURST.cost),
     });
+    this.gait.step(p, this.frame, dt, this.emitFn);
     if (this.sceneKind === "field") this.stepZones();
     this.playerHits();
     this.stepPulls();
@@ -393,6 +448,23 @@ export class World {
   setHitstop(frames: number): void {
     if (!Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`hitstop must be an integer 0..${MAX_HITSTOP} frames`);
     this.hitstopFrames = frames;
+  }
+
+  /**
+   * Settings menu / URL / console: the Enemy AI difficulty (the attack director's preset: slots, breather,
+   * camera cone, cooldowns, windups) and the Damage difficulty (damage the hero takes). Either may be left out;
+   * a value that is not easy / normal / hard throws. Attacks already running finish as they started.
+   */
+  setDifficulty(d: { ai?: unknown; damage?: unknown }): void {
+    if (d.ai !== undefined && !isDifficulty(d.ai)) throw new Error("ai difficulty must be easy, normal or hard");
+    if (d.damage !== undefined && !isDifficulty(d.damage)) throw new Error("damage difficulty must be easy, normal or hard");
+    if (d.ai !== undefined) this.tokens.setLevel(d.ai);
+    if (d.damage !== undefined) this.damageLevel = d.damage;
+  }
+
+  /** Both difficulties as set now. */
+  get difficulty(): { ai: Difficulty; damage: Difficulty } {
+    return { ai: this.tokens.level, damage: this.damageLevel };
   }
 
   /** Pause menu: the 4 spells on the magic deck (unique, known: fire / ice / thunder / heal / gravity). Throws on a bad list. */
@@ -479,6 +551,7 @@ export class World {
     this.syncFields();
     this.resetDummies();
     this.zones.reset(this.player.pos.x, this.player.pos.z);
+    this.lock.clear(); // a reset disarms the lock-on (it stays armed across fights otherwise)
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
     this.surge.reset();
@@ -565,7 +638,7 @@ export class World {
       if (!e || !e.alive) continue;
       if (this.held?.id === id) this.held = null;
       if (this.counter?.target === id) this.counter = null;
-      this.tokens.release(id);
+      this.tokens.forget(id);
       this.emit({ type: "despawn", actor: id, kind: e.kind, pos: xyz(e.pos) });
       e.dispose();
       this.enemies.splice(this.enemies.indexOf(e), 1);
@@ -709,6 +782,7 @@ export class World {
     } else if (armored) {
       t.hurt.lastHitFrame = this.frame; // armor: damage and flash, no reaction
     } else {
+      if (e && !killed) r.stun = e.stunFor(r.stun, this.frame); // low-HP stagger decay (brute)
       t.body.applyHit(def.reaction === "grab" ? { ...r, reaction: "flinch" } : r, this.frame);
       // A training dummy turns to face each hit (it is there to show hit reactions). An enemy keeps its facing
       // and turns back toward the hero at its own turn rate once it is free again (Enemy.act): a slow brute hit
@@ -795,13 +869,13 @@ export class World {
       r.dir.z = dz / l;
       r.push.x = r.dir.x * push;
       r.push.z = r.dir.z * push;
-      r.stun = s.stun;
       r.damage = s.damage;
       t.hp = Math.max(0, t.hp - s.damage);
       if (t.hp <= 0) {
         this.killTarget(t);
         continue;
       }
+      r.stun = t.stunFor(s.stun, this.frame); // low-HP stagger decay (brute)
       t.body.applyHit(r, this.frame); // keeps its facing, like a direct hit on an enemy (applyHit)
       t.mind.cancel(this.tokens, MIND.interruptCooldown);
     }
@@ -1227,7 +1301,8 @@ export class World {
     if (this.enemies.length === 0) return;
     const p = this.player;
     const playerDown = p.downed;
-    const slots = this.impSlots();
+    this.offerSlots(playerDown);
+    const slots = this.impSlots(dt);
     for (const e of this.enemies) {
       if (!e.alive || e.id === this.held?.id || this.inWell(e.id)) continue;
       const acts = e.tickSlow() || e.stunned; // Ice: the AI thinks every other step; a hit is felt at once
@@ -1239,7 +1314,7 @@ export class World {
         down: e.down,
         dead: false,
         ai: this.ai,
-        tokens: this.tokens,
+        slots: this.tokens,
         rng: this.rng,
       });
       e.act(dt, p.pos);
@@ -1247,6 +1322,7 @@ export class World {
       for (const ev of m.events) {
         switch (ev.type) {
           case "moveStart":
+            e.stagger?.reset(); // it got its turn back: the low-HP stagger chain starts over
             this.emit({ type: "moveStart", actor: e.id, move: ev.move.id });
             break;
           case "tell":
@@ -1271,14 +1347,26 @@ export class World {
     const dz = p.pos.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
     const toPlayer = dist > 1e-4 ? { x: dx / dist, z: dz / dist } : { x: Math.sin(e.yaw), z: Math.cos(e.yaw) };
+    // Easy / Normal: out of the camera's frame (no slot there) -> the nearest spot inside it to walk round to
+    const cone = this.tokens.rules.cone;
+    let view: { x: number; z: number } | null = null;
+    if (cone !== null && dist > 1e-4) {
+      const off = angleDiff(this.camYaw, Math.atan2(-toPlayer.x, -toPlayer.z));
+      // a slot holder may start anywhere inside the cone; one kept just past it (the slack) still has to come in
+      if (Math.abs(off) > cone - (this.tokens.holds(e.id) ? 0 : DIRECTOR.viewMargin)) {
+        const a = this.camYaw + (off < 0 ? -1 : 1) * (cone - DIRECTOR.viewInset);
+        view = { x: Math.sin(a), z: Math.cos(a) };
+      }
+    }
     return {
       dist,
       toPlayer,
       facing: Math.abs(angleDiff(e.yaw, Math.atan2(toPlayer.x, toPlayer.z))),
       playerDown,
       cooldown: e.mind.cooldown,
-      token: this.tokens.canTake(e.id),
+      token: this.tokens.holds(e.id),
       slot: slot ?? { x: -toPlayer.x, z: -toPlayer.z },
+      view,
       side: e.id % 2 === 0 ? 1 : -1,
       pos: { x: e.pos.x, z: e.pos.z },
       arena: this.bounds,
@@ -1287,21 +1375,54 @@ export class World {
   }
 
   /**
-   * Surround slots for the imp swarm: evenly spaced round the hero, anchored on the first imp's current
-   * side so the ring does not spin as they move.
+   * The attack director's turn (combat/director.ts), before any brain runs: every enemy that could fight this
+   * step, whether it is ready to attack (free, cooldown done, AI on, the hero up, close enough for its kind) and
+   * where it stands against the camera; it then drops stale reservations and hands out free slots.
    */
-  private impSlots(): Map<number, { x: number; z: number }> {
-    const out = new Map<number, { x: number; z: number }>();
-    const imps = this.enemies.filter((e) => e.alive && e.kind === "imp" && e.id !== this.held?.id);
-    const first = imps[0];
-    if (!first) return out;
+  private offerSlots(playerDown: boolean): void {
+    const d = this.tokens;
     const p = this.player.pos;
-    const base = Math.atan2(first.pos.x - p.x, first.pos.z - p.z);
-    imps.forEach((e, k) => {
-      const a = base + (k / imps.length) * Math.PI * 2;
-      out.set(e.id, { x: Math.sin(a), z: Math.cos(a) });
-    });
-    return out;
+    d.begin(this.frame);
+    for (const e of this.enemies) {
+      if (!e.alive || e.id === this.held?.id || this.inWell(e.id)) continue;
+      const dx = e.pos.x - p.x;
+      const dz = e.pos.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      const c = d.offer();
+      c.id = e.id;
+      c.cost = e.stats.slot.cost;
+      c.priority = e.stats.slot.priority;
+      c.ranged = isRangedKind(e.stats);
+      c.ready = this.ai && !playerDown && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1 && ENGAGE[e.kind](dist);
+      c.offCamera = dist > 1e-4 ? Math.abs(angleDiff(this.camYaw, Math.atan2(dx, dz))) : 0;
+      c.dist = dist;
+    }
+    d.decide();
+  }
+
+  /**
+   * The imps' waiting ring (combat/director.ts SurroundRing): evenly spaced spots round the hero, handed out in
+   * the order they stand, the whole ring turning slowly.
+   */
+  private impSlots(dt: number): Map<number, { x: number; z: number }> {
+    const imps = this.ringMembers;
+    const free = this.ringFree;
+    imps.length = free.length = 0;
+    for (const e of this.enemies) {
+      if (!e.alive || e.kind !== "imp" || e.id === this.held?.id) continue;
+      imps.push(e);
+      free.push(!e.stunned && e.mind.attack === null && !this.tokens.holds(e.id));
+    }
+    // Easy / Normal: the spots stay in the camera's frame (the director gives no slot outside its cone); Hard: all round
+    const cone = this.tokens.rules.cone;
+    const arc = cone === null ? null : this.ringArc;
+    if (arc) {
+      arc.center = this.camYaw;
+      arc.half = cone! - DIRECTOR.viewInset;
+      arc.focus = this.lock.target?.id ?? -1; // the camera follows the lock target
+    }
+    this.ring.step(dt, this.player.pos.x, this.player.pos.z, imps, free, this.ringSlots, arc);
+    return this.ringSlots;
   }
 
   private enemyMelee(e: Enemy): void {
@@ -1340,7 +1461,9 @@ export class World {
    */
   private hitPlayer(attacker: number, move: MoveDef, def: HitDef, from: Vec3, fromYaw: number, source: Vec3, guardFrom: Vec3): void {
     const p = this.player;
-    const r = resolveHit(def, from, fromYaw, p.pos);
+    // Damage difficulty: every enemy hit (and its guard chip) lands scaled, rounded like any hit
+    const damageMul = DAMAGE_TAKEN[this.damageLevel];
+    const r = resolveHit(def, from, fromYaw, p.pos, { damageMul });
     const at = contactPoint(source, p);
     switch (resolveGuard(p.guardInput(), def, p.pos, p.yaw, guardFrom)) {
       case "perfect": {
@@ -1353,7 +1476,7 @@ export class World {
       case "block": {
         p.blockPush(r.push);
         this.emit({ type: "guard", defender: PLAYER_ID, attacker, perfect: false, pos: at });
-        const chip = chipDamage(def);
+        const chip = chipDamage(damageMul === 1 ? def : { ...def, damage: def.damage * damageMul });
         if (chip > 0) this.hurtPlayer(chip);
         return;
       }
@@ -1454,68 +1577,186 @@ export class World {
   }
 
   /**
-   * Fires the current gun: aims at the lock / soft / auto target's chest (else straight ahead), the
-   * hero turns to it from neutral. Pistols: one bullet. Shotgun: a pellet cone, each pellet's damage by
-   * the distance it flew (round 11, pelletDamage). Rocket: one rocket (bigger, slower when `charged`); it
-   * splashes on contact or at max range (Projectile.burst, applied in stepProjectiles like the Fire spell),
-   * the enemy it touched included (round 11). Spread: a spray at seeded random angles (round 11).
+   * Fires the current gun from `hand` (playtest 2 #14: the twin pistols alternate R / L): aims at the lock / soft / auto
+   * target's chest (else at the old flight line at the auto-aim edge) from the gun's aim point (aimFrom), the hero turns
+   * to it from neutral. The shot
+   * leaves that hand's drawn muzzle (GUN_BARRELS) and flies to the target's chest; its barrel is walked before it flies
+   * (walkBarrel: a body against the hero is still hit, a wall across the barrel stops it). Ranges and the shotgun falloff
+   * count from GUNS.rangeFrom, so they did not move with the muzzles. Pistols: one bullet. Shotgun: a pellet cone, each
+   * pellet's damage by the distance it flew (round 11, pelletDamage). Rocket: one rocket (bigger, slower when `charged`);
+   * it splashes on contact or at max range (Projectile.burst, applied in stepProjectiles like the Fire spell), the enemy
+   * it touched included (round 11). Spread: a spray at seeded random angles (round 11).
    */
-  private shoot(charged: boolean): void {
+  private shoot(charged: boolean, hand: GunHand): void {
     const p = this.player;
     const gun = p.guns.view.gun;
     const target = this.lock.target ?? this.lock.auto;
     if (target && !p.fighter.move) p.yaw = yawTo(p.pos, target.pos);
-    const from = localToWorld(p.pos, p.yaw, GUNS.muzzle);
-    let dir: Vec3 = { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
-    if (target) {
-      const c = centerOf(target);
-      const l = Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z);
-      if (l > 1e-3) dir = { x: (c.x - from.x) / l, y: (c.y - from.y) / l, z: (c.z - from.z) / l };
+    const eyeL = aimFrom(gun);
+    const eye = localToWorld(p.pos, p.yaw, eyeL);
+    const c = target ? centerOf(target) : null;
+    // no target: the shot heads for the line every shot used to fly (GUNS.rangeFrom's height, straight ahead) at the
+    // auto-aim's edge, so it still crosses an imp's height where it used to (review of playtest 2 #14); each gun straight
+    // ahead of itself (the twin pistols fire two parallel lines)
+    const ahead = (x: number) => localToWorld(p.pos, p.yaw, { x, y: GUNS.rangeFrom.y, z: this.lock.autoRange });
+    const aimAt = c ?? ahead(eyeL.x);
+    let aim: Vec3 = { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
+    const al = Math.hypot(aimAt.x - eye.x, aimAt.y - eye.y, aimAt.z - eye.z);
+    if (al > 1e-3) aim = { x: (aimAt.x - eye.x) / al, y: (aimAt.y - eye.y) / al, z: (aimAt.z - eye.z) / al };
+    const from = gunMuzzle(gun, hand, p.pos, p.yaw, aim);
+    // each shot converges on the target from its own muzzle (a target inside the barrel's reach: straight along the aim)
+    const goal = c ?? ahead((from.x - p.pos.x) * Math.cos(p.yaw) - (from.z - p.pos.z) * Math.sin(p.yaw));
+    let dir = aim;
+    {
+      const dx = goal.x - from.x, dy = goal.y - from.y, dz = goal.z - from.z;
+      const l = Math.hypot(dx, dy, dz);
+      if (l > 1e-3 && dx * aim.x + dy * aim.y + dz * aim.z > 0) dir = { x: dx / l, y: dy / l, z: dz / l };
     }
+    // the barrel starts on the body's axis at the shoulder (inside the hero's capsule, never inside a wall)
+    const start = { x: p.pos.x, y: p.pos.y + gunBarrel(gun, hand).pivot.y, z: p.pos.z };
+    const rangeFrom = localToWorld(p.pos, p.yaw, GUNS.rangeFrom);
+    const barrel: BarrelSpec = { start, muzzle: from, rangeFrom, skin: p.radius };
+    /**
+     * A fan (shotgun, spread) used to open at GUNS.rangeFrom along `fanDir` (from there to the target's chest); it now
+     * opens at the muzzle, up to 0.6 m on, so it is widened (review of playtest 2 #14): each pellet flies from the muzzle
+     * to the very spot it used to reach on the first step of its flight that can touch the target (gun shots fly a fixed
+     * grid of steps from the range point, Projectile `credit`), counted as having flown just as far there: the same
+     * pellets land, at the same distances from the hero, for the same damage. No target: the spot at the gun's reach. A
+     * spot within 1 m of the muzzle keeps the old direction (the barrel walk hits a target that close).
+     */
+    const toward = c ? { x: c.x - rangeFrom.x, y: c.y - rangeFrom.y, z: c.z - rangeFrom.z } : null;
+    const depthToTarget = toward ? Math.hypot(toward.x, toward.y, toward.z) : 0;
+    const fanDir: Vec3 = toward && depthToTarget > 1e-3 ? { x: toward.x / depthToTarget, y: toward.y / depthToTarget, z: toward.z / depthToTarget } : { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
+    const fan = (dirs: Vec3[], kind: ProjectileKind, halfDeg: number, reach: number, move: MoveDef): void => {
+      const def = HERO_SHOTS.get(kind)!;
+      const step = def.speed / 60;
+      // the first step that can touch any target in the fan's cone (the aim target, or one nearer in the spray): a pellet
+      // has flown at least as far as it has crossed the floor, so the target's distance across the floor less its radius
+      // and the pellet's is never past the step that first touches it
+      let front = Infinity;
+      const cosCone = Math.cos(((halfDeg + 15) * Math.PI) / 180);
+      for (const t of this.targets) {
+        if (!t.alive || t.id === this.held?.id) continue;
+        const tc = centerOf(t);
+        const vx = tc.x - rangeFrom.x, vy = tc.y - rangeFrom.y, vz = tc.z - rangeFrom.z;
+        const l = Math.hypot(vx, vy, vz);
+        if (t !== target && (l < 1e-3 || (vx * fanDir.x + vy * fanDir.y + vz * fanDir.z) / l < cosCone)) continue;
+        front = Math.min(front, Math.hypot(vx, vz) - t.radius - def.radius);
+      }
+      if (!target) front = Infinity;
+      const depth = Number.isFinite(front) ? Math.max(1, Math.ceil(front / step - 1e-6)) * step : reach;
+      for (const o of dirs) {
+        const x = rangeFrom.x + o.x * depth - from.x, y = rangeFrom.y + o.y * depth - from.y, z = rangeFrom.z + o.z * depth - from.z;
+        const l = Math.hypot(x, y, z);
+        // there it turns onto the line it used to fly along: from then on it is exactly where it used to be
+        if (l > 1 && x * o.x + y * o.y + z * o.z > 0) this.fireGun(kind, move, use, { x: x / l, y: y / l, z: z / l }, barrel, depth - l, { at: depth, dir: o });
+        else this.fireGun(kind, move, use, o, barrel);
+      }
+    };
     const use = ++this.gunUse;
     switch (gun) {
       case "pistols":
-        this.fireGun("bullet", GUN_MOVES.shot, use, from, dir);
+        this.fireGun("bullet", GUN_MOVES.shot, use, dir, barrel);
         break;
       case "shotgun":
-        for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) this.fireGun("pellet", GUN_MOVES.shotgun, use, from, d);
+        fan(spreadDirs(fanDir, SHOTGUN.spreadDeg, SHOTGUN.pellets), "pellet", SHOTGUN.spreadDeg / 2, SHOTGUN.range, GUN_MOVES.shotgun);
         break;
       case "rocket":
-        this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, from, dir);
+        // a fan of one at a target: the rocket's slow steps let a close one land a frame early from the muzzle's line
+        if (target) fan([fanDir], charged ? "rocketCharged" : "rocket", 0, ROCKET.range, charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket);
+        else this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, dir, barrel);
         break;
       case "spread":
-        for (const d of randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng)) this.fireGun("spreadShot", GUN_MOVES.spread, use, from, d);
+        fan(randomSpreadDirs(fanDir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng), "spreadShot", SPREAD.spreadDeg / 2, SPREAD.range, GUN_MOVES.spread);
         break;
     }
-    const aim = p.guns.view.aim;
-    aim.x = dir.x;
-    aim.y = dir.y;
-    aim.z = dir.z;
-    this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir, gun });
+    const v = p.guns.view;
+    v.aim.x = aim.x;
+    v.aim.y = aim.y;
+    v.aim.z = aim.z;
+    v.shotUse = p.fighter.move ? p.fighter.useId : -1;
+    this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir, gun, hand });
   }
 
-  /** One player gun projectile from the muzzle along `dir`. */
-  private fireGun(kind: ProjectileKind, move: MoveDef, use: number, from: Vec3, dir: Vec3): void {
+  /**
+   * One hero gun shot from the barrel's muzzle along `dir`, its range counted from the barrel's range point: `credit` =
+   * metres it counts as flown at the muzzle (default: how far the muzzle is past the range point along `dir`).
+   */
+  private fireGun(kind: ProjectileKind, move: MoveDef, use: number, dir: Vec3, b: BarrelSpec, credit = rangeAlong(b.muzzle, b.rangeFrom, dir), bend?: { at: number; dir: Vec3 }): void {
     const p = this.player;
-    this.addShot(new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from, dir }), move, "player");
+    const shot = new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from: b.muzzle, dir, travelled: credit, bend });
+    this.addShot(shot, move, "player", { ...b, credit });
   }
 
-  /** Orb / bullet from an enemy's muzzle along its aim. */
+  /**
+   * Orb / bullet from an enemy's muzzle along its aim. A gun held out along the aim (the gunner's stats.barrel): the shot
+   * leaves the drawn muzzle, its barrel walked first from the body's axis, its range counted from stats.muzzle.
+   */
   private fireEnemyShot(e: Enemy, kind: ProjectileKind, move: MoveDef): void {
     const def = ENEMY_SHOTS.get(kind);
     if (!def) return;
     const from = e.muzzle();
     const dir = { ...e.enemy.aim };
-    const shot = new Projectile(this.nextShotId++, def, e.id, move.id, e.mind.useId, e.pos, e.yaw, null, { from, dir });
-    this.addShot(shot, move, "enemy");
+    const b = e.stats.barrel;
+    const rangeFrom = b ? localToWorld(e.pos, e.yaw, e.stats.muzzle) : null;
+    const credit = rangeFrom ? rangeAlong(from, rangeFrom, dir) : 0;
+    const shot = new Projectile(this.nextShotId++, def, e.id, move.id, e.mind.useId, e.pos, e.yaw, null, { from, dir, travelled: credit });
+    this.addShot(shot, move, "enemy", b && rangeFrom ? { start: { x: e.pos.x, y: e.pos.y + b.pivot.y, z: e.pos.z }, muzzle: from, rangeFrom, skin: e.radius, credit } : undefined);
     if (kind === "bullet") this.emit({ type: "shot", actor: e.id, charged: false, pos: xyz(from), dir });
   }
 
-  private addShot(shot: Projectile, move: MoveDef, team: Team): void {
-    const view: ProjectileView = { id: shot.id, kind: shot.def.kind, owner: shot.owner, pos: shot.pos, prevPos: shot.prevPos, yaw: shot.yaw, age: 0, phase: shot.phase };
-    this.shots.push({ p: shot, view, move, team });
+  private addShot(shot: Projectile, move: MoveDef, team: Team, barrel?: Shot["barrel"]): void {
+    const view: ProjectileView = { id: shot.id, kind: shot.def.kind, owner: shot.owner, pos: shot.pos, prevPos: shot.prevPos, yaw: shot.yaw, age: 0, phase: shot.phase, from: xyz(shot.pos) };
+    this.shots.push({ p: shot, view, move, team, barrel });
     this.projectiles.push(view);
     this.emit({ type: "projectile", id: shot.id, kind: shot.def.kind, owner: shot.owner, pos: xyz(shot.pos) });
+  }
+
+  /**
+   * A new gun shot's barrel (playtest 2 #14): it spawned at its drawn muzzle, up to 1.4 m out from the shooter's axis, so
+   * before its first flight step it is walked out along the barrel, from the axis to the muzzle every BARREL_STEP: a wall
+   * or seal across the barrel stops it there, on the shooter's side (it never starts beyond one); past the shooter's own
+   * body (`skin`) it is checked for hits at every step, so a body pressed against the shooter is still hit point-blank.
+   * A shot that gets through is back on its muzzle and flies on.
+   */
+  private walkBarrel(s: Shot, shield: Target | null): void {
+    const b = s.barrel!;
+    s.barrel = undefined;
+    const shot = s.p, team = s.team;
+    const { start, muzzle } = b;
+    const dx = muzzle.x - start.x, dy = muzzle.y - start.y, dz = muzzle.z - start.z;
+    const len = Math.hypot(dx, dy, dz);
+    const n = Math.max(1, Math.ceil(len / BARREL_STEP));
+    const at = { x: start.x, y: start.y, z: start.z };
+    const free = { x: start.x, y: start.y, z: start.z };
+    // the range it counts as flown at a point of the barrel: its muzzle credit less the barrel still ahead (never below 0)
+    const flown = (i: number) => b.credit - (len * (n - i)) / n;
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      at.x = start.x + (dx * i) / n;
+      at.y = start.y + (dy * i) / n;
+      at.z = start.z + (dz * i) / n;
+      if (this.shotBlocked(at.x, at.y, at.z)) {
+        shot.placeAt(free, flown(last));
+        shot.stop();
+        return;
+      }
+      free.x = at.x;
+      free.y = at.y;
+      free.z = at.z;
+      last = i;
+      if ((len * i) / n < b.skin) continue;
+      shot.placeAt(at, flown(i));
+      if (team === "player") this.playerShotHits(s);
+      else this.enemyShotHits(s, shield);
+      if (shot.done || s.team !== team) return; // it hit, or a point-blank perfect guard sent it back from here
+    }
+    shot.placeAt(muzzle, b.credit);
+  }
+
+  /** A flying shot ends here: inside the ground or a solid, or past the arena's round bound (as in Projectile.step). */
+  private shotBlocked(x: number, y: number, z: number): boolean {
+    return Math.hypot(x, z) > this.bounds || this.ground.blocked(x, y, z);
   }
 
   private stepProjectiles(dt: number): void {
@@ -1534,41 +1775,12 @@ export class World {
     const shield = this.shieldVictim();
     for (const s of this.shots) {
       const shot = s.p;
-      shot.step(dt, world);
+      // a new gun shot first walks its barrel (point-blank hits, a wall across it), then flies its first step
+      if (s.barrel) this.walkBarrel(s, shield);
+      if (!shot.done) shot.step(dt, world);
       if (!shot.done) {
-        if (s.team === "player") {
-          for (const t of this.targets) {
-            if (!t.alive || t.id === this.held?.id || !shot.tryHit(t.id, t)) continue;
-            // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
-            const from = pushFrom(t.pos, shot.vel, player.pos);
-            const r = s.reflected;
-            // round 11: a shotgun pellet hits harder the closer it was fired
-            const def = r?.hit ?? (shot.def.kind === "pellet" ? { ...shot.def.hit, damage: pelletDamage(shot.distance) } : shot.def.hit);
-            this.applyHit({ move: s.move, use: r?.use ?? shot.use, def, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
-            if (r && !t.alive) {
-              const rank = this.style.rank;
-              this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
-              this.rankChanged(rank);
-            }
-          }
-        } else if (shield && this.shieldFacing(shot.vel) && shot.tryHit(shield.id, shot.overlaps(shield) ? shield : player)) {
-          // human shield (round 9): a shot coming at the hero's front that would reach him or the held body hits the body
-          this.shieldHit(shot.def.hit, shield, pushFrom(shield.pos, shot.vel, shot.pos));
-        } else if (player.dodging && shot.graze(PLAYER_ID, player)) {
-          this.perfectDodge(shot.owner); // flies on through the rolling hero
-        } else if (player.vulnerable && shot.overlaps(player)) {
-          // guard check from where the shot came from (a little back along its flight)
-          const v = shot.vel;
-          const l = Math.hypot(v.x, v.y, v.z) || 1;
-          const back = { x: shot.pos.x - (v.x / l) * 2, y: shot.pos.y - (v.y / l) * 2, z: shot.pos.z - (v.z / l) * 2 };
-          if (resolveGuard(player.guardInput(), shot.def.hit, player.pos, player.yaw, back) === "perfect") {
-            player.perfectGuard(this.frame);
-            this.emit({ type: "guard", defender: PLAYER_ID, attacker: shot.owner, perfect: true, pos: xyz(shot.pos) });
-            this.reflectShot(s, "guard");
-          } else if (shot.tryHit(PLAYER_ID, player)) {
-            this.hitPlayer(shot.owner, s.move, shot.def.hit, pushFrom(player.pos, v, back), shot.yaw, shot.hitCenter(), back);
-          }
-        }
+        if (s.team === "player") this.playerShotHits(s);
+        else this.enemyShotHits(s, shield);
       }
       s.view.yaw = shot.yaw;
       s.view.age = shot.age;
@@ -1583,6 +1795,48 @@ export class World {
     for (let i = this.shots.length - 1; i >= 0; i--) if (this.shots[i]!.p.done) this.removeShot(i);
   }
 
+  /** A hero shot (or one he sent back) hits every target it touches where it is now (non-piercing: the first one ends it). */
+  private playerShotHits(s: Shot): void {
+    const shot = s.p, player = this.player;
+    for (const t of this.targets) {
+      if (!t.alive || t.id === this.held?.id || !shot.tryHit(t.id, t)) continue;
+      // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
+      const from = pushFrom(t.pos, shot.vel, player.pos);
+      const r = s.reflected;
+      // round 11: a shotgun pellet hits harder the closer it was fired
+      const def = r?.hit ?? (shot.def.kind === "pellet" ? { ...shot.def.hit, damage: pelletDamage(shot.distance) } : shot.def.hit);
+      this.applyHit({ move: s.move, use: r?.use ?? shot.use, def, from, fromYaw: shot.yaw, source: shot.hitCenter(), melee: false, guardFrom: r ? shot.pos : player.pos }, t);
+      if (r && !t.alive) {
+        const rank = this.style.rank;
+        this.style.addHit("reflect.kill", r.use, REFLECT.killStyle); // a kill with the enemy's own shot
+        this.rankChanged(rank);
+      }
+    }
+  }
+
+  /** An enemy shot where it is now: the held human shield, a perfect dodge, the hero's guard (a perfect one sends it back) or a hit. */
+  private enemyShotHits(s: Shot, shield: Target | null): void {
+    const shot = s.p, player = this.player;
+    if (shield && this.shieldFacing(shot.vel) && shot.tryHit(shield.id, shot.overlaps(shield) ? shield : player)) {
+      // human shield (round 9): a shot coming at the hero's front that would reach him or the held body hits the body
+      this.shieldHit(shot.def.hit, shield, pushFrom(shield.pos, shot.vel, shot.pos));
+    } else if (player.dodging && shot.graze(PLAYER_ID, player)) {
+      this.perfectDodge(shot.owner); // flies on through the rolling hero
+    } else if (player.vulnerable && shot.overlaps(player)) {
+      // guard check from where the shot came from (a little back along its flight)
+      const v = shot.vel;
+      const l = Math.hypot(v.x, v.y, v.z) || 1;
+      const back = { x: shot.pos.x - (v.x / l) * 2, y: shot.pos.y - (v.y / l) * 2, z: shot.pos.z - (v.z / l) * 2 };
+      if (resolveGuard(player.guardInput(), shot.def.hit, player.pos, player.yaw, back) === "perfect") {
+        player.perfectGuard(this.frame);
+        this.emit({ type: "guard", defender: PLAYER_ID, attacker: shot.owner, perfect: true, pos: xyz(shot.pos) });
+        this.reflectShot(s, "guard");
+      } else if (shot.tryHit(PLAYER_ID, player)) {
+        this.hitPlayer(shot.owner, s.move, shot.def.hit, pushFrom(player.pos, v, back), shot.yaw, shot.hitCenter(), back);
+      }
+    }
+  }
+
   /** Sends an enemy shot back at its shooter: the hero's now, homing, never hurting him. */
   private reflectShot(s: Shot, by: "guard" | "attack"): void {
     const shooter = s.p.owner;
@@ -1594,8 +1848,10 @@ export class World {
     s.move = REFLECT_MOVES[by];
     s.reflected = { hit, use: ++this.reflectUse };
     s.p.reflect(PLAYER_ID, shooter, REFLECT.speed, REFLECT.life);
+    s.barrel = undefined; // sent back mid-barrel (a point-blank perfect guard): it flies back from where it is
     s.view.owner = PLAYER_ID;
     s.view.reflected = true;
+    s.view.from = xyz(s.p.pos); // its tracer starts over from here
     this.emit({ type: "reflect", id: s.p.id, kind: s.p.def.kind, by, pos: xyz(s.p.pos), target: shooter });
   }
 
@@ -1617,7 +1873,9 @@ export class World {
 
   /**
    * Burst where a shot ended (Fire, rockets): every target near it takes the burst hit, pushed outward. Fire's
-   * burst spares the one its orb hit; a rocket's (round 11) hits the enemy it touched too (direct hit + splash).
+   * burst spares the one its orb hit; a rocket's (round 11) hits the enemy it touched too (direct hit + splash). The
+   * ground, a wall or a seal between the blast and a target's chest shields it (review of playtest 2 #14: a rocket
+   * bursting on a wall hit the imps behind it).
    */
   private burst(s: Shot): void {
     const shot = s.p;
@@ -1628,8 +1886,17 @@ export class World {
       if (!t.alive || t.id === this.held?.id || (!rocket && !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age))) continue;
       const d = Math.hypot(t.pos.x - c.x, t.pos.z - c.z);
       if (d > b.radius + t.radius || c.y < t.pos.y - 1 || c.y > t.pos.y + t.height + 1) continue;
+      if (this.lineBlocked(c, centerOf(t))) continue;
       this.applyHit({ move: s.move, use: shot.use, def: b.hit, from: { x: c.x, y: t.pos.y, z: c.z }, fromYaw: shot.yaw, source: c, melee: false, guardFrom: c }, t);
     }
+  }
+
+  /** The ground or a solid (a wall, a closed seal) lies on the line from `a` to `b`, tested every PROJ.sweep m (ends excluded). */
+  private lineBlocked(a: Vec3, b: Vec3): boolean {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const n = Math.ceil(Math.hypot(dx, dy, dz) / PROJ.sweep);
+    for (let k = 1; k < n; k++) if (this.ground.blocked(a.x + (dx * k) / n, a.y + (dy * k) / n, a.z + (dz * k) / n)) return true;
+    return false;
   }
 
   private removeShot(i: number): void {
@@ -1922,6 +2189,7 @@ export class World {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]!;
       if (e.alive || ++e.deadFor < CORPSE_FRAMES) continue;
+      this.tokens.forget(e.id);
       e.dispose();
       this.enemies.splice(i, 1);
       this.targets.splice(this.targets.indexOf(e), 1);
@@ -2084,6 +2352,7 @@ export class World {
         guns: { gun: p.guns.view.gun, charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
       },
       lock: this.lock.target?.id ?? null,
+      lockArmed: this.lock.armed,
       soft: this.lock.soft?.id ?? null,
       targets: this.targets.map((t) => ({
         id: t.id, kind: t.kind, pos: v3(t.pos), alive: t.alive, hp: t.hp,
@@ -2095,7 +2364,10 @@ export class World {
         reaction: e.hurt.reaction, airborne: e.hurt.airborne, down: e.hurt.down, cooldown: e.mind.cooldown, slow: e.slow, shield: e.enemy.shield ?? null,
       })),
       ai: this.ai,
+      /** Attack slots handed out (attacking or closing in), and how many of those attacks are running. */
       tokens: this.tokens.count,
+      attacking: this.tokens.attacking,
+      difficulty: this.difficulty,
       counter: this.counter ? { ...this.counter } : null,
       reaction: { command: this.reaction.command, target: this.reaction.target, active: this.reaction.active ? { ...this.reaction.active } : null },
       held: this.held?.id ?? null,
@@ -2106,6 +2378,7 @@ export class World {
       surge: r(this.surge.value),
       surgeActive: this.surge.active,
       slowMo: this.slowMo,
+      gait: { cycle: r(this.gait.cycle - Math.floor(this.gait.cycle)), steps: this.gait.steps },
       readout: this.readout.snapshot(),
       zones: this.sceneKind === "field" ? this.zones.snapshot() : [],
     };

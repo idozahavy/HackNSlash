@@ -1,9 +1,14 @@
 import type { MagicId } from "./decks";
-import type { GunId } from "./guns";
+import type { GunHand, GunId } from "./guns";
 import type { HitReaction, ProjectileKind, Vec3, Weapon } from "./types";
 
 /** Why a slot press / burst was refused (castFail). */
 export type CastFailReason = "mp" | "empty" | "meter" | "stunned";
+
+/** What a foot lands on (sim/gait.ts surfaceAt): paving / cobbles / ruin tops, the field's grass and dirt, the Giant Sword's steel. */
+export type Surface = "stone" | "earth" | "metal";
+/** How the hero is moving when a foot lands (sim/gait.ts): a slow stick, a run, Quick Run; `hand` = a shimmy grip on a ledge. */
+export type GaitKind = "walk" | "run" | "rush" | "hand";
 
 /**
  * Everything notable that happened in the sim, as plain data. The World queues events during its
@@ -38,8 +43,12 @@ export type GameEvent =
   | { type: "charge"; actor: number; level: 1 | 2; gun?: boolean }
   | { type: "projectile"; id: number; kind: ProjectileKind; owner: number; pos: Vec3 }
   | { type: "projectileEnd"; id: number; kind: ProjectileKind; pos: Vec3 }
-  /** `gun` is the hero's current gun for a player shot; enemy shots (gunner) omit it. */
-  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId }
+  /**
+   * A gun fired: `pos` = its muzzle (where the shot starts), `dir` = the shot's flight. `gun` is the hero's current gun for a
+   * player shot and `hand` the gun that fired (playtest 2 #14: the twin pistols alternate R / L, the two-handed guns "R");
+   * enemy shots (gunner) omit both.
+   */
+  | { type: "shot"; actor: number; charged: boolean; pos: Vec3; dir: Vec3; gun?: GunId; hand?: GunHand }
   | { type: "spell"; actor: number; spell: MagicId; pos: Vec3 }
   | { type: "item"; actor: number; item: string }
   | { type: "styleRank"; rank: number; up: boolean }
@@ -53,7 +62,11 @@ export type GameEvent =
   | { type: "weaponSwap"; weapon: Weapon }
   /** R cycled the gun (round 9). */
   | { type: "gunSwap"; gun: GunId }
-  | { type: "lock"; target: number | null }
+  /**
+   * The lock target or the armed state changed (armed with no target: lock-on waits for an enemy to come close);
+   * `press` = a G / R3 press did it this step (not a kill or the automatic pick).
+   */
+  | { type: "lock"; target: number | null; armed: boolean; press: boolean }
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean }
@@ -71,7 +84,7 @@ export type GameEvent =
   | { type: "lockSwitch"; from: number; to: number }
   /** The one air jump (double jump). */
   | { type: "airJump"; actor: number; pos: Vec3 }
-  /** Quick Run starts (after the dodge roll it flows from, or straight away if Rush was already held). */
+  /** Quick Run starts: straight away with Shift held while moving (decision 2a), or after the dodge roll a held Rush (X / L3) flows from. */
   | { type: "rush"; actor: number; pos: Vec3 }
   /** Dodge roll starts (tap Rush on the ground); `dir` = unit roll direction. */
   | { type: "dodge"; actor: number; pos: Vec3; dir: Vec3 }
@@ -109,6 +122,13 @@ export type GameEvent =
   /** Whip (round 9): the lash caught `target` and drags it in ("pull") or reels the hero to it ("reel"); `pos` = the victim. */
   | { type: "lash"; kind: "pull" | "reel"; actor: number; target: number; pos: Vec3 }
   /** Scythe hook (round 9): `target` is being dragged from `pos` to `to` (the hook-and-drag yank). */
-  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 };
+  | { type: "hook"; actor: number; target: number; pos: Vec3; to: Vec3 }
+  /**
+   * Running sounds: a foot touched down in the hero's run cycle (sim/gait.ts; the rig's legs follow the same
+   * clock), or a hand gripped the ledge while shimmying (`foot` "hand"). `cycle` = where in the gait cycle
+   * (0..1: right foot down at FOOTFALL.contact = 0.44, left half a cycle later at 0.94), `frame` = sim frame, `n` = step count; `jitter` (-1..1) and
+   * `tone` (0..1) are this step's seeded variation (pitch, filter).
+   */
+  | { type: "footstep"; actor: number; pos: Vec3; foot: "L" | "R" | "hand"; surface: Surface; gait: GaitKind; frame: number; cycle: number; n: number; jitter: number; tone: number };
 
 export type GameEventType = GameEvent["type"];

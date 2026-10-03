@@ -1,7 +1,9 @@
+import { DIFFICULTIES, type Difficulty } from "../combat/difficulty";
+
 /**
  * Player settings (decisions: shake 150% default, spark density adjustable, Stack or Cells health HUD,
- * 0 ms hitstop default). Persisted in localStorage; every stored value is re-validated on load because
- * storage can hold anything (older versions, hand edits).
+ * 0 ms hitstop default, Enemy AI and Damage difficulty Normal / Normal). Persisted in localStorage; every stored
+ * value is re-validated on load because storage can hold anything (older versions, hand edits).
  */
 export interface Settings {
   /** Screen shake multiplier, 0..2 (1.5 = 150%). */
@@ -16,6 +18,10 @@ export interface Settings {
   /** Mouse look multiplier, 0.2..3. */
   mouseSensitivity: number;
   invertY: boolean;
+  /** Enemy AI difficulty: how the attack director paces the crowd (combat/difficulty.ts AI_RULES). */
+  aiDifficulty: Difficulty;
+  /** Damage difficulty: how hard enemy hits land on the hero (combat/difficulty.ts DAMAGE_TAKEN). */
+  damageDifficulty: Difficulty;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -27,6 +33,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   sfxVolume: 1,
   mouseSensitivity: 1,
   invertY: false,
+  aiDifficulty: "normal",
+  damageDifficulty: "normal",
 };
 
 const KEY = "hacknslash.settings.v1";
@@ -41,6 +49,8 @@ const RULES: Record<keyof Settings, Rule> = {
   sfxVolume: { min: 0, max: 1 },
   mouseSensitivity: { min: 0.2, max: 3 },
   invertY: "bool",
+  aiDifficulty: { oneOf: DIFFICULTIES },
+  damageDifficulty: { oneOf: DIFFICULTIES },
 };
 
 /** Keeps only known keys with valid values; everything else falls back to the default. */

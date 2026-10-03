@@ -66,13 +66,23 @@ describe("enemies in the headless World", () => {
     expect(of(r, "playerHurt").length).toBe(r.onHero.length);
     expect(r.last.player.hp).toBe(100 - r.onHero.reduce((s, e) => s + e.damage, 0));
     expect(of(r, "enemyTell").length).toBeGreaterThanOrEqual(r.onHero.length);
-    // surround: the imps stand on several sides of the hero (largest empty arc well under 180 degrees)
+    // Normal (round 12 review): the waiting imps stand in the camera's frame (yaw 0 here: +z), close by
     const s = r.snaps[300]!;
     const p = s.player.pos;
-    const angles = s.enemies.map((e) => Math.atan2(e.pos[0] - p[0], e.pos[2] - p[2])).sort((a, b) => a - b);
+    const bearing = (e: { pos: number[] }) => Math.atan2(e.pos[0]! - p[0]!, e.pos[2]! - p[2]!);
+    for (const e of s.enemies) {
+      expect(Math.hypot(e.pos[0]! - p[0]!, e.pos[2]! - p[2]!)).toBeLessThan(5);
+      if (e.state === "move" || e.state === "idle") expect(Math.abs(bearing(e))).toBeLessThan((100 * Math.PI) / 180);
+    }
+    // Hard: they surround him (largest empty arc well under 180 degrees)
+    const hh = await arena();
+    hh.world.setDifficulty({ ai: "hard" });
+    hh.world.spawn("imp", 6, { x: 0, z: -1 });
+    const sh = play(hh, 320).snaps[300]!;
+    const angles = sh.enemies.map((e) => Math.atan2(e.pos[0] - sh.player.pos[0], e.pos[2] - sh.player.pos[2])).sort((a, b) => a - b);
     const gaps = angles.map((a, i) => (i === 0 ? a + 2 * Math.PI - angles.at(-1)! : a - angles[i - 1]!));
     expect(Math.max(...gaps)).toBeLessThan(Math.PI * 0.8);
-    for (const e of s.enemies) expect(Math.hypot(e.pos[0] - p[0], e.pos[2] - p[2])).toBeLessThan(5);
+    hh.dispose();
     // a hit interrupts the hero's move
     const h2 = await arena();
     h2.world.spawn("imp", 1, { x: 0, z: -6.5 });
@@ -86,7 +96,9 @@ describe("enemies in the headless World", () => {
     for (const x of [h, h2, h3]) x.dispose();
   });
 
-  it("at most 2 melee attackers at once (attack tokens), and they take turns", async () => {
+  // round 12: the attack director replaced the round 7 tokens (2 melee, ranged free); on Normal every attack shares
+  // the 2 slots, so the cap still holds here (the presets: tests/director-world.test.ts)
+  it("at most 2 attackers at once (attack director, Normal), and they take turns", async () => {
     const h = await arena();
     h.world.spawn("imp", 8, { x: 0, z: -3 });
     h.world.spawn("brute", 1, { x: 3, z: -8 });
@@ -381,7 +393,8 @@ describe("enemies in the headless World", () => {
     const b = await runOnce();
     expect(a.snaps).toEqual(b.snaps);
     expect(a.events).toEqual(b.events);
-    expect(a.onHero.length).toBeGreaterThan(3);
+    // a real fight (the attack director paces the crowd on Normal since round 12: fewer blows than the old 2-melee rule)
+    expect(a.onHero.length).toBeGreaterThanOrEqual(2);
     expect(a.hits.filter((e) => e.attacker === PLAYER_ID).length).toBeGreaterThan(3);
   });
 });
