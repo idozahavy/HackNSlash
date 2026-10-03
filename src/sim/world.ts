@@ -54,9 +54,12 @@ export const PLAYER_SPAWN = new Vector3(0, 0, -6);
 export const RESPAWN_FRAMES = 120;
 /** Upper bound for hitstop (settings allow 0..120 ms = 0..7 frames). */
 export const MAX_HITSTOP = 10;
-/** Sandbox spawn limits: per call, and enemies alive at once. */
+/**
+ * Sandbox spawn limits: per call, and enemies alive at once. The alive cap was 60 until the 100+ enemy
+ * performance work (perf/baseline.md, scenarios crowd100 / crowd150): 150 is the largest measured crowd.
+ */
 export const MAX_SPAWN = 30;
-export const MAX_ENEMIES = 60;
+export const MAX_ENEMIES = 150;
 /** A thrown enemy stays a missile at most this many frames (or until it lands and slows down). */
 export const THROW_FRAMES = 60;
 

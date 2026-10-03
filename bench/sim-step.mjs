@@ -3,15 +3,21 @@
  * Sim step cost, headless: the real World (src/sim/world.ts) on a Babylon NullEngine with Havok in Node,
  * loaded through Vite's SSR module loader (the same TypeScript the game runs; no extra dependencies).
  *
- *   npm run bench:sim                                   0 / 16 / 30 enemies -> table + prof/sim-step.json
+ *   npm run bench:sim                                   0 / 16 / 30 / 60 / 100 / 150 enemies -> table + prof/sim-step.json
  *   node bench/sim-step.mjs --enemies 30 --print p95    one bare number (perf/baseline.json metric)
+ *   node bench/sim-step.mjs --enemies 150 --print hash  the behaviour hash (a performance fix must not change it)
  *   node bench/sim-step.mjs --profile                   also a CPU profile per count -> prof/sim-step-<n>.cpuprofile
  *
  * Setup per count (seed 1): hero at (0, -6) looping the same 4-hit blade string as tools/perf.mjs, AI on,
  * enemies mixed like the browser scenarios (16 = 10 imps + 2 wisps + 2 brutes + 2 gunners, 30 = 18 imps +
- * 4 + 4 + 4). Every 60 steps the enemies the hero killed are replaced (outside the timed steps), so the
- * count holds. 120 warm-up steps, then --steps timed steps (default 1800 = 30 s of sim), each timed alone.
- * GC time comes from a PerformanceObserver ("gc" entries) over the timed steps.
+ * 4 + 4 + 4; above 30: 2/15 each of wisps, brutes and gunners, the rest imps: 60 = 36 + 8 + 8 + 8,
+ * 100 = 61 + 13 + 13 + 13, 150 = 90 + 20 + 20 + 20), imps in chunks of MAX_SPAWN on spots round the hero.
+ * Every 60 steps the enemies the hero killed are replaced (outside the timed steps), so the count holds.
+ * 120 warm-up steps, then --steps timed steps (default 1800 = 30 s of sim), each timed alone. GC time comes
+ * from a PerformanceObserver ("gc" entries) over the timed steps.
+ * The hash (FNV-1a over the full-precision state every 60 steps: frame, hero, every target's id / position /
+ * yaw / hp / reaction / AI timers, live projectiles, meters, the Rng's next draw) shows whether a
+ * performance change kept the simulation bit-identical: compare it before and after (same --steps).
  */
 import { createServer } from "vite";
 import { PerformanceObserver, performance } from "node:perf_hooks";
@@ -21,10 +27,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// state hash (stateHash below): declared before the top-level awaits that use it
+const FNV_OFFSET = 0x811c9dc5;
+const F64 = new Float64Array(1);
+const U32 = new Uint32Array(F64.buffer);
 const args = parseCli(process.argv.slice(2));
-const counts = (args.enemies ?? "0,16,30").split(",").map((v) => {
+const MAX_COUNT = 150; // the game's MAX_ENEMIES (src/sim/world.ts), checked once the module is loaded
+const counts = (args.enemies ?? "0,16,30,60,100,150").split(",").map((v) => {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 0 || n > 60) fail(`--enemies: integers 0..60, got "${v}"`);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_COUNT) fail(`--enemies: integers 0..${MAX_COUNT}, got "${v}"`);
   return n;
 });
 const steps = Number(args.steps ?? "1800");
@@ -38,8 +49,10 @@ try {
   const { headlessWorld } = await server.ssrLoadModule("/tests/helpers/headlessWorld.ts");
   const { parseScript, ScriptInput } = await server.ssrLoadModule("/src/input/scriptInput.ts");
   const { InputHub } = await server.ssrLoadModule("/src/input/inputHub.ts");
+  const { MAX_ENEMIES, MAX_SPAWN } = await server.ssrLoadModule("/src/sim/world.ts");
+  if (MAX_ENEMIES < MAX_COUNT) fail(`MAX_ENEMIES is ${MAX_ENEMIES}, below this bench's ${MAX_COUNT}`);
   const { Vector3 } = await import("@babylonjs/core");
-  for (const n of counts) results[n] = await measure(n, { headlessWorld, parseScript, ScriptInput, InputHub, Vector3 });
+  for (const n of counts) results[n] = await measure(n, { headlessWorld, parseScript, ScriptInput, InputHub, Vector3, MAX_SPAWN });
 } finally {
   await server.close();
 }
@@ -48,14 +61,14 @@ await mkdir(path.join(root, "prof"), { recursive: true });
 await writeFile(path.join(root, "prof", "sim-step.json"), JSON.stringify({ date: new Date().toISOString(), node: process.version, steps, results }, null, 1));
 if (printKey) {
   const [n, stat] = printKey.includes(".") ? printKey.split(".") : [String(counts[0]), printKey];
-  const v = results[n]?.step?.[stat];
-  if (typeof v !== "number") { console.error(`sim-step: --print ${printKey}: no number`); process.exit(1); }
+  const v = stat === "hash" ? results[n]?.hash : results[n]?.step?.[stat];
+  if (typeof v !== "number" && typeof v !== "string") { console.error(`sim-step: --print ${printKey}: no value`); process.exit(1); }
   console.log(String(v));
 } else {
   log(`node ${process.version}, ${steps} timed steps per count (ms per 1/60 s step)`);
-  log("enemies  p50     p95     p99     max     mean    gc ms/s  alive(min..max)  havok% (profile)");
+  log("enemies  p50     p95     p99     max     mean    gc ms/s  alive(min..max)  havok% (profile)  hash");
   for (const [n, r] of Object.entries(results)) {
-    log(`${n.padEnd(9)}${f(r.step.p50)}${f(r.step.p95)}${f(r.step.p99)}${f(r.step.max)}${f(r.step.mean)}${f(r.gcMsPerSec)} ${`${r.aliveMin}..${r.aliveMax}`.padEnd(17)}${r.profile ? r.profile.wasmPct : "-"}`);
+    log(`${n.padEnd(9)}${f(r.step.p50)}${f(r.step.p95)}${f(r.step.p99)}${f(r.step.max)}${f(r.step.mean)}${f(r.gcMsPerSec)} ${`${r.aliveMin}..${r.aliveMax}`.padEnd(17)}${String(r.profile ? r.profile.wasmPct : "-").padEnd(18)}${r.hash}`);
   }
   log("prof/sim-step.json");
 }
@@ -64,12 +77,19 @@ process.exit(0);
 async function measure(n, m) {
   const h = await m.headlessWorld(1);
   const w = h.world;
-  const mix = n === 0 ? [] : n <= 16 ? [["imp", n - 6], ["wisp", 2], ["brute", 2], ["gunner", 2]] : [["imp", n - 12], ["wisp", 4], ["brute", 4], ["gunner", 4]];
-  const spots = { imp: { x: 0, z: -1 }, wisp: { x: 3, z: 1 }, brute: { x: -3, z: 1 }, gunner: { x: 4, z: -3 } };
+  const mix = mixFor(n);
+  // imps past one spawn call go to the next spot round the hero (he stands at (0, -6)); the others have one spot
+  const spots = { imp: [{ x: 0, z: -1 }, { x: -6, z: -9 }, { x: 6, z: -9 }, { x: 0, z: -12 }], wisp: [{ x: 3, z: 1 }], brute: [{ x: -3, z: 1 }], gunner: [{ x: 4, z: -3 }] };
   w.player.place(new m.Vector3(0, 0, -6), 0);
   const topUp = () => {
     const c = w.enemyCounts();
-    for (const [kind, want] of mix) if (want > 0 && c[kind] < want) w.spawn(kind, want - c[kind], spots[kind]);
+    for (const [kind, want] of mix) {
+      for (let d = want - c[kind], k = 0; d > 0; k++) {
+        const chunk = Math.min(d, m.MAX_SPAWN);
+        w.spawn(kind, chunk, spots[kind][k % spots[kind].length]);
+        d -= chunk;
+      }
+    }
   };
   topUp();
   const hub = new m.InputHub([]);
@@ -90,8 +110,10 @@ async function measure(n, m) {
     await session.post("Profiler.start");
   }
   const tStart = performance.now();
+  let hash = FNV_OFFSET;
   for (let i = 0; i < steps; i++) {
     if (i % 60 === 0) {
+      hash = stateHash(w, hash);
       topUp();
       const a = alive();
       aliveMin = Math.min(aliveMin, a);
@@ -103,6 +125,7 @@ async function measure(n, m) {
     times[i] = performance.now() - t0;
   }
   const wall = performance.now() - tStart;
+  hash = stateHash(w, hash);
   let profile = null;
   if (session) {
     const { profile: p } = await session.post("Profiler.stop");
@@ -125,8 +148,46 @@ async function measure(n, m) {
     aliveMax,
     heroHp: snap.player.hp,
     frame: snap.frame,
+    hash: hash.toString(16).padStart(8, "0"),
     profile,
   };
+}
+
+/** The enemy mix for a count (see the header): [kind, count] in spawn order. */
+function mixFor(n) {
+  if (n === 0) return [];
+  if (n <= 16) return [["imp", n - 6], ["wisp", 2], ["brute", 2], ["gunner", 2]];
+  if (n <= 30) return [["imp", n - 12], ["wisp", 4], ["brute", 4], ["gunner", 4]];
+  const o = Math.round((n * 2) / 15);
+  return [["imp", n - 3 * o], ["wisp", o], ["brute", o], ["gunner", o]];
+}
+
+/** FNV-1a over the full-precision sim state (the bit pattern of every number), folded into `h`. */
+function stateHash(w, h) {
+  const num = (v) => {
+    F64[0] = typeof v === "number" ? v : v === true ? 1 : v === false ? 0 : -1;
+    for (let k = 0; k < 2; k++) {
+      let x = U32[k];
+      for (let b = 0; b < 4; b++) {
+        h = Math.imul(h ^ (x & 0xff), 0x01000193) >>> 0;
+        x >>>= 8;
+      }
+    }
+  };
+  const v3 = (v) => { num(v.x); num(v.y); num(v.z); };
+  const p = w.player;
+  num(w.frame); v3(p.pos); num(p.yaw); num(p.hp); num(p.combat.frame);
+  for (const t of w.targets) {
+    num(t.id); v3(t.pos); num(t.yaw); num(t.hp); num(t.alive); num(t.hurt.stun); num(t.hurt.airborne); num(t.hurt.down);
+    v3(t.body.vel);
+    if (t.mind) { num(t.mind.cooldown); num(t.mind.frame); }
+  }
+  for (const s of w.projectiles) { num(s.id); num(s.age); v3(s.pos); }
+  num(w.style.points);
+  num(w.surge.value);
+  num(w.tokens.count);
+  num(w.rng.s); // the seeded stream's state (private in TypeScript only)
+  return h;
 }
 
 /** Same blade-string loop as tools/perf.mjs (auto-aim picks the soft target). */
