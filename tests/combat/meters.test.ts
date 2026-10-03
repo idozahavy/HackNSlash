@@ -102,7 +102,7 @@ describe("style meter", () => {
     expect(s.points).toBeCloseTo(start + gained - STYLE.drain[5]!, 1);
   });
 
-  it("idle: the faster idle decay replaces the drain after 2 s without a gain; an idle SSS lasts about 1 s", () => {
+  it("idle: the faster idle decay replaces the drain after 2 s without a gain; an idle SSS lasts 1-2 s", () => {
     expect(STYLE.idleAfter).toBe(120);
     const s = at(400);
     s.addHit("a", 1, 0.1);
@@ -119,61 +119,79 @@ describe("style meter", () => {
       top.step(DT);
       f++;
     }
-    expect(f / 60).toBeGreaterThan(0.8);
-    expect(f / 60).toBeLessThan(1.5);
+    expect(f / 60).toBeGreaterThan(1);
+    expect(f / 60).toBeLessThan(2); // the points band adds ~0.4 s to the drain's ~1.4 s from the cap
     for (let i = 0; i < 60 * 60; i++) top.step(DT);
     expect(top.rank).toBe(0);
     expect(top.points).toBe(0);
   });
 
-  it("hysteresis: while hits keep landing, a dip under the threshold that the next hit refills keeps the letter; idle drops on time", () => {
-    const h = STYLE.holdFrames;
-    expect(h).toBeGreaterThan(0);
-    const B = STYLE.rankAt[3]!;
-    const s = at(B + 0.5);
-    s.addHit("a", 1, 0.1); // hits are landing
-    for (let i = 0; i < 10; i++) s.step(DT);
-    expect(s.points).toBeLessThan(B);
-    expect(s.rank).toBe(3); // held
-    expect(s.progress).toBe(0); // the gauge reads empty while held
-    s.addHit("b", 2, 5); // the next hit refills it: no rank change at all
-    expect(s.points).toBeGreaterThan(B);
-    expect(s.rank).toBe(3);
-    // no further hit: the rank drops at most holdFrames after the points crossed the threshold
-    let f = 0;
-    let crossed = -1;
-    while (s.rank === 3 && f < 600) {
-      s.step(DT);
-      f++;
-      if (crossed < 0 && s.points < B) crossed = f;
-    }
-    expect(s.rank).toBe(2);
-    expect(crossed).toBeGreaterThan(0);
-    expect(f - crossed).toBeLessThanOrEqual(h);
-    // idle (the last gain long ago): the rank drops on the very step the points cross
-    const idle = at(B + STYLE.drain[3]!);
-    let g = 0;
-    while (idle.points >= B) {
-      idle.step(DT);
-      g++;
-    }
-    expect(g).toBeGreaterThan(h);
-    expect(idle.rank).toBe(2);
+  it("openers and first branches of every weapon (s1 / j1 / l1 / h1 / lh / hl) share ONE memory entry (random mashing restarts strings)", () => {
+    const s = new StyleMeter();
+    expect(s.addHit("blade.s1", 1, 10)).toBe(10);
+    expect(s.addHit("gauntlets.j1", 2, 10)).toBe(5); // another weapon's opener is still "an opener"
+    expect(s.addHit("whip.lh", 3, 10)).toBe(2.5);
+    expect(s.addHit("scythe.hl", 4, 10)).toBe(1);
+    expect(s.addHit("blade.h1", 5, 10)).toBe(0);
+    expect(s.addHit("whip.l1", 6, 10)).toBe(0);
+    // the rest of a string and every special move keep their own entries
+    for (const m of ["blade.s2", "gauntlets.j2", "whip.l2", "scythe.h2", "blade.llh", "blade.lunge", "magic.aero"]) expect(s.addHit(m, 10 + m.length, 10)).toBe(10);
   });
 
-  it("a rank just reached stays up for its rank-up animation even when the drain takes the points back under at once", () => {
-    const C = STYLE.rankAt[2]!;
-    const s = at(C - 10);
-    expect(s.addHit("spell", 1, 10)).toBe(10); // exactly onto the C threshold, nothing after
+  it("points band: promotes at the threshold, drops only under the threshold minus a share of the band below", () => {
+    expect(STYLE.bandDrop).toBeGreaterThanOrEqual(0.08);
+    expect(STYLE.bandDrop).toBeLessThanOrEqual(0.1);
+    const B = STYLE.rankAt[3]!;
+    const floor = B - STYLE.bandDrop * (B - STYLE.rankAt[2]!);
+    const s = at(B - 1);
     expect(s.rank).toBe(2);
+    s.addHit("a", 1, 1);
+    expect(s.rank).toBe(3); // promoted right at the threshold
     let f = 0;
-    while (s.rank === 2 && f < 600) {
+    while (s.rank === 3 && f < 600) {
+      expect(s.progress, "a shown rank never has an empty gauge").toBeGreaterThan(0);
       s.step(DT);
       f++;
     }
-    expect(s.points).toBeLessThan(C);
-    expect(f).toBe(STYLE.showFrames);
-    expect(s.rank).toBe(1);
+    expect(s.rank).toBe(2);
+    expect(s.points).toBeLessThan(floor);
+    expect(s.points).toBeGreaterThan(floor - STYLE.drain[3]! * DT * 1.01); // dropped on the step it crossed the floor
+    expect(s.progress).toBeGreaterThan(0.85); // the rank below starts nearly full
+    // a dip into the band that the next hit refills changes nothing
+    const d = at(B + 0.5);
+    for (let i = 0; i < 6; i++) d.step(DT);
+    expect(d.points).toBeLessThan(B);
+    expect(d.rank).toBe(3);
+    expect(d.progress).toBeGreaterThan(0);
+  });
+
+  it("a rank re-entered less than 1 s after losing it is a quiet regain (no slam); later it is a full rank-up", () => {
+    const B = STYLE.rankAt[3]!;
+    const s = at(B + 1);
+    while (s.rank === 3) s.step(DT);
+    for (let i = 0; i < STYLE.regainFrames - 5; i++) s.step(DT);
+    s.addHit("big", 1, 30);
+    expect(s.rank).toBe(3);
+    expect(s.regain).toBe(true);
+    const t = at(B + 1);
+    while (t.rank === 3) t.step(DT);
+    for (let i = 0; i < STYLE.regainFrames + 5; i++) t.step(DT);
+    t.addHit("big", 1, 40);
+    expect(t.rank).toBe(3);
+    expect(t.regain).toBe(false);
+    // a first climb is never a regain
+    const u = new StyleMeter();
+    u.addHit("x", 1, 25);
+    expect(u.rank).toBe(1);
+    expect(u.regain).toBe(false);
+  });
+
+  it("a splash kill adds the kill bonus times the freshness of the swing that splashed", () => {
+    const s = new StyleMeter();
+    s.addHit("blade.s4", 1, 10, 101);
+    expect(s.addKill("blade.s4", 1, 102)).toBe(STYLE.killBonus);
+    s.addHit("blade.s4", 2, 10, 103); // the same move again: x0.5
+    expect(s.addKill("blade.s4", 2, 104)).toBe(STYLE.killBonus * 0.5);
   });
 
   it("a hit on the hero drops two ranks, lands 30% into the new rank and keeps the variety memory", () => {
@@ -196,15 +214,19 @@ describe("style meter", () => {
     expect(c.points).toBe(0);
   });
 
-  it("points cap at 600; progress is 0..1 inside the rank", () => {
+  it("points cap at 600; progress is 0..1 from the rank's band floor to the next threshold", () => {
     expect(STYLE.max).toBe(600);
     const s = new StyleMeter();
     for (let i = 0; i < 200; i++) s.addHit(`m${i}`, i, 30);
     expect(s.points).toBe(STYLE.max);
     expect(s.rank).toBe(7);
     expect(s.progress).toBe(1);
-    const mid = at(STYLE.rankAt[3]! + 0.25 * (STYLE.rankAt[4]! - STYLE.rankAt[3]!));
+    const B = STYLE.rankAt[3]!;
+    const floor = B - STYLE.bandDrop * (B - STYLE.rankAt[2]!);
+    const mid = at(floor + 0.25 * (STYLE.rankAt[4]! - floor));
+    expect(mid.rank).toBe(3);
     expect(mid.progress).toBeCloseTo(0.25, 6);
+    expect(at(B).progress).toBeGreaterThan(0); // right at the threshold the gauge already shows the band below it
   });
 });
 

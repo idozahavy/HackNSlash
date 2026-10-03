@@ -466,15 +466,20 @@ export class World {
     return out;
   }
 
-  /** Damage to the hero: event, style drops two ranks, and 0 HP knocks him out (up again with full HP after ~2 s). */
-  hurtPlayer(damage: number): void {
+  /**
+   * Damage to the hero: event, style drops two ranks (not for a blocked hit's chip: `costsStyle` false), and 0 HP
+   * knocks him out (up again with full HP after ~2 s).
+   */
+  hurtPlayer(damage: number, costsStyle = true): void {
     const p = this.player;
     const dmg = Number.isFinite(damage) ? Math.max(0, damage) : 0;
     p.hp = Math.max(0, p.hp - dmg);
     this.emit({ type: "playerHurt", damage: dmg, hp: p.hp, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } });
-    const rank = this.style.rank;
-    this.style.hurt();
-    this.rankChanged(rank);
+    if (costsStyle) {
+      const rank = this.style.rank;
+      this.style.hurt();
+      this.rankChanged(rank);
+    }
     if (p.hp <= 0) p.knockOut();
   }
 
@@ -765,7 +770,7 @@ export class World {
     this.rankChanged(rank);
     if (def.splash) {
       const own = h.melee && move === this.player.fighter.move;
-      this.applySplash(def, t.pos, own ? this.player.fighter.tracker : null, own && def.sweep ? this.player : null);
+      this.applySplash(def, t.pos, own ? this.player.fighter.tracker : null, own && def.sweep ? this.player : null, { move: move.id, use: h.use });
     }
     if ((def.pull || def.reel) && h.melee && !killed) this.lash(def, t, armored);
     // hitstop comes only from the player's setting (default 0 ms); heavy hits have no extra freeze (user, round 9)
@@ -799,7 +804,7 @@ export class World {
    * A shielded brute facing `origin` blocks it unless the HitDef also breaks guards (mirrors the frontal
    * guard rule in combat/guard.ts).
    */
-  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null, sweeper: { pos: Vec3; yaw: number } | null = null): void {
+  private applySplash(def: HitDef, origin: Vec3, spare: HitTracker | null = null, sweeper: { pos: Vec3; yaw: number } | null = null, by: { move: string; use: number } | null = null): void {
     const s = def.splash!;
     const r = SPLASH_HIT;
     for (const t of this.targets) {
@@ -835,6 +840,11 @@ export class World {
       r.damage = s.damage;
       t.hp = Math.max(0, t.hp - s.damage);
       if (t.hp <= 0) {
+        if (by) {
+          const rank = this.style.rank;
+          this.style.addKill(by.move, by.use, t.id); // a splash kill: the kill bonus at the swing's freshness
+          this.rankChanged(rank);
+        }
         this.killTarget(t);
         continue;
       }
@@ -1390,7 +1400,7 @@ export class World {
         p.blockPush(r.push);
         this.emit({ type: "guard", defender: PLAYER_ID, attacker, perfect: false, pos: at });
         const chip = chipDamage(def);
-        if (chip > 0) this.hurtPlayer(chip);
+        if (chip > 0) this.hurtPlayer(chip, false); // a blocked hit costs no style
         return;
       }
       case "break":
@@ -2066,8 +2076,9 @@ export class World {
       const light = t.hurt.airborne || (t instanceof Enemy && t.kind === "imp");
       const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
       const l = Math.hypot(dx, dz) || 1;
+      // every barrier tick is a hit of the cast's one use (like a multi-hit move): one entry in the style memory
       this.applyHit({
-        move: SPELLS.aero.move, use: ++this.aeroUse, def: light ? AERO_LAUNCH_HIT : AERO_KNOCKBACK_HIT,
+        move: SPELLS.aero.move, use: this.aeroUse, def: light ? AERO_LAUNCH_HIT : AERO_KNOCKBACK_HIT,
         from: p.pos, fromYaw: Math.atan2(dx / l, dz / l), source: p.pos, melee: false, guardFrom: p.pos,
       }, t);
     }
@@ -2295,7 +2306,7 @@ export class World {
 
   private rankChanged(before: number): void {
     const now = this.style.rank;
-    if (now !== before) this.emit({ type: "styleRank", rank: now, up: now > before });
+    if (now !== before) this.emit({ type: "styleRank", rank: now, up: now > before, regain: now > before && this.style.regain });
   }
 }
 

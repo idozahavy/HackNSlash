@@ -5,6 +5,7 @@
  */
 import { Vector3 } from "@babylonjs/core";
 import { STYLE_RANKS } from "../../src/combat/style";
+import { Rng } from "../../src/core/rng";
 import type { EnemyKind } from "../../src/combat/types";
 import { noActions, type Action, type ActionFlags, type InputFrame } from "../../src/input/actions";
 import type { Target } from "../../src/sim/actors";
@@ -12,7 +13,7 @@ import type { World } from "../../src/sim/world";
 import { headlessWorld } from "./headlessWorld";
 
 const DT = 1 / 60;
-export const LETTERS = STYLE_RANKS.map((r) => r.letter || "-");
+export const LETTERS: string[] = STYLE_RANKS.map((r) => r.letter || "-");
 
 interface Out {
   tap?: Action[];
@@ -39,11 +40,13 @@ export interface BotRun {
   frames: number;
   rank: Int8Array;
   points: Float32Array;
+  /** The HUD gauge (StyleMeter.progress) per frame. */
+  progress: Float32Array;
   hits: StyleHit[];
   hurts: number[];
   /** Total Trigger Surge gained (sum of every gain, not capped by the meter). */
   surge: number;
-  rankEvents: { f: number; rank: number; up: boolean }[];
+  rankEvents: { f: number; rank: number; up: boolean; regain: boolean }[];
   /** Frame of the injected hit (hurtAtTop), -1 if none. */
   hurtAt: number;
 }
@@ -89,6 +92,7 @@ export async function runBot(name: string, setup: Setup, driver: Driver, frames:
 
   const rank = new Int8Array(frames);
   const points = new Float32Array(frames);
+  const progress = new Float32Array(frames);
   let prevHeld = noActions();
   let cam = setup.yaw ?? 0;
   let firstTop = -1;
@@ -124,15 +128,16 @@ export async function runBot(name: string, setup: Setup, driver: Driver, frames:
     prevHeld = held;
     w.step(frameOf(o, held, pressed, cam), DT);
     for (const e of w.drainEvents()) {
-      if (e.type === "styleRank") rankEvents.push({ f: frame, rank: e.rank, up: e.up });
+      if (e.type === "styleRank") rankEvents.push({ f: frame, rank: e.rank, up: e.up, regain: (e as { regain?: boolean }).regain === true });
       else if (e.type === "playerHurt") hurts.push(frame);
     }
     rank[frame] = w.style.rank;
     points[frame] = w.style.points;
+    progress[frame] = w.style.progress;
     if (top && firstTop < 0 && w.style.rank >= top.rank) firstTop = frame;
   }
   h.dispose();
-  return { name, frames, rank, points, hits, hurts, surge, rankEvents, hurtAt };
+  return { name, frames, rank, points, progress, hits, hurts, surge, rankEvents, hurtAt };
 }
 
 /** Drivers give world-space sticks (x, z); the frame carries them in camera space for camera yaw `cy`. */
@@ -156,8 +161,15 @@ export interface BotStats {
   /** Style points awarded per second, and Surge gained per minute. */
   ptsPerS: number;
   surgePerMin: number;
-  /** Rank-ups that came less than 1 s after a rank-down (a letter flickering at a boundary). */
-  flicker: number;
+  /** Letter changes per minute (any rank change). */
+  changesPerMin: number;
+  /** Rank-ups re-entering a rank lost less than 1 s before, and how many of them replay the full slam (no quiet flag). */
+  regains: number;
+  slams: number;
+  /** Frames showing a rank with an empty gauge (rank > 0, progress <= 0). */
+  emptyGauge: number;
+  /** Letters shown for less than half a second before the next change (flicker), per minute. */
+  blinksPerMin: number;
   /** Injected hit: rank before -> after, seconds to get back. */
   hurt: { before: string; after: string; back: number | null } | null;
 }
@@ -172,12 +184,29 @@ export function stats(r: BotRun): BotStats {
   let sss = 0;
   if (fs >= 0) for (let i = fs; i < r.frames; i++) if (r.rank[i] === 7) sss++;
   const tail = Array.from(r.rank.slice(Math.max(0, r.frames - 3600))).sort((a, b) => a - b);
-  let flicker = 0;
-  let lastDown = -Infinity;
-  for (const e of r.rankEvents) {
-    if (!e.up) lastDown = e.f;
-    else if (e.f - lastDown < 60) flicker++;
+  let changes = 0;
+  let blinks = 0;
+  let since = 0;
+  for (let i = 1; i < r.frames; i++) {
+    if (r.rank[i] === r.rank[i - 1]) continue;
+    changes++;
+    if (r.rank[i - 1]! > 0 && i - since < 30) blinks++;
+    since = i;
   }
+  let regains = 0;
+  let slams = 0;
+  const lostAt = new Map<number, number>(); // rank -> frame it was last lost
+  let shown = 0;
+  for (const e of r.rankEvents) {
+    if (!e.up) for (let k = e.rank + 1; k <= shown; k++) lostAt.set(k, e.f);
+    else if (e.f - (lostAt.get(e.rank) ?? -Infinity) < 60) {
+      regains++;
+      if (!e.regain) slams++;
+    }
+    shown = e.rank;
+  }
+  let emptyGauge = 0;
+  for (let i = 0; i < r.frames; i++) if (r.rank[i]! > 0 && r.progress[i]! <= 0) emptyGauge++;
   let hurt: BotStats["hurt"] = null;
   if (r.hurtAt >= 0) {
     const before = r.rank[r.hurtAt - 1]!;
@@ -198,7 +227,11 @@ export function stats(r: BotRun): BotStats {
     max: LETTERS[Math.max(...r.rank)]!,
     ptsPerS: Math.round((r.hits.reduce((s, h) => s + h.pts, 0) / (r.frames / 60)) * 10) / 10,
     surgePerMin: Math.round((r.surge / (r.frames / 3600)) * 10) / 10,
-    flicker,
+    changesPerMin: Math.round((changes / (r.frames / 3600)) * 10) / 10,
+    blinksPerMin: Math.round((blinks / (r.frames / 3600)) * 10) / 10,
+    regains,
+    slams,
+    emptyGauge,
     hurt,
   };
 }
@@ -401,3 +434,28 @@ export const ALL_GOOD: Step[] = [
 
 /** Idle: nothing pressed. */
 export const idle: Driver = () => ({});
+
+/**
+ * Random button mashing (review of playtest 2 #2): every `every` frames one press picked at random (seeded)
+ * from `acts`, walking back in when the nearest target is out of reach. `shoot` is a tap (one shot).
+ */
+export function randomMash(acts: Action[], every: number, seed: number, start: Action[] = []): Driver {
+  const rng = new Rng(seed);
+  return (f, w) => {
+    const o: Out = { stick: approach(w, 2.5) };
+    if (f < start.length * 4) {
+      if (f % 4 === 0) o.tap = [start[f / 4]!]; // setup presses (a weapon swap), 4 frames apart
+    } else if (f % every === 0) o.tap = [acts[Math.min(acts.length - 1, Math.floor(rng.next() * acts.length))]!];
+    return o;
+  };
+}
+
+/** Mashes attack, every `nth` press is a melee swap (Q) instead (design question from the review). */
+export function mashSwap(every: number, nth: number): Driver {
+  let n = 0;
+  return (f, w) => {
+    const o: Out = { stick: approach(w, 2.5) };
+    if (f % every === 0) o.tap = [++n % nth === 0 ? "swapNext" : "attack"];
+    return o;
+  };
+}

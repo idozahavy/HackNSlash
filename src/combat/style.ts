@@ -2,7 +2,8 @@
  * Style meter (decision round 5a: letters + twilight words; playtest 2 #2: option A "DMC drain").
  * Hits add points and the meter drains all the time, even while hitting, faster at higher ranks: a rank is
  * held only by a steady stream of fresh moves. Reusing a move pays less, down to nothing (12-use memory);
- * extra targets of one swing add a little; a kill adds a bonus; a hit on the hero costs two ranks.
+ * every weapon's openers and first branches count as one move there, so restarting strings at random is
+ * not variety; extra targets of one swing add a little; a kill adds a bonus; a hit on the hero costs two ranks.
  */
 
 export const STYLE_RANKS = [
@@ -30,6 +31,11 @@ export interface StyleRules {
   readonly memory: number;
   /** A move's freshness: point multiplier by how often the move already appears in the memory. */
   readonly repeatMul: readonly number[];
+  /**
+   * Openers and first branches of every weapon (the move id after "weapon."): they all share ONE memory entry,
+   * so starting string after string (random buttons, weapon swaps) is not variety (review of playtest 2 #2).
+   */
+  readonly openers: readonly string[];
   /** Share of the points for the 2nd, 3rd, 4th target one use touches; further targets add nothing. */
   readonly crowd: readonly number[];
   /** Points for a kill, times the move's freshness. */
@@ -38,41 +44,45 @@ export interface StyleRules {
   readonly hurtDrop: number;
   readonly hurtLand: number;
   /**
-   * Hysteresis (no letter flicker at a boundary): while hits keep landing (a gain within the last `holdFrames`),
-   * the rank holds up to `holdFrames` under its threshold, so a dip the next hit refills does not drop it.
+   * Points band (no letter flicker under the constant drain): a rank is reached at its threshold but lost only
+   * under the threshold minus this share of the band below it; the HUD gauge is drawn from that floor.
    */
-  readonly holdFrames: number;
-  /** A rank just reached is kept at least this many frames (the HUD's rank-up animation runs 0.77 s, then it rests). */
-  readonly showFrames: number;
+  readonly bandDrop: number;
+  /** A rank re-entered within this many frames of losing it is a quiet regain (the HUD does not replay the slam). */
+  readonly regainFrames: number;
 }
 
 /**
- * Tuned with the style bots (tests/helpers/styleBots.ts; `npm run style-table` prints the table): mashing sits
- * around C, casual play around B, one weapon used well reaches SS, two or more weapons reach SSS in ~22-25 s
- * on 5 imps and hold it about half the time; a hit at SSS lands at S; an idle SSS lasts about a second.
- * From the decision's starting point: C / B / A drain 7 / 11 / 18 -> 8 / 13 / 19 (mashing the 6-jab gauntlet
- * string sat at B), SS / SSS 30 / 38 -> 28 / 34 (varied play held SSS only a third of the time and took
- * 16-23 s to recover from a hit), holdFrames / showFrames added (under a constant drain the letter flickered at
- * boundaries, and a rank one hit just reached fell back before its rank-up animation finished).
+ * Tuned with the style bots (tests/helpers/styleBots.ts; `npm run style-table` prints the table): mashing (one
+ * button, or random L / H / Q / guns) sits at A or lower and never reaches SSS, casual play sits around B, one
+ * weapon used well reaches S, two or more weapons reach SSS in ~32-35 s on 5 imps and hold it 40-50% of the
+ * time; a hit at SSS lands at S. From the decision's starting point (2/4/7/11/18/24/30/38): C 7 -> 8 (mashing the
+ * 6-jab gauntlet string sat at B); A / S 18 / 24 -> 22 / 26 so random mashing (19-25 pts/s) cannot hold S while
+ * varied play (~38 pts/s) climbs through; SS / SSS 30 / 38 -> 27 / 29 so varied play holds SSS. Openers shared:
+ * random multi-weapon mashing reached SSS in 15-23 s. The points band and the quiet regain: the letter changed
+ * 20-25 times a minute and replayed its slam on 1-frame dips, and a held rank showed an empty gauge.
  */
 export const STYLE: StyleRules = {
   rankAt: [0, 20, 60, 120, 200, 300, 420, 560],
   max: 600,
-  drain: [2, 4, 8, 13, 19, 24, 28, 34],
+  drain: [2, 4, 8, 14, 22, 26, 27, 29],
   idleAfter: 120,
   idleDrain: [10, 15, 25, 35, 45, 60, 75, 95],
   memory: 12,
   repeatMul: [1, 0.5, 0.25, 0.1, 0],
+  openers: ["s1", "j1", "l1", "h1", "lh", "hl"],
   crowd: [0.35, 0.25, 0.15],
   killBonus: 5,
   hurtDrop: 2,
   hurtLand: 0.3,
-  holdFrames: 30,
-  showFrames: 60,
+  bandDrop: 0.08,
+  regainFrames: 60,
 };
 
-/** Recent uses kept for the per-use target list (multi-hits and crowd shares); more than the variety memory. */
-const USES_KEPT = 32;
+/** Recent uses kept for the per-use target list (multi-hits, crowd shares, splash kills); more than the memory. */
+const USES_KEPT = 64;
+/** The one memory entry every opener / first branch shares. */
+const OPENER = "opener";
 
 interface Use {
   move: string;
@@ -86,15 +96,22 @@ interface Use {
 export class StyleMeter {
   points = 0;
   rank = 0;
+  /** The last rank-up re-entered a rank lost less than `regainFrames` ago (the HUD skips the slam). */
+  regain = false;
   private sinceGain = 0;
-  /** Frames the points have been under the current rank's threshold, and since the rank last went up (hysteresis). */
-  private below = 0;
-  private sinceUp = Infinity;
-  /** The variety memory: one move id per use, newest last. */
+  private tick = 0;
+  /** Tick each rank was last lost at. */
+  private lostAt: number[] = [];
+  /** The variety memory: one entry per use (a move id, or OPENER), newest last. */
   private recent: string[] = [];
   private uses: Use[] = [];
 
   constructor(readonly rules: StyleRules = STYLE) {}
+
+  /** The variety memory, oldest first (debug / tests). */
+  get memory(): readonly string[] {
+    return this.recent.slice();
+  }
 
   /**
    * Adds a hit of `move` (one press = one `use`) on `target`; `kill` = this hit killed it. Returns the points
@@ -102,53 +119,25 @@ export class StyleMeter {
    */
   addHit(move: string, use: number, base: number, target = -1, kill = false): number {
     if (base <= 0) return 0;
-    const c = this.rules;
-    let u = this.uses.find((x) => x.use === use && x.move === move);
-    let share = 1;
-    if (!u) {
-      let prior = 0;
-      for (const m of this.recent) if (m === move) prior++;
-      u = { move, use, mul: c.repeatMul[Math.min(prior, c.repeatMul.length - 1)]!, targets: [target] };
-      this.recent.push(move);
-      if (this.recent.length > c.memory) this.recent.shift();
-      this.uses.push(u);
-      if (this.uses.length > USES_KEPT) this.uses.shift();
-    } else {
-      let i = u.targets.indexOf(target);
-      if (i < 0) i = u.targets.push(target) - 1;
-      share = i === 0 ? 1 : (c.crowd[i - 1] ?? 0);
-    }
-    const pts = Math.round((base * u.mul * share + (kill ? c.killBonus * u.mul : 0)) * 10) / 10;
-    if (pts <= 0) return 0;
-    this.points = Math.min(c.max, this.points + pts);
-    this.sinceGain = 0;
-    const r = rankFor(this.points, c);
-    if (r > this.rank) this.sinceUp = 0;
-    if (r >= this.rank) {
-      this.rank = r;
-      this.below = 0;
-    }
-    return pts;
+    const { u, share } = this.track(move, use, target);
+    return this.gain(base * u.mul * share + (kill ? this.rules.killBonus * u.mul : 0));
+  }
+
+  /** A kill without a style hit of its own (a splash): the kill bonus x the freshness of the use that caused it. */
+  addKill(move: string, use: number, target = -1): number {
+    return this.gain(this.rules.killBonus * this.track(move, use, target).u.mul);
   }
 
   /** One sim step: the drain, or the faster idle decay once nothing was gained for `idleAfter` frames. */
   step(dt: number): void {
     const c = this.rules;
+    this.tick++;
     if (this.points > 0) {
       const rate = (this.sinceGain >= c.idleAfter ? c.idleDrain : c.drain)[this.rank]!;
       this.points = Math.max(0, this.points - rate * dt);
     }
     if (this.sinceGain < c.idleAfter) this.sinceGain++;
-    if (this.sinceUp < c.showFrames) this.sinceUp++;
-    const r = rankFor(this.points, c);
-    if (r >= this.rank) {
-      this.rank = r;
-      this.below = 0;
-    } else if ((++this.below > c.holdFrames || this.sinceGain >= c.holdFrames) && this.sinceUp >= c.showFrames) {
-      // hysteresis: the dip hold only while hits keep landing, so an idle meter drops on time
-      this.rank = r;
-      this.below = 0;
-    }
+    this.settle();
   }
 
   /** Taking damage drops `hurtDrop` ranks, landing `hurtLand` into the new rank; the variety memory is kept. */
@@ -156,18 +145,16 @@ export class StyleMeter {
     const c = this.rules;
     const r = Math.max(0, this.rank - c.hurtDrop);
     this.points = r === 0 ? 0 : c.rankAt[r]! + c.hurtLand * (rankTop(r, c) - c.rankAt[r]!);
-    this.rank = r;
+    this.lose(r);
     this.sinceGain = 0;
-    this.below = 0;
-    this.sinceUp = Infinity; // a drop is not a rank-up: nothing to hold
   }
 
   reset(): void {
     this.points = 0;
     this.rank = 0;
+    this.regain = false;
     this.sinceGain = 0;
-    this.below = 0;
-    this.sinceUp = Infinity;
+    this.lostAt = [];
     this.recent = [];
     this.uses = [];
   }
@@ -177,17 +164,74 @@ export class StyleMeter {
     return r.letter ? `${r.letter} ${r.word}` : "";
   }
 
-  /** 0..1 progress inside the current rank (HUD gauge); 0 while the rank is held under its threshold. */
+  /** 0..1 inside the current rank (HUD gauge), from the rank's band floor to the next threshold: above 0 while shown. */
   get progress(): number {
-    const lo = this.rules.rankAt[this.rank]!;
-    const p = (this.points - lo) / (rankTop(this.rank, this.rules) - lo);
-    return Math.max(0, Math.min(1, p));
+    const lo = rankFloor(this.rank, this.rules);
+    return Math.max(0, Math.min(1, (this.points - lo) / (rankTop(this.rank, this.rules) - lo)));
   }
+
+  /** The use record for (move, use), created on its first hit (freshness from the memory); the target's crowd share. */
+  private track(move: string, use: number, target: number): { u: Use; share: number } {
+    const c = this.rules;
+    const u = this.uses.find((x) => x.use === use && x.move === move);
+    if (u) {
+      let i = u.targets.indexOf(target);
+      if (i < 0) i = u.targets.push(target) - 1;
+      return { u, share: i === 0 ? 1 : (c.crowd[i - 1] ?? 0) };
+    }
+    const key = memoryKey(move, c);
+    let prior = 0;
+    for (const m of this.recent) if (m === key) prior++;
+    const fresh: Use = { move, use, mul: c.repeatMul[Math.min(prior, c.repeatMul.length - 1)]!, targets: [target] };
+    this.recent.push(key);
+    if (this.recent.length > c.memory) this.recent.shift();
+    this.uses.push(fresh);
+    if (this.uses.length > USES_KEPT) this.uses.shift();
+    return { u: fresh, share: 1 };
+  }
+
+  private gain(raw: number): number {
+    const pts = Math.round(raw * 10) / 10;
+    if (pts <= 0) return 0;
+    this.points = Math.min(this.rules.max, this.points + pts);
+    this.sinceGain = 0;
+    this.settle();
+    return pts;
+  }
+
+  /** Promote at the threshold; demote only under the band floor. */
+  private settle(): void {
+    const c = this.rules;
+    const up = rankFor(this.points, c);
+    if (up > this.rank) {
+      this.regain = this.tick - (this.lostAt[up] ?? -Infinity) < c.regainFrames;
+      this.rank = up;
+      return;
+    }
+    let r = this.rank;
+    while (r > 0 && this.points < rankFloor(r, c)) r--;
+    if (r < this.rank) this.lose(r);
+  }
+
+  private lose(r: number): void {
+    for (let k = r + 1; k <= this.rank; k++) this.lostAt[k] = this.tick;
+    this.rank = r;
+  }
+}
+
+/** The memory entry of a move: every weapon's openers and first branches share one. */
+function memoryKey(move: string, c: StyleRules): string {
+  return c.openers.includes(move.slice(move.indexOf(".") + 1)) ? OPENER : move;
 }
 
 /** Upper end of rank r's band (the next threshold, or the cap for the top rank). */
 function rankTop(r: number, c: StyleRules): number {
   return r < c.rankAt.length - 1 ? c.rankAt[r + 1]! : c.max;
+}
+
+/** Rank r is lost under its threshold minus `bandDrop` of the band below it. */
+function rankFloor(r: number, c: StyleRules): number {
+  return r === 0 ? 0 : c.rankAt[r]! - c.bandDrop * (c.rankAt[r]! - c.rankAt[r - 1]!);
 }
 
 export function rankFor(points: number, c: StyleRules = STYLE): number {
