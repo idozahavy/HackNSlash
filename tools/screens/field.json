@@ -646,7 +646,7 @@
       {
         "call": "placePlayer",
         "args": [
-          66.2,
+          67,
           4.8,
           -1.5708
         ]
@@ -681,12 +681,12 @@
       {
         "at": 37,
         "move": [
-          -1,
-          -0.15
+          -0.989,
+          -0.148
         ]
       },
       {
-        "at": 48,
+        "at": 45,
         "move": [
           0,
           0
@@ -700,14 +700,21 @@
       },
       {
         "at": 74,
+        "move": [
+          -1,
+          0
+        ]
+      },
+      {
+        "at": 74,
         "tap": [
           "jump"
         ]
       },
       {
-        "at": 74,
+        "at": 80,
         "move": [
-          -1,
+          0,
           0
         ]
       },
@@ -718,17 +725,17 @@
         ]
       },
       {
-        "at": 82,
+        "at": 101,
         "move": [
-          0,
-          0
+          -0.196,
+          0.981
         ]
       },
       {
-        "at": 101,
+        "at": 117,
         "move": [
-          -0.2,
-          1
+          0,
+          0
         ]
       },
       {
@@ -739,41 +746,69 @@
         ]
       },
       {
-        "at": 132,
+        "at": 128,
+        "move": [
+          0,
+          0
+        ]
+      },
+      {
+        "at": 130,
         "move": [
           -1,
           0
         ]
       },
       {
-        "at": 132,
+        "at": 130,
         "tap": [
           "jump"
         ]
       },
       {
-        "at": 155,
+        "at": 148,
+        "move": [
+          0,
+          0
+        ]
+      },
+      {
+        "at": 153,
         "tap": [
           "jump"
         ]
       },
       {
-        "at": 156,
+        "at": 154,
         "move": [
           1,
           0
         ]
       },
       {
-        "at": 165,
+        "at": 162,
+        "move": [
+          0,
+          0
+        ]
+      },
+      {
+        "at": 163,
         "tap": [
           "jump"
         ]
       },
       {
-        "at": 166,
+        "at": 164,
         "move": [
           -1,
+          0
+        ]
+      },
+      {
+        "at": 172,
+        "move": [
+          0,
           0
         ]
       },
@@ -784,23 +819,23 @@
         ]
       },
       {
-        "at": 176,
-        "move": [
-          0,
-          0
-        ]
-      },
-      {
-        "at": 195,
+        "at": 193,
         "move": [
           1,
           0
         ]
       },
       {
-        "at": 199,
+        "at": 197,
         "tap": [
           "jump"
+        ]
+      },
+      {
+        "at": 225,
+        "move": [
+          0,
+          0
         ]
       }
     ],
@@ -1548,5 +1583,128 @@
       }
     ],
     "frames": 30
+  },
+  "fd-hc-gate-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0.45,
+      0.18
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          43.715,
+          26.39,
+          0.45
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          7
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ]
+      }
+    ],
+    "frames": 14
+  },
+  "fd-hc-hill-rush": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0.45,
+      0.2
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          32.807,
+          25.652,
+          0.45
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          7
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ],
+        "press": [
+          "rush"
+        ]
+      }
+    ],
+    "frames": 6
+  },
+  "fd-stair-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -35.5,
+          28.5,
+          1.5708
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          9
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          1,
+          0
+        ]
+      }
+    ],
+    "frames": 4
   }
 }

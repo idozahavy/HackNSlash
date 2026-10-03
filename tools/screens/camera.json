@@ -8,5 +8,6 @@
   "cam-court-door": { "look": "plaza", "scene": "field", "camera": [-1.3708, 0.3], "setup": [{ "call": "setAi", "args": [false] }, { "call": "placePlayer", "args": [-14.671, -18.702, -1.3708] }], "script": [{ "at": 0, "move": [0, 1] }], "frames": 50 },
   "cam-arena-toward": { "look": "plaza", "camera": [1.5708, 0.3], "setup": [{ "call": "placePlayer", "args": [11, -8, -1.5708] }], "script": [{ "at": 0, "move": [0, -1] }], "frames": 40 },
   "cam-arena-rush": { "look": "plaza", "camera": [1.5708, 0.3], "setup": [{ "call": "placePlayer", "args": [11, -8, -1.5708] }], "script": [{ "at": 0, "move": [0, -1] }, { "at": 0, "press": ["rush"] }], "frames": 40 },
-  "cam-arena-edge": { "look": "plaza", "camera": [0, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -13.8, 0] }], "script": [], "frames": 20 }
+  "cam-arena-edge": { "look": "plaza", "camera": [0, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -13.8, 0] }], "script": [], "frames": 20 },
+  "cam-lock-switch": { "look": "plaza", "camera": [1.5708, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -6, 1.5708] }, { "call": "spawn", "args": ["imp", 1, 4, -6] }, { "call": "spawn", "args": ["imp", 1, -4, -6] }, { "call": "setAi", "args": [false] }], "script": [{ "at": 0, "tap": ["lock"] }, { "at": 30, "tap": ["lockNext"] }], "frames": 30 }
 }

@@ -1454,7 +1454,8 @@ export class World {
         this.shieldHit(def, shield, e.pos);
         continue;
       }
-      if (!shapeHits(def.shape, e.pos, e.yaw, p)) continue;
+      // a rolling hero also dodges it where the 14 m/s roll would be (DODGE.perfectPace: the old windows)
+      if (!shapeHits(def.shape, e.pos, e.yaw, p) && !(dodging && shapeHits(def.shape, e.pos, e.yaw, p.dodgeGhost))) continue;
       m.tracker.record(slot, PLAYER_ID, m.frame);
       if (dodging) {
         this.perfectDodge(e.id); // it would have hit: dodged through it
@@ -1833,7 +1834,7 @@ export class World {
     if (shield && this.shieldFacing(shot.vel) && shot.tryHit(shield.id, shot.overlaps(shield) ? shield : player)) {
       // human shield (round 9): a shot coming at the hero's front that would reach him or the held body hits the body
       this.shieldHit(shot.def.hit, shield, pushFrom(shield.pos, shot.vel, shot.pos));
-    } else if (player.dodging && shot.graze(PLAYER_ID, player)) {
+    } else if (player.dodging && (shot.graze(PLAYER_ID, player) || shot.graze(PLAYER_ID, player.dodgeGhost))) {
       this.perfectDodge(shot.owner); // flies on through the rolling hero
     } else if (player.vulnerable && shot.overlaps(player)) {
       // guard check from where the shot came from (a little back along its flight)

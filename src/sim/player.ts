@@ -1,6 +1,7 @@
 import { CharacterSupportedState, PhysicsCharacterController, Vector3, type Scene } from "@babylonjs/core";
 import { directionCommand } from "../combat/combo";
-import { FLAT_GROUND, type Ground } from "./ground";
+import { FLAT_GROUND, STEP_UP, type Ground } from "./ground";
+import { climbGate, freshSlope, SLOPE, slopeOf, steepClamp, uphillScale } from "./slope";
 import { castRay, HERO_LAYER, type RayHit } from "./wallSense";
 import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
 import { BURST, BURST_MOVE } from "../combat/burst";
@@ -22,9 +23,15 @@ export { angleDiff };
 
 /** Movement tuning. Snappy action-game values: high accel, strong gravity, short coyote/buffer windows. */
 export const MOVE = {
-  runSpeed: 7.5,
-  groundAccel: 70,
-  groundDecel: 90,
+  /** Run speed (m/s). Decision #13 (playtest 2, 1b): 50% faster, 7.5 -> 11.25; Quick Run (x1.6) 18, glide (x1.3) 14.6. */
+  runSpeed: 11.25,
+  /**
+   * Ground acceleration / braking (m/s^2), scaled with the run speed (70 / 90 at 7.5) so the times stay snappy:
+   * 0 -> full run in 0.11 s (6-7 frames), a full stop in 0.08 s (5 frames, 0.47 m; was 0.31 m at 7.5).
+   */
+  groundAccel: 105,
+  groundDecel: 135,
+  /** Air control (m/s^2): kept, so wall kicks and the ledge / tower routes fly as before. */
   airAccel: 24,
   /** KH high jump (round 8): apex ~2.6 m (was 10.5 / 1.8 m). */
   jumpSpeed: 12.5,
@@ -87,7 +94,8 @@ export const MOBILITY = {
   /** Quick Run: hold Rush at least `rushHold` frames while moving -> x`rushRun` run speed (the dodge roll is its burst). */
   rushRun: 1.6,
   rushHold: 8,
-  rushAccel: 60,
+  /** Quick Run acceleration (m/s^2): scaled with the run speed (60 at 7.5), out of the dodge's 14 m/s to 18 in 0.04 s. */
+  rushAccel: 90,
   /** Air guard: raising it hangs the hero this many frames (once per airtime), then a slow drift down (m/s). */
   airGuardHang: 18,
   airGuardDrift: 1.5,
@@ -154,30 +162,82 @@ export const LEDGE = {
 export const DODGE = {
   frames: 21,
   invuln: 15,
-  /** Dash speed (m/s) for `dashFrames`, then `recoverSpeed` until the end. */
-  dash: 14,
+  /**
+   * Dash speed (m/s) for `dashFrames`, then `recoverSpeed` until the end. Decision 12a: 50% faster with the run
+   * (14 / 3 -> 21 / 4.5, 3.8 -> 5.7 m a roll), so a roll out of a run (11.25 m/s) does not brake: 1.87x the run again.
+   */
+  dash: 21,
   dashFrames: 15,
-  recoverSpeed: 3,
+  recoverSpeed: 4.5,
+  /**
+   * Perfect dodge (review of decision 12a: a faster roll, not a harder perfect dodge): a hit or shot reaching the
+   * body OR where the 14 m/s roll would have him (the roll's start + the distance rolled x this) during the
+   * invulnerable frames counts, so the windows stay the 14 m/s ones (claw 5 frames sideways / 2 away, bullet
+   * 1.5 m sideways / 3 m away: tests/dodge-window.test.ts).
+   */
+  perfectPace: 14 / 21,
   /** Perfect dodge: slow-mo frames signalled to the loop (World.slowMo) and style points. */
   slowMo: 30,
   style: 30,
+};
+
+/**
+ * Steps and floor contact (round 12, playtest-2 #5): the hero walks up box steps like the enemies do (ground.ts
+ * STEP_UP), and rides the terrain at his capsule's resting height instead of being pushed into slopes.
+ */
+export const STEP = {
+  /** Highest box step he walks up (m): the rampart stair (0.55), the bridge deck's lip (0.35). Under the Moon Gate's
+   *  1.2 m rows and LEDGE.reachLo (0.7), so those stay a climb. */
+  up: STEP_UP,
+  /** A step's top must go on this far past its edge along the run (m), and STEP.side either side of the line a
+   *  STEP.side past the edge: a box thinner than ~0.4 m (the bridge rails, 0.3 m) fails one at any angle. */
+  depth: 0.4,
+  side: 0.25,
+  /** How far ahead of his axis the step probe looks (m): the controller stops the capsule ~0.52 m off a face. */
+  reach: 0.65,
+  /** A box top holds him up while its edge is within this of his axis (m): Havok's capsule rests on an edge up to
+   *  r sin 60 = 0.35 from its axis (the controller keeps ~0.5 from a face, so touching a box's side never counts). */
+  support: 0.35,
+  /**
+   * Landing from the air, a box top holds him only while its edge is within this of his axis (m), his round
+   * bottom on it within ~35 deg of straight down: a 0.15 m shelf (a sealed gate's top under its lintel) caught a
+   * double jump on the capsule's side and he climbed out of the sealed courtyard from there. Less sits him
+   * down, more slides him off the edge.
+   */
+  land: 0.2,
+  /** ...and a step he walks onto holds him up from where the point this far ahead along his run reaches it (m),
+   *  his axis still over the tread below. */
+  supportAhead: 0.3,
+  /** Clearance kept between the capsule's round bottom and a slope (m). */
+  gap: 0.02,
+  /** The capsule rests this high over a box top (m): the controller's own contact distance. */
+  boxGap: 0.05,
+  /** ...and this high while walking onto one, his axis short of its edge (m): clear of the edge's corner, which
+   *  otherwise bent the run upward like a ramp and threw him off the step. */
+  edgeGap: 0.16,
+  /** Walking onto a step, the feet (pos.y) go up when this point ahead of the axis is over it: the boot at the riser. */
+  toe: 0.3,
+  /** The feet move at most this far a sim step up or down onto / off a box (m): a 0.55 m stair step in two frames. */
+  feetStep: 0.35,
 };
 
 const HEIGHT = 1.8;
 const RADIUS = 0.4;
 const DOWN = new Vector3(0, -1, 0);
 const GRAVITY_VEC = new Vector3(0, -MOVE.gravity, 0);
-const FEET = new Vector3();
-/** Scratch: controller centre, probe origin / direction. */
+/** Scratch: controller centre, the velocity handed to the controller, probe origin / direction. */
 const CENTER = new Vector3();
+const CC_VEL = new Vector3();
 const PROBE_FROM = new Vector3();
 const PROBE_DIR = new Vector3();
 /** Within this height above the floor (m) the hero counts as standing on it. */
 const FLOOR_SNAP = 0.03;
 /** Height above the floor where Havok's character controller can come to rest while descending (m). */
 const CC_REST = 0.16;
-/** Scratch terrain normal (the slope-aware floor snap). */
+/** Scratch terrain normal and slopes (the slope rules, sim/slope.ts). */
 const SLOPE_N = { x: 0, y: 1, z: 0 };
+const SLOPE_HERE = freshSlope();
+const SLOPE_AHEAD = freshSlope();
 /** Guard stance: rooted in place, gravity as usual. */
 const GUARD_MOTION: FighterMotion = { forward: null, up: null, gravity: 1, rooted: true, snap: false, track: false, moveScale: 1 };
 
@@ -274,6 +334,9 @@ export class Player {
   /** The current roll already scored a perfect dodge (one per roll). */
   dodgePerfected = false;
   private readonly dodgeDir = { x: 0, z: 1 };
+  /** Where the roll started, and the perfect-dodge ghost on its line (`dodgeGhost`, DODGE.perfectPace). */
+  private readonly dodgeFrom = new Vector3();
+  private readonly ghost = { pos: new Vector3(), radius: RADIUS, height: HEIGHT };
   private airJumpRising = false;
   private gliding = false;
   /** Quick Run: running with Rush held; frames Rush has been held. */
@@ -301,6 +364,17 @@ export class Player {
   private jumpBuffer = 0;
   /** Touched the floor at the end of the last step (the fighter hears about it next step). */
   private justLanded = false;
+  /** Standing on the terrain, not on a box top: the slope rules and the ride over slopes apply (round 12). */
+  private onTerrain = true;
+  /** Momentum for steep banks (sim/slope.ts climbLimit): the horizontal speed brought off walkable ground (m/s). */
+  private climbRef = 0;
+  /** Horizontal velocity at the end of the previous step (the steep-slope decay works from it). */
+  private prevVx = 0;
+  private prevVz = 0;
+  /** Sliding back down a bank too steep to hold him, not running down it (shown standing, not running backwards). */
+  private slipping = false;
+  /** This step's run target speed before any slope slowed it (0 when not running freely): caps climbRef. */
+  private driveSpeed = 0;
   private readonly cc: PhysicsCharacterController;
   /** Horizontal slide from a hit or a blocked hit (m/s), braked by HERO.slideBrake. */
   private readonly knock = { x: 0, z: 0 };
@@ -354,6 +428,7 @@ export class Player {
     this.prevPos.copyFrom(spawn);
     this.yaw = yaw;
     this.grounded = spawn.y <= ground.floorAt(spawn.x, spawn.z, spawn.y) + FLOOR_SNAP;
+    this.onTerrain = ground.floorAt(spawn.x, spawn.z, spawn.y) <= ground.terrainAt(spawn.x, spawn.z);
     this.cc = new PhysicsCharacterController(spawn.add(new Vector3(0, HEIGHT / 2, 0)), { capsuleHeight: HEIGHT, capsuleRadius: RADIUS }, scene);
     // the controller adds its capsule to the world as a body: on HERO_LAYER the static-only probes (the camera's
     // obstruction ray, the wall / ledge probes) never see it. In the static layer the camera ray, which starts
@@ -361,6 +436,7 @@ export class Player {
     // (playtest-2 #8). His own sweeps still collide with every layer (the filter's collide-with is unchanged).
     // Not BODY_LAYER: enemy capsules and the static world leave that layer out of what they collide with.
     this.cc.shape.filterMembershipMask = HERO_LAYER;
+    this.seat(spawn.x, spawn.y, spawn.z);
     // Explosion ability: the ground-string finisher becomes the magic burst
     this.fighter.substitute = (m) => (this.abilitySet.has("explosion") && this.fighter.set.stepOf(m.id)?.last && !m.air ? EXPLOSION_MOVE : m);
   }
@@ -385,6 +461,16 @@ export class Player {
     return this.dodge.active && this.dodge.invuln > 0;
   }
 
+  /**
+   * The perfect-dodge ghost while `dodging`: the hero's capsule on the roll's line where the 14 m/s roll would be
+   * now (DODGE.perfectPace), at his height. The world counts a hit or shot on it (or on the body) as dodged.
+   */
+  get dodgeGhost(): { pos: Vector3; radius: number; height: number } {
+    const k = DODGE.perfectPace, f = this.dodgeFrom;
+    this.ghost.pos.set(f.x + (this.pos.x - f.x) * k, this.pos.y, f.z + (this.pos.z - f.z) * k);
+    return this.ghost;
+  }
+
   /** A reaction command can start now: anything but reeling, knocked out or hitstop (it cuts any move short, KH-style). */
   get canAct(): boolean {
     return !this.hurtActive && this.freeze === 0 && !this.ko;
@@ -401,7 +487,7 @@ export class Player {
   nudgeXZ(x: number, z: number): void {
     this.pos.x = x;
     this.pos.z = z;
-    this.cc.setPosition(CENTER.set(x, this.pos.y + HEIGHT / 2, z));
+    this.seat(x, this.pos.y, z);
   }
 
   /** Teleport next to a reaction target, keeping every other state. */
@@ -410,9 +496,19 @@ export class Player {
     // inside the terrain); in the air: kept at its height, never below the floor there
     const floor = this.ground.floorAt(x, z, this.pos.y);
     this.pos.set(x, this.grounded ? floor : Math.max(floor, this.pos.y), z);
+    if (this.grounded) this.onTerrain = floor <= this.ground.terrainAt(x, z);
     this.prevPos.copyFrom(this.pos);
     this.yaw = yaw;
-    this.cc.setPosition(CENTER.set(x, this.pos.y + HEIGHT / 2, z));
+    this.seat(x, this.pos.y, z);
+  }
+
+  /**
+   * Puts the capsule under feet at `y` over (x, z): a hero standing on the terrain has his capsule's round bottom
+   * resting on the slope, Ground.restLift above the ground under his axis (his feet, `pos`, stay on the ground).
+   */
+  private seat(x: number, y: number, z: number): void {
+    const lift = !this.grounded ? 0 : this.onTerrain ? this.ground.restLift(x, z, RADIUS + STEP.gap) : STEP.boxGap;
+    this.cc.setPosition(CENTER.set(x, y + lift + HEIGHT / 2, z));
   }
 
   heal(hp: number): void {
@@ -449,6 +545,9 @@ export class Player {
 
   step(input: InputFrame, dt: number, ctx: PlayerStepCtx): void {
     this.prevPos.copyFrom(this.pos);
+    this.prevVx = this.vel.x;
+    this.prevVz = this.vel.z;
+    this.driveSpeed = 0;
     if (this.invuln > 0) this.invuln--;
     if (this.wallKickCd > 0) this.wallKickCd--;
     if (this.wallKickPose > 0) this.wallKickPose--;
@@ -712,6 +811,9 @@ export class Player {
       } else if (!this.grounded && this.rushAir) {
         speed = MOVE.runSpeed * MOBILITY.rushRun;
       }
+      // round 12: a run up a walkable slope is slower, more so the steeper the climb along it (sim/slope.ts)
+      this.driveSpeed = speed * Math.min(1, wishLen);
+      if (this.grounded && this.onTerrain && wishLen > 0.01) speed *= uphillScale(slopeOf(this.ground.normalAt(this.pos.x, this.pos.z, SLOPE_N), SLOPE_HERE), wishX / wishLen, wishZ / wishLen);
       const dx = wishX * speed - this.vel.x;
       const dz = wishZ * speed - this.vel.z;
       const dl = Math.hypot(dx, dz);
@@ -741,6 +843,7 @@ export class Player {
     }
 
     const want = sliding ? Math.hypot(this.vel.x, this.vel.z) : 0;
+    this.slopeRules(dt, jumped);
     const land = this.integrate(dt, support, jumped, ctx.targets);
     if (sliding && Math.hypot(this.vel.x, this.vel.z) < want * 0.3) {
       this.endMagnet(); // blocked on the way: swing from here
@@ -777,7 +880,7 @@ export class Player {
     else if (!this.grounded) {
       if (this.gliding) this.motion = "glide";
       else if (this.airJumpRising) this.motion = "airJump";
-    } else if (this.rushing) {
+    } else if (this.rushing && !this.slipping) {
       this.motion = "rush";
     }
     this.combat.magnet = this.magnet !== null;
@@ -810,6 +913,7 @@ export class Player {
     d.frame = 0;
     d.invuln = DODGE.invuln;
     this.dodgePerfected = false;
+    this.dodgeFrom.copyFrom(this.pos);
     if (!lock && wishLen > 0.1) this.yaw = Math.atan2(x, z);
     ctx.emit({ type: "dodge", actor: PLAYER_ID, pos: this.xyz(), dir: { x, y: 0, z } });
   }
@@ -1147,6 +1251,9 @@ export class Player {
       this.vel.setAll(0);
       this.grounded = false;
       this.hanging = true;
+      // a Jump pressed just before the grab is spent on it: buffered through the hang and the climb (whose steps
+      // never count it down) it fired on landing, a jump nobody asked for (round 12)
+      this.jumpBuffer = 0;
       this.motion = "hang";
       this.cc.setPosition(CENTER.set(this.pos.x, this.pos.y + HEIGHT / 2, this.pos.z));
       ctx.emit({ type: "ledgeGrab", actor: PLAYER_ID, pos: this.xyz() });
@@ -1268,6 +1375,7 @@ export class Player {
     if (this.climbing <= 0) {
       this.pos.copyFrom(b);
       this.grounded = true;
+      this.onTerrain = this.ground.floorAt(b.x, b.z, b.y) <= this.ground.terrainAt(b.x, b.z);
       this.motion = "idle";
       this.airJumps = 0;
       ctx.emit({ type: "land", actor: PLAYER_ID, pos: this.xyz(), hard: false });
@@ -1341,9 +1449,12 @@ export class Player {
     this.prevPos.copyFrom(pos);
     this.yaw = yaw;
     this.vel.setAll(0);
-    this.grounded = pos.y <= this.ground.floorAt(pos.x, pos.z, pos.y) + FLOOR_SNAP;
+    const floor = this.ground.floorAt(pos.x, pos.z, pos.y);
+    this.grounded = pos.y <= floor + FLOOR_SNAP;
+    this.onTerrain = floor <= this.ground.terrainAt(pos.x, pos.z);
+    this.climbRef = 0;
     this.justLanded = false;
-    this.cc.setPosition(CENTER.set(pos.x, pos.y + HEIGHT / 2, pos.z));
+    this.seat(pos.x, pos.y, pos.z);
     this.clearHurt();
     if (this.guard.up) this.dropGuard();
     this.endMagnet();
@@ -1442,6 +1553,7 @@ export class Player {
     this.vel.x = this.knock.x;
     this.vel.z = this.knock.z;
     this.vel.y = this.grounded ? 0 : this.vel.y - MOVE.gravity * dt;
+    this.slopeRules(dt, false);
     const land = this.integrate(dt, support, false, ctx.targets);
     this.knock.x = this.vel.x;
     this.knock.z = this.vel.z;
@@ -1487,46 +1599,182 @@ export class Player {
   }
 
   /**
+   * Slope rules on the terrain (round 12, sim/slope.ts), on this step's horizontal velocity: above SLOPE.walkMax
+   * nothing adds uphill speed and gravity pulls it back (momentum, then a slide down); a bank steeper than the speed
+   * brought onto it allows stops the uphill part like a wall. On box tops and in the air only the momentum
+   * reference follows the speed.
+   */
+  private slopeRules(dt: number, jumped: boolean): void {
+    this.slipping = false;
+    if (jumped || !this.grounded || !this.onTerrain) {
+      this.climbRef = Math.hypot(this.vel.x, this.vel.z);
+      return;
+    }
+    const here = slopeOf(this.ground.normalAt(this.pos.x, this.pos.z, SLOPE_N), SLOPE_HERE);
+    if (here.deg > SLOPE.walkMax) {
+      steepClamp(this.vel, this.prevVx, this.prevVz, here, MOVE.gravity, dt);
+      climbGate(this.vel, here, this.climbRef);
+      this.slipping = this.vel.x * here.ux + this.vel.z * here.uz < -0.5 && this.wish.x * here.ux + this.wish.z * here.uz >= 0;
+    } else {
+      // the run's own speed, before the hill slowed it (uphillScale): a run reaching a bank up a walkable slope
+      // brings the same momentum as one coming off the flat (never more than the run it is)
+      const sp = Math.hypot(this.vel.x, this.vel.z);
+      this.climbRef = sp > 1e-6 ? Math.min(sp / uphillScale(here, this.vel.x / sp, this.vel.z / sp), Math.max(sp, this.driveSpeed)) : 0;
+    }
+    const ahead = slopeOf(this.ground.normalAt(this.pos.x + this.vel.x * dt, this.pos.z + this.vel.z * dt, SLOPE_N), SLOPE_AHEAD);
+    climbGate(this.vel, ahead, this.climbRef);
+  }
+
+  /**
+   * Steps up onto a box ahead (round 12): a solid top within STEP.up over the feet, STEP.reach (plus this step's
+   * move) ahead along the travel, that goes on STEP.depth past its edge and STEP.side either side of the line (a
+   * stair tread, the bridge deck; never a 0.3 m rail, at whatever angle he runs at it). Lifts the capsule to ride
+   * over its top (STEP.edgeGap up); the controller walks him on from there and the top holds him up
+   * (Ground.supportAt from the point ahead) while his axis is still short of its edge. Returns whether it did.
+   */
+  private stepUp(dt: number): boolean {
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    if (sp < 0.3) return false;
+    const dx = this.vel.x / sp, dz = this.vel.z / sp;
+    const c = this.cc.getPosition();
+    const cx = c.x, cz = c.z;
+    const feet = this.pos.y;
+    const g = this.ground;
+    // this step's own move counts: at 15+ m/s the face stopped him within the step before the probe reached the edge
+    const reach = STEP.reach + sp * dt;
+    const top = g.floorAt(cx + dx * reach, cz + dz * reach, feet);
+    if (top - feet < 0.05 || top - feet > STEP.up || top <= g.terrainAt(cx + dx * reach, cz + dz * reach)) return false;
+    // the step's edge: how far ahead its top begins (bisection), then the top must go on STEP.depth past it
+    let lo = 0, hi = reach;
+    for (let i = 0; i < 7; i++) {
+      const mid = (lo + hi) / 2;
+      if (g.floorAt(cx + dx * mid, cz + dz * mid, feet) >= top - 0.01) hi = mid;
+      else lo = mid;
+    }
+    // a top to stand on: it goes on STEP.depth past the edge and STEP.side either side (any 0.3 m rail fails one)
+    const ex = cx + dx * hi, ez = cz + dz * hi;
+    const s = STEP.side;
+    if (Math.abs(g.floorAt(ex + dx * STEP.depth, ez + dz * STEP.depth, feet) - top) > 0.05) return false;
+    if (Math.abs(g.floorAt(ex + (dx - dz) * s, ez + (dz + dx) * s, feet) - top) > 0.05) return false;
+    if (Math.abs(g.floorAt(ex + (dx + dz) * s, ez + (dz - dx) * s, feet) - top) > 0.05) return false;
+    this.cc.setPosition(CENTER.set(cx, top + STEP.edgeGap + HEIGHT / 2, cz));
+    this.onTerrain = false;
+    return true;
+  }
+
+  /**
    * Moves the controller by `vel` and settles on the floor. Returns whether it touched down this step and
    * how fast it was falling.
    */
   private integrate(dt: number, support: Support, jumped: boolean, targets: readonly Target[]): { landed: boolean; fall: number } {
     const prevY = this.pos.y;
-    this.cc.setVelocity(this.vel);
+    // Round 12: a standing hero rides the floor. He steps up onto a box step ahead, and on the terrain the
+    // controller gets his velocity along the ground (aimed at the capsule's resting height a step ahead): handed a
+    // level velocity it clipped it against every slope (the horizontal speed x cos^2 a, every step), and the floor
+    // snap below then pushed the capsule into the slope, so 30 degrees stopped him dead.
+    const follow = this.grounded && !jumped && this.vel.y <= 0;
+    const wasTerrain = this.onTerrain;
+    CC_VEL.copyFrom(this.vel);
+    let before = this.cc.getPosition().y - HEIGHT / 2;
+    let riding = false;
+    if (follow) {
+      if (this.stepUp(dt)) {
+        before = this.cc.getPosition().y - HEIGHT / 2;
+      } else if (this.onTerrain) {
+        const c = this.cc.getPosition();
+        const nx = c.x + this.vel.x * dt, nz = c.z + this.vel.z * dt;
+        const rest = this.ground.terrainAt(nx, nz) + this.ground.restLift(nx, nz, RADIUS + STEP.gap);
+        CC_VEL.y = Math.max(-STEP.up, Math.min(STEP.up, rest - before)) / dt;
+        // uneven ground (the field's terrain, not the flat arena floor, where a dummy is the only thing to ride on)
+        riding = this.ground !== FLAT_GROUND;
+      }
+    }
+    this.cc.setVelocity(CC_VEL);
     this.cc.integrate(dt, support, GRAVITY_VEC);
     const p = this.cc.getPosition();
-    let y = p.y - HEIGHT / 2;
+    const px = p.x, pz = p.z;
+    const bottom = p.y - HEIGHT / 2;
     // the controller may have blocked us (wall, dummy): keep velocity consistent with what happened
     const actual = this.cc.getVelocity();
     this.vel.x = actual.x;
     this.vel.z = actual.z;
+    // ...but where it bent the run up a face of the terrain it treats as touching (any surface within 0.15 m: a
+    // ramp's foot a step before the capsule reaches it, the steep 1 m triangles along a rim cliff's foot), the
+    // capsule goes back to its resting height (`bent` below; a Quick Run along the cliffs popped 0.2-0.45 m up for a
+    // frame and restarted) and the run keeps the speed the bend took: all of it when the bend kept its direction,
+    // the part that went upward when a wall turned it (he slides along the wall)
+    let bent = 0;
+    if (riding && actual.y > CC_VEL.y + 0.01) {
+      bent = Math.max(0, bottom - before - CC_VEL.y * dt);
+      const inH = Math.hypot(CC_VEL.x, CC_VEL.z), outH = Math.hypot(actual.x, actual.z);
+      if (inH > 0.5 && outH > 1e-3 && outH < inH) {
+        const kept = (CC_VEL.x * actual.x + CC_VEL.z * actual.z) / (inH * outH) > 0.995;
+        const k = (kept ? inH : Math.min(inH, Math.hypot(outH, actual.y - CC_VEL.y))) / outH;
+        this.vel.x = actual.x * k;
+        this.vel.z = actual.z * k;
+      }
+    }
 
     // Floor contact is ours, not the controller's: its casts stop a fall up to one step (and its
     // support check up to 0.15 m) above the floor, which left the hero hovering after landings.
-    // The arena floor is flat at y = 0; on the field, `ground.floorAt` (sim/ground.ts: the terrain the
-    // collider mesh was built from, plus the tops of the ruin / tower boxes under the hero's centre) is
-    // the local floor instead. A fall that would reach it this step lands exactly on it. A slow descent
-    // (air-guard drift, glide) can be held that ~0.15 m up forever, so anything descending within CC_REST
-    // of the floor lands too. Standing on an edge with the centre past it (no floor under the centre)
-    // falls back to Havok's own support check (`support`, asked for above).
-    const floorY = this.ground.floorAt(p.x, p.z, y);
-    const rel = y - floorY;
+    // The arena floor is flat at y = 0; on the field, `ground.supportAt` (sim/ground.ts: the terrain the
+    // collider mesh was built from, plus the tops of the ruin / tower boxes the capsule rests on) is the
+    // local floor instead. On the terrain the capsule rests `restLift` over it (its round bottom on the
+    // slope) while the feet stay on the ground under its axis. A fall that would reach it this step lands
+    // exactly on it. A slow descent (air-guard drift, glide) can be held that ~0.15 m up forever, so anything
+    // descending within CC_REST of the floor lands too. A standing hero stays on it where it dropped away
+    // under him (a step down, a deck's end, the ride down a slope), never past STEP.up (a ledge is a fall);
+    // anything else that lifted him (a dummy he walked into) is not floor. Standing on an edge with the
+    // centre past it (no floor under the centre) falls back to Havok's own support check (`support`).
+    const g = this.ground;
+    let floor = g.supportAt(px, pz, bottom, follow ? STEP.support : STEP.land);
+    /** Where the feet (pos.y) stand: the floor, but on a step he walks onto still the tread below for a moment. */
+    let feet = floor;
+    let edge = false;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    if (follow && sp > 0.3) {
+      // walking onto a step he just stepped up on: its top, reached from the point ahead, holds him already, his
+      // axis still short of its edge (he rides higher over it then, clear of the corner). Ahead only: walking off a
+      // box's edge (the box behind him) is not stepping onto it.
+      const dx = this.vel.x / sp, dz = this.vel.z / sp;
+      const onto = g.supportAt(px + dx * STEP.supportAhead, pz + dz * STEP.supportAhead, bottom, STEP.support);
+      const under = g.supportAt(px, pz, bottom, 0);
+      const toe = g.supportAt(px + dx * STEP.toe, pz + dz * STEP.toe, bottom, 0);
+      if (onto >= floor - 0.01 && onto > under + 0.01 && onto > g.terrainAt(px + dx * STEP.supportAhead, pz + dz * STEP.supportAhead) && onto > g.supportAt(px - dx * 0.3, pz - dz * 0.3, bottom, 0) + 0.01) {
+        floor = onto;
+        edge = true;
+        // the feet stay on the tread below until his boot reaches the step's edge (stair feet at the next step's
+        // height over the tread below, 3 frames in 4, read as floating)
+        feet = toe >= onto - 0.01 ? onto : under;
+      } else if (floor > under + 0.01 && floor - under <= STEP.up && toe <= under + 0.01) {
+        // walking down off a step: the edge behind still holds the capsule, his leading foot is already below
+        feet = under;
+      }
+    }
+    const terrain = !edge && floor <= g.terrainAt(px, pz);
+    const rest = edge ? floor + STEP.edgeGap : terrain ? floor + g.restLift(px, pz, RADIUS + STEP.gap) : floor + STEP.boxGap;
+    const rel = bottom - rest;
     const nearTerrain = rel < 1.2;
-    // on a slope the capsule's round bottom rests higher over the ground under its axis (r * (1 / cos - 1),
-    // plus the controller's contact gap): walking up the Tower Rise it sat ~0.036 m up and lost "grounded"
-    let snap = FLOOR_SNAP;
-    if (floorY === this.ground.terrainAt(p.x, p.z)) {
-      const ny = this.ground.normalAt(p.x, p.z, SLOPE_N).y;
-      if (ny < 0.999) snap += (RADIUS + 0.03) * (1 / Math.max(ny, 0.5) - 1);
+    const onFloor = follow
+      ? rel <= Math.min(STEP.up, FLOOR_SNAP + Math.max(0, before - rest) + Math.max(0, CC_VEL.y * dt) + bent)
+      : nearTerrain && this.vel.y <= 0 && rel <= Math.max(FLOOR_SNAP, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
+    let y = bottom;
+    if (onFloor) {
+      if (rel !== 0) this.cc.setPosition(CENTER.set(px, rest + HEIGHT / 2, pz));
+      y = feet;
+      // a stair step's height is taken in two frames, not one (terrain under both feet: the ride follows it as is)
+      if (follow && !(terrain && wasTerrain)) y = prevY + Math.max(-STEP.feetStep, Math.min(STEP.feetStep, y - prevY));
+    } else if (follow && bottom > prevY) {
+      // walking off an edge: the fall starts from his feet, not from the capsule's gap over the box top (a hop up)
+      this.cc.setPosition(CENTER.set(px, prevY + HEIGHT / 2, pz));
+      y = prevY;
     }
-    const onFloor = nearTerrain && this.vel.y <= 0 && rel <= Math.max(snap, -this.vel.y * dt, this.vel.y < 0 ? CC_REST : 0);
-    if (onFloor && rel !== 0) {
-      y = floorY;
-      FEET.set(p.x, floorY + HEIGHT / 2, p.z);
-      this.cc.setPosition(FEET);
-    }
-    this.pos.set(p.x, y, p.z);
-    const supported = !nearTerrain && this.vel.y <= 0 && support.supportedState === CharacterSupportedState.SUPPORTED;
+    this.pos.set(px, y, pz);
+    this.onTerrain = onFloor && terrain;
+    // Havok's own support also counts a surface within its contact tolerance (0.15 m): only over a floor the level
+    // data has under him (STEP.land), or it held him in mid-air off a gate's top edge
+    const backed = g.supportAt(px, pz, bottom + 0.05, STEP.land) >= bottom - 0.3;
+    const supported = !nearTerrain && this.vel.y <= 0 && backed && support.supportedState === CharacterSupportedState.SUPPORTED;
     const grounded = onFloor || supported;
     const landed = grounded && !this.grounded && !jumped;
     const fall = -this.vel.y;
@@ -1535,7 +1783,7 @@ export class Player {
     this.grounded = grounded;
 
     const speed = Math.hypot(this.vel.x, this.vel.z);
-    this.motion = !this.grounded ? (this.vel.y > 0 ? "jump" : "fall") : speed > 0.5 ? "run" : "idle";
+    this.motion = !this.grounded ? (this.vel.y > 0 ? "jump" : "fall") : speed > 0.5 && !this.slipping ? "run" : "idle";
     return { landed, fall };
   }
 

@@ -1,7 +1,7 @@
 import { Color3, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { Rng } from "../core/rng";
 import { FIELD_SEALS, FIELD_SOLIDS, FieldGround, type SealSolid, type Solid } from "../sim/ground";
-import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
+import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
 import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
 import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
@@ -58,8 +58,10 @@ function doorOutside(sd: SealSolid, d: number): [number, number] {
 
 /**
  * Worn dirt paths between the landmarks: spawn down the colonnade avenue to the bridge and on to the
- * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate.
+ * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate. Props keep
+ * clear of these (the scatter's seeded rolls depend on them: changing them reshuffles every prop on the map).
  */
+const MOON_PATH = 6;
 const PATHS: [number, number][][] = (() => {
   const out: [number, number][][] = [
     [[0, 12], [0, -12], [0, -36]],
@@ -89,6 +91,18 @@ const PATHS: [number, number][][] = (() => {
 })();
 
 /**
+ * The dirt the ground shows (round 12): the paths, with the one to the Moon Gate now up moonward's north ramp
+ * (it ran through the courtyard's wall and up a 60 degree bank), and a worn track up every doorway ramp.
+ */
+const DIRT_PATHS: [number, number][][] = (() => {
+  const moonRamp = RAMP_LINES[RAMPS.findIndex((r) => r.zone === "moonward" && r.side === "n")]!;
+  const out = PATHS.slice();
+  out[MOON_PATH] = [[moonRamp[2], moonRamp[3]], [MOON_GATE.x + 10, MOON_GATE.z - 2.5], [MOON_GATE.x, MOON_GATE.z - 3]];
+  for (const [x0, z0, x1, z1] of RAMP_LINES) out.push([[x0, z0], [x1, z1]]);
+  return out;
+})();
+
+/**
  * The visible ground: the sim's height grid inside the field square (so what the hero stands on is what
  * is drawn), the authored shapes past it with extra ridges as the mountains climb away from the rim.
  */
@@ -109,9 +123,33 @@ function nearDoor(x: number, z: number, r: number): boolean {
   return false;
 }
 
-function distToPaths(x: number, z: number): number {
+/**
+ * The props of the seeded scatter that stay clear of the doorway ramps (sim/terrain.ts RAMPS): `pad` m more than a
+ * ramp's half width from its line. Filtered after the scatter has drawn them all, so every other prop keeps its
+ * place (rejecting them inside the loops shifted the seeded rolls and reshuffled the whole map's props).
+ */
+function offRamps(props: Scatter[], pad: number, ext = 0): Scatter[] {
+  return props.filter((p) => !RAMP_LINES.some((_, i) => rampDistance(i, p.x, p.z, ext) < RAMPS[i]!.half + pad));
+}
+
+/**
+ * Grass clear of the ramps (review of round 12): their surface and their cut / filled banks (`pad` m past the
+ * ramp's half width: its blend and a little more), and `ext` m past both ends, where the camera follows the hero
+ * up or down (tufts on the bank stood between it and him).
+ */
+const RAMP_CLEAR = { pad: 3.5, ext: 6 };
+
+/** Distance from (x, z) to ramp `i`'s centre line, the line run on `ext` m past both its ends. */
+function rampDistance(i: number, x: number, z: number, ext = 0): number {
+  const [ax, az, bx, bz] = RAMP_LINES[i]!;
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+  const t = Math.max(-ext / len, Math.min(1 + ext / len, ((x - ax) * dx + (z - az) * dz) / (len * len)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+
+function distToPaths(x: number, z: number, paths: readonly (readonly [number, number])[][] = PATHS): number {
   let best = Infinity;
-  for (const p of PATHS) {
+  for (const p of paths) {
     for (let i = 0; i + 1 < p.length; i++) {
       const [ax, az] = p[i]!, [bx, bz] = p[i + 1]!;
       const dx = bx - ax, dz = bz - az;
@@ -173,15 +211,39 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);
+  const toSun = stage.sun.direction.normalizeToNew().scaleInPlace(-1); // the ramp banks turned from the sun are lit up
   // 1 m vertices inside the field square: exactly the collider's grid
-  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, _h, slope) => {
+  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, h, slope) => {
     const n1 = fbm(x * 0.045, z * 0.045, 3), n2 = valueNoise(x * 0.35, z * 0.35, 9);
     const rim = Math.abs(x) <= FIELD_HALF + 2 && Math.abs(z) <= FIELD_HALF + 2 ? rimDistance(x, z) : -30;
     if (rim < -2) return scale(rock, 0.72 + 0.35 * n1 - 0.12 * smooth(-2, -40, rim)); // the mountains behind the cliffs
-    let c = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
-    c = mix(c, dirt, smooth(0.16, 0.34, slope) * 0.8);
-    const path = distToPaths(x, z) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
+    const turf = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
+    let c = mix(turf, dirt, smooth(0.16, 0.34, slope) * 0.8);
+    const path = distToPaths(x, z, DIRT_PATHS) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
     c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, path)) * 0.85);
+    // the doorway ramps (review of round 12): a worn dirt road its full width, a darker band along its edges
+    // (by the curb stones), so it reads as a built way up and not as a bare clearing
+    for (let i = 0; i < RAMPS.length; i++) {
+      const r = RAMPS[i]!, d = rampDistance(i, x, z);
+      if (d > r.half + r.blend + 1) continue;
+      const road = 1 - smooth(r.half - 0.5, r.half + 0.3, d), bank = 1 - smooth(r.half + r.blend, r.half + r.blend + 1, d);
+      // outside the curb the turf comes back where the bank is gentle (the old path's dirt made it a bare clearing)
+      c = mix(c, turf, (1 - road) * bank * (1 - smooth(0.3, 0.55, slope)) * 0.7);
+      c = mix(c, scale(dirt, 1.02 + 0.1 * n2), road * 0.85);
+      c = scale(c, 1 - 0.25 * (1 - smooth(0, 0.9, Math.abs(d - r.half - 0.3))));
+      // its cut / filled banks: a steep face turned from the sun gets only the sky (the ground takes no ambient
+      // fill) and went near black (RGB ~28, 10, 15 by moonward's ramp against the rim cliffs' ~60, 22, 29): a warm
+      // earth up to 1.7x as bright, about as lit as those rock faces, warmed against the sky's tint (lit by the sky
+      // alone it read magenta, like plaster)
+      if (d > r.half && slope > 0.4) {
+        const gx = (viewHeight(x + 0.5, z) - viewHeight(x - 0.5, z)), gz = (viewHeight(x, z + 0.5) - viewHeight(x, z - 0.5));
+        const lit = (-gx * toSun.x + toSun.y - gz * toSun.z) / Math.hypot(gx, 1, gz);
+        const k = smooth(0.4, 0.9, slope) * (1 - smooth(0.1, 0.5, lit)) * bank;
+        const layer = 0.85 + 0.3 * smooth(0.3, 0.7, valueNoise(h * 0.7, (x + z) * 0.05, 17));
+        c = mix(c, scale(mix(dirt, sand, 0.45), layer), k * 0.6);
+        c = [c[0] * (1 + 0.85 * k), c[1] * (1 + 0.7 * k), c[2] * (1 + 0.25 * k)];
+      }
+    }
     const bed = riverbedDepth(x, z);
     c = mix(c, wet, smooth(0.35, 1.2, bed) * 0.85);
     c = mix(c, scale(sand, 0.9 + 0.2 * n2), smooth(1.55, 2.1, bed));
@@ -438,7 +500,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const rockMesh = P(MeshBuilder.CreateIcoSphere("rock", { radius: 1, subdivisions: 1, flat: true }, scene));
   const rockM = stage.mat("rockM", "#ffffff", { spec: 0.04 });
   rockM.ambientColor = Color3.White(); // ambient fill like the stone: boulders turned from the sun were flat dark blobs
-  scatter(rockMesh, rocks, rockM);
+  scatter(rockMesh, offRamps(rocks, 1), rockM);
   stage.outline(rockMesh);
   rockMesh.receiveShadows = true;
 
@@ -452,7 +514,42 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     tufts.push({ x, y: heightAt(x, z) - 0.02, z, yaw: scatterRng.next() * 6.28, tilt: 0, sx: s, sy: s * (0.8 + scatterRng.next() * 0.7), sz: s, color: Color3.Lerp(gA, gB, scatterRng.next()).scale(0.95 + scatterRng.next() * 0.35) });
   }
   const tuft = P(tuftMesh(stage));
-  scatter(tuft, tufts, stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
+  // no grass on a ramp, on its cut banks or on the camera's line up / down it (RAMP_CLEAR), nor on the dirt paths
+  // the round 12 map re-routed (the moon path now runs up moonward's ramp)
+  const grass = offRamps(tufts, RAMP_CLEAR.pad, RAMP_CLEAR.ext).filter((p) => distToPaths(p.x, p.z, DIRT_PATHS) >= 1.4);
+  scatter(tuft, grass, stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
+
+  // a low stone curb along both sides of every ramp, one continuous kerb following the ground: its edge reads
+  // against the bank (it read as a bare clearing, then separate stones read as gapped sleepers / teeth on the slope);
+  // light warm stone, its shaded faces kept warm (the sky's fill turned them plum)
+  const warm = Color3.Lerp(hex(pal.sand), hex(pal.dirt), 0.4), lum = (warm.r + warm.g + warm.b) / 3;
+  const curbStone = Color3.Lerp(warm, new Color3(lum, lum, lum), 0.55).scale(0.8); // a pale, mostly grey stone (pure sand / dirt read as an orange plank)
+  const kerbs: Mesh[] = [];
+  RAMPS.forEach((r, i) => {
+    const [ax, az, bx, bz] = RAMP_LINES[i]!;
+    const len = Math.hypot(bx - ax, bz - az), ox = (bx - ax) / len, oz = (bz - az) / len;
+    for (const side of [-1, 1]) {
+      const off = r.half + 0.19;
+      const path: Vector3[] = [];
+      for (let s = 0.3; s <= len - 0.3 + 1e-6; s += Math.min(0.4, (len - 0.6) / 2)) {
+        const x = ax + ox * s - oz * side * off, z = az + oz * s + ox * side * off;
+        path.push(new Vector3(x, heightAt(x, z) + 0.04, z));
+      }
+      const shape = [new Vector3(-0.12, -0.14, 0), new Vector3(0.12, -0.14, 0), new Vector3(0.1, 0.06, 0), new Vector3(-0.1, 0.06, 0)];
+      kerbs.push(MeshBuilder.ExtrudeShape(`rampKerb${i}${side}`, { shape, path, closeShape: true, cap: Mesh.CAP_ALL }, scene));
+    }
+  });
+  const kerb = kerbs.length ? Mesh.MergeMeshes(kerbs, true) : null;
+  if (kerb) {
+    P(kerb);
+    kerb.name = "rampKerbs";
+    const kerbM = stage.mat("kerbM", "#ffffff", { spec: 0.04 });
+    kerbM.diffuseColor = curbStone;
+    kerbM.ambientColor = curbStone.scale(0.3);
+    kerb.convertToFlatShadedMesh(); // cut stone faces, not a rounded pipe
+    kerb.material = kerbM;
+    kerb.receiveShadows = true;
+  }
 
   const trunks: Scatter[] = [], crowns: Scatter[] = [];
   const bark = hex(pal.bark), leaf = hex(pal.leaf);
@@ -467,8 +564,9 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   const [trunkMesh, crownMesh] = treeMeshes(stage);
   P(trunkMesh);
   P(crownMesh);
-  scatter(trunkMesh, trunks, stage.mat("trunkM", "#ffffff", { spec: 0 }));
-  scatter(crownMesh, crowns, stage.mat("crownM", "#ffffff", { spec: 0.02 }));
+  // a tree near a ramp goes with its crown (the canopy reaches ~2 m: the camera flew through one on highcourt's west ramp)
+  scatter(trunkMesh, offRamps(trunks, 2.5), stage.mat("trunkM", "#ffffff", { spec: 0 }));
+  scatter(crownMesh, offRamps(crowns, 2.5), stage.mat("crownM", "#ffffff", { spec: 0.02 }));
   for (const m of [trunkMesh, crownMesh]) {
     stage.outline(m);
     stage.caster(m);

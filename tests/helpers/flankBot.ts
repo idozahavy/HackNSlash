@@ -125,8 +125,10 @@ export async function runFlank(o: FlankOpts = {}): Promise<FlankRun> {
         }
         if (o.stay) {
           // the masher: no circling, it only steps back into reach and strings again from wherever it is
+          // (it strings once the brute is up again: at the 11.25 m/s run of decision #13 it was back in reach
+          // while a knocked-down brute still lay there, and hits on the floor kept it down for the whole run)
           if (r > RADIUS + 0.5) stick(f, b.pos.x - p.pos.x, b.pos.z - p.pos.z);
-          else if (!p.hurtActive) {
+          else if (!p.hurtActive && !b.hurt.down) {
             mode = "string";
             stringAt = i;
             strings++;
