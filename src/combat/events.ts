@@ -53,7 +53,8 @@ export type GameEvent =
   | { type: "weaponSwap"; weapon: Weapon }
   /** R cycled the gun (round 9). */
   | { type: "gunSwap"; gun: GunId }
-  | { type: "lock"; target: number | null }
+  /** The lock target or the armed state changed (armed with no target: lock-on waits for an enemy to come close). */
+  | { type: "lock"; target: number | null; armed: boolean }
   /** Telegraph just before an enemy attack becomes dangerous. */
   | { type: "enemyTell"; actor: number; pos: Vec3; move?: string }
   | { type: "deck"; deck: "magic" | "items"; open: boolean }

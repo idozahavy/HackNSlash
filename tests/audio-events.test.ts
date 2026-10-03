@@ -47,8 +47,9 @@ describe("event -> sound mapping", () => {
     playEvents(sfx, [
       { type: "styleRank", rank: 4, up: true },
       { type: "styleRank", rank: 3, up: false },
-      { type: "lock", target: 2 },
-      { type: "lock", target: null },
+      { type: "lock", target: 2, armed: true },
+      { type: "lock", target: null, armed: true }, // the fight is over, still armed: silent
+      { type: "lock", target: null, armed: false },
       { type: "moveStart", actor: 0, move: "blade.s1" },
       { type: "reactionAvailable", command: null },
     ], () => null);
@@ -57,7 +58,7 @@ describe("event -> sound mapping", () => {
 
   it("a lock switch ticks once instead of also chirping lock-on", () => {
     const { sfx, calls } = recorder();
-    playEvents(sfx, [{ type: "lockSwitch", from: 1, to: 2 }, { type: "lock", target: 2 }], () => null);
+    playEvents(sfx, [{ type: "lockSwitch", from: 1, to: 2 }, { type: "lock", target: 2, armed: true }], () => null);
     expect(calls).toEqual([["lockSwitch", undefined]]);
   });
 

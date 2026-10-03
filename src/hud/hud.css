@@ -123,6 +123,14 @@
 .hud-enemy .lock { flex: none; width: calc(var(--size-hud-chip) * .87); height: calc(var(--size-hud-chip) * .87); filter: drop-shadow(0 0 max(1px, var(--border-frame)) var(--color-ink)); }
 .hud-enemy .lock .ring { fill: none; stroke: var(--color-reticle); stroke-width: 2.4; }
 .hud-enemy .lock .core { fill: var(--color-react); }
+/* lock armed but not on this enemy (or on none): the mark goes hollow (no core = nothing locked) */
+.hud-enemy .lock.armed .core { display: none; }
+/* lock armed with no target (playtest 2; the M9 "empty" state): the bar folds into one dashed line */
+.hud-enemy .seek { display: none; }
+.hud-enemy.none .nm, .hud-enemy.none .pct, .hud-enemy.none .hud-bar, .hud-enemy.none .tags { display: none; }
+.hud-enemy.none .nmrow { padding: var(--space-hud-1) var(--space-hud-3); border-bottom: max(1px, var(--border-frame)) dashed var(--color-text-muted); }
+.hud-enemy.none .seek { display: flex; align-items: baseline; gap: var(--space-hud-2); white-space: nowrap; font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-meta)); letter-spacing: var(--type-caption-tracking); text-transform: uppercase; text-shadow: var(--shadow-ink-outline); }
+.hud-enemy.none .seek em { font-style: normal; color: var(--color-text-muted); }
 .hud-enemy .tags { display: flex; justify-content: center; min-height: var(--space-hud-3); }
 .hud-enemy .tag { padding: 0 var(--space-hud-2); font: var(--type-caption); font-size: max(var(--font-size-floor), var(--font-size-caption)); letter-spacing: var(--type-caption-tracking); text-transform: uppercase; color: var(--color-on-accent); background: var(--color-react); transform: skewX(var(--shape-skew-read)); }
 

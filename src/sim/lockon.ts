@@ -3,23 +3,42 @@ import { angleDiff } from "../combat/vec";
 import type { InputFrame } from "../input/actions";
 import type { Target } from "./actors";
 
-const LOCK_RANGE = 20;
-const LOCK_BREAK_RANGE = 26;
+/** Lock-on tuning, one spot (m; horizontal distances except `breakRange`). */
+export const LOCK = {
+  /** G / R3 locks the best target this far in front of the camera; a dying target hops to the nearest live one this far. */
+  range: 20,
+  /** A lock target this far away (straight line) is lost; the lock stays armed. */
+  breakRange: 26,
+  /** Acquire cone round the camera's view direction: cos of the angle off it (-0.2 = about 100 degrees either side). */
+  cone: -0.2,
+  /**
+   * Armed with no target (playtest 2): the first lockable target this close, inside the acquire cone, is locked by
+   * itself. Shorter than `range`, so a wave spawning at a courtyard's far side does not swing the camera until it closes in.
+   */
+  armedRange: 12,
+} as const;
+
 const SOFT_RANGE = 6.5;
 const SOFT_CONE = Math.cos((75 * Math.PI) / 180);
 
 /**
- * Decision: toggle lock (RMB) + soft target; round 8: switching and hopping.
- * - Pressing lock with no target locks the best enemy in front of the camera; pressing again releases.
+ * Decision: toggle lock + soft target; round 8: switching and hopping; playtest 2: the lock stays armed across fights.
+ * - G / R3 arms the lock and locks the best target in front of the camera (none in range: armed, no target);
+ *   pressing again disarms it. Only another press or a reset (`clear`) disarms it.
  * - lockNext / lockPrev (wheel down / up, right-stick flick) while locked jump to the next target to the
  *   right / left of the current one as seen from the camera (wrapping round).
- * - When the locked target dies or breaks, the lock hops to the nearest live target in range.
- * - While unlocked, `soft` is the enemy attacks should auto-aim at (in front, close).
+ * - When the locked target dies the lock hops to the nearest live target in range; with none (the fight is
+ *   over) or when it breaks by distance, the lock stays armed with no target: the camera and the hero act as
+ *   unlocked, and the first target that comes within `LOCK.armedRange` in front of the camera is locked.
+ * - While there is no target, `soft` is the enemy attacks should auto-aim at (in front, close).
  * - `auto` is what an attack aims at: the lock target, else the soft target, else the nearest enemy in
  *   front within `autoRange` (the KH gap-closer reaches that far).
  */
 export class LockOn {
+  /** The lock target; only ever set while `armed`. */
   target: Target | null = null;
+  /** Lock-on switched on by G / R3: stays on across fights until pressed again (a target is optional). */
+  armed = false;
   soft: Target | null = null;
   auto: Target | null = null;
   /** The lock moved from one target to another this step (switch or hop), for the lockSwitch event. */
@@ -27,19 +46,24 @@ export class LockOn {
 
   constructor(readonly autoRange = 9) {}
 
-  step(input: InputFrame, from: Vector3, facingYaw: number, targets: readonly Target[]): void {
+  /**
+   * One sim step. `acquire` = false holds off the armed lock's automatic pick (the hero knocked out); presses
+   * still work. The pause menu needs nothing here: a paused game does not step the sim.
+   */
+  step(input: InputFrame, from: Vector3, facingYaw: number, targets: readonly Target[], acquire = true): void {
     this.switched = null;
     const alive = targets.filter((t) => t.alive);
     const cur = this.target;
     if (cur && !cur.alive) {
-      const hop = nearest(alive, from, LOCK_RANGE);
+      const hop = nearest(alive, from, LOCK.range);
       this.target = hop;
       if (hop) this.switched = { from: cur.id, to: hop.id };
-    } else if (cur && Vector3.Distance(cur.pos, from) > LOCK_BREAK_RANGE) {
+    } else if (cur && Vector3.Distance(cur.pos, from) > LOCK.breakRange) {
       this.target = null;
     }
     if (input.pressed.lock) {
-      this.target = this.target ? null : best(alive, from, input.cameraYaw, LOCK_RANGE, -0.2);
+      this.armed = !this.armed;
+      this.target = this.armed ? best(alive, from, input.cameraYaw, LOCK.range, LOCK.cone) : null;
       this.switched = null;
     } else if (this.target && (input.pressed.lockNext || input.pressed.lockPrev)) {
       const was = this.target;
@@ -48,6 +72,8 @@ export class LockOn {
         this.target = next;
         this.switched = { from: was.id, to: next.id };
       }
+    } else if (this.armed && !this.target && acquire) {
+      this.target = best(alive, from, input.cameraYaw, LOCK.armedRange, LOCK.cone);
     }
     if (this.target) {
       this.soft = null;
@@ -60,8 +86,10 @@ export class LockOn {
     this.auto = this.soft ?? nearest(alive, from, this.autoRange, aimYaw, SOFT_CONE);
   }
 
+  /** Reset (sandbox reset): no target, disarmed. */
   clear(): void {
     this.target = this.soft = this.auto = null;
+    this.armed = false;
     this.switched = null;
   }
 }
@@ -72,7 +100,7 @@ export class LockOn {
  */
 export function switchTarget(targets: readonly Target[], cur: Target, from: Vector3, cameraYaw: number, dir: 1 | -1): Target | null {
   const bearing = (t: Target) => angleDiff(cameraYaw, Math.atan2(t.pos.x - from.x, t.pos.z - from.z)); // + = right
-  const others = targets.filter((t) => t !== cur && Math.hypot(t.pos.x - from.x, t.pos.z - from.z) <= LOCK_RANGE);
+  const others = targets.filter((t) => t !== cur && Math.hypot(t.pos.x - from.x, t.pos.z - from.z) <= LOCK.range);
   if (others.length === 0) return null;
   const b0 = bearing(cur);
   const sorted = others.map((t) => ({ t, b: bearing(t) })).sort((a, c) => a.b - c.b || a.t.id - c.t.id);

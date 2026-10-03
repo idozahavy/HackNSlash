@@ -103,7 +103,8 @@ export function playEvents(sfx: Sfx, events: readonly GameEvent[], posOf: (actor
         sfx.play("swap");
         break;
       case "lock":
-        if (e.target === null) sfx.play("lockOff");
+        // still armed with no target (the fight is over): no lock-off chirp; it plays when the lock is switched off
+        if (e.target === null) { if (!e.armed) sfx.play("lockOff"); }
         else if (!switched) sfx.play("lockOn");
         break;
       case "lockSwitch":
