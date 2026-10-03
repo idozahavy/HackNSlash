@@ -176,7 +176,7 @@ describe("style meter", () => {
     expect(s.addHit("a", 1, 10, 1, true)).toBe(10 + STYLE.killBonus);
     expect(s.addHit("a", 2, 10, 1, true)).toBe(5 + STYLE.killBonus * 0.5);
     expect(s.addHit("a", 2, 10, 2, true)).toBe(1.8 + STYLE.killBonus * 0.5);
-    expect(STYLE.killBonus).toBe(5);
+    expect(STYLE.killBonus).toBe(3); // 5 before decision #13's faster run (src/combat/style.ts)
   });
 
   it("the drain runs even while hitting, faster at higher ranks", () => {
