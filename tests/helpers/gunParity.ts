@@ -18,11 +18,14 @@ export interface ParityRow {
   damage: number;
   /** Hits landed. */
   hits: number;
+  /** Frame (from the trigger press) of the first hit, -1 = none. */
+  first: number;
 }
 
 type Layout = "single" | "fan";
 
-async function scenario(gun: "shotgun" | "spread", kind: "imp" | "gunner", layout: Layout, d: number, frames: number, hold: boolean): Promise<ParityRow> {
+/** `hold` = frames Shoot stays down (0 = a tap); `label` names the firing in the key. */
+async function scenario(gun: "shotgun" | "spread" | "rocket" | "pistols", kind: "imp" | "gunner", layout: Layout, d: number, frames: number, hold: number, label: string): Promise<ParityRow> {
   const h = await headlessWorld(1);
   const w = h.world;
   for (const t of w.targets) t.kill(1e9);
@@ -43,35 +46,45 @@ async function scenario(gun: "shotgun" | "spread", kind: "imp" | "gunner", layou
     e.hp = e.hpMax = 1e6;
   }
   w.drainEvents();
-  let damage = 0, hits = 0;
+  let damage = 0, hits = 0, first = -1;
   for (let i = 0; i < frames; i++) {
     const f = emptyFrame(0);
     f.pressed.shoot = i === 0;
-    f.held.shoot = hold || i === 0;
+    f.held.shoot = i === 0 || i < hold;
     w.step(f, 1 / 60);
     for (const e of w.drainEvents() as GameEvent[]) {
       if (e.type !== "hit" || e.attacker !== 0 || !ids.includes(e.target)) continue;
       damage += e.damage;
       hits++;
+      if (first < 0) first = i;
     }
   }
   h.dispose();
-  return { key: `${gun} ${hold ? "10s" : "shot"} ${kind} ${layout} ${d.toFixed(2)}`, damage: Math.round(damage * 10) / 10, hits };
+  return { key: `${gun} ${label} ${kind} ${layout} ${d.toFixed(2)}`, damage: Math.round(damage * 10) / 10, hits, first };
 }
 
-/** Every scenario: shotgun single shots (imp, gunner, a fan of 5 imps) and 10 s of spread fire (one imp, a fan of 5). */
+/**
+ * Every scenario: shotgun single shots (imp, gunner, a fan of 5 imps), spread single shots and 10 s of spread fire (one
+ * imp, a fan of 5), rocket and charged-rocket shots and a pistol shot on one imp at 2-10 m (the frame of the first hit
+ * matters there: the shots must land on the same frame as before).
+ */
 export async function gunParityRows(): Promise<ParityRow[]> {
   const rows: ParityRow[] = [];
   for (let d = 2; d <= 6.001; d += 0.25) {
-    rows.push(await scenario("shotgun", "imp", "single", d, 40, false));
-    rows.push(await scenario("shotgun", "gunner", "single", d, 40, false));
-    rows.push(await scenario("shotgun", "imp", "fan", d, 40, false));
-    rows.push(await scenario("spread", "imp", "single", d, 40, false));
-    rows.push(await scenario("spread", "imp", "fan", d, 40, false));
+    rows.push(await scenario("shotgun", "imp", "single", d, 40, 0, "shot"));
+    rows.push(await scenario("shotgun", "gunner", "single", d, 40, 0, "shot"));
+    rows.push(await scenario("shotgun", "imp", "fan", d, 40, 0, "shot"));
+    rows.push(await scenario("spread", "imp", "single", d, 40, 0, "shot"));
+    rows.push(await scenario("spread", "imp", "fan", d, 40, 0, "shot"));
   }
   for (let d = 2; d <= 6.001; d += 0.5) {
-    rows.push(await scenario("spread", "imp", "single", d, 600, true));
-    rows.push(await scenario("spread", "imp", "fan", d, 600, true));
+    rows.push(await scenario("spread", "imp", "single", d, 600, 600, "10s"));
+    rows.push(await scenario("spread", "imp", "fan", d, 600, 600, "10s"));
+  }
+  for (let d = 2; d <= 10.001; d += 0.5) {
+    rows.push(await scenario("rocket", "imp", "single", d, 60, 0, "shot"));
+    rows.push(await scenario("rocket", "imp", "single", d, 140, 75, "charged"));
+    rows.push(await scenario("pistols", "imp", "single", d, 30, 0, "shot"));
   }
   return rows;
 }

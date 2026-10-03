@@ -10,7 +10,7 @@ import type { GameEvent } from "../combat/events";
 import { activeShape, arcScratch, contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
 import { BURST } from "../combat/burst";
-import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, SHOTGUN, SPREAD, spreadDirs, type GunHand } from "../combat/guns";
+import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, ROCKET, SHOTGUN, SPREAD, spreadDirs, type GunHand } from "../combat/guns";
 import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind } from "../combat/moves/enemies";
@@ -1557,7 +1557,9 @@ export class World {
         fan(spreadDirs(fanDir, SHOTGUN.spreadDeg, SHOTGUN.pellets), "pellet", SHOTGUN.spreadDeg / 2, SHOTGUN.range, GUN_MOVES.shotgun);
         break;
       case "rocket":
-        this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, dir, barrel);
+        // a fan of one at a target: the rocket's slow steps let a close one land a frame early from the muzzle's line
+        if (target) fan([fanDir], charged ? "rocketCharged" : "rocket", 0, ROCKET.range, charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket);
+        else this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, dir, barrel);
         break;
       case "spread":
         fan(randomSpreadDirs(fanDir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng), "spreadShot", SPREAD.spreadDeg / 2, SPREAD.range, GUN_MOVES.spread);

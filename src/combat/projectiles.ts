@@ -154,14 +154,12 @@ export class Projectile {
       if (this.phaseAge >= d.life) return this.turnBack();
       if (d.seek && this.target === null && this.travelled >= PROJ.noTargetRange) return this.turnBack();
       if (this.credit > 0) {
-        // a gun shot counts its flight from its range point: it is where a shot from there would be after each whole
-        // step (its first move from the muzzle only reaches the next one), so it hits and ends at the same distances and
-        // on the same frames as before the barrels moved; it ends (life - 1) steps out
+        // a gun shot counts its flight from its range point: after `age` steps it is where a shot from there would be
+        // (`age` steps out, at most life - 1), so it hits and ends at the same distances and on the same frames as before
+        // the barrels moved; a muzzle head start longer than a step (the rockets) holds it at the muzzle for a frame
         const s = d.speed * dt;
-        const next = Math.min((Math.floor(this.travelled / s + 1e-6) + 1) * s, (d.life - 1) * s);
-        const left = next - this.travelled;
-        if (left <= 1e-6) return this.turnBack();
-        span = left / d.speed;
+        const left = Math.min(this.age * s, (d.life - 1) * s) - this.travelled;
+        span = left > 1e-9 ? left / d.speed : 0;
       }
     } else if (this.phase === "hover") {
       const c = this.target !== null ? w.targetCenter(this.target) : null;
