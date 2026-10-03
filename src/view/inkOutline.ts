@@ -79,16 +79,25 @@ export class InkOutline extends OutlineRenderer {
     if (this.current === "babylon") BABYLON_STEPS._beforeRenderingMesh.call(this, mesh, subMesh, batch);
   }
 
-  /** The hull of one submesh, right after the submesh itself was drawn. */
+  /**
+   * The hull of one submesh, right after the submesh itself was drawn.
+   * Not carried over from Babylon's steps (nothing in the game uses them; add them here if that changes):
+   * `renderOverlay`, the stencil guard for alpha-blended outlined meshes, the MRT colour-attachment check of
+   * geometry / prepass rendering.
+   */
   private afterMesh(mesh: Mesh, subMesh: SubMesh, batch: unknown): void {
     if (this.current === "babylon") return BABYLON_STEPS._afterRenderingMesh.call(this, mesh, subMesh, batch);
     if (!this.enabled || !mesh.renderOutline) return;
     const material = subMesh.getMaterial();
     if (!material) return;
     const engine = this.scene.getEngine();
-    // the mesh's own winding (as Mesh.render works it out), so "front" means the faces it drew as front
+    // the winding the mesh itself was drawn with (Mesh.render: the material's or the mesh's orientation, flipped by a
+    // mirroring world matrix), so "front" means the faces it drew as front. The matrix is the one drawn: an instance
+    // whose determinant sign differs from its source is drawn on its own as a regular mesh (the replacement mesh);
+    // a hardware-instanced batch shares its source's sign.
+    const drawn = subMesh.getReplacementMesh() ?? mesh;
     let orientation = material.sideOrientation ?? mesh.sideOrientation;
-    if (mesh.getWorldMatrix().determinant() < 0) {
+    if (drawn._getWorldMatrixDeterminant() < 0) {
       orientation = orientation === Material.ClockWiseSideOrientation ? Material.CounterClockWiseSideOrientation : Material.ClockWiseSideOrientation;
     }
     const depthWrite = engine.getDepthWrite();

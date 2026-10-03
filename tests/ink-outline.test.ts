@@ -92,6 +92,21 @@ describe("ink outline", () => {
     }
   });
 
+  test("a mirrored instance (drawn on its own as a regular mesh) gets its own winding, not its source's", async () => {
+    const { scene, draws, mk } = setup();
+    const src = mk("src", true) as Mesh;
+    src.createInstance("plainInst").position.x = 2;
+    const mirrored = src.createInstance("mirroredInst");
+    mirrored.position.x = -2;
+    mirrored.scaling.x = -1;
+    await scene.whenReadyAsync();
+    scene.render();
+    const reverse = (name: string) => draws.filter((d) => d.mesh === name).map((d) => (d.state as unknown[])[3]);
+    // the source's batch (itself + the plain instance) keeps the source's winding; the mirrored one is flipped
+    expect(reverse("src")).toEqual([false]);
+    expect(reverse("mirroredInst")).toEqual([true]);
+  });
+
   test("instances draw their hull once per batch, from the source", async () => {
     const { scene, draws, mk } = setup();
     const src = mk("src", true) as Mesh;
