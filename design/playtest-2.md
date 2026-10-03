@@ -19,7 +19,7 @@ may be parked for their own session so each fix gets a clear context.
 | 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
-| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Re-review PASS WITH NOTES; last fixes, then merge |
+| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed on branch (db31d44); fix being verified |
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
