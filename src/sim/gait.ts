@@ -12,19 +12,18 @@ import { insideZone, ZONES } from "./terrain";
 export const FOOTFALL = {
   /**
    * Steps per second by ground speed (m/s), linear between the points (held past the ends), for the decision #13
-   * speeds: a walk at 3 m/s 2.4 steps/s (1.25 m a step), the run at 11.25 m/s 5 (2.25 m), Quick Run at 18 m/s 6
-   * (3 m). The rig's legs follow this clock and swing by the stride (speed / cadence: heroRig runLayer), so the
-   * sound and the feet stay together and the planted boot stays put.
+   * speeds: a walk at 3 m/s 3 steps/s (1 m a step: item #25, at 1.25 m it read as a lope with both feet in the air),
+   * the run at 11.25 m/s 5 (2.25 m), Quick Run at 18 m/s 6 (3 m). The rig's legs follow this clock and swing by the
+   * stride (speed / cadence: heroRig runLayer), so the sound and the feet stay together and the planted boot stays put.
    */
-  cadence: [[0.5, 1.4], [3, 2.4], [11.25, 5], [18, 6]] as readonly (readonly [number, number])[],
+  cadence: [[0.5, 1.4], [3, 3], [11.25, 5], [18, 6]] as readonly (readonly [number, number])[],
   /** Below this ground speed (m/s) the legs stop (the rig's run layer fades out under 0.5 m/s too). */
   minSpeed: 0.5,
   /** Below this ground speed (m/s) a step is a walk: quieter and softer (a part-tilted stick: 60 % of the run). */
   walkBelow: 6.75,
   /**
-   * Where in the cycle (0..1) the right foot plants; the left plants half a cycle later. The rig's leg swing
-   * is sin(2 pi cycle): the right leg is straight under the hips (on the floor) at 0.5, and its boot first
-   * reaches the floor a little before that (measured with `npm run step-log`).
+   * Where in the cycle (0..1) the right foot plants; the left plants half a cycle later. The rig's right boot
+   * touches down a hair before (heroRig TOUCH_LEAD) and stays down for its stance (measured with `npm run step-log`).
    */
   contact: 0.44,
   /** Moving off after a stop: the cycle restarts this far (cycles) before a plant, so the first step comes quickly. */
