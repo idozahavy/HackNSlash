@@ -2,5 +2,5 @@
   "pt-halo": { "look": "plaza", "camera": [0, 0.12], "setup": [{ "call": "placePlayer", "args": [0, 0.4, 0] }], "script": [{ "at": 0, "tap": ["lock"] }], "frames": 20 },
   "pt-halo-far": { "look": "plaza", "camera": [0, 0.2], "setup": [{ "call": "placePlayer", "args": [0, -2, 0] }], "script": [{ "at": 0, "tap": ["lock"] }], "frames": 20 },
   "pt-ready": { "look": "plaza", "camera": [1.1, 0.25], "setup": [{ "call": "placePlayer", "args": [0, -1, 0] }], "script": [{ "at": 0, "tap": ["attack"] }], "frames": 24 },
-  "pt-rush-lock": { "look": "plaza", "camera": [0, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -4, 0] }], "script": [{ "at": 0, "tap": ["lock"] }, { "at": 2, "move": [1, 0], "press": ["rush"] }], "frames": 40 }
+  "pt-rush-lock": { "look": "plaza", "camera": [0, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -2.5, 0] }], "script": [{ "at": 0, "tap": ["lock"] }, { "at": 2, "move": [1, 0], "press": ["rush"] }], "frames": 28 }
 }
