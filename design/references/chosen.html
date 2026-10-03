@@ -678,7 +678,7 @@ code { font-family: var(--f-ui); font-weight: 700; color: var(--accent-hi); lett
   <!-- ============================== M1 ============================== -->
   <section class="sec" id="m1">
     <div class="sec-h"><span class="id">M1</span><h2>Combat HUD, twice</h2>
-      <p>Same layout and state, two type systems. Locked on to a staggered training dummy with the magic deck held open and the Surge ready. The hero and the lock target stay clear: you and your commands are on the left, the enemy is at the top centre, style is top-right and your health is in the bottom-right corner.</p></div>
+      <p>Same layout and state, two type systems. Locked on to a staggered training dummy with the magic deck open (its default; Tab swaps in the items deck) and the Surge ready. The hero and the lock target stay clear: you and your commands are on the left, the enemy is at the top centre, style is top-right and your health is in the bottom-right corner.</p></div>
     <div class="bar-tools">
       <button class="m-switch fx" role="switch" aria-checked="false" id="safe-toggle"><span class="lab2">Show safe zones</span><span class="trk"><span class="knob"></span></span><span class="st">Off</span></button>
     </div>
@@ -910,7 +910,7 @@ code { font-family: var(--f-ui); font-weight: 700; color: var(--accent-hi); lett
       <figure class="pane">
         <figcaption class="pane-lbl"><b>Not enough MP</b></figcaption>
         <div class="fit" data-w="780" data-h="360"><div class="crop" style="width:780px;height:360px"><div class="screen" data-hud="x-flash" style="left:0;top:-540px"></div></div></div>
-        <p class="pane-note">Shift+3 pressed with 14 MP. The Thunder slot shakes once and flashes, its cost turns into a red pill, and "Not enough MP" appears on the deck label for 1 s (looped here so you can see it). With reduced motion the slot does not shake; it just stays red for 1 s.</p>
+        <p class="pane-note">3 pressed with 14 MP. The Thunder slot shakes once and flashes, its cost turns into a red pill, and "Not enough MP" appears on the deck label for 1 s (looped here so you can see it). With reduced motion the slot does not shake; it just stays red for 1 s.</p>
       </figure>
       <figure class="pane">
         <figcaption class="pane-lbl"><b>Settings could not be saved</b></figcaption>
@@ -1065,10 +1065,10 @@ function slot(sp, s) {
   return `<div class="t-slot ${cls}">${kb(sp.k)}<span class="nm">${sp.n}</span><span class="cost tn">${tn(sp.c)}</span></div>`;
 }
 function deckOpen(s) {
-  return `<div class="t-deck"><span class="t-deck-lbl">${kb("Shift", "held")}Magic<span class="t-mpnow tn${s.mpNow === 0 ? " zero" : ""}">MP ${tn(s.mpNow)}</span>${s.flash ? '<em class="t-warn">Not enough MP</em>' : ""}</span><div class="t-slots">${s.spells.map(sp => slot(sp, s)).join("")}</div></div>`;
+  return `<div class="t-deck"><span class="t-deck-lbl">Magic<span class="t-mpnow tn${s.mpNow === 0 ? " zero" : ""}">MP ${tn(s.mpNow)}</span>${s.flash ? '<em class="t-warn">Not enough MP</em>' : ""}</span><div class="t-slots">${s.spells.map(sp => slot(sp, s)).join("")}</div></div>`;
 }
 function deckClosed(key, label, pips, color) {
-  return `<div class="t-deck collapsed"><span class="t-deck-lbl">${kb(key)}${label}<span class="t-pips" style="--pip:${color}">${pips.map(p => `<i class="${p ? "" : "off"}"></i>`).join("")}</span></span></div>`;
+  return `<div class="t-deck collapsed"><span class="t-deck-lbl">${key ? kb(key) : ""}${label}<span class="t-pips" style="--pip:${color}">${pips.map(p => `<i class="${p ? "" : "off"}"></i>`).join("")}</span></span></div>`;
 }
 function letter(L, cls) {
   return `<div class="t-rankL ${cls}"${cls === "prev" ? ' aria-hidden="true"' : ""}><span class="sz">${L}</span><span class="h top" aria-hidden="true">${L}</span><span class="h bot" aria-hidden="true">${L}</span><i class="cut"><i></i></i></div>`;
@@ -1097,7 +1097,7 @@ function hud(s) {
       <div class="t-tsub">${s.target.tag ? `<em>${s.target.tag}</em>` : ""}</div></div>`;
   else if (s.noTarget) target = `<div class="t-target"><div class="t-tnone">${LOCK_ICO_OFF}No target ${kb(MOUSE_R, "mouse")} lock on</div></div>`;
   const hints = s.react ? `<span class="t-react">${kb("E")}<b>${s.react}</b></span>` : "";
-  const decks = (s.deck === "magic" ? deckOpen(s) : deckClosed("Shift", "Magic", s.spells.map(x => !x.empty), "var(--cy)")) + deckClosed("Tab", "Items", s.items, "var(--accent)");
+  const decks = (s.deck === "magic" ? deckOpen(s) : deckClosed(null, "Magic", s.spells.map(x => !x.empty), "var(--cy)")) + deckClosed("Tab", "Items", s.items, "var(--accent)");
   const cmds = `<div class="t-cmds"><div class="t-hints">${hints}</div>${decks}</div>`;
   const weap = `<div class="t-weap"><span class="t-next"><em>Next</em>${s.next}</span><div class="t-hex"><div class="t-hex-in">${ICON[s.weapon]}<b>${s.weaponName}</b></div></div>${kb("Q", "q")}${kb("R", "r")}</div>`;
   const safe = `<div class="t-safe"><div class="edge"><span>Edge margin 2.8 cqw</span></div><div class="keep"><span>Keep clear · hero + lock target</span></div></div>`;
@@ -1111,7 +1111,7 @@ document.getElementById("acc-grid").innerHTML = ACC.map(a => `<figure class="pan
   <div class="acc-meta">
     <i class="acc-sw"></i>
     <span><b data-cr="${a.hex}"></b> on deep violet · deep text on it <b data-cr2="${a.hex}"></b></span>
-    <div class="acc-ctl"><button class="m-btn primary sm" tabindex="-1"><span>Resume</span></button><button class="m-tab" aria-selected="true" tabindex="-1" style="height:34px"><span>HUD</span></button><kbd class="k held">Shift</kbd></div>
+    <div class="acc-ctl"><button class="m-btn primary sm" tabindex="-1"><span>Resume</span></button><button class="m-tab" aria-selected="true" tabindex="-1" style="height:34px"><span>HUD</span></button><kbd class="k held">Tab</kbd></div>
     <span>${a.note}</span>
   </div></figure>`).join("");
 
@@ -1203,7 +1203,7 @@ const SPEC = [
   ["title", "900 italic · 52 px · uppercase", `<span class="ty-title">Settings</span>`],
   ["word", "UI family 700 italic · 3 cqw (48 px) · ink + chromatic split", `<span class="ty-word">Aurora</span>`],
   ["heading", "800 · 23 px · +.14 em", `<span class="ty-heading">Spawn enemies</span>`],
-  ["label", "800 · 1.15 cqw (18 px) · +.18 em", `<span class="ty-label">Magic · hold Shift</span>`],
+  ["label", "800 · 1.15 cqw (18 px) · +.18 em", `<span class="ty-label">Magic · 1 to 4</span>`],
   ["row", "UI 600 · 19 px", `<span class="ty-row">Screen shake · Invert Y</span>`],
   ["body", "UI 500 · 16 px / 1.45", `<span class="ty-body">Camera shake on heavy hits. 100% is the reference feel; 0% turns it off.</span>`],
   ["number", "UI 700 · 19 px · T-A digit cells, T-B tnum", `<span class="ty-number tn" style="display:inline-grid;justify-items:end">${["12,480", "3,412", "412.6"].map(n => `<span>${tn(n)}</span>`).join("")}</span>`],

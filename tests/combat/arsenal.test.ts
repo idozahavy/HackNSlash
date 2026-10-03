@@ -315,10 +315,11 @@ describe("MP, items, decks", () => {
     expect([ITEMS.potion.hp, ITEMS.ether.mp, ITEMS.elixir.hp, ITEMS.elixir.mp]).toEqual([0.3, 0.5, 1, 1]);
   });
 
-  it("decks: open while the modifier is held (first one wins), slots only count while open", () => {
+  it("decks: open while the modifier is held (first one wins); a slot with none open casts magic (decision 2a)", () => {
     const d = new Decks();
     const none = [false, false, false, false];
-    expect(d.step(false, false, [true, false, false, false])).toBe(null);
+    expect(d.step(false, false, [true, false, false, false])).toEqual({ deck: "magic", slot: 0 });
+    expect(d.events).toEqual([]);
     expect(d.step(true, false, none)).toBe(null);
     expect(d.events).toEqual([{ deck: "magic", open: true }]);
     expect(d.step(true, true, [false, false, true, false])).toEqual({ deck: "magic", slot: 2 });

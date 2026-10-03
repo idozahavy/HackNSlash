@@ -674,9 +674,7 @@ describe("the barrel (playtest 2 #14): point blank, walls, ranges", () => {
     w.drainEvents();
     const fire = run(h, 120, (i) => {
       const f = emptyFrame(0);
-      f.held.magicDeck = i < 6;
-      f.pressed.magicDeck = i === 0;
-      f.pressed.slot1 = f.held.slot1 = i === 2;
+      f.pressed.slot1 = f.held.slot1 = i === 2; // 1 alone casts (decision 2a)
       return f;
     });
     expect(fire.some((e) => e.type === "spell" && e.spell === "fire"), "Fire cast").toBe(true);

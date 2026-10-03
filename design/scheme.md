@@ -72,7 +72,7 @@ Buttons (primary / secondary / danger), tabs, slider, toggle, segmented choice, 
 - The chromatic (cyan/magenta) split on the style word; the cut rank letter with its accent slash.
 - The 2 px ink outline on every HUD glyph; panels that lead with a solid accent bar.
 - Condensed uppercase display type with wide tracking for labels and titles; tabular numbers.
-- Dual shortcut decks (Shift magic, Tab items), the E reaction prompt, the weapon hex.
+- Dual shortcut decks (magic on 1-4 and shown by default, Tab items; decision 2a moved Shift to Quick Run), the E reaction prompt, the weapon hex.
 - White key chips with deep text (now in B's cut shape).
 
 ## Quarantine list

@@ -84,7 +84,7 @@ export type GameEvent =
   | { type: "lockSwitch"; from: number; to: number }
   /** The one air jump (double jump). */
   | { type: "airJump"; actor: number; pos: Vec3 }
-  /** Quick Run starts (after the dodge roll it flows from, or straight away if Rush was already held). */
+  /** Quick Run starts: straight away with Shift held while moving (decision 2a), or after the dodge roll a held Rush (X / L3) flows from. */
   | { type: "rush"; actor: number; pos: Vec3 }
   /** Dodge roll starts (tap Rush on the ground); `dir` = unit roll direction. */
   | { type: "dodge"; actor: number; pos: Vec3; dir: Vec3 }
