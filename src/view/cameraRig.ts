@@ -35,12 +35,12 @@ const AIM_EASE = 10;
 /**
  * Camera near walls (decision 11a; field). When a wall blocks the orbit behind the hero the camera rises and
  * looks down over him instead of closing in: it takes the least extra pitch at which it fits at the
- * distance that keeps his size on screen (keepSize: closer as it tilts down), up to CLIMB_MAX. A pose fits
+ * distance that keeps his size on screen (keepSize: nearly its own distance), up to CLIMB_MAX. A pose fits
  * when it stays WALL_GAP off the surface behind it, the camera ray is clear SPREAD above and below (a lintel,
  * a wall top) and the hero's feet are in view. Nothing fits: whichever of the steepest pitch or the player's
  * pitch, pulled in, keeps him nearer his size. The terrain only ever pulls it in, as before.
  */
-const CLIMB_MAX = 1.2;
+const CLIMB_MAX = 1.4;
 const CLIMB_STEPS = 6;
 /** 1/s: the climb rises fast (a wall closing in) and settles back slowly; the distance eases back out at DIST_EASE (in: at once). */
 const CLIMB_RISE = 30;
@@ -64,24 +64,44 @@ function chase(value: number, last: number, goal: number, rate: number, dt: numb
   return value + (last - value) * k + (goal - last) * (1 - k / (rate * dt));
 }
 
-/** The hero below / above the orbit centre (m): his feet and the top of his head. */
+/** The hero as a box around the orbit centre (m): feet below it, head above it, half his width / depth. */
 const BELOW = 1.5;
 const ABOVE = 0.3;
-/** His height on screen (in units of the focal length) seen from `d` m at pitch `th`, looking at the orbit centre. */
-function heroSpan(th: number, d: number): number {
+const HALF = 0.3;
+
+/**
+ * How big the hero looks (in units of the focal length) seen from `d` m at pitch `th`, looking at the orbit
+ * centre: the square root of his box's width x height on screen. Looking down shortens him but shows his
+ * depth, so a steep camera keeps nearly its distance for the same size (it does not dive at him from above).
+ */
+function heroSize(th: number, d: number): number {
   const c = Math.cos(th), s = Math.sin(th);
-  return (BELOW * c) / (d + BELOW * s) + (ABOVE * c) / (d - ABOVE * s);
+  let top = -Infinity, bottom = Infinity, wide = 0;
+  for (const y of [-BELOW, ABOVE]) {
+    for (const a of [-HALF, HALF]) {
+      const depth = Math.max(0.05, d + a * c - y * s), up = (a * s + y * c) / depth;
+      top = Math.max(top, up);
+      bottom = Math.min(bottom, up);
+      wide = Math.max(wide, (2 * HALF) / depth);
+    }
+  }
+  return Math.sqrt(wide * (top - bottom));
 }
 
 /**
- * The distance at pitch `th` that shows the hero as tall as `full` m at pitch `p` does (`full` at or under
- * `p`): heroSpan(th, d) = heroSpan(p, full) solved for d. Looking down shortens him, so it comes closer.
+ * The distance at pitch `th` at which the hero looks as big as from `full` m at pitch `p` (`full` at or
+ * under `p`): heroSize(th, d) = heroSize(p, full), halved toward d (heroSize falls as d grows).
  */
 function keepSize(th: number, p: number, full: number): number {
   if (th <= p) return full;
-  const t = heroSpan(p, full), c = Math.cos(th), s = Math.sin(th);
-  const b = c * (BELOW + ABOVE) - t * (BELOW - ABOVE) * s;
-  return (b + Math.sqrt(b * b + 4 * t * t * BELOW * ABOVE * s * s)) / (2 * t);
+  const want = heroSize(p, full);
+  let lo = 0.3, hi = full;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (heroSize(th, mid) > want) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 /**
@@ -250,6 +270,9 @@ export class CameraRig {
    */
   private aimAround(hero: Vector3, full: number): void {
     const p = this.pitch;
+    // locked on it climbs the same (frameLock shares the view between him and the target): capping the climb
+    // so both always fit made it close in on him with his back to a wall, which is what the climb avoids
+    const top = CLIMB_MAX;
     const r0 = this.reach(p, full);
     if (r0 >= full - 0.02 ? this.clearAround(p, full, hero) : !this.hitSolid) return this.goal(0, r0);
     // first guess for a flat wall: the pitch that puts the camera WALL_GAP in front of the plane the ray hit
@@ -259,8 +282,8 @@ export class CameraRig {
         const gap = this.hitN.x * (this.pivot.x - this.hitP.x) + this.hitN.y * (this.pivot.y - this.hitP.y) + this.hitN.z * (this.pivot.z - this.hitP.z);
         const room = (gap - WALL_GAP - 0.03) / -nu; // horizontal room in front of the wall
         // the size-keeping camera's horizontal offset shrinks as it tilts down: halve toward `room`
-        let lo = p, hi = CLIMB_MAX;
-        if (keepSize(hi, p, full) * Math.cos(hi) <= room) {
+        let lo = p, hi = top;
+        if (hi > p && keepSize(hi, p, full) * Math.cos(hi) <= room) {
           for (let j = 0; j < 14; j++) {
             const mid = (lo + hi) / 2;
             if (keepSize(mid, p, full) * Math.cos(mid) <= room) hi = mid;
@@ -270,10 +293,10 @@ export class CameraRig {
         }
       }
     }
-    // stepped search up to CLIMB_MAX, then two halvings toward the least climb that fits
+    // stepped search up to the top, then two halvings toward the least climb that fits
     let lo = p;
     for (let i = 1; i <= CLIMB_STEPS; i++) {
-      let hi = p + ((CLIMB_MAX - p) * i) / CLIMB_STEPS;
+      let hi = p + ((top - p) * i) / CLIMB_STEPS;
       if (hi <= p + 1e-3) break;
       if (!this.fits(hi, keepSize(hi, p, full), hero)) {
         lo = hi;
@@ -291,10 +314,9 @@ export class CameraRig {
       if (this.fits(th, full, hero)) return this.goal(th - p, full);
     }
     // nothing fits (his back to the wall): pull in where he stays nearer his idle size on screen
-    const top = Math.max(p, CLIMB_MAX);
     const rTop = this.reach(top, keepSize(top, p, full));
-    const t = heroSpan(p, full);
-    const atTop = heroSpan(top, Math.max(0.3, rTop)) / t, atP = heroSpan(p, Math.max(0.3, r0)) / t;
+    const t = heroSize(p, full);
+    const atTop = heroSize(top, Math.max(0.3, rTop)) / t, atP = heroSize(p, Math.max(0.3, r0)) / t;
     if (Math.abs(Math.log(atTop)) < Math.abs(Math.log(atP))) this.goal(top - p, rTop);
     else this.goal(0, r0);
   }
@@ -341,8 +363,9 @@ export class CameraRig {
   /**
    * Locked on while climbed (decision 11a): the lock-on aim, made for a camera behind the hero, tilted a
    * steep camera's view up toward the target and sank his feet under the HP bar. Re-aims viewAt in height so
-   * his feet stay at or above LOCK_FEET and the target at or under LOCK_TOP from the top (when both cannot,
-   * it splits the difference), blended in over the first CLIMB_BLEND of climb.
+   * his feet stay at or above LOCK_FEET and the target at or under LOCK_TOP from the top; when both cannot (his
+   * back pressed to a wall, the camera near top-down) the target keeps its place and his feet sink, at most
+   * to the bottom edge. Blended in over the first CLIMB_BLEND of climb.
    */
   private frameLock(hero: Vector3, target: Vector3): void {
     const c = this.pos;
@@ -352,8 +375,10 @@ export class CameraRig {
     const feet = Math.atan2(hero.y - c.y, hd(hero.x, hero.z));
     const tgt = Math.atan2(target.y - c.y, hd(target.x, target.z));
     const look = Math.atan2(this.viewAt.y - c.y, hd(this.viewAt.x, this.viewAt.z));
+    // the target in view first: his feet may then sink to the bottom edge; past that, split the difference
+    const edge = feet + Math.atan(0.47 * 2 * tanHalf);
     const lo = tgt - above, hi = feet + below;
-    const want = lo <= hi ? Math.min(hi, Math.max(lo, look)) : (lo + hi) / 2;
+    const want = lo <= hi ? Math.min(hi, Math.max(lo, look)) : lo <= edge ? lo : (lo + edge) / 2;
     const a = look + (want - look) * Math.min(1, this.climb / CLIMB_BLEND);
     this.viewAt.y = c.y + Math.tan(Math.max(-1.45, Math.min(0.6, a))) * hd(this.viewAt.x, this.viewAt.z);
   }

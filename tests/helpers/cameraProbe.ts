@@ -48,6 +48,11 @@ export interface CameraRow {
   /** Hero height on screen (px at 720) and his feet's height on screen (0 = top, 1 = bottom). */
   heroPx: number;
   footY: number;
+  /**
+   * How big he looks (px): the square root of width x height on screen of a 0.6 x 0.6 x 1.8 m box around him
+   * (square to the view). Unlike heroPx it counts his depth, which a camera looking down sees.
+   */
+  heroBox: number;
   /** The hero's chest across the screen (0 = left edge, 0.5 = centre). */
   chestX: number;
   /** The lock target's centre across and down the screen; null without a lock. */
@@ -63,6 +68,7 @@ export interface CameraRow {
 }
 
 const NEAR = [[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1]] as const;
+const BOX = [-1, 1].flatMap((u) => [-1, 1].flatMap((v) => [0, 1.8].map((y) => [u, v, y] as const)));
 const WALL_KINDS = new Set(["wall", "court", "lintel", "seal", "pillar", "pier", "cliff", "beam", "tower"]);
 
 function overWall(g: Ground, x: number, y: number, z: number): boolean {
@@ -135,7 +141,14 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
       const c = cam.position;
       const foot = screen(cam, hero.x, hero.y, hero.z), head = screen(cam, hero.x, hero.y + 1.8, hero.z);
       const lk = lock ? screen(cam, lock.x, lock.y, lock.z) : null;
+      const rx = Math.cos(rig.yaw) * 0.3, rz = -Math.sin(rig.yaw) * 0.3, fx = Math.sin(rig.yaw) * 0.3, fz = Math.cos(rig.yaw) * 0.3;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const [u, v, y] of BOX) {
+        const q = screen(cam, hero.x + u * rx + v * fx, hero.y + y, hero.z + u * rz + v * fz);
+        x0 = Math.min(x0, q.sx); x1 = Math.max(x1, q.sx); y0 = Math.min(y0, q.sy); y1 = Math.max(y1, q.sy);
+      }
       rows.push({
+        heroBox: Math.sqrt((x1 - x0) * SCREEN_W * (y1 - y0) * SCREEN_H),
         lockY: lk ? lk.sy : null,
         camUp: c.y - hero.y,
         elev: Math.atan2(c.y - hero.y - CHEST, Math.hypot(c.x - hero.x, c.z - hero.z)),

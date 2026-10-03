@@ -115,25 +115,29 @@ describe("camera near walls (decision 11a)", () => {
   const toWall = { scene: "field", heroYaw: ws.yaw + Math.PI, camYaw: ws.yaw + Math.PI } as const;
   /** The HP bar's top edge is at 83.6 % of the screen height (1280x720): the feet stay over it with a margin. */
   const FEET_MAX = 0.8;
-  const IDLE_PX = 190;
+  /** His size on screen standing in the open (heroBox: a steep camera sees his depth as well as his height). */
+  const idleBox = async () => (await probeCamera({ ...FIELD, script: [], frames: 30 })).at(-1)!.heroBox;
 
   for (const hz of [60, 144]) {
     for (const d of [1, 2, 3, 4]) {
       it(`the hero ${d} m from the wall at ${hz} Hz: the camera rises, he keeps his size (15 %) and his feet stay over the HP bar`, async () => {
+        const idle = await idleBox();
         const rows = await probeCamera({ ...toWall, at: at(0, ws.hz - d), script: [], frames: 40, hz });
         const last = rows.at(-1)!;
-        expect(last.heroPx / IDLE_PX, `size ${r2(last.heroPx / IDLE_PX)}`).toBeGreaterThan(0.85);
-        expect(last.heroPx / IDLE_PX, `size ${r2(last.heroPx / IDLE_PX)}`).toBeLessThan(1.15);
+        expect(last.heroBox / idle, `size ${r2(last.heroBox / idle)}`).toBeGreaterThan(0.85);
+        expect(last.heroBox / idle, `size ${r2(last.heroBox / idle)}`).toBeLessThan(1.15);
+        expect(last.chest).toBeGreaterThan(4); // it does not close in on him from above either
         expect(last.footY).toBeLessThan(FEET_MAX);
-        expect(last.camUp).toBeGreaterThan(3.0); // up the wall, not down at his back
-        expect(last.elev).toBeGreaterThan(0.45); // looking down over him
+        expect(last.camUp).toBeGreaterThan(4.5); // up the wall, not down at his back
+        expect(last.elev).toBeGreaterThan(0.6); // looking down over him
         expect(rows.some((r) => r.inSolid || r.overWall)).toBe(false);
       });
     }
 
     it(`running at the camera into the wall at ${hz} Hz: every frame keeps his size (15 %) and his feet over the HP bar, never in the wall`, async () => {
+      const idle = await idleBox();
       const rows = settled(await probeCamera({ ...toWall, heroYaw: ws.yaw, at: at(0, -3), script: TOWARD, frames: 75, speed: 7.5, hz }));
-      const big = max(rows, (r) => r.heroPx) / IDLE_PX, small = min(rows, (r) => r.heroPx) / IDLE_PX;
+      const big = max(rows, (r) => r.heroBox) / idle, small = min(rows, (r) => r.heroBox) / idle;
       expect(big, `largest ${r2(big)}`).toBeLessThan(1.15);
       expect(small, `smallest ${r2(small)}`).toBeGreaterThan(0.85);
       expect(max(rows, (r) => r.footY)).toBeLessThan(FEET_MAX);
