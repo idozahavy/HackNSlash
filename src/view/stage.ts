@@ -7,6 +7,7 @@ import { FLAT_GROUND, type Ground } from "../sim/ground";
 import { CharacterLight } from "./charLight";
 import { LOOKS, type Look, type LookName } from "./looks";
 import { NO_MODELS, type ModelSet } from "./models/modelSet";
+import { lightAxes, SHADOW_MAP_SIZE, shadowBoxEye, type ShadowBoxSpec, type Vec3 } from "./shadowBox";
 import { dotTexture } from "./textures";
 
 export const hex = (h: string): Color3 => Color3.FromHexString(h);
@@ -47,6 +48,10 @@ export class Stage {
    * the world hemi / sun or the arena's lamps. Rigs call `chars.tag(root, group)` once built.
    */
   readonly chars: CharacterLight;
+  /** The sun's shadow box while it follows the hero (the field; shadowBox.ts), null while it fits every caster (the arena). */
+  private shadowBox: ShadowBoxSpec | null = null;
+  private readonly shadowAxes = lightAxes({ x: 0, y: -1, z: 0 });
+  private readonly shadowEye: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(readonly engine: Engine) {
     const scene = (this.scene = new Scene(engine));
@@ -61,12 +66,10 @@ export class Stage {
     this.camera.inputs.clear();
     this.hemi = new HemisphericLight("hemi", new Vector3(0, 1, 0), scene);
     this.sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.5), scene);
-    this.sun.shadowMinZ = 1;
-    this.sun.shadowMaxZ = 90;
-    this.shadows = new ShadowGenerator(2048, this.sun);
+    this.shadows = new ShadowGenerator(SHADOW_MAP_SIZE, this.sun);
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
-    this.shadows.bias = 0.0015;
+    this.useShadowBox(null);
     this.glow = new GlowLayer("glow", scene, { mainTextureSamples: 2, blurKernelSize: 40 });
     this.glow.intensity = 0.55;
     this.glow.customEmissiveColorSelector = (mesh, _sub, mat, out) => {
@@ -117,6 +120,7 @@ export class Stage {
     const d = new Vector3(...look.sun.dir).normalize();
     this.sun.direction = d;
     this.sun.position = d.scale(-34);
+    this.useShadowBox(null); // a scene whose shadows follow the hero sets its box again (field.ts)
     this.sun.diffuse = hex(look.sun.color);
     this.sun.intensity = look.sun.intensity;
     this.sun.specular = hex(look.sun.color).scale(0.6);
@@ -135,6 +139,31 @@ export class Stage {
     this.pipeline.grainEnabled = look.post.grain > 0;
     this.pipeline.grain.intensity = look.post.grain;
     this.pipeline.grain.animated = true;
+  }
+
+  /**
+   * How the sun's shadow map is framed. null (the arena): Babylon fits it to every caster each frame inside a
+   * 1-90 m depth slab from the sun 34 m up-sun of the centre, which holds the 17.5 m arena. A box (the field,
+   * playtest 2 #10; shadowBox.ts): a fixed-size box that `followShadows` keeps on the hero, through Babylon's
+   * fixed-frustum path (shadowFrustumSize: a square ortho box round the light, no per-frame caster fit).
+   */
+  useShadowBox(box: ShadowBoxSpec | null): void {
+    this.shadowBox = box;
+    const sun = this.sun;
+    sun.autoUpdateExtends = !box;
+    sun.shadowFrustumSize = box ? box.half * 2 : 0;
+    sun.shadowMinZ = box ? 0 : 1;
+    sun.shadowMaxZ = box ? box.depth : 90;
+    this.shadows.bias = box ? box.bias : 0.0015;
+    this.shadows.frustumEdgeFalloff = box ? box.falloff : 0;
+  }
+
+  /** Once per frame before the scene renders (View.render): centres a following shadow box on `focus` (the hero). */
+  followShadows(focus: Readonly<Vec3>): void {
+    const box = this.shadowBox;
+    if (!box) return;
+    const e = shadowBoxEye(lightAxes(this.sun.direction, this.shadowAxes), focus, box, this.shadowEye);
+    this.sun.position.set(e.x, e.y, e.z);
   }
 
   /** Lit material with the look's rim light (cel-ish shading comes from zero specular + strong rim). */

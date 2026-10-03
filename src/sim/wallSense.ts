@@ -8,9 +8,11 @@ export interface RayHit {
 
 /**
  * Collision filter layers. Static level geometry (terrain, walls, arena ring) keeps Havok's default
- * membership; the training dummies' and enemies' ANIMATED capsules move to BODY_LAYER so world probes can
- * skip them (a wall kick off an imp's back, or the camera zooming in whenever an enemy walks behind the
- * hero, were both bugs). The hero's character controller still collides with every layer.
+ * membership; every character capsule moves to BODY_LAYER so world probes can skip it: the training
+ * dummies' and enemies' ANIMATED capsules (a wall kick off an imp's back, or the camera zooming in whenever
+ * an enemy walks behind the hero, were both bugs) and the hero's own character-controller capsule (the
+ * camera ray, which starts behind him while he runs at the camera, hit his back and pulled the camera into
+ * his face: playtest-2 #8). Only membership changes: the hero's controller still collides with every layer.
  */
 export const BODY_LAYER = 2;
 const STATIC_ONLY: IRaycastQuery = { collideWith: ~BODY_LAYER };
@@ -21,7 +23,7 @@ const hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0 }
 
 /**
  * A physics raycast against the static Havok world only (terrain, ruin walls, arena walls; never a
- * dummy or enemy capsule). Used for wall kick-jump and ledge-grab detection (src/sim/player.ts) and the
+ * dummy's, enemy's or the hero's capsule). Used for wall kick-jump and ledge-grab detection (src/sim/player.ts) and the
  * camera's obstruction pull-in (src/view/cameraRig.ts). Returns null off the physics world (headless
  * tests without physics enabled) or on a miss. The returned hit is a shared scratch object, valid until
  * the next call: copy what you keep.

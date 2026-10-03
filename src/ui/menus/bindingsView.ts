@@ -20,21 +20,21 @@ export interface BindingRow {
   label: string;
   keys: ChipView[];
   pad: ChipView[];
-  /** Chips that must be held first (the deck modifiers / triggers). */
+  /** Chips that must be held first (the items deck key, the deck triggers). */
   keyHold?: ChipView[];
   padHold?: ChipView[];
 }
 
 const ACTION_LABELS: Record<Action, string> = {
   attack: "Attack", heavy: "Heavy attack (guard + heavy: burst escape)", lock: "Lock on / off", lockNext: "Next target (while locked)", lockPrev: "Previous target (while locked)",
-  rush: "Tap: dodge / Hold: Quick Run", shoot: "Shoot (hold: auto fire)", jump: "Jump", guard: "Guard",
+  rush: "Tap: dodge / Hold: dodge into Quick Run", quickRun: "Quick Run (hold while moving)", shoot: "Shoot (hold: auto fire)", jump: "Jump", guard: "Guard",
   swapPrev: "Previous melee weapon", swapNext: "Next melee weapon", gunNext: "Next gun", surge: "Trigger Surge", reaction: "Reaction command",
-  magicDeck: "Magic deck (hold)", itemDeck: "Items deck (hold)",
-  slot1: "Deck slot 1", slot2: "Deck slot 2", slot3: "Deck slot 3", slot4: "Deck slot 4", pause: "Pause",
+  magicDeck: "Magic deck (gamepad: hold)", itemDeck: "Items deck (hold)",
+  slot1: "Spell 1", slot2: "Spell 2", slot3: "Spell 3", slot4: "Spell 4", pause: "Pause",
 };
 
 /** Display order: movement first, then the order a new player needs them. */
-const ORDER: readonly Action[] = ["attack", "heavy", "jump", "lock", "lockNext", "lockPrev", "rush", "guard", "shoot", "swapNext", "swapPrev", "gunNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
+const ORDER: readonly Action[] = ["attack", "heavy", "jump", "lock", "lockNext", "lockPrev", "rush", "quickRun", "guard", "shoot", "swapNext", "swapPrev", "gunNext", "magicDeck", "itemDeck", "slot1", "slot2", "slot3", "slot4", "reaction", "surge", "pause"];
 
 const MOUSE: Record<number, string> = { 0: "LMB", 1: "MMB", 2: "RMB", 3: "Mouse 4", 4: "Mouse 5" };
 
@@ -42,7 +42,7 @@ export function keyLabel(code: string): string {
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
   const named: Record<string, string> = {
-    Space: "Space", Escape: "Esc", Tab: "Tab", ShiftLeft: "Shift", ShiftRight: "Shift",
+    Space: "Space", Escape: "Esc", Tab: "Tab", ShiftLeft: "Left Shift", ShiftRight: "Right Shift",
     ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→",
   };
   return named[code] ?? code;
@@ -73,23 +73,36 @@ export function padChip(button: number): ChipView {
   return { label: DPAD[name] ?? name, shape: "key" };
 }
 
-/** Every row of the list: Move and Camera first, then each action. */
+/**
+ * Every row of the list: Move and Camera first, then each action. Each deck slot gives two rows (decision 2a):
+ * "Spell n" (keyboard: the number alone; gamepad: LT + face button) and "Item n" (Tab + the number; RT + face button).
+ */
 export function bindingRows(): BindingRow[] {
   const rows: BindingRow[] = [
     { id: "move", label: "Move", keys: [...MOVE_KEYS.forward.slice(0, 1), ...MOVE_KEYS.left.slice(0, 1), ...MOVE_KEYS.back.slice(0, 1), ...MOVE_KEYS.right.slice(0, 1)].map((c) => ({ label: keyLabel(c), shape: "key" as const })), pad: [{ label: "Left stick", shape: "key" }] },
     { id: "camera", label: "Camera", keys: [{ label: "Mouse", shape: "key" }], pad: [{ label: "Right stick", shape: "key" }] },
   ];
-  const deckHold = [padChip(PAD.LT), padChip(PAD.RT)];
-  const keyHold = [...DEFAULT_BINDINGS.magicDeck, DEFAULT_BINDINGS.itemDeck[0]!].map(bindingChip);
+  const hold = (keys: readonly Binding[], pad: readonly number[] = []) => ({
+    ...(keys.length ? { keyHold: keys.map(bindingChip) } : {}),
+    ...(pad.length ? { padHold: pad.map(padChip) } : {}),
+  });
+  const spellHold = hold(DEFAULT_BINDINGS.magicDeck, PAD_BINDINGS.magicDeck);
+  const itemHold = hold(DEFAULT_BINDINGS.itemDeck.slice(0, 1), PAD_BINDINGS.itemDeck);
+  const itemRows: BindingRow[] = [];
   for (const a of ORDER) {
     const slot = PAD_DECK_SLOTS[a as keyof typeof PAD_DECK_SLOTS];
-    rows.push({
-      id: a,
-      label: ACTION_LABELS[a],
-      keys: [...DEFAULT_BINDINGS[a].map(bindingChip), ...(WHEEL_BINDINGS[a] ? [{ label: WHEEL_LABEL[WHEEL_BINDINGS[a]], shape: "key" as const }] : [])],
-      pad: slot !== undefined ? [padChip(slot)] : [...(PAD_BINDINGS[a] ?? []).map(padChip), ...(FLICK_LABEL[a] ? [{ label: FLICK_LABEL[a], shape: "key" as const }] : [])],
-      ...(slot !== undefined ? { keyHold, padHold: deckHold } : {}),
-    });
+    // one chip per label
+    const keys = [...DEFAULT_BINDINGS[a].map(bindingChip), ...(WHEEL_BINDINGS[a] ? [{ label: WHEEL_LABEL[WHEEL_BINDINGS[a]], shape: "key" as const }] : [])]
+      .filter((c, i, all) => all.findIndex((x) => x.label === c.label) === i);
+    if (slot === undefined) {
+      rows.push({ id: a, label: ACTION_LABELS[a], keys, pad: [...(PAD_BINDINGS[a] ?? []).map(padChip), ...(FLICK_LABEL[a] ? [{ label: FLICK_LABEL[a], shape: "key" as const }] : [])] });
+      continue;
+    }
+    rows.push({ id: a, label: ACTION_LABELS[a], keys, pad: [padChip(slot)], ...spellHold });
+    itemRows.push({ id: `item${a.slice(4)}`, label: `Item ${a.slice(4)}`, keys, pad: [padChip(slot)], ...itemHold });
   }
+  // the item rows follow the last spell row
+  const lastSpell = rows.reduce((at, r, i) => (PAD_DECK_SLOTS[r.id as keyof typeof PAD_DECK_SLOTS] !== undefined ? i : at), rows.length - 1);
+  rows.splice(lastSpell + 1, 0, ...itemRows);
   return rows;
 }

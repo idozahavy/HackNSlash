@@ -1,4 +1,5 @@
 import type { GunView, HitDef, MoveDef, ProjectileDef, Vec3 } from "./types";
+import { forwardOf, localToWorld } from "./vec";
 
 /** A source of uniform randoms in [0, 1) (the sim's seeded Rng). */
 export interface RandomSource {
@@ -26,9 +27,87 @@ export const GUNS = {
   chargeFull: 55,
   /** A charged shot released while the hero is busy still fires within this many frames. */
   releaseBuffer: 12,
-  /** Muzzle, hero-local (x right, y up, z forward). */
-  muzzle: { x: 0.3, y: 1.3, z: 0.5 },
+  /**
+   * Hero-local point (x right, y up, z forward) the guns' ranges and the shotgun's falloff are measured from: the one
+   * muzzle every shot left before playtest 2 (#14). Shots now leave the drawn barrels (GUN_BARRELS), up to 0.7 m
+   * further out; counting their range and damage from here keeps every gun's reach and damage at a given distance
+   * from the hero what they were.
+   */
+  rangeFrom: { x: 0.3, y: 1.3, z: 0.5 },
 } as const;
+
+/** Which of the twin pistols fires (playtest 2 #14: they alternate, right first); the two-handed guns are "R". */
+export type GunHand = "R" | "L";
+
+/**
+ * A gun's barrel in the hero's gun stance: its muzzle (hero-local `pivot`, then `reach` m along the unit aim and `up` m
+ * along the aim's own up, square to it) is where HeroRig draws the muzzle node (muzzleR / muzzleL on the pistols,
+ * muzzleShotgun, muzzleRocket, muzzleSpread) for any aim, within ~3 cm. Measured on the rig (models on, off and the
+ * fixtures alike: design/models/contract.json fixes the skeleton and the anchors). tests/gun-muzzles.test.ts fits them
+ * again from the rig: when a gun's hold, the stance or the skeleton moves a muzzle it fails and prints the new numbers.
+ */
+export interface GunBarrel {
+  pivot: Vec3;
+  reach: number;
+  up: number;
+}
+
+/** The twin pistols' barrels (playtest 2 #14): each hand fires from its own gun. */
+export const PISTOL_BARRELS: Readonly<Record<GunHand, GunBarrel>> = {
+  R: { pivot: { x: 0.302, y: 1.562, z: 0.168 }, reach: 0.992, up: 0.084 },
+  L: { pivot: { x: -0.321, y: 1.557, z: -0.126 }, reach: 1.034, up: 0.091 },
+};
+
+/** The two-handed guns' barrels (held in the right hand, the left on the support). */
+export const GUN_BARRELS: Readonly<Record<Exclude<GunId, "pistols">, GunBarrel>> = {
+  shotgun: { pivot: { x: 0.214, y: 1.458, z: -0.002 }, reach: 1.079, up: 0.165 },
+  rocket: { pivot: { x: 0.272, y: 1.459, z: 0.009 }, reach: 0.989, up: 0.21 },
+  spread: { pivot: { x: 0.131, y: 1.298, z: 0.121 }, reach: 0.799, up: 0.14 },
+};
+
+export function gunBarrel(gun: GunId, hand: GunHand): GunBarrel {
+  return gun === "pistols" ? PISTOL_BARRELS[hand] : GUN_BARRELS[gun];
+}
+
+/**
+ * Hero-local point a gun's aim is taken from: its barrel's pivot raised by its `up`, so the drawn barrel lies on the
+ * line to the target; the twin pistols aim from between their two (one steady aim for both arms, each shot then
+ * converges on the target from its own muzzle).
+ */
+export function aimFrom(gun: GunId): Vec3 {
+  if (gun !== "pistols") {
+    const b = GUN_BARRELS[gun];
+    return { x: b.pivot.x, y: b.pivot.y + b.up, z: b.pivot.z };
+  }
+  const r = PISTOL_BARRELS.R, l = PISTOL_BARRELS.L;
+  return { x: (r.pivot.x + l.pivot.x) / 2, y: (r.pivot.y + r.up + l.pivot.y + l.up) / 2, z: (r.pivot.z + l.pivot.z) / 2 };
+}
+
+/**
+ * The muzzle (world) of a barrel on a body at `pos` facing `yaw`, for the unit world aim `aim`: the pivot, `reach` along
+ * the aim, `up` along the aim's up (world up made square to the aim; straight up / down aims fall back to the facing).
+ */
+export function barrelMuzzle(b: GunBarrel, pos: Vec3, yaw: number, aim: Vec3): Vec3 {
+  const p = localToWorld(pos, yaw, b.pivot);
+  let ux = -aim.y * aim.x, uy = 1 - aim.y * aim.y, uz = -aim.y * aim.z;
+  const l = Math.hypot(ux, uy, uz);
+  if (l < 1e-3) {
+    const f = forwardOf(yaw);
+    ux = f.x;
+    uy = 0;
+    uz = f.z;
+  } else {
+    ux /= l;
+    uy /= l;
+    uz /= l;
+  }
+  return { x: p.x + aim.x * b.reach + ux * b.up, y: p.y + aim.y * b.reach + uy * b.up, z: p.z + aim.z * b.reach + uz * b.up };
+}
+
+/** The current gun's muzzle (world) for the hand that fires: where its shot starts (World.shoot). */
+export function gunMuzzle(gun: GunId, hand: GunHand, pos: Vec3, yaw: number, aim: Vec3): Vec3 {
+  return barrelMuzzle(gunBarrel(gun, hand), pos, yaw, aim);
+}
 
 const shape = (r: number) => ({ kind: "sphere" as const, at: { x: 0, y: 0, z: 0 }, r });
 const hit = (damage: number, extra: Partial<HitDef>): HitDef => ({
@@ -130,17 +209,20 @@ export const GUN_DEFS: Readonly<Record<GunId, GunDef>> = {
 /** Gun cycle order (R). */
 export const GUN_ORDER: readonly GunId[] = ["pistols", "shotgun", "rocket", "spread"];
 
-export type GunEvent = { type: "fire"; charged: boolean } | { type: "charge" };
+/** `hand`: the gun that fires (the twin pistols alternate R, L, R, ...; the two-handed guns are always "R"). */
+export type GunEvent = { type: "fire"; charged: boolean; hand: GunHand } | { type: "charge" };
 
 /** Gun trigger logic: auto fire, press buffer, charge and release. Pure; the sim spawns the shots. */
 export class Guns {
-  readonly view: GunView = { charge: 0, level: 0, lastShot: -1, aim: { x: 0, y: 0, z: 1 }, gun: "pistols" };
+  readonly view: GunView = { charge: 0, level: 0, lastShot: -1, aim: { x: 0, y: 0, z: 1 }, gun: "pistols", hand: "R", shotUse: -1 };
   readonly events: GunEvent[] = [];
   private cooldown = 0;
   /** Frames Shoot has been held (-1 = up). */
   private held = -1;
   private pressLeft = 0;
   private chargedLeft = 0;
+  /** The twin pistol that fires next (playtest 2 #14: Ebony & Ivory alternate; a gun swap starts over on the right). */
+  private nextHand: GunHand = "R";
 
   /** One step. `canFire` = the hero may shoot now (neutral, air, or past the move's cancel frame). */
   step(pressed: boolean, down: boolean, canFire: boolean, frame: number, def: Pick<GunDef, "trigger" | "interval"> = GUN_DEFS.pistols): void {
@@ -194,12 +276,16 @@ export class Guns {
     this.held = -1;
     this.view.charge = 0;
     this.view.level = 0;
+    this.nextHand = "R";
   }
 
   private fire(charged: boolean, frame: number, interval: number): void {
     this.cooldown = interval;
     this.view.lastShot = frame;
-    this.events.push({ type: "fire", charged });
+    const hand: GunHand = this.view.gun === "pistols" ? this.nextHand : "R";
+    if (this.view.gun === "pistols") this.nextHand = hand === "R" ? "L" : "R";
+    this.view.hand = hand;
+    this.events.push({ type: "fire", charged, hand });
   }
 }
 

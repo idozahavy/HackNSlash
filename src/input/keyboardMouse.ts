@@ -106,22 +106,39 @@ export class KeyboardMouse implements InputSource {
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
       if (!this.mouseActive) return;
-      const dir = this.wheel.add(e.deltaY, e.deltaMode, e.timeStamp);
+      // Shift is Quick Run (decision 2a), and browsers turn Shift + wheel into a sideways scroll (deltaX,
+      // deltaY 0): read it as the vertical wheel so the target still switches while running.
+      const dy = e.deltaY !== 0 ? e.deltaY : e.shiftKey ? e.deltaX : 0;
+      const dir = this.wheel.add(dy, e.deltaMode, e.timeStamp);
       if (dir === 0) return;
       for (const a of ACTIONS) if (WHEEL_BINDINGS[a] === dir) this.edges[a] = true;
     }, { passive: false });
     window.addEventListener("keydown", (e) => {
+      this.syncShift(e);
       if (!this.gameHasFocus() || !this.gameCodes.has(e.code)) return;
       e.preventDefault();
       if (!e.repeat && !this.keys.has(e.code)) this.markEdges({ kind: "key", code: e.code });
       this.keys.add(e.code);
     });
-    window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+    window.addEventListener("keyup", (e) => {
+      this.keys.delete(e.code);
+      this.syncShift(e);
+    });
     // Losing focus must not leave keys stuck down.
     window.addEventListener("blur", () => {
       this.keys.clear();
       this.buttons.clear();
     });
+  }
+
+  /**
+   * Quick Run is held Shift (decision 2a), and a key is released only by its own keyup, which Windows can drop
+   * (both Shifts held): any key event that reports Shift up clears it, so Quick Run never sticks.
+   */
+  private syncShift(e: KeyboardEvent): void {
+    if (e.shiftKey) return;
+    this.keys.delete("ShiftLeft");
+    this.keys.delete("ShiftRight");
   }
 
   /** Makes the held-button set match the event's bitmask; newly pressed buttons fire action edges. */

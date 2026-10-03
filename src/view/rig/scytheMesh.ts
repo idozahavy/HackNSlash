@@ -13,6 +13,8 @@ export const SCYTHE = {
   /** Shaft from the right fist to the head (m); the butt sticks out `butt` m behind the fist. */
   head: 1.72,
   butt: 0.46,
+  /** Shaft thickness (m; design/models/contract.json scythe: "shaft 0.062 thick"). */
+  shaft: 0.062,
   /** Where the left hand grips (m up the shaft from the right fist, toward the butt). */
   gripL: 0.4,
   /** Blade: how far it reaches out from the shaft and how far its tip curls back toward the hands. */
@@ -120,7 +122,7 @@ export function buildScythe(stage: Stage, name: string, o: { shadow?: boolean; e
   const steel = stage.mat(name + "BladeM", "#dfe4ef", { spec: 0.9, power: 120, rimScale: 0.45 });
   // shaft (snath): butt cap, two grip wraps (right fist at 0, left hand up the shaft), a collar at the head
   const len = S.head + S.butt;
-  mk(MeshBuilder.CreateCylinder(name + "Shaft", { diameter: 0.062, height: len, tessellation: 8 }, scene), shaftMat, [0, (S.butt - S.head) / 2, 0]);
+  mk(MeshBuilder.CreateCylinder(name + "Shaft", { diameter: S.shaft, height: len, tessellation: 8 }, scene), shaftMat, [0, (S.butt - S.head) / 2, 0]);
   // the trim (butt cap, two grip wraps, head collar, a short counter-spike opposite the blade for a readable
   // head silhouette) is merged into one mesh: one draw instead of five per pass (perf: draw calls)
   const part = (m: Mesh, pos: [number, number, number]) => { m.position.set(...pos); return m; };

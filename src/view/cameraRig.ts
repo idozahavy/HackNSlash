@@ -17,6 +17,30 @@ const AIR_AIM = 1.3;
 const AIR_AIM_K = 0.65;
 const AIR_PULL = 0.32;
 const AIR_PULL_MAX = 1.6;
+/**
+ * Follow rates (1/s) of the orbit centre (playtest-2 #8): at a steady speed v it trails the hero by v / rate
+ * at any refresh rate. Across the view it trails a little, so a strafe or a turn reads as motion (~0.47 m at
+ * 7.5 m/s); along the view it keeps up, so running straight at the camera or away from it barely changes his
+ * size on screen (one rate across and along grew him 7-20 % at 7.5-18 m/s toward the camera and sank his feet
+ * behind the HP bar). 15.8 / 38.9 give the lags the earlier per-frame 14/s and 30/s gave at 60 Hz.
+ */
+const FOLLOW_ACROSS = 15.8;
+const FOLLOW_ALONG = 38.9;
+/**
+ * The view's aim eases at this rate (1/s), but only its lock-on shift across the floor and its height: the
+ * orbit centre it aims at already trails the hero, and easing the aim a second time aimed the view up to
+ * 2.8 m past him at speed.
+ */
+const AIM_EASE = 10;
+
+/**
+ * Scenes whose camera pulls in when static geometry comes between it and the hero. Not the arena: its ring
+ * wall is an invisible collider with open floor and sky beyond it, so the camera may sit outside it, and a
+ * pull-in there would close in on the hero at the plaza's edge for nothing the player can see.
+ */
+export function usesObstructionRay(scene: "arena" | "field"): boolean {
+  return scene === "field";
+}
 
 /**
  * Third-person orbit camera. The mouse (or right stick) orbits freely; while locked on,
@@ -35,6 +59,10 @@ export class CameraRig {
   private readonly lookAt = new Vector3(0, 1.5, 0);
   /** Where the view aims before the lock-on shift: the orbit centre, raised toward the airborne hero. */
   private readonly aim = new Vector3();
+  /** The lock-on shift of the aim across the floor (part way to the target), eased in and out. */
+  private readonly lockShift = { x: 0, z: 0 };
+  /** The hero's floor position at the last update (the follow takes his move since then as a straight line). */
+  private readonly lastHero = { x: 0, z: 0 };
   /** Smoothed hero height above the floor (m) for the air framing. */
   private lift = 0;
   private readonly wantLook = new Vector3();
@@ -72,6 +100,26 @@ export class CameraRig {
     this.snap = true;
   }
 
+  /**
+   * The orbit centre chases the hero on the floor, along the view (fx, fz) at FOLLOW_ALONG and across it at
+   * FOLLOW_ACROSS. Exact for a hero moving in a straight line since the last update: per axis
+   * pivot += e0 k + move (1 - k / (rate dt)), e0 = his offset from the centre at the last update, k = 1 - e^(-rate dt),
+   * so a steady run trails by speed / rate whatever the refresh rate (a plain per-frame ease trailed by
+   * less at 60 Hz than at 144 or 240 Hz).
+   */
+  private follow(dt: number, hero: Vector3): void {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const ex = this.lastHero.x - this.pivot.x, ez = this.lastHero.z - this.pivot.z;
+    const mx = hero.x - this.lastHero.x, mz = hero.z - this.lastHero.z;
+    const kc = -Math.expm1(-FOLLOW_ACROSS * dt), ka = -Math.expm1(-FOLLOW_ALONG * dt);
+    const gc = 1 - kc / (FOLLOW_ACROSS * dt), ga = 1 - ka / (FOLLOW_ALONG * dt);
+    const ea = ex * fx + ez * fz, ma = mx * fx + mz * fz; // along the view; the rest is across it
+    this.pivot.x += (ex - ea * fx) * kc + ea * fx * ka + (mx - ma * fx) * gc + ma * fx * ga;
+    this.pivot.z += (ez - ea * fz) * kc + ea * fz * ka + (mz - ma * fz) * gc + ma * fz * ga;
+    this.lastHero.x = hero.x;
+    this.lastHero.z = hero.z;
+  }
+
   update(dt: number, t: number, look: { dx: number; dy: number }, hero: Vector3, lockTarget: Vector3 | null): void {
     const wasSnap = this.snap;
     this.yaw += look.dx;
@@ -80,10 +128,15 @@ export class CameraRig {
       const want = Math.atan2(lockTarget.x - hero.x, lockTarget.z - hero.z);
       this.yaw += angleDiff(this.yaw, want) * (1 - Math.exp(-3.5 * dt));
     }
-    const k = this.snap ? 1 : 1 - Math.exp(-14 * dt);
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
-    this.pivot.x += (hero.x - this.pivot.x) * k;
-    this.pivot.z += (hero.z - this.pivot.z) * k;
+    if (this.snap) {
+      this.pivot.x = hero.x;
+      this.pivot.z = hero.z;
+      this.lastHero.x = hero.x;
+      this.lastHero.z = hero.z;
+    } else if (dt > 0) {
+      this.follow(dt, hero);
+    }
     // height above the floor under the hero (the field's terrain / a ruin top), not above world y = 0: on a
     // hill the air framing read him as metres up and dropped the orbit into his back
     const up = Math.max(0, hero.y - (this.ground?.floorAt(hero.x, hero.z, hero.y) ?? 0));
@@ -92,7 +145,11 @@ export class CameraRig {
     this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
     if (lockTarget) Vector3.LerpToRef(this.aim, lockTarget, 0.35, this.wantLook);
     else this.wantLook.copyFrom(this.aim);
-    Vector3.LerpToRef(this.lookAt, this.wantLook, this.snap ? 1 : 1 - Math.exp(-10 * dt), this.lookAt);
+    // across the floor the view aims at the orbit centre itself plus the eased lock-on shift; its height eases
+    const ke = this.snap ? 1 : 1 - Math.exp(-AIM_EASE * dt);
+    this.lockShift.x += (this.wantLook.x - this.aim.x - this.lockShift.x) * ke;
+    this.lockShift.z += (this.wantLook.z - this.aim.z - this.lockShift.z) * ke;
+    this.lookAt.set(this.aim.x + this.lockShift.x, this.lookAt.y + (this.wantLook.y - this.lookAt.y) * ke, this.aim.z + this.lockShift.z);
     this.snap = false;
 
     // orbit the hero; the lock target only shifts where we aim, never how close we sit to the hero.

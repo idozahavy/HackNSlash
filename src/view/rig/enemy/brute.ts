@@ -8,6 +8,8 @@ import { K, at, bone, node, paint, part, reach, spike } from "./kit";
 import { buildEnemyModel } from "./modelParts";
 
 const L1 = 0.62, L2 = 0.66;
+/** How far its feet sit from the pivot (m): turning at its 2.2 rad/s they travel ~1 m/s, a slow stomp round. */
+const PIVOT_R = 0.45;
 
 interface BrutePose {
   crouch: number; lean: number; twist: number;
@@ -49,6 +51,10 @@ export class BruteRig extends EnemyRig {
   private readonly decalMat: ShaderMaterial;
   private decalOn: Mesh | null = null;
   private stride = 0;
+  /** -1..1: how hard the head and chest lead a turn on the spot. */
+  private lead = 0;
+  /** Leg swing (rad) as drawn. */
+  private legSw = 0;
   private cur: BrutePose = structuredClone(GUARD);
   private readonly want: BrutePose = structuredClone(GUARD);
   private shieldFlash = 0;
@@ -157,6 +163,7 @@ export class BruteRig extends EnemyRig {
 
   protected reset(): void {
     this.cur = structuredClone(GUARD);
+    this.lead = this.legSw = 0;
     this.shieldFlash = 0;
     this.slammed = false;
     this.decalOn?.setEnabled(false);
@@ -222,22 +229,29 @@ export class BruteRig extends EnemyRig {
     for (let i = 0; i < 6; i++) c.shield[i] = this.ap(c.shield[i]!, w.shield[i]!, rate, dt);
     for (let i = 0; i < 3; i++) c.fist[i] = this.ap(c.fist[i]!, w.fist[i]!, rate, dt);
 
-    // heavy stomp: legs swing with ground speed, the body rolls side to side
+    // heavy stomp: legs swing with ground speed, the body rolls side to side. Turning on the spot (playtest 2 #9)
+    // it stomps round: the same cycle, quicker and shorter, driven by how fast its feet travel round the pivot,
+    // and the head and chest lead into the turn
+    const pivot = p < 0 ? Math.abs(a.turn) * PIVOT_R : 0;
     let legSwing = 0, roll = 0, bob = 0;
-    if (a.speed > 0.3 && p < 0) {
-      this.stride += dt * (2.5 + a.speed * 1.2);
+    if (Math.max(a.speed, pivot) > 0.3 && p < 0) {
+      const turning = pivot > a.speed;
+      this.stride += dt * (turning ? 2.5 + pivot * 3 : 2.5 + a.speed * 1.2);
       const s = Math.sin(this.stride);
-      legSwing = s * 0.4;
+      legSwing = s * (turning ? 0.3 : 0.4);
       roll = s * 0.06;
       bob = Math.abs(Math.cos(this.stride)) * 0.06;
     }
-    this.legR.rotation.x = -legSwing;
-    this.legL.rotation.x = legSwing;
+    this.lead = this.ap(this.lead, p < 0 ? Math.max(-1, Math.min(1, a.turn / 2)) : 0, 6, dt);
+    // the feet settle when it stops instead of popping back under it
+    this.legSw = this.ap(this.legSw, legSwing, 16, dt);
+    this.legR.rotation.x = -this.legSw;
+    this.legL.rotation.x = this.legSw;
     const breathe = Math.sin(t * 1.6) * 0.015;
     this.hips.position.y = 1.05 - c.crouch * 0.45 + bob + breathe;
     this.hips.rotation.z = roll;
-    this.torso.rotation.set(c.lean, c.twist, 0);
-    this.head.rotation.x = -c.lean * 0.6;
+    this.torso.rotation.set(c.lean, c.twist + this.lead * 0.22, 0);
+    this.head.rotation.set(-c.lean * 0.6, this.lead * 0.3, 0);
     // a Shield Crash rips the shield off until it regrows: the left arm then swings like the right
     const hasShield = v.shield !== false;
     this.shieldN.setEnabled(hasShield);

@@ -2,14 +2,14 @@ import { CharacterSupportedState, PhysicsCharacterController, Vector3, type Scen
 import { directionCommand } from "../combat/combo";
 import { FLAT_GROUND, STEP_UP, type Ground } from "./ground";
 import { climbGate, freshSlope, SLOPE, slopeOf, steepClamp, uphillScale } from "./slope";
-import { castRay, type RayHit } from "./wallSense";
+import { BODY_LAYER, castRay, type RayHit } from "./wallSense";
 import { AbilitySet, EXPLOSION_MOVE } from "../combat/abilities";
 import { BURST, BURST_MOVE } from "../combat/burst";
 import { Decks, freshDeckView, ITEM_SLOTS, ITEMS, ItemBag, MAGIC_SLOTS, MpMeter, SPELLS, writeDeckView, type DeckName, type LoadoutSlot } from "../combat/decks";
 import type { GameEvent } from "../combat/events";
 import { Fighter, type FighterMotion } from "../combat/fighter";
 import { GUARD, type GuardInput } from "../combat/guard";
-import { GUN_DEFS, GUN_ORDER, Guns } from "../combat/guns";
+import { GUN_DEFS, GUN_ORDER, Guns, type GunHand } from "../combat/guns";
 import type { HitResult } from "../combat/hits";
 import { BLADE, MELEE } from "../combat/movesets";
 import { REEL_HOP, REEL_SPEED } from "../combat/moves/whip";
@@ -238,8 +238,8 @@ export interface PlayerStepCtx {
   auto: Target | null;
   emit(e: GameEvent): void;
   spawn(kind: ProjectileKind, move: MoveDef, use: number): void;
-  /** Pistols fired (the world aims and spawns the bullet). */
-  shoot(charged: boolean): void;
+  /** A gun fired (the world aims and spawns the shot from that hand's muzzle: the twin pistols alternate). */
+  shoot(charged: boolean, hand: GunHand): void;
   /** A move's effect frame (heal, item, reaction strike). */
   effect(id: string, move: MoveDef): void;
   /** A holding move lets its grabbed victim go. */
@@ -406,6 +406,11 @@ export class Player {
     this.grounded = spawn.y <= ground.floorAt(spawn.x, spawn.z, spawn.y) + FLOOR_SNAP;
     this.onTerrain = ground.floorAt(spawn.x, spawn.z, spawn.y) <= ground.terrainAt(spawn.x, spawn.z);
     this.cc = new PhysicsCharacterController(spawn.add(new Vector3(0, HEIGHT / 2, 0)), { capsuleHeight: HEIGHT, capsuleRadius: RADIUS }, scene);
+    // the controller adds its capsule to the world as a body: on BODY_LAYER the static-only probes (the camera's
+    // obstruction ray, the wall / ledge probes) never see it. In the static layer the camera ray, which starts
+    // behind the hero while he runs at the camera, hit his own back and pulled the camera into his face
+    // (playtest-2 #8). His own sweeps still collide with every layer (the filter's collide-with is unchanged).
+    this.cc.shape.filterMembershipMask = BODY_LAYER;
     this.seat(spawn.x, spawn.y, spawn.z);
     // Explosion ability: the ground-string finisher becomes the magic burst
     this.fighter.substitute = (m) => (this.abilitySet.has("explosion") && this.fighter.set.stepOf(m.id)?.last && !m.air ? EXPLOSION_MOVE : m);
@@ -599,9 +604,11 @@ export class Player {
       this.guns.reset();
       ctx.emit({ type: "gunSwap", gun: gv.gun });
     }
-    // dodge roll: a Rush press on the ground (tap = roll; held past rushHold while moving = roll into Quick Run)
+    // dodge roll: a Rush press on the ground (tap = roll; held past rushHold while moving = roll into Quick Run).
+    // Quick Run (Shift, decision 2a) never rolls; held during a roll it ends the roll after the dash, like a held Rush.
     this.rushHeld = input.held.rush ? this.rushHeld + 1 : 0;
-    this.advanceDodge(wishLen);
+    const runHeld = input.held.quickRun || (input.held.rush && this.rushHeld >= MOBILITY.rushHold);
+    this.advanceDodge(wishLen, runHeld);
     if (input.pressed.rush && this.canDodge()) this.startDodge(wishX, wishZ, wishLen, lock, ctx);
     const rolling = this.dodge.active;
     if (!rolling) this.useSlot(ctx);
@@ -708,7 +715,7 @@ export class Player {
     }
     const guarding = this.guard.up;
     const mo = guarding ? GUARD_MOTION : f.motion(!this.grounded);
-    this.stepGlideRush(input, wishLen, jumped, guarding, ctx);
+    this.stepGlideRush(input, wishLen, runHeld, jumped, guarding, ctx);
 
     // round 11 grapple facing: the lock the hero holds on to while a holding move runs (see grappleLock)
     if (!f.move?.holds) this.grappleLock = undefined;
@@ -875,13 +882,13 @@ export class Player {
     ctx.emit({ type: "dodge", actor: PLAYER_ID, pos: this.xyz(), dir: { x, y: 0, z } });
   }
 
-  /** One frame of the roll: invulnerability runs out, the roll ends, or it flows into Quick Run (Rush held while moving). */
-  private advanceDodge(wishLen: number): void {
+  /** One frame of the roll: invulnerability runs out, the roll ends, or it flows into Quick Run (`runHeld` while moving). */
+  private advanceDodge(wishLen: number, runHeld: boolean): void {
     const d = this.dodge;
     if (!d.active) return;
     d.frame++;
     d.invuln = Math.max(0, DODGE.invuln - d.frame);
-    if (d.frame >= DODGE.frames || (d.frame >= DODGE.dashFrames && this.rushHeld >= MOBILITY.rushHold && wishLen > 0.1)) this.endDodge();
+    if (d.frame >= DODGE.frames || (d.frame >= DODGE.dashFrames && runHeld && wishLen > 0.1)) this.endDodge();
   }
 
   private endDodge(): void {
@@ -904,14 +911,15 @@ export class Player {
   }
 
   /**
-   * Glide (hold Jump after the air jump while falling, free) and Quick Run (Rush held at least rushHold
-   * frames while moving on the ground, free; the dodge roll it starts with is its burst).
+   * Glide (hold Jump after the air jump while falling, free) and Quick Run while moving on the ground, free:
+   * `runHeld` = Shift (Quick Run at once, decision 2a) or Rush held at least rushHold frames (the dodge roll
+   * it starts with is its burst). Shift while standing still does nothing.
    */
-  private stepGlideRush(input: InputFrame, wishLen: number, jumped: boolean, guarding: boolean, ctx: PlayerStepCtx): void {
+  private stepGlideRush(input: InputFrame, wishLen: number, runHeld: boolean, jumped: boolean, guarding: boolean, ctx: PlayerStepCtx): void {
     const f = this.fighter;
     const free = !f.move && !f.charging && !guarding && !this.dodge.active;
     this.gliding = free && !jumped && !this.grounded && this.airJumps >= MOBILITY.airJumps && input.held.jump && this.vel.y <= 0;
-    const run = free && !jumped && this.grounded && input.held.rush && this.rushHeld >= MOBILITY.rushHold && wishLen > 0.1;
+    const run = free && !jumped && this.grounded && runHeld && wishLen > 0.1;
     if (run && !this.rushing) ctx.emit({ type: "rush", actor: PLAYER_ID, pos: this.xyz() });
     this.rushing = run;
   }
@@ -1104,7 +1112,7 @@ export class Player {
     g.step(input.pressed.shoot, input.held.shoot, canFire, ctx.frame, GUN_DEFS[g.view.gun]);
     for (const e of g.events) {
       if (e.type === "charge") ctx.emit({ type: "charge", actor: PLAYER_ID, level: 1, gun: true });
-      else ctx.shoot(e.charged);
+      else ctx.shoot(e.charged, e.hand);
     }
   }
 
@@ -1125,7 +1133,7 @@ export class Player {
   }
 
   /**
-   * Horizontal probe of the static world (castRay never sees dummies or enemies) from the hero's axis,
+   * Horizontal probe of the static world (castRay never sees dummies, enemies or the hero) from the hero's axis,
    * `height` m above the feet. A roughly vertical face (|normal.y| <= maxNy) fills `wallHit`.
    */
   private probeWall(dir: { x: number; z: number }, height: number, range: number, maxNy: number): boolean {

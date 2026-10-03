@@ -1,0 +1,10 @@
+{
+  "cam-field-toward": { "look": "plaza", "scene": "field", "camera": [4.7124, 0.3], "setup": [{ "call": "placePlayer", "args": [26, -44, 1.5708] }], "script": [{ "at": 0, "move": [0, -1] }], "frames": 40 },
+  "cam-field-rush": { "look": "plaza", "scene": "field", "camera": [4.7124, 0.3], "setup": [{ "call": "placePlayer", "args": [26, -44, 1.5708] }], "script": [{ "at": 0, "move": [0, -1] }, { "at": 0, "press": ["rush"] }], "frames": 40 },
+  "cam-field-strafe": { "look": "plaza", "scene": "field", "camera": [4.7124, 0.3], "setup": [{ "call": "placePlayer", "args": [40, -44, -1.5708] }], "script": [{ "at": 0, "move": [1, 0] }], "frames": 40 },
+  "cam-field-away": { "look": "plaza", "scene": "field", "camera": [4.7124, 0.3], "setup": [{ "call": "placePlayer", "args": [56, -44, -1.5708] }], "script": [{ "at": 0, "move": [0, 1] }], "frames": 40 },
+  "cam-court-toward": { "look": "plaza", "scene": "field", "camera": [3.3416, 0.3], "setup": [{ "call": "setAi", "args": [false] }, { "call": "placePlayer", "args": [-28.596, -18.94, 0.2] }], "script": [{ "at": 0, "move": [0, -1] }], "frames": 40 },
+  "cam-arena-toward": { "look": "plaza", "camera": [1.5708, 0.3], "setup": [{ "call": "placePlayer", "args": [11, -8, -1.5708] }], "script": [{ "at": 0, "move": [0, -1] }], "frames": 40 },
+  "cam-arena-rush": { "look": "plaza", "camera": [1.5708, 0.3], "setup": [{ "call": "placePlayer", "args": [11, -8, -1.5708] }], "script": [{ "at": 0, "move": [0, -1] }, { "at": 0, "press": ["rush"] }], "frames": 40 },
+  "cam-arena-edge": { "look": "plaza", "camera": [0, 0.3], "setup": [{ "call": "placePlayer", "args": [0, -13.8, 0] }], "script": [], "frames": 20 }
+}
