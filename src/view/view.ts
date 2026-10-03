@@ -188,6 +188,7 @@ export class View {
     this.stage.applyLook(name); // disposes the previous look's meshes (hero, dummies, VFX pools)
     this.ambient = this.world.sceneKind === "field" ? buildField(this.stage, this.world) : buildArena(this.stage);
     this.hero = new HeroRig(this.stage);
+    this.hero.floorAt = (x, z, y) => this.world.floorAt(x, z, y); // each boot on its own floor (stairs)
     this.vfx = new Vfx(this.stage, this.settings);
     // target rigs are matched to target ids every frame (enemies spawn and die at runtime)
     this.rigs = new TargetRigs(this.stage, { vfx: this.vfx, shake: (a) => this.camera.addTrauma(a) });
@@ -508,6 +509,13 @@ export class View {
   heroBoots(): { R: Vec3; L: Vec3 } {
     const [r, l] = this.hero.boots();
     return { R: { x: r.x, y: r.y, z: r.z }, L: { x: l.x, y: l.y, z: l.z } };
+  }
+
+  /** Debug (tests): each boot's heel, sole middle and toe (world), right then left. */
+  heroSoles(): { R: Vec3[]; L: Vec3[] } {
+    const [r, l] = this.hero.soles();
+    const v = (p: Vector3) => ({ x: p.x, y: p.y, z: p.z });
+    return { R: r.map(v), L: l.map(v) };
   }
 
   // ---- acting ------------------------------------------------------------------------------
