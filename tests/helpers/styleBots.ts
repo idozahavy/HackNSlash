@@ -170,6 +170,8 @@ export interface BotStats {
   emptyGauge: number;
   /** Letters shown for less than half a second before the next change (flicker), per minute. */
   blinksPerMin: number;
+  /** Full rank-up slams (not quiet regains) undone by a drop before the 0.77 s animation finished. */
+  cutSlams: number;
   /** Injected hit: rank before -> after, seconds to get back. */
   hurt: { before: string; after: string; back: number | null } | null;
 }
@@ -197,7 +199,11 @@ export function stats(r: BotRun): BotStats {
   let slams = 0;
   const lostAt = new Map<number, number>(); // rank -> frame it was last lost
   let shown = 0;
+  let cutSlams = 0;
+  let slamAt = -Infinity;
   for (const e of r.rankEvents) {
+    if (e.up && !e.regain) slamAt = e.f;
+    if (!e.up && e.f - slamAt < 46) cutSlams++;
     if (!e.up) for (let k = e.rank + 1; k <= shown; k++) lostAt.set(k, e.f);
     else if (e.f - (lostAt.get(e.rank) ?? -Infinity) < 60) {
       regains++;
@@ -229,6 +235,7 @@ export function stats(r: BotRun): BotStats {
     surgePerMin: Math.round((r.surge / (r.frames / 3600)) * 10) / 10,
     changesPerMin: Math.round((changes / (r.frames / 3600)) * 10) / 10,
     blinksPerMin: Math.round((blinks / (r.frames / 3600)) * 10) / 10,
+    cutSlams,
     regains,
     slams,
     emptyGauge,
@@ -446,6 +453,30 @@ export function randomMash(acts: Action[], every: number, seed: number, start: A
     if (f < start.length * 4) {
       if (f % 4 === 0) o.tap = [start[f / 4]!]; // setup presses (a weapon swap), 4 frames apart
     } else if (f % every === 0) o.tap = [acts[Math.min(acts.length - 1, Math.floor(rng.next() * acts.length))]!];
+    return o;
+  };
+}
+
+/**
+ * Locked random mashing (second review of playtest 2 #2): lock on, then every `every` frames a random press from
+ * `acts` with a random stick (none / toward / away / either side of the lock target), held until the next press,
+ * so the command moves (lunge, launcher, hook, ...) come out at random too.
+ */
+export function randomLockMash(acts: Action[], every: number, seed: number): Driver {
+  const rng = new Rng(seed);
+  let dir = 0; // 0 none, 1 toward, 2 away, 3 side, 4 the other side
+  return (f, w) => {
+    if (!w.lock.target) return f % 12 === 0 ? { tap: ["lock"], stick: approach(w, 2.5) } : { stick: approach(w, 2.5) };
+    const o: Out = {};
+    if (f % every === 0) {
+      dir = Math.min(4, Math.floor(rng.next() * 5));
+      o.tap = [acts[Math.min(acts.length - 1, Math.floor(rng.next() * acts.length))]!];
+    }
+    if (dir === 0) o.stick = approach(w, 2.5);
+    else {
+      const s = dirStick(w, dir === 1 ? "toward" : dir === 2 ? "away" : "side");
+      o.stick = dir === 4 ? [-s[0], -s[1]] : s;
+    }
     return o;
   };
 }

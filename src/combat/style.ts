@@ -3,8 +3,10 @@
  * Hits add points and the meter drains all the time, even while hitting, faster at higher ranks: a rank is
  * held only by a steady stream of fresh moves. Reusing a move pays less, down to nothing (12-use memory);
  * every weapon's openers and first branches count as one move there, so restarting strings at random is
- * not variety; extra targets of one swing add a little; a kill adds a bonus; a hit on the hero costs two ranks.
+ * not variety (the same for each command gesture and the reaction commands, styleKeys.ts); extra targets of one
+ * swing add a little; a kill adds a bonus; a hit on the hero costs two ranks.
  */
+import { REACTION_KEY, STYLE_GESTURES } from "./styleKeys";
 
 export const STYLE_RANKS = [
   { letter: "", word: "" },
@@ -43,39 +45,46 @@ export interface StyleRules {
   /** Ranks lost when the hero is hit, and how far into the new rank the points land (0..1). */
   readonly hurtDrop: number;
   readonly hurtLand: number;
+  /** Move id -> shared memory entry for the command gestures (styleKeys.ts; reaction commands share REACTION_KEY). */
+  readonly gestures: ReadonlyMap<string, string>;
   /**
-   * Points band (no letter flicker under the constant drain): a rank is reached at its threshold but lost only
-   * under the threshold minus this share of the band below it; the HUD gauge is drawn from that floor.
+   * Points band around each threshold (no letter flicker, no cut slam under the constant drain): rank r is reached
+   * at its threshold plus what its drain removes in this many seconds and lost at the threshold minus the same,
+   * so dips shorter than this keep the letter and a rank reached and left alone shows for twice this (longer
+   * than its 0.77 s rank-up slam). The HUD gauge runs from the rank's floor to the next rank's promotion point.
    */
-  readonly bandDrop: number;
+  readonly bandSeconds: number;
   /** A rank re-entered within this many frames of losing it is a quiet regain (the HUD does not replay the slam). */
   readonly regainFrames: number;
 }
 
 /**
  * Tuned with the style bots (tests/helpers/styleBots.ts; `npm run style-table` prints the table): mashing (one
- * button, or random L / H / Q / guns) sits at A or lower and never reaches SSS, casual play sits around B, one
- * weapon used well reaches S, two or more weapons reach SSS in ~32-35 s on 5 imps and hold it 40-50% of the
- * time; a hit at SSS lands at S. From the decision's starting point (2/4/7/11/18/24/30/38): C 7 -> 8 (mashing the
- * 6-jab gauntlet string sat at B); A / S 18 / 24 -> 22 / 26 so random mashing (19-25 pts/s) cannot hold S while
- * varied play (~38 pts/s) climbs through; SS / SSS 30 / 38 -> 27 / 29 so varied play holds SSS. Openers shared:
- * random multi-weapon mashing reached SSS in 15-23 s. The points band and the quiet regain: the letter changed
- * 20-25 times a minute and replayed its slam on 1-frame dips, and a held rank showed an empty gauge.
+ * button, or random L / H / Q / E / guns, locked on with a random stick or not) sits at A or lower and never
+ * reaches SSS, casual play sits around B, one weapon used well reaches SS, two or more weapons reach SSS in
+ * ~20-24 s on 5 imps and hold it over half the time; a hit at SSS lands at S. From the decision's starting point
+ * (2/4/7/11/18/24/30/38, ranks at 20/60/120/200/300/420/560, cap 600): C 7 -> 8 (mashing the 6-jab gauntlet
+ * string sat at B); A / S 18 / 24 -> 22 / 26, the wall random mashing (19-26 pts/s) cannot hold while varied play
+ * (~38 pts/s) climbs through; SS / SSS 30 / 38 -> 27 / 29 and S / SS / SSS at 280 / 350 / 420 (cap 460) so
+ * varied play gets there and holds it. Openers, command gestures and reactions shared: random multi-weapon and
+ * locked random-stick mashing reached SSS in 15-37 s. The points band and the quiet regain: the letter changed
+ * 20-25 times a minute, replayed or cut its slam on short dips, and a held rank showed an empty gauge.
  */
 export const STYLE: StyleRules = {
-  rankAt: [0, 20, 60, 120, 200, 300, 420, 560],
-  max: 600,
+  rankAt: [0, 20, 60, 120, 200, 280, 350, 420],
+  max: 460,
   drain: [2, 4, 8, 14, 22, 26, 27, 29],
   idleAfter: 120,
   idleDrain: [10, 15, 25, 35, 45, 60, 75, 95],
   memory: 12,
   repeatMul: [1, 0.5, 0.25, 0.1, 0],
   openers: ["s1", "j1", "l1", "h1", "lh", "hl"],
+  gestures: STYLE_GESTURES,
   crowd: [0.35, 0.25, 0.15],
   killBonus: 5,
   hurtDrop: 2,
   hurtLand: 0.3,
-  bandDrop: 0.08,
+  bandSeconds: 0.6,
   regainFrames: 60,
 };
 
@@ -164,10 +173,12 @@ export class StyleMeter {
     return r.letter ? `${r.letter} ${r.word}` : "";
   }
 
-  /** 0..1 inside the current rank (HUD gauge), from the rank's band floor to the next threshold: above 0 while shown. */
+  /** 0..1 inside the current rank (HUD gauge), from the rank's floor to the next rank's promotion point: above 0 while shown. */
   get progress(): number {
-    const lo = rankFloor(this.rank, this.rules);
-    return Math.max(0, Math.min(1, (this.points - lo) / (rankTop(this.rank, this.rules) - lo)));
+    const c = this.rules;
+    const lo = rankFloor(this.rank, c);
+    const hi = this.rank < c.rankAt.length - 1 ? promoteAt(this.rank + 1, c) : c.max;
+    return Math.max(0, Math.min(1, (this.points - lo) / (hi - lo)));
   }
 
   /** The use record for (move, use), created on its first hit (freshness from the memory); the target's crowd share. */
@@ -199,10 +210,11 @@ export class StyleMeter {
     return pts;
   }
 
-  /** Promote at the threshold; demote only under the band floor. */
+  /** Promote above the band over a threshold; demote only under the band below it. */
   private settle(): void {
     const c = this.rules;
-    const up = rankFor(this.points, c);
+    let up = this.rank;
+    while (up < c.rankAt.length - 1 && this.points >= promoteAt(up + 1, c)) up++;
     if (up > this.rank) {
       this.regain = this.tick - (this.lostAt[up] ?? -Infinity) < c.regainFrames;
       this.rank = up;
@@ -219,9 +231,11 @@ export class StyleMeter {
   }
 }
 
-/** The memory entry of a move: every weapon's openers and first branches share one. */
-function memoryKey(move: string, c: StyleRules): string {
-  return c.openers.includes(move.slice(move.indexOf(".") + 1)) ? OPENER : move;
+/** The memory entry of a move: openers / first branches share one, each command gesture one, the reactions one. */
+export function memoryKey(move: string, c: StyleRules = STYLE): string {
+  if (c.openers.includes(move.slice(move.indexOf(".") + 1))) return OPENER;
+  if (move.startsWith("react.")) return REACTION_KEY;
+  return c.gestures.get(move) ?? move;
 }
 
 /** Upper end of rank r's band (the next threshold, or the cap for the top rank). */
@@ -229,9 +243,14 @@ function rankTop(r: number, c: StyleRules): number {
   return r < c.rankAt.length - 1 ? c.rankAt[r + 1]! : c.max;
 }
 
-/** Rank r is lost under its threshold minus `bandDrop` of the band below it. */
+/** Rank r is reached at its threshold plus what its drain removes in `bandSeconds`... */
+function promoteAt(r: number, c: StyleRules): number {
+  return c.rankAt[r]! + c.drain[r]! * c.bandSeconds;
+}
+
+/** ...and lost under its threshold minus the same. */
 function rankFloor(r: number, c: StyleRules): number {
-  return r === 0 ? 0 : c.rankAt[r]! - c.bandDrop * (c.rankAt[r]! - c.rankAt[r - 1]!);
+  return r === 0 ? 0 : c.rankAt[r]! - c.drain[r]! * c.bandSeconds;
 }
 
 export function rankFor(points: number, c: StyleRules = STYLE): number {

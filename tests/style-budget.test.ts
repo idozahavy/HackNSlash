@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { STYLE } from "../src/combat/style";
 import type { Action } from "../src/input/actions";
 import {
-  ALL_GOOD, BLADE_GOOD, CASUAL, DUMMIES, idle, IMPS5, LETTERS, mash, mashSwap, randomMash, runBot, seqBot, stats, TWO_GOOD,
+  ALL_GOOD, BLADE_GOOD, CASUAL, DUMMIES, idle, IMPS5, LETTERS, mash, mashSwap, randomLockMash, randomMash, runBot, seqBot, stats, TWO_GOOD,
   type BotStats, type Driver, type RunOptions, type Setup,
 } from "./helpers/styleBots";
 
@@ -27,6 +27,12 @@ const RANDOM: [string, Driver][] = [
   ["rand LHQ+guns /6", randomMash([...L_H_Q, "gunNext", "shoot"], 6, 1)],
   ["rand LH whip /6", randomMash(["attack", "heavy"], 6, 1, TO_WHIP)],
   ["rand LH blade /6", randomMash(["attack", "heavy"], 6, 1)],
+  // second review: locked on, random stick (the command moves), and random reaction commands (E)
+  ["lock rand LHQ s1", randomLockMash(L_H_Q, 6, 1)],
+  ["lock rand LHQ s2", randomLockMash(L_H_Q, 6, 2)],
+  ["lock rand LHQ s3", randomLockMash(L_H_Q, 6, 3)],
+  ["rand LHQE /6", randomMash([...L_H_Q, "reaction"], 6, 1)],
+  ["lock rand LHQE", randomLockMash([...L_H_Q, "reaction"], 6, 1)],
 ];
 /**
  * Light strings only, swapping weapons (Q) in between: every weapon's string steps are fresh moves, so this still
@@ -59,26 +65,27 @@ describe("style budget (bots in the headless World)", () => {
     });
   }
 
-  it("all weapons used well on 5 imps reach SSS within 40 s; a hit at SSS lands at S; the HUD reads clean", LONG, async () => {
-    const r = await runBot("all good imps5", IMPS5, seqBot(ALL_GOOD), 55 * S, { hurtAtTop: { rank: 7, after: 3 } });
+  it("all weapons used well on 5 imps reach SSS within 30 s; a hit at SSS lands at S", LONG, async () => {
+    const r = await runBot("all good imps5", IMPS5, seqBot(ALL_GOOD), 45 * S, { hurtAtTop: { rank: 7, after: 3 } });
     const st = stats(r);
     expect(st.first[6], "seconds to SSS").not.toBeNull();
-    expect(st.first[6]!).toBeLessThanOrEqual(40);
+    expect(st.first[6]!).toBeLessThanOrEqual(30);
     expect(st.hurt).toMatchObject({ before: "SSS", after: "S" });
     expect(st.emptyGauge, "frames showing a rank with an empty gauge").toBe(0);
-    expect(st.slams, "full rank-up slams replayed for a rank lost < 1 s ago").toBe(0);
-    expect(st.changesPerMin, "letter changes per minute (was 19-25)").toBeLessThanOrEqual(18);
-    expect(st.blinksPerMin, "letters shown under 0.5 s, per minute").toBeLessThanOrEqual(3);
   });
 
-  it("two weapons used well: no empty gauge, no replayed slam, a calm letter", LONG, async () => {
-    const st = stats(await runBot("2 weapons imps5", IMPS5, seqBot(TWO_GOOD), 90 * S));
-    expect(st.max).toBe("SSS");
-    expect(st.emptyGauge, "frames showing a rank with an empty gauge").toBe(0);
-    expect(st.slams, "full rank-up slams replayed for a rank lost < 1 s ago").toBe(0);
-    expect(st.changesPerMin, "letter changes per minute (was 19-25)").toBeLessThanOrEqual(18);
-    expect(st.blinksPerMin, "letters shown under 0.5 s, per minute").toBeLessThanOrEqual(3);
-  });
+  for (const [name, steps] of [["2 weapons imps5", TWO_GOOD], ["all good imps5", ALL_GOOD]] as const) {
+    it(`${name}, 90 s: SSS held, no empty gauge, no replayed or cut slam, a calm letter`, LONG, async () => {
+      const st = stats(await runBot(name, IMPS5, seqBot(steps), 90 * S));
+      expect(st.max).toBe("SSS");
+      expect(st.sssShare, "share of the time at SSS after reaching it").toBeGreaterThanOrEqual(40);
+      expect(st.emptyGauge, "frames showing a rank with an empty gauge").toBe(0);
+      expect(st.slams, "full rank-up slams replayed for a rank lost < 1 s ago").toBe(0);
+      expect(st.cutSlams, "rank-up slams cut by a drop").toBe(0);
+      expect(st.changesPerMin, "letter changes per minute (was 19-25)").toBeLessThanOrEqual(18);
+      expect(st.blinksPerMin, "letters shown under 0.5 s, per minute").toBeLessThanOrEqual(3);
+    });
+  }
 
   it.skipIf(!process.env.STYLE_TABLE)("table: every bot for 90 s (npm run style-table)", { timeout: 1_800_000 }, async () => {
     // tuning: STYLE_RULES='{"killBonus":4}' overrides the shipped rules for this run only (known keys, same types)
@@ -134,8 +141,8 @@ describe("style budget (bots in the headless World)", () => {
     const idleRow = `idle at SSS: lost SSS after ${left < 0 ? "-" : (left / 60).toFixed(2)} s, no rank after ${stop < 0 ? "-" : ((r.rank.slice(stop).findIndex((v) => v === 0)) / 60).toFixed(1)} s`;
     const pad = (s: unknown, n: number) => String(s ?? "-").padEnd(n);
     const lines = [
-      `${pad("bot", 20)}${LETTERS.slice(1).map((l) => pad(l, 6)).join("")}${pad("SSS%", 6)}${pad("sits", 5)}${pad("max", 5)}${pad("pts/s", 7)}${pad("surge/min", 10)}${pad("chg/min", 8)}${pad("blink/min", 10)}${pad("regain/slam", 12)}${pad("empty", 6)}hit -> rank, s back`,
-      ...rows.map((r) => `${pad(r.name, 20)}${r.first.map((v) => pad(v, 6)).join("")}${pad(r.sssShare, 6)}${pad(r.median, 5)}${pad(r.max, 5)}${pad(r.ptsPerS, 7)}${pad(r.surgePerMin, 10)}${pad(r.changesPerMin, 8)}${pad(r.blinksPerMin, 10)}${pad(`${r.regains}/${r.slams}`, 12)}${pad(r.emptyGauge, 6)}${r.hurt ? `${r.hurt.before} -> ${r.hurt.after}, ${r.hurt.back ?? "-"}` : ""}`),
+      `${pad("bot", 20)}${LETTERS.slice(1).map((l) => pad(l, 6)).join("")}${pad("SSS%", 6)}${pad("sits", 5)}${pad("max", 5)}${pad("pts/s", 7)}${pad("surge/min", 10)}${pad("chg/min", 8)}${pad("blink/min", 10)}${pad("regain/slam/cut", 16)}${pad("empty", 6)}hit -> rank, s back`,
+      ...rows.map((r) => `${pad(r.name, 20)}${r.first.map((v) => pad(v, 6)).join("")}${pad(r.sssShare, 6)}${pad(r.median, 5)}${pad(r.max, 5)}${pad(r.ptsPerS, 7)}${pad(r.surgePerMin, 10)}${pad(r.changesPerMin, 8)}${pad(r.blinksPerMin, 10)}${pad(`${r.regains}/${r.slams}/${r.cutSlams}`, 16)}${pad(r.emptyGauge, 6)}${r.hurt ? `${r.hurt.before} -> ${r.hurt.after}, ${r.hurt.back ?? "-"}` : ""}`),
       idleRow,
     ];
     console.log(lines.join("\n"));
