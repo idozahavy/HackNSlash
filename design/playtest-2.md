@@ -23,8 +23,8 @@ may be parked for their own session so each fix gets a clear context.
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed on branch (db31d44); fix being verified |
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
-| 18 | Add running and gliding sounds | Feature (user specified) | Review PASS WITH NOTES; fixes in progress |
-| 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Built on branch (ea92ff4, with #18); being verified |
+| 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
+| 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
 | 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
 | 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
