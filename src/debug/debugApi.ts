@@ -106,6 +106,17 @@ export function installDebugApi(game: Game): void {
       game.loop.advance(0);
     },
     /**
+     * The ink outline's drawing (src/view/inkOutline.ts): "ink" = the game's inverted hull, "babylon" = Babylon's
+     * own outline as drawn before playtest 2 (it inked layered parts), for before / after comparisons (`npm run perf
+     * -- --ab inkhull`). Applies from the next frame (paused: `render()`). No argument: the current one.
+     */
+    outline(mode?: unknown) {
+      if (mode === undefined) return game.stage.ink.mode;
+      if (mode !== "ink" && mode !== "babylon") throw new Error('outline(mode?) takes "ink" or "babylon"');
+      game.stage.ink.mode = mode;
+      return mode;
+    },
+    /**
      * fps, last frame time, and the draw calls / active meshes of ONE frame: Babylon's draw counter only
      * resets when something calls fetchNewFrame, so it is reset here and one frame is drawn (sim and view
      * state untouched) instead of reading a total that grows since startup.

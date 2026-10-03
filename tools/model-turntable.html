@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Model turntable</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; background: #15171c; color: #e8e8ee; font: 13px/1.4 system-ui, sans-serif; }
+      canvas { display: block; width: 360px; height: 360px; }
+      p { margin: 8px; }
+    </style>
+  </head>
+  <body>
+    <!-- Driven by `npm run model-turntable` (tools/model-turntable.mjs): window.turntable.run(job) returns one contact sheet. -->
+    <canvas id="view" width="360" height="360"></canvas>
+    <p>Model turntable: run <code>npm run model-turntable</code>; this page only renders for it.</p>
+    <script type="module" src="/tools/model-turntable/page.ts"></script>
+  </body>
+</html>
