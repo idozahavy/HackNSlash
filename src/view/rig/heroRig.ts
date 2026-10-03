@@ -220,8 +220,8 @@ const ROLL_BLOCK = 0.12;
 const ROLL_BUMP = 5;
 /** A roll stopped short of this turn (rad: tipped onto its hands) rolls back; further on, it finishes the turn. */
 const ROLL_UNWIND = 1.75;
-/** The coat tails' turn (rad, + back) in the roll's ball: hanging close down the seat (flared, they stood out of it). */
-const ROLL_TAILS = 0.15;
+/** The coat tails' turn (rad, + back) in the roll's ball: folded forward under the thighs (flared or hanging, they stood out of it). */
+const ROLL_TAILS = -1.3;
 /** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
 const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
 /** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
@@ -1562,7 +1562,7 @@ export class HeroRig {
     // each panel is pushed forward by its leg (positive swing = right leg forward)
     this.tails.R.rotation.x = base - this.legSwing * 0.45;
     this.tails.L.rotation.x = base + this.legSwing * 0.45;
-    // rolling, the tails close in down the seat (flared out by the run, they stood straight up in the air when he
+    // rolling, the tails fold in under the thighs (flared out by the run, they stood straight up in the air when he
     // was upside down, a pair of legs in the wrong place, and out of a side roll like paddles)
     if (this.rollTuck > 0) {
       this.tails.R.rotation.x = lerp(this.tails.R.rotation.x, ROLL_TAILS, this.rollTuck);
