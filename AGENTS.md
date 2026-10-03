@@ -140,6 +140,7 @@ npm run perf -- --scenario crowd30,crowd30whip  # crowd30 with the whip; any sce
 npm run perf -- --scenario crowd30,crowd60 --ab inkhull --ab-rounds 3   # same page, ink outline (inverted hull) vs Babylon's old two-step outline
 npm run perf -- --scenario crowd30,crowd60 --models fixtures   # with the external-model test fixtures (--models off = primitives)
 npm run perf -- --scenario crowd100,crowd150,fieldcrowd100,fieldcrowd150   # 100+ enemies round the hero (arena / sealed courtyard; 150 = MAX_ENEMIES); "setup ms" = the spawn freeze
+npm run perf -- --scenario wave --runs 3       # a fresh 100 / 150 enemy wave in the running game: worst frame, frames until every rig shows (`__game.spawnWave`, `__game.rigStatus()`)
 npm run bench:sim                              # headless sim step cost at 0/16/30/60/100/150 enemies + a behaviour hash per count
 npm run bench:sim -- --scene field             # the same in the field's towerfoot courtyard
 ```

@@ -1,5 +1,5 @@
 {
-  "date": "2026-10-03T16:10:00",
+  "date": "2026-10-03T16:40:00",
   "regression_threshold_pct": 10,
   "machine": "AMD Ryzen 5 5600X, NVIDIA GeForce RTX 5060 Ti (ANGLE D3D11, Edge 153 headless), Windows 10; 1920x1080 @1x, look plaza, seed 1, production build",
   "conditions": "frame metrics: median of 3 runs on a quiet machine (system CPU 5-15 %), HEAD 43258c6 (Round 8 + PERF-001/008/007); tools/perf.mjs records the system CPU per run and drops runs above 15 %",
@@ -349,6 +349,31 @@
       ],
       "median": 27.8,
       "note": "same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw)"
+    },
+    {
+      "id": "wave_worst_frame_150",
+      "command": "node tools/perf.mjs --scenario wave --wave 150 --runs 3 --print wave.150.maxFrameCpuMs",
+      "unit": "ms",
+      "runs": [
+        44.9,
+        44.6,
+        48.6
+      ],
+      "median": 44.9,
+      "budget": "<= 33 (target)",
+      "note": "worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 168.3 (runs 168.3, 188, 166.9). PERF-019; every rig shown after 32 frames (was 1). The steady 150-enemy frame is itself p95 ~36 ms on the loaded machine"
+    },
+    {
+      "id": "wave_worst_frame_100",
+      "command": "node tools/perf.mjs --scenario wave --wave 100 --runs 3 --print wave.100.maxFrameCpuMs",
+      "unit": "ms",
+      "runs": [
+        45.5,
+        55.6,
+        97.3
+      ],
+      "median": 55.6,
+      "note": "worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 133.6 (runs 115.1, 134.2, 133.6). PERF-019; every rig shown after 19 frames (was 1)"
     },
     {
       "id": "draws_p50_empty",

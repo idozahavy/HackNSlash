@@ -504,6 +504,16 @@ export class View {
     return this.heroYaw;
   }
 
+  /** Debug (tools/perf.mjs --scenario wave): rigs bound, targets still waiting for a rig, rigs built for this look. */
+  rigStatus(): { bound: number; unbound: number; built: number } {
+    return this.rigs.status();
+  }
+
+  /** Tools that spawn and draw one frame (debug spawn, captures): the next render builds every missing rig at once. */
+  flushRigs(): void {
+    this.rigs.flushNext();
+  }
+
   /** Debug (npm run step-log): the hero's boot soles as last drawn, right then left (world). */
   heroBoots(): { R: Vec3; L: Vec3 } {
     const [r, l] = this.hero.boots();

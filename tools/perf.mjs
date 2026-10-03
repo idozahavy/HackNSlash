@@ -170,7 +170,7 @@ const SCENARIOS = {
   fieldcrowd100: { desc: "field: the towerfoot courtyard sealed with ~100 enemies (its wave + 90), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [62, -26, 0]], ...spawns(FIELD_CROWD100)], keep: mergeKeep(FIELD_CROWD100), script: (n) => combo(n) },
   fieldcrowd150: { desc: "field: the towerfoot courtyard sealed with ~150 enemies (its wave + 140, the cap), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [62, -26, 0]], ...spawns(FIELD_CROWD150)], keep: mergeKeep(FIELD_CROWD150), script: (n) => combo(n) },
 };
-for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn`);
+for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && n !== "wave" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn, wave`);
 
 /** View-side switches applied through __game.scene (no product code involved), one extra run each. */
 const ABLATIONS = {
@@ -200,7 +200,7 @@ for (const a of [...ablations.flatMap((x) => x.split("+")), ...abList]) if (!ABL
 
 await mkdir(OUT, { recursive: true });
 const t0 = Date.now();
-const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, build: null };
+const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, wave: null, build: null };
 let pageErrors = false;
 
 if (serve === "dist" && (!args["no-build"] || !(await exists(path.join(DIST, "index.html"))))) {
@@ -220,6 +220,10 @@ try {
     }
     if (name === "spawn") {
       result.spawn = await spawnRuns(server.base);
+      continue;
+    }
+    if (name === "wave") {
+      result.wave = await waveRuns(server.base);
       continue;
     }
     result.scenarios[name] = await scenarioRuns(server.base, name, []);
@@ -544,6 +548,64 @@ async function abWindows(page) {
  * rig its pool lacks): a fresh page (empty pools: every rig is built) vs the same wave after clearEnemies
  * (pooled rigs). One plain render is timed first as the reference. Median over --runs fresh pages.
  */
+/**
+ * A big first wave in the running game (fresh page: only the prewarmed rig pools): the hero idles at (0, -6), the
+ * loop runs, then one `__game.spawnWave` puts the crowd100 / crowd150 mix into the sim WITHOUT drawing, so the next
+ * frames meet every new enemy, as with a courtyard wave. Per wave size (--wave, default 100,150): the spawn call's
+ * own time, the worst frame (CPU of the rAF tick) and the worst frame interval in the 4 s after it, how many
+ * intervals passed 33 ms, and how many frames until every enemy has a visible rig. Median over --runs fresh pages.
+ */
+async function waveRuns(base) {
+  const sizes = (args.wave ?? "100,150").split(",").map((v) => int(v, 1, 150, "--wave"));
+  const out = {};
+  for (const size of sizes) {
+    const groups = size >= 150 ? CROWD150 : size >= 100 ? CROWD100 : CROWD60;
+    const list = [];
+    for (let i = 0; i < runs; i++) {
+      const quiet = await waitQuiet();
+      const browser = await launch();
+      try {
+        const context = await browser.newContext({ viewport, deviceScaleFactor: dpr });
+        const page = await context.newPage();
+        const errors = watchErrors(page, base);
+        await openGame(page, base);
+        await boost(browser);
+        await page.keyboard.press("z"); // a user gesture: the game unlocks its AudioContext, as for a player
+        await page.evaluate(() => { const g = window.__game; g.setCamera(0, 0.3); g.placePlayer(0, -6, 0); g.setPaused(false); });
+        await page.waitForTimeout(1500);
+        const c0 = cpuTimes();
+        await page.evaluate(() => window.__game.perfSample(true));
+        await page.waitForTimeout(500);
+        const spawnMs = await page.evaluate((gs) => { const t = performance.now(); window.__game.spawnWave(gs); return performance.now() - t; }, groups);
+        // frames until every enemy's rig is bound and shown (rigs bound later pop in later)
+        const shown = await page.evaluate(async () => {
+          const g = window.__game;
+          for (let f = 0; f < 600; f++) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const s = g.rigStatus?.();
+            if (!s || s.unbound === 0) return { frames: f + 1, status: s ?? null };
+          }
+          return { frames: -1, status: g.rigStatus?.() ?? null };
+        });
+        await page.waitForTimeout(3500);
+        const d = await page.evaluate(() => window.__game.perfSample(false));
+        const sys = busyPct(c0, cpuTimes());
+        const cpu = d.cpu.slice(1), iv = d.interval.slice(1);
+        const r = { spawnMs: round(spawnMs, 1), maxFrameCpuMs: round(Math.max(...cpu), 1), maxIntervalMs: round(Math.max(...iv), 1), over33: iv.filter((v) => v > 33.4).length, framesToShowAll: shown.frames, frames: cpu.length, cpuP50: stats(cpu).p50, systemBusyPct: sys, contended: sys > CONTENDED_PCT, quietWait: quiet, errors };
+        if (errors.some((e) => e.startsWith("pageerror") || e.startsWith("error"))) pageErrors = true;
+        list.push(r);
+        log(`wave ${size} run ${i + 1}/${runs}${r.contended ? ` CONTENDED (system ${sys}% busy)` : ""}: spawn call ${r.spawnMs} ms, worst frame ${r.maxFrameCpuMs} ms, worst interval ${r.maxIntervalMs} ms, ${r.over33} intervals > 33 ms, all shown after ${r.framesToShowAll} frames`);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    }
+    const med = (sel) => median(list.map(sel));
+    out[size] = { spawnMs: med((r) => r.spawnMs), maxFrameCpuMs: med((r) => r.maxFrameCpuMs), maxIntervalMs: med((r) => r.maxIntervalMs), over33: med((r) => r.over33), framesToShowAll: med((r) => r.framesToShowAll), runs: list };
+  }
+  return out;
+}
+
 async function spawnRuns(base) {
   const WAVE = [["imp", 8], ["brute", 2], ["gunner", 2], ["wisp", 2]];
   const list = [];
@@ -877,6 +939,11 @@ function printReport(r) {
       for (const f of s.profile.inclusive.slice(0, 20)) log(`    ${pad(fmt(f.pct) + "%", 8)}${f.fn}`);
     }
   }
+  if (r.wave) {
+    for (const [size, w] of Object.entries(r.wave)) {
+      log(`\nwave of ${size} (median of ${w.runs.length} fresh pages): spawn call ${w.spawnMs} ms, worst frame ${w.maxFrameCpuMs} ms, worst interval ${w.maxIntervalMs} ms, ${w.over33} intervals > 33 ms, every rig shown after ${w.framesToShowAll} frames`);
+    }
+  }
   if (r.startup) {
     const c = r.startup.runs[0].cold, w = r.startup.runs[0].warm;
     log(`\nstartup (median of ${r.startup.runs.length}): cold ${r.startup.cold.readyMs} ms, warm ${r.startup.warm.readyMs} ms to __game.ready`);
@@ -953,6 +1020,7 @@ function pick(r, key) {
   const parts = key.split(".");
   if (parts[0] === "startup") return parts.slice(1).reduce((o, k) => o?.[k], r.startup);
   if (parts[0] === "spawn") return parts.slice(1).reduce((o, k) => o?.[k], r.spawn);
+  if (parts[0] === "wave") return parts.slice(1).reduce((o, k) => o?.[k], r.wave);
   if (parts[0] === "build") return parts.slice(1).reduce((o, k) => o?.[k], r.build);
   const all = { ...r.scenarios, ...r.ablations };
   const scen = all[parts[0]] ? parts.shift() : Object.keys(all).length === 1 ? Object.keys(all)[0] : null;

@@ -121,6 +121,10 @@ called twice per mesh.
   (arenaColliders.ts `ignoreBodies`); the hero's capsule moved from BODY_LAYER to its own HERO_LAYER so the
   static world still collides with him (world probes skip both layers, as before). A future dynamic BODY_LAYER
   body (debris) would fall through the world unless it gets its own layer. Field 100: sim step p50 -25 %.
+- **PERF-019 rigs built 4 per frame (targetRigs.ts RIG_BUILDS_PER_FRAME): a big wave pops in over a few frames.**
+  A fresh wave larger than the pools used to build every missing rig in one frame (worst frame 134 ms at 100, 168 ms
+  at 150); now 56 / 45 ms, and every rig shows after 19 / 32 frames (~0.5 s at 150). Debug spawns / captures flush
+  (all rigs in their one frame). To undo: RIG_BUILDS_PER_FRAME = Infinity.
 
 ## How to measure
 
@@ -135,6 +139,7 @@ npm run perf -- --scenario spawn --runs 3           # spawn-wave freeze: empty r
 npm run perf -- --scenario startup --runs 3         # cold + warm load
 npm run perf -- --scenario fx --profile             # CPU profile -> prof/perf/fx.cpuprofile (DevTools > Performance)
 npm run perf -- --scenario crowd100,crowd150,fieldcrowd100,fieldcrowd150   # 100+ enemies (arena / courtyard); "setup ms" = spawn freeze
+npm run perf -- --scenario wave --runs 3                 # first-wave freeze: worst frame / interval after a fresh 100 / 150 wave (--wave 100,150)
 npm run perf -- --scenario crowd150 --ab outline,shadows,glow,enemydraw,autoextend --ab-rounds 3   # what each render pass costs at the cap
 npm run bench:sim                                   # headless sim step at 0 / 16 / 30 / 60 / 100 / 150 enemies + behaviour hash
 npm run bench:sim -- --scene field                  # the same in the field's towerfoot courtyard
@@ -145,7 +150,7 @@ node bench/baseline-table.mjs                       # regenerate the table below
 ## Current numbers
 
 <!-- numbers:start -->
-Generated from perf/baseline.json (2026-10-03T16:10:00) by `node bench/baseline-table.mjs`.
+Generated from perf/baseline.json (2026-10-03T16:40:00) by `node bench/baseline-table.mjs`.
 
 | Metric | Median | Unit | Runs | Budget | Notes |
 |---|---|---|---|---|---|
@@ -177,6 +182,8 @@ Generated from perf/baseline.json (2026-10-03T16:10:00) by `node bench/baseline-
 | `draws_p50_fieldcrowd150` | 1047 | draw calls | 1047, 1044.5, 1051 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1047.5. Re-run on a quiet machine before using it as a guard |
 | `spawn_wave_cold` | 47.8 | ms | 46.4, 57, 47.8 | - | fresh page (prewarmed pools); PERF-001: 159.9 -> 39.3, PERF-007 trade: 39.3 -> 47.8 (one instanced shader variant links on the first wave) |
 | `spawn_wave_pooled` | 27.8 | ms | 22.8, 27.8, 28.9 | - | same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw) |
+| `wave_worst_frame_150` | 44.9 | ms | 44.9, 44.6, 48.6 | <= 33 (target) | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 168.3 (runs 168.3, 188, 166.9). PERF-019; every rig shown after 32 frames (was 1). The steady 150-enemy frame is itself p95 ~36 ms on the loaded machine |
+| `wave_worst_frame_100` | 55.6 | ms | 45.5, 55.6, 97.3 | - | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 133.6 (runs 115.1, 134.2, 133.6). PERF-019; every rig shown after 19 frames (was 1) |
 | `draws_p50_empty` | 339 | draw calls | 339, 339, 339 | - |  |
 | `draws_p50_crowd` | 504 | draw calls | 504, 504, 504 | - | PERF-007: 692 -> 504 |
 | `draws_p50_crowd30` | 566 | draw calls | 569, 566, 566 | - | PERF-007: 1147 -> 566 |

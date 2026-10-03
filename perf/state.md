@@ -400,10 +400,23 @@ compare them with each other), frame CPU p50 49.5 ms / GPU p50 20.7 ms loaded, 1
   (far ones are a few pixels high), expected another -40..50 % of the remaining outline cost at 150.
 - PERF-018 glow layer (`glow`): GPU -2.9..-5.9 ms, -231..-277 draws, CPU noisy. PERF-003 (include-only list:
   only emissive parts) was rejected at 30 enemies; at 150 it is worth re-measuring.
-- PERF-019 spawn freeze of a 100+ wave: RIG_PREWARM is sized for ~14 enemies, so a fresh wave of 100-150 builds
-  ~90-130 rigs on the main thread: "setup ms" 230-270 ms for the crowd100 / crowd150 spawns (merged, loaded).
-  Options: prewarm more (startup + ~0.1 ms idle per 24 pooled rigs), or build at most N rigs per frame (enemies
-  pop in a few frames later): a user decision.
+- PERF-019 spawn freeze of a 100+ wave (FIXED, see below): RIG_PREWARM is sized for ~14 enemies, so a fresh wave
+  of 100-150 built ~90-130 rigs in the frame it appeared.
+
+### PERF-019 - a fresh 100-150 wave built every missing rig in one frame (fixed)
+- Coordinator decision: build incrementally. TargetRigs.sync binds pooled rigs at once and builds at most
+  RIG_BUILDS_PER_FRAME = 4 new rigs per frame (target order); the rest pop in (spawn pop) over the next frames.
+  Tools that spawn and draw one frame (debug `spawn`, captures) flush: every rig in that frame, as before.
+  Prewarming 150 rigs instead was rejected: Babylon walks every pooled (disabled) mesh each frame (PERF-001
+  measured ~0.1-0.2 ms per 24 pooled rigs) and startup grows.
+- `npm run perf -- --scenario wave` (new: `__game.spawnWave` puts the crowd100 / crowd150 mix into the running
+  sim without drawing, like a courtyard wave), 3 alternated rounds, A = unlimited builds (the old behaviour) vs B,
+  system 30-55 % busy: worst frame 100: 133.6 -> 55.6 ms (runs 115 / 134 / 134 -> 46 / 56 / 97), 150: 168.3 ->
+  44.9 ms (166 / 168 / 188 -> 45 / 45 / 49); every rig shown after 1 -> 19 frames (100) / 1 -> 32 frames (150, ~0.5 s).
+  What is left in the worst frame (dev profile): the crowd's own frame (~25-35 ms loaded at 150) plus a one-time
+  shader link for the first instanced draws (~7 ms createEffect, isReadyForSubMesh ~16 ms over 2 frames). The
+  ~33 ms target is not met at 150 on the loaded machine because the steady 150-enemy frame itself is p95 ~36 ms.
+- Trade: a wave larger than the pools appears over up to ~0.5 s (150) instead of in one frozen frame.
 - PERF-010 (still open) gunner.ts force computeWorldMatrix(true) along its arm chain each frame: gunner pose
   1.4 % of busy at 150 (20 gunners).
 
