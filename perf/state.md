@@ -423,3 +423,130 @@ compare them with each other), frame CPU p50 49.5 ms / GPU p50 20.7 ms loaded, 1
 Budget verdict (proposed, perf/baseline.md): sim p95 <= 2 ms at 150 is met (arena 0.70, field 0.83 ms). Frame CPU
 p95 <= 16.7 ms at 100 enemies is NOT met (crowd100 27 ms p95 on the loaded machine; the sim is ~1-2 ms of it):
 it needs the render-side items above, PERF-015 first.
+
+## 100+ enemies, render side (fix mode, 2026-10-03)
+
+How it is measured: before / after builds side by side (`npx vite build --outDir <dir> --emptyOutDir` per commit,
+`npm run perf -- --dist <dir>` serves one), alternated per round (a b, b a, a b), one fresh page per scenario and
+round; the table is the median of the rounds. The machine ran other agents' work the whole session (system CPU
+25-45 % busy, every run marked CONTENDED): absolute numbers are inflated, the alternation keeps the comparison fair.
+Look check: the crowd screens (`tools/screens/crowd.json`: cr-100 in the four looks with models on and off, cr-150,
+cr-field-100, cr-hit = a burst across two blade hits) plus md-crowd / en-imps / en-brute-block / en-gunner, captured
+before and after and pixel-diffed (share of pixels off by > 8 / > 32 of 255); the same screen captured twice on one
+build gives the noise floor (the animated film grain): 0.4-4 % / 0.01-0.4 %.
+
+Profile at 150 before the round (crowd150, dev build, loaded): scene.render 83 % of busy; `_evaluateActiveMeshes`
+36 % (computeWorldMatrix 26 % incl. the parent-sync checks, isInFrustum 10.6 %, bounding info 6.6 %), instance
+buffer refills 10.6 %, glow main texture 10 %, shadow map 6.2 %, the arena's auto-extend shadow fit 4.4-4.7 % self;
+1543 active meshes, ~1150 of them the enemies' InstancedMesh skin parts (7-11 per rig).
+
+### PERF-015 - every enemy skin part was a scene mesh (fixed: thin instances)
+- Cause: PERF-007 made each rig's skin part an InstancedMesh of its kind part's source (one draw per kind part), but
+  Babylon still evaluated every InstancedMesh each frame (world matrix with the recursive parent-sync checks, box,
+  frustum, activation) and refilled the instance buffers from them in every pass: ~1150 meshes at 150 enemies.
+- Fix (src/view/rig/enemy/thinParts.ts, kit.ts): each kind part is ONE mesh with a thin-instance buffer. Before each
+  render ThinCrowd.flush composes, per shown rig, the world matrices of the nodes its parts hang from (local TRS x
+  parent, Babylon's product without its checks) and writes one matrix + the rig's flash vec4 per part; the mesh's box
+  is fitted round the instances (frustum culling, the arena's shadow fit). Same geometry, material, outline, shadow
+  casting, character light and per-rig flash / tint (InstanceFlashPlugin reads the thin `flash` attribute). The
+  model turntable (a rig's parts without a rig) keeps the InstancedMesh path.
+- Before -> after (3 alternated rounds, models on; CPU / GPU p50 / p95 ms, active meshes):
+  crowd30 8.63 / 12.81, 6.78 / 8.92 -> 6.21 / 8.43, 5.61 / 7.16 (371 -> 201 active);
+  crowd60 11.44 / 15.72, 7.12 / 8.90 -> 7.76 / 11.03, 6.30 / 7.98 (653 -> 269);
+  crowd100 15.82 / 21.87, 7.18 / 10.64 -> 10.03 / 14.17, 6.97 / 8.52 (1035 -> 361);
+  crowd150 22.61 / 29.13, 9.53 / 13.22 -> 12.67 / 17.20, 7.71 / 9.12 (1539 -> 480). Draw calls unchanged (506-950).
+  Field, 2 rounds: fieldcrowd100 16.32 / 22.70 -> 12.29 / 16.04 CPU, fieldcrowd150 24.34 / 31.95 -> 15.19 / 20.10.
+  Models off, 2 rounds: crowd100 15.05 / 21.38 -> 9.75 / 12.66, crowd150 23.70 / 33.27 -> 12.09 / 15.22.
+- Look: before / after diffs at the noise floor on every screen (cr-hit hit flashes included); the effect has
+  FLASHINST and the `flash` attribute (checked in the browser).
+- Trade: the rig nodes' world matrices are composed twice where a glow mesh (eyes) still hangs below them (Babylon
+  for the eyes, the flush for the parts); enemy parts are no longer separate scene meshes (picking, per-mesh debug
+  tools see one mesh per kind part; tools/model-turntable keeps InstancedMeshes).
+
+After PERF-015, what each remaining pass costs at 150 (`npm run perf -- --dist <thin build> --scenario crowd150 --ab
+enemyglow,blobs,shadows,autoextend,outline,glow,enemyskin --ab-rounds 3`, two pages, loaded; saving when switched
+off, CPU p50 / p95, GPU p50 ms, draws): enemy glow meshes 1.9-2.3 / 4.9-5.3, 1.8-2.1, 330 draws; the glow layer
+1.4-3.9 / 1.4-6.0, 0.6-2.5, 204-249; blobs -0.2..1.1 / -1.7..2.3, 0.2-0.8, 132; the skin parts themselves
+0.2-0.9 / -1.1..-0.3, 0.2-1.0, 85-114; shadows -0.2..0.7 / -0.6..0.6, 0.1-0.3, 91-95; autoextend 0.1-0.5 / 0.5-0.9;
+outline -0.3..0.1 / -1.2..0.2, 0.2-0.3, 90-95. Profile (dev): the flush 6.5 % of busy (emit 4.8 %), computeWorldMatrix
+still 18.9 % (eyes, blobs, the arena), TargetRigs.sync 7.2 %, glow main texture 12.7 %.
+So the proposals (2)-(4) of the round brief no longer pay: a far LOD can only save part of the skin parts' ~0.2-0.9 ms,
+near-only shadow casters part of the shadow pass's ~0-0.7 ms (plus autoextend's 0.1-0.5 ms: with ~40 casters instead
+of ~920 the arena's refit is cheap), near-only outlines part of the outline's ~0.1-0.3 ms; each under the 10 % rule at
+150 (frame p50 ~12-13 ms). Not applied. The enemy glow meshes are next.
+
+### PERF-020 - every enemy's eyes / visor / halo / emblem were their own scene meshes and materials (fixed)
+- Cause: glow parts keep a material per rig (telegraphs brighten it, a death fades it), so each was a separate mesh,
+  evaluated by Babylon (with its node chain: the eyes sit 8 nodes deep) and drawn twice (main pass + glow layer):
+  ~210 meshes / ~420 draws at 150.
+- Fix (thinParts.ts GlowSlot, kit.ts rigGlow): per kind glow part a shared copy (same geometry, a clone of the
+  material at its build colour) drawn with thin instances. Each frame the flush puts every rig whose glow material
+  shows exactly its build colour (an idle enemy: no telegraph, no attack flare, no block flash, alive) into the
+  shared copy and disables the rig's own mesh; a rig whose material deviates shows its own mesh as before. The
+  wisp's orb (toggled by its rig) is left out (`share: false`).
+- Before -> after (PERF-015 build vs this, 3 alternated rounds, loaded 30-65 %; CPU p50 / p95, GPU p50 / p95, draws):
+  crowd30 7.10 / 9.48, 6.06 / 7.76, 507 -> 5.49 / 7.70, 5.51 / 6.65, 451;
+  crowd60 8.79 / 12.89, 6.72 / 8.37, 614 -> 6.31 / 8.93, 5.91 / 7.45, 481;
+  crowd100 10.26 / 14.76, 6.97 / 8.70, 761 -> 8.30 / 11.91, 5.73 / 7.51, 530;
+  crowd150 14.68 / 20.77, 7.67 / 10.32, 949 -> 9.46 / 14.27, 5.94 / 7.58, 583. b beat a in every round.
+- Look: before (the base build) / after diffs at the noise floor on every crowd screen (telegraphs and blocks run
+  in them) and the cr-hit burst.
+- Trade: an idle enemy's glow is drawn from a shared material: a future per-rig glow effect must change the rig's
+  material (which takes the rig out of the shared copy) or mark the part `share: false`; the rig's own glow mesh is
+  disabled while shared (nothing may toggle it but the flush).
+
+After PERF-020, at 150 (`--ab blobs,glow,shadows,autoextend,outline,enemyskin,enemyglow --ab-rounds 3`, two pages,
+loaded; saving when switched off, CPU p50 / p95, GPU p50 ms, draws): blobs 1.4-2.1 / 0.8-3.2, 0.35-0.4, 135-152; the
+glow layer 0.9-1.2 / 0.6-1.2, 0.5-0.7, 94-108; skin parts 0.6-0.9 / 2.4-2.6, 0.5-0.8; shadows -0.3..0.5 / -0.9..1.5,
+0.1-0.6; outline -0.2..0.2; autoextend ~0; the remaining glow meshes (telegraphing rigs, the orbs) ~0-0.3. Profile
+(dev, busy 3.9 s of 5): scene.render 69 % (active-mesh evaluation 19.5 %, opaque 12.8 %, transparent 8.5 %, glow main
+texture 8.2 %, shadow map 3.8 %), the flush 10.3 % (emit 8.4 %: TRS compose + multiply per rig node), TargetRigs.sync
+(the rigs' poses) 9.9 %, the sim 10.7 %.
+
+### PERF-021 - every enemy's blob shadow is its own transparent mesh (REJECTED, under 10 %)
+- Tried: one thin-instanced blob mesh per look (instance colour alpha = each blob's visibility; the rig keeps only a
+  placement node), drawn first of the transparent meshes (alphaIndex 0: one draw cannot be depth-sorted blob by blob).
+- PERF-020 build vs this, 3 alternated rounds (CPU p50 / p95 ms, draws): crowd60 7.62 / 10.94 -> 7.07 / 9.38, 481 ->
+  423; crowd100 9.01 / 12.69 -> 8.48 / 12.23, 531 -> 435; crowd150 10.23 / 13.77 -> 9.85 / 14.10, 581 -> 438. -4..-7 %
+  on p50, p95 within noise: under the 10 % rule. It also changed the look: transparent floor effects (the blade's slash
+  fan) were no longer darkened where an enemy's blob had sorted after them (cr-150 > 32 diff 0.34 % vs the 0.02 % noise
+  floor). Reverted.
+
+Not applied (measured above, each under the 10 % rule at 150 after PERF-020): a far LOD for the skin parts, enemy
+shadow casters only near the hero, a fixed arena shadow box (the refit walks ~40 casters now, not ~920), outlines only
+near the hero, the glow include-only list (PERF-018: the whole glow layer is 0.9-1.2 ms; an include list saves part
+of it and drops the glow occlusion by unlisted meshes). What is left that scales with the crowd: the flush's per-node
+compose (~8 %; flat matrix math could halve it), the rigs' own pose updates (~10 %), the sim (~11 %).
+
+### Round result (base build 65d81d8 vs PERF-015 + PERF-020, 3 alternated rounds, rebaselined in baseline.json)
+CPU p50 / p95, GPU p50 / p95 ms, draws (crowd100 from its own 3-round rerun: 2 of the first set's after-runs ran at
+~60 % system CPU):
+
+| scenario | before | after |
+|---|---|---|
+| crowd (14) | 7.40 / 10.90, 6.79 / 9.11, 452 | 7.04 / 9.54, 6.18 / 7.78, 434 |
+| crowd30 | 9.21 / 12.04, 7.33 / 9.48, 508 | 7.35 / 11.06, 6.50 / 8.54, 452 |
+| crowd60 | 13.04 / 17.48, 7.97 / 9.94, 612 | 7.97 / 11.35, 6.54 / 8.25, 480 |
+| crowd100 | 20.13 / 29.03, 8.87 / 12.82, 762 | 10.32 / 13.62, 6.40 / 8.46, 528 |
+| crowd150 | 26.32 / 31.38, 11.23 / 14.57, 948 | 10.71 / 14.31, 6.69 / 8.34, 581 |
+| fieldcrowd100 | 21.07 / 30.34, 9.28 / 13.61, 780 | 10.86 / 15.77, 6.52 / 8.15, 574 |
+| fieldcrowd150 | 30.41 / 40.66, 12.49 / 16.00, 943 | 14.23 / 19.22, 7.01 / 9.06, 616 |
+| fx | 8.12 / 12.01, 7.16 / 9.48, 411 | 7.20 / 10.32, 6.52 / 8.65, 416 |
+
+Same session, one `--runs 3` per build: first wave (spawn) 79.4 -> 74.4 ms, pooled 47.4 -> 31.8 ms, worst frame after a
+fresh 100 / 150 wave 47.4 / 55.3 -> 42.8 / 50.4 ms (every rig shown after 18-19 / 32 frames, unchanged), startup cold /
+warm 1645 / 1072 -> 1504 / 1058 ms, heap at ready 65 -> 63 MB. Sim untouched (no change under src/sim, src/combat,
+src/core): bench:sim hashes 6a40d0ae / d1fef2b0 / a42c5aa5 (60 / 100 / 150) and field 150 9bf2eb90, as before.
+
+Budget verdict (proposed): frame CPU p95 <= 16.7 ms at 100 enemies MET (13.6 ms on the loaded machine), GPU p95 met
+(8.5 ms); the 150 cap meets it too (14.3 / 8.3 ms); the field courtyard at 150 does not (19.2 ms p95, not budgeted).
+Re-measure on a quiet machine before using these as tight guards.
+
+Review fixes (7454bae): the crowd box now grows each part by radius x its node matrix's stretch bound (was a fixed
+x 1.6 margin), and a shadow-casting glow part's shared copy casts too. Merged with main 3bcf715 (slopes, run / dodge,
+camera, ink hull + new hero.glb, director, style meter): main vs merged, 3 alternated rounds, machine 27-58 % busy, CPU
+p50 / p95, GPU p50 / p95 ms, draws: crowd100 23.41 / 33.87, 9.81 / 14.44, 755 -> 10.20 / 14.78, 6.58 / 8.50, 521;
+crowd150 30.15 / 40.80, 11.51 / 17.43, 947 -> 13.00 / 17.93, 7.20 / 9.26, 578 (baseline.json crowd100 / crowd150
+rebaselined from these). Budget at 100 still met. Captures (cr-150, cr-100-neon, cr-100-off-plaza, cr-hit burst) main vs
+merged at the noise floor.
+

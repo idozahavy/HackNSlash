@@ -295,21 +295,26 @@ describe("the fixtures in a real View", () => {
     expect(nubX("pistolL_metal")).toBeLessThan(0);
   });
 
-  test("enemies and the dummy come from their files; enemy skins stay one instanced material per kind", () => {
+  test("enemies and the dummy come from their files; enemy skins stay one thin-instanced mesh per kind part", () => {
     for (const kind of ["imp", "wisp", "brute", "gunner"] as const) world.spawn(kind, 2, { x: 0, z: 2 });
     draw();
-    const inst = stage.scene.meshes.filter((m) => m instanceof InstancedMesh && m.isEnabled());
+    stage.scene.render(); // the thin buffers are written before each render of the scene
+    expect(stage.scene.meshes.some((m) => m instanceof InstancedMesh && m.isEnabled())).toBe(false);
     for (const node of ["impBody", "impArmR", "wispCore", "wispHandL", "bruteShield", "bruteLegR", "gunElR", "gunKneeL"]) {
-      const mine = inst.filter((m) => m.name === node) as InstancedMesh[];
-      expect(mine.length, node).toBeGreaterThanOrEqual(2);
-      expect(new Set(mine.map((m) => m.sourceMesh)).size, `${node}: one source`).toBe(1);
+      const mine = stage.scene.meshes.filter((m) => m.name === node + "Src" && m.isEnabled()) as Mesh[];
+      expect(mine.length, `${node}: one mesh`).toBe(1);
+      expect(mine[0]!.thinInstanceCount, node).toBeGreaterThanOrEqual(2);
     }
     // glow parts stay per rig (telegraphs): the imp's eyes use its own emissive material
-    const eyes = stage.scene.meshes.filter((m) => m.name === "impEyes_glow" && m.isEnabled());
+    // (an idle rig draws them through the kind's shared copy, PERF-020: the rig's own mesh is disabled meanwhile)
+    const eyes = stage.scene.meshes.filter((m) => m.name === "impEyes_glow" && m.parent?.isEnabled());
     expect(eyes.length).toBeGreaterThanOrEqual(2);
     expect(new Set(eyes.map((m) => m.material)).size).toBe(eyes.length);
+    const shared = stage.scene.meshes.filter((m) => m.name === "impEyes_glowShared") as Mesh[];
+    expect(shared.length).toBe(1);
+    expect(shared[0]!.thinInstanceCount + eyes.filter((m) => m.isEnabled()).length).toBe(eyes.length);
     // no primitive enemy parts
-    for (const n of ["impTorso", "wispShell", "bruteChest", "gunChest"]) expect(inst.some((m) => m.name === n), n).toBe(false);
+    for (const n of ["impTorso", "wispShell", "bruteChest", "gunChest"]) expect(stage.scene.meshes.some((m) => m.name === n + "Src"), n).toBe(false);
     expect(stage.scene.meshes.some((m) => m.name === "dummy_wood" && m.isEnabled())).toBe(true);
     expect(stage.scene.getMeshByName("post")).toBeNull();
     world.clearEnemies();

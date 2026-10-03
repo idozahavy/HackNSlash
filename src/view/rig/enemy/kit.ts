@@ -4,16 +4,19 @@ import type { MoveDef } from "../../../combat/types";
 import { hex, type Stage } from "../../stage";
 import { aimQuatToRef, type V3 } from "../poses";
 import { FLASH_BUFFER, InstanceFlashPlugin } from "./instanceFlash";
+import { ThinCrowd, ThinSource, type ThinRig } from "./thinParts";
 
 /**
  * Building blocks for the primitive enemy rigs.
  *
  * Draw calls: every part of one rig node shares one mesh. Pieces are baked with a vertex colour and
  * merged, so a limb with claws or a torso with pauldrons is a single mesh instead of one per primitive.
- * Skin parts are instanced across rigs (perf PERF-007): per look, the first rig of a kind keeps its merged
- * part meshes as hidden sources, every rig (the first included) draws instances of them with the kind's ONE
- * shared skin material, so 18 imps are one draw per part instead of 18. Each instance carries its rig's hit
- * flash / tint (InstanceFlashPlugin). Eyes and other glowing parts keep a per-rig material (telegraphs).
+ * Skin parts are shared across rigs: per look, the first rig of a kind builds its merged part meshes as the
+ * kind's part sources, every rig draws them with the kind's ONE shared skin material, so 18 imps are one draw
+ * per part instead of 18. In the game (EnemyRig) every rig's part is a thin instance of its source
+ * (thinParts.ts, PERF-015: one scene mesh per kind part, whatever the crowd); tools that build a rig's parts
+ * without a rig (the model turntable) get InstancedMeshes (PERF-007). Each instance carries its rig's hit flash /
+ * tint (InstanceFlashPlugin). Eyes and other glowing parts keep a per-rig material (telegraphs).
  */
 
 /** Paints every vertex of `m` (a fresh MeshBuilder mesh, not parented) with one colour. */
@@ -29,6 +32,30 @@ export function paint<T extends Mesh>(m: T, color: string): T {
 export interface PartOpts {
   outline?: boolean;
   shadow?: boolean;
+  /**
+   * A glow part (a rig's own emissive material) that the rig shows or hides itself (the wisp's orb): false keeps it out
+   * of the shared idle glow mesh (thinParts.ts GlowSlot), which disables the rig's mesh while it is shared.
+   */
+  share?: boolean;
+}
+
+/** A rig's skin parts: thin instances (the game's rigs) or InstancedMeshes (tools), and their hit flash. */
+export class RigSkin {
+  /** The InstancedMesh parts of a build without a ThinRig (tools). */
+  readonly parts: InstancedMesh[] = [];
+  constructor(readonly thin: ThinRig | null) {}
+
+  /** Writes the rig's hit flash (k) and tint into each of its skin parts. */
+  setFlash(k: number, r: number, g: number, b: number): void {
+    const t = this.thin;
+    if (t) {
+      t.flash[0] = k;
+      t.flash[1] = r;
+      t.flash[2] = g;
+      t.flash[3] = b;
+    }
+    for (const p of this.parts) (p.instancedBuffers[FLASH_BUFFER] as Vector4).set(k, r, g, b);
+  }
 }
 
 /** The rig being built (EnemyRig's constructor opens it; its subclass then calls part()). */
@@ -38,21 +65,43 @@ interface RigBuild {
   skin: StandardMaterial;
   /** Skin parts built so far: the n-th part() call of a kind is always the same geometry. */
   index: number;
-  parts: InstancedMesh[];
+  /** Glow parts built so far (the same order for every rig of a kind). */
+  glowIndex: number;
+  out: RigSkin;
 }
 let building: RigBuild | null = null;
-/** Per look (stage.root): the kind's shared skin and its part sources (key "kind:n"). */
-const perLook = new WeakMap<TransformNode, { skins: Map<string, StandardMaterial>; sources: Map<string, Mesh>; proto: TransformNode }>();
+/**
+ * Per look (stage.root): the kind's shared skin, its InstancedMesh part sources (key "kind:n", under a disabled holder)
+ * and its thin-instance crowd (sources drawn with their instances, under an enabled holder).
+ */
+interface LookParts {
+  skins: Map<string, StandardMaterial>;
+  sources: Map<string, Mesh>;
+  proto: TransformNode;
+  thin: ThinCrowd | null;
+  thinHolder: TransformNode | null;
+}
+const perLook = new WeakMap<TransformNode, LookParts>();
 
-function lookData(stage: Stage) {
+function lookData(stage: Stage): LookParts {
   let d = perLook.get(stage.root);
   if (!d) {
     const proto = new TransformNode("enemyPartSources", stage.scene);
     proto.parent = stage.root;
     proto.setEnabled(false); // sources never draw themselves; their instances do
-    perLook.set(stage.root, (d = { skins: new Map(), sources: new Map(), proto }));
+    perLook.set(stage.root, (d = { skins: new Map(), sources: new Map(), proto, thin: null, thinHolder: null }));
   }
   return d;
+}
+
+function thinCrowd(stage: Stage): { crowd: ThinCrowd; holder: TransformNode } {
+  const d = lookData(stage);
+  if (!d.thin || !d.thinHolder) {
+    const holder = (d.thinHolder = new TransformNode("enemyThinParts", stage.scene));
+    holder.parent = stage.root;
+    d.thin = new ThinCrowd(stage.scene, holder);
+  }
+  return { crowd: d.thin, holder: d.thinHolder };
 }
 
 /**
@@ -78,26 +127,25 @@ export function sharedSkin(stage: Stage, kind: string, rim: Color3): StandardMat
   return m;
 }
 
-/** Opens a rig's build: its skin parts are collected into the returned list (to drive their flash). */
-export function beginRig(stage: Stage, kind: string, skin: StandardMaterial): InstancedMesh[] {
-  const parts: InstancedMesh[] = [];
-  building = { stage, kind, skin, index: 0, parts };
-  return parts;
-}
-
-/** Writes a rig's hit flash (k) and tint into each of its instanced skin parts. */
-export function setFlash(parts: readonly InstancedMesh[], k: number, r: number, g: number, b: number): void {
-  for (const p of parts) (p.instancedBuffers[FLASH_BUFFER] as Vector4).set(k, r, g, b);
+/**
+ * Opens a rig's build: its skin parts are collected into the returned RigSkin (to drive their flash). With `root`
+ * (the game's rigs) the parts are thin instances drawn while `root` is enabled; without, InstancedMeshes (tools).
+ */
+export function beginRig(stage: Stage, kind: string, skin: StandardMaterial, root: TransformNode | null = null): RigSkin {
+  const out = new RigSkin(root ? thinCrowd(stage).crowd.rig(root) : null);
+  building = { stage, kind, skin, index: 0, glowIndex: 0, out };
+  return out;
 }
 
 /**
  * Merges pieces (positioned in `parent`'s local space, unparented) into one mesh under `parent`.
  * Pieces must all have vertex colours (`paint`) or none. Parts in the building rig's shared skin become
- * instances of that part's source (see the note at the top).
+ * instances of that part's source (see the note at the top): the returned mesh is then the shared source (thin
+ * instances) or the rig's InstancedMesh.
  */
 export function part(stage: Stage, name: string, parent: TransformNode, pieces: Mesh[], mat: StandardMaterial, o: PartOpts = {}): AbstractMesh {
   const b = building;
-  if (b && b.stage === stage && mat === b.skin) return instancedPart(b, name, parent, pieces, o);
+  if (b && b.stage === stage && mat === b.skin) return skinPart(b, name, parent, pieces, o);
   const m = pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
   m.name = name;
   m.parent = parent;
@@ -107,7 +155,37 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
   if (o.outline !== false) stage.outline(m);
   // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
   if ((mat.metadata as { noGlow?: boolean } | null)?.noGlow) stage.noGlow(m);
+  if (b && b.stage === stage && o.share !== false) rigGlow(stage, m, mat, o.shadow !== false);
   return m;
+}
+
+/**
+ * A glow mesh of the rig being built (its own unlit emissive material: eyes, visor, halo, emblem): while that material
+ * shows its build colour, the rig draws it through the kind's shared thin-instance copy (thinParts.ts GlowSlot,
+ * PERF-020). Lit materials and builds without a ThinRig (tools) are left alone. `shadow`: the part casts a shadow (the rig's
+ * mesh is a caster): the shared copy casts it while the rig is drawn through it.
+ */
+export function rigGlow(stage: Stage, m: Mesh, mat: StandardMaterial, shadow = false): void {
+  const b = building;
+  const thin = b?.out.thin;
+  if (!b || b.stage !== stage || !thin || !mat.disableLighting) return;
+  const key = `${b.kind}:glow${b.glowIndex++}`;
+  const { crowd, holder } = thinCrowd(stage);
+  let src = crowd.sources.get(key);
+  if (!src) {
+    const s = m.clone(m.name + "Shared", holder, true);
+    s.makeGeometryUnique(); // its thin-instance buffers live in its geometry: not in the rig mesh's
+    s.material = mat.clone(mat.name + "Shared");
+    s.position.setAll(0);
+    s.rotationQuaternion = null;
+    s.rotation.setAll(0);
+    s.scaling.setAll(1);
+    s.isPickable = false;
+    stage.chars.mark(s); // a character, like the rig's mesh (unlit: the layer only keeps the world lights off it)
+    if (shadow) stage.caster(s); // the n-th glow part of a kind casts in every rig or in none
+    crowd.sources.set(key, (src = new ThinSource(s, false)));
+  }
+  thin.addGlow(src, m, mat);
 }
 
 /**
@@ -115,27 +193,47 @@ export function part(stage: Stage, name: string, parent: TransformNode, pieces: 
  * but `build` (one vertex-coloured mesh, already in the node's frame) only runs for the part's source, i.e. for
  * the first rig of the kind in a look; every rig draws an instance of it.
  */
-export function modelSkinPart(stage: Stage, name: string, parent: TransformNode, build: () => Mesh, o: PartOpts = {}): InstancedMesh {
+export function modelSkinPart(stage: Stage, name: string, parent: TransformNode, build: () => Mesh, o: PartOpts = {}): AbstractMesh {
   const b = building;
   if (!b || b.stage !== stage) throw new Error(`modelSkinPart(${name}) outside a rig build`);
-  return instancedPart(b, name, parent, build, o);
+  return skinPart(b, name, parent, build, o);
 }
 
-function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces: Mesh[] | (() => Mesh), o: PartOpts): InstancedMesh {
-  const d = lookData(b.stage);
+/** The part's merged geometry in the kind's skin, for its source (built once per kind part and look). */
+function sourceMesh(b: RigBuild, name: string, pieces: Mesh[] | (() => Mesh), o: PartOpts, holder: TransformNode): Mesh {
+  const src = typeof pieces === "function" ? pieces() : pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
+  src.name = name + "Src";
+  src.parent = holder;
+  src.material = b.skin;
+  src.isPickable = false;
+  if (o.outline !== false) b.stage.outline(src);
+  b.stage.noGlow(src); // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
+  b.stage.chars.mark(src); // instances take their lights from the source: the character light, not the arena's
+  return src;
+}
+
+function skinPart(b: RigBuild, name: string, parent: TransformNode, pieces: Mesh[] | (() => Mesh), o: PartOpts): AbstractMesh {
   const key = `${b.kind}:${b.index++}`;
+  const thin = b.out.thin;
+  if (thin) {
+    const { crowd, holder } = thinCrowd(b.stage);
+    let src = crowd.sources.get(key);
+    if (!src) {
+      const m = sourceMesh(b, name, pieces, o, holder);
+      if (o.shadow !== false) b.stage.caster(m); // the source casts every instance's shadow
+      crowd.sources.set(key, (src = new ThinSource(m)));
+    } else if (typeof pieces !== "function") {
+      for (const p of pieces) p.dispose(); // same geometry as the source: the rig only needs its slot
+    }
+    thin.add(src, parent);
+    return src.mesh;
+  }
+  const d = lookData(b.stage);
   let src = d.sources.get(key);
   if (!src) {
-    src = typeof pieces === "function" ? pieces() : pieces.length === 1 ? pieces[0]! : Mesh.MergeMeshes(pieces, true, true, undefined, false, false)!;
-    src.name = name + "Src";
-    src.parent = d.proto;
-    src.material = b.skin;
-    src.isPickable = false;
+    src = sourceMesh(b, name, pieces, o, d.proto);
     src.registerInstancedBuffer(FLASH_BUFFER, 4);
     src.instancedBuffers[FLASH_BUFFER] = new Vector4(0, 0, 0, 0);
-    if (o.outline !== false) b.stage.outline(src);
-    b.stage.noGlow(src); // rim-lit skins keep a white emissive for the fresnel; the glow layer would bloom it all white
-    b.stage.chars.mark(src); // instances take their lights from the source: the character light, not the arena's
     d.sources.set(key, src);
   } else if (typeof pieces !== "function") {
     for (const p of pieces) p.dispose(); // same geometry as the source: the rig only needs the instance
@@ -149,7 +247,7 @@ function instancedPart(b: RigBuild, name: string, parent: TransformNode, pieces:
   inst.isPickable = false;
   inst.instancedBuffers[FLASH_BUFFER] = new Vector4(0, 0, 0, 0); // its own vec4 (createInstance shares the source's)
   if (o.shadow !== false) b.stage.caster(inst);
-  b.parts.push(inst);
+  b.out.parts.push(inst);
   return inst;
 }
 
