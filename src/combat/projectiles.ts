@@ -80,6 +80,11 @@ export class Projectile {
    * `distance` counts from there. 0 = a plain shot (ends after `life` frames).
    */
   private readonly credit: number;
+  /**
+   * A fan pellet (review of playtest 2 #14): flown `at` m (a step of its grid) it takes direction `dir`, the line it
+   * used to fly along from the range point: from there on it is exactly where it used to be.
+   */
+  private bend: { at: number; dir: Vec3 } | null;
 
   constructor(
     readonly id: number,
@@ -97,13 +102,14 @@ export class Projectile {
      * Aimed shots (guns, enemy orbs / bullets): spawn point and unit 3D direction instead of the facing; `travelled` = the
      * barrel credit (metres of range the barrel covered, see `credit`).
      */
-    aim?: { from: Vec3; dir: Vec3; travelled?: number },
+    aim?: { from: Vec3; dir: Vec3; travelled?: number; bend?: { at: number; dir: Vec3 } },
   ) {
     this.pos = aim ? { ...aim.from } : localToWorld(ownerPos, ownerYaw, def.ground ? PROJ.spawnGround : PROJ.spawnAir);
     this.prevPos = { ...this.pos };
     this.yaw = ownerYaw;
     this.credit = Math.max(0, aim?.travelled ?? 0);
     this.travelled = this.credit;
+    this.bend = aim?.bend ?? null;
     if (aim) {
       const l = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z) || 1;
       this.vel.x = (aim.dir.x / l) * def.speed;
@@ -148,10 +154,14 @@ export class Projectile {
       if (this.phaseAge >= d.life) return this.turnBack();
       if (d.seek && this.target === null && this.travelled >= PROJ.noTargetRange) return this.turnBack();
       if (this.credit > 0) {
-        // a gun shot's range counts from its range point: it ends (life - 1) moves out from there, the last move cut short
-        const left = (d.life - 1) * d.speed * dt - this.travelled;
+        // a gun shot counts its flight from its range point: it is where a shot from there would be after each whole
+        // step (its first move from the muzzle only reaches the next one), so it hits and ends at the same distances and
+        // on the same frames as before the barrels moved; it ends (life - 1) steps out
+        const s = d.speed * dt;
+        const next = Math.min((Math.floor(this.travelled / s + 1e-6) + 1) * s, (d.life - 1) * s);
+        const left = next - this.travelled;
         if (left <= 1e-6) return this.turnBack();
-        span = Math.min(dt, left / d.speed);
+        span = left / d.speed;
       }
     } else if (this.phase === "hover") {
       const c = this.target !== null ? w.targetCenter(this.target) : null;
@@ -170,6 +180,14 @@ export class Projectile {
     this.pos.z += this.vel.z * span;
     this.pos.y = d.ground ? (w.floorAt ? w.floorAt(this.pos.x, this.pos.z, this.pos.y) : 0) : this.pos.y + this.vel.y * span;
     this.travelled += Math.hypot(this.vel.x, this.vel.y, this.vel.z) * span;
+    const bend = this.bend;
+    if (bend && this.homing === null && this.travelled >= bend.at - 1e-6) {
+      const l = Math.hypot(bend.dir.x, bend.dir.y, bend.dir.z) || 1;
+      this.vel.x = (bend.dir.x / l) * d.speed;
+      this.vel.y = (bend.dir.y / l) * d.speed;
+      this.vel.z = (bend.dir.z / l) * d.speed;
+      this.bend = null;
+    }
     if (Math.hypot(this.vel.x, this.vel.z) > 0.01) this.yaw = Math.atan2(this.vel.x, this.vel.z);
     if (this.phase !== "fly" || d.seek) return;
     if (d.ground) {

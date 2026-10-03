@@ -110,8 +110,11 @@ interface Shot {
   team: Team;
   /** Sent back by the hero: its hit (double damage + stagger for a perfect guard) and style use. */
   reflected?: { hit: HitDef; use: number };
-  /** A gun shot's barrel (playtest 2 #14), walked in its first stepProjectiles before it flies (World.walkBarrel). */
-  barrel?: BarrelSpec & { dir: Vec3 };
+  /**
+   * A gun shot's barrel (playtest 2 #14), walked in its first stepProjectiles before it flies (World.walkBarrel);
+   * `credit` = the range it counts as flown at the muzzle (Projectile credit).
+   */
+  barrel?: BarrelSpec & { credit: number };
 }
 
 /**
@@ -127,7 +130,6 @@ interface BarrelSpec {
 
 /** Barrel walk spacing (m): finer than any shot radius plus the thinnest body or wall. */
 const BARREL_STEP = 0.1;
-
 /** Range a gun shot has covered at `at`: how far past its range point `from` it is along its flight `dir` (unit). */
 function rangeAlong(at: Vec3, from: Vec3, dir: Vec3): number {
   return (at.x - from.x) * dir.x + (at.y - from.y) * dir.y + (at.z - from.z) * dir.z;
@@ -1501,20 +1503,58 @@ export class World {
     }
     // the barrel starts on the body's axis at the shoulder (inside the hero's capsule, never inside a wall)
     const start = { x: p.pos.x, y: p.pos.y + gunBarrel(gun, hand).pivot.y, z: p.pos.z };
-    const barrel: BarrelSpec = { start, muzzle: from, rangeFrom: localToWorld(p.pos, p.yaw, GUNS.rangeFrom), skin: p.radius };
+    const rangeFrom = localToWorld(p.pos, p.yaw, GUNS.rangeFrom);
+    const barrel: BarrelSpec = { start, muzzle: from, rangeFrom, skin: p.radius };
+    /**
+     * A fan (shotgun, spread) used to open at GUNS.rangeFrom along `fanDir` (from there to the target's chest); it now
+     * opens at the muzzle, up to 0.6 m on, so it is widened (review of playtest 2 #14): each pellet flies from the muzzle
+     * to the very spot it used to reach on the first step of its flight that can touch the target (gun shots fly a fixed
+     * grid of steps from the range point, Projectile `credit`), counted as having flown just as far there: the same
+     * pellets land, at the same distances from the hero, for the same damage. No target: the spot at the gun's reach. A
+     * spot within 1 m of the muzzle keeps the old direction (the barrel walk hits a target that close).
+     */
+    const toward = c ? { x: c.x - rangeFrom.x, y: c.y - rangeFrom.y, z: c.z - rangeFrom.z } : null;
+    const depthToTarget = toward ? Math.hypot(toward.x, toward.y, toward.z) : 0;
+    const fanDir: Vec3 = toward && depthToTarget > 1e-3 ? { x: toward.x / depthToTarget, y: toward.y / depthToTarget, z: toward.z / depthToTarget } : { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
+    const fan = (dirs: Vec3[], kind: ProjectileKind, halfDeg: number, reach: number, move: MoveDef): void => {
+      const def = HERO_SHOTS.get(kind)!;
+      const step = def.speed / 60;
+      // the first step that can touch any target in the fan's cone (the aim target, or one nearer in the spray): a pellet
+      // has flown at least as far as it has crossed the floor, so the target's distance across the floor less its radius
+      // and the pellet's is never past the step that first touches it
+      let front = Infinity;
+      const cosCone = Math.cos(((halfDeg + 15) * Math.PI) / 180);
+      for (const t of this.targets) {
+        if (!t.alive || t.id === this.held?.id) continue;
+        const tc = centerOf(t);
+        const vx = tc.x - rangeFrom.x, vy = tc.y - rangeFrom.y, vz = tc.z - rangeFrom.z;
+        const l = Math.hypot(vx, vy, vz);
+        if (t !== target && (l < 1e-3 || (vx * fanDir.x + vy * fanDir.y + vz * fanDir.z) / l < cosCone)) continue;
+        front = Math.min(front, Math.hypot(vx, vz) - t.radius - def.radius);
+      }
+      if (!target) front = Infinity;
+      const depth = Number.isFinite(front) ? Math.max(1, Math.ceil(front / step - 1e-6)) * step : reach;
+      for (const o of dirs) {
+        const x = rangeFrom.x + o.x * depth - from.x, y = rangeFrom.y + o.y * depth - from.y, z = rangeFrom.z + o.z * depth - from.z;
+        const l = Math.hypot(x, y, z);
+        // there it turns onto the line it used to fly along: from then on it is exactly where it used to be
+        if (l > 1 && x * o.x + y * o.y + z * o.z > 0) this.fireGun(kind, move, use, { x: x / l, y: y / l, z: z / l }, barrel, depth - l, { at: depth, dir: o });
+        else this.fireGun(kind, move, use, o, barrel);
+      }
+    };
     const use = ++this.gunUse;
     switch (gun) {
       case "pistols":
         this.fireGun("bullet", GUN_MOVES.shot, use, dir, barrel);
         break;
       case "shotgun":
-        for (const d of spreadDirs(dir, SHOTGUN.spreadDeg, SHOTGUN.pellets)) this.fireGun("pellet", GUN_MOVES.shotgun, use, d, barrel);
+        fan(spreadDirs(fanDir, SHOTGUN.spreadDeg, SHOTGUN.pellets), "pellet", SHOTGUN.spreadDeg / 2, SHOTGUN.range, GUN_MOVES.shotgun);
         break;
       case "rocket":
         this.fireGun(charged ? "rocketCharged" : "rocket", charged ? GUN_MOVES.rocketCharged : GUN_MOVES.rocket, use, dir, barrel);
         break;
       case "spread":
-        for (const d of randomSpreadDirs(dir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng)) this.fireGun("spreadShot", GUN_MOVES.spread, use, d, barrel);
+        fan(randomSpreadDirs(fanDir, SPREAD.spreadDeg, SPREAD.shots, this.gunRng), "spreadShot", SPREAD.spreadDeg / 2, SPREAD.range, GUN_MOVES.spread);
         break;
     }
     const v = p.guns.view;
@@ -1525,11 +1565,14 @@ export class World {
     this.emit({ type: "shot", actor: PLAYER_ID, charged, pos: xyz(from), dir, gun, hand });
   }
 
-  /** One hero gun shot from the barrel's muzzle along `dir`, its range counted from the barrel's range point. */
-  private fireGun(kind: ProjectileKind, move: MoveDef, use: number, dir: Vec3, b: BarrelSpec): void {
+  /**
+   * One hero gun shot from the barrel's muzzle along `dir`, its range counted from the barrel's range point: `credit` =
+   * metres it counts as flown at the muzzle (default: how far the muzzle is past the range point along `dir`).
+   */
+  private fireGun(kind: ProjectileKind, move: MoveDef, use: number, dir: Vec3, b: BarrelSpec, credit = rangeAlong(b.muzzle, b.rangeFrom, dir), bend?: { at: number; dir: Vec3 }): void {
     const p = this.player;
-    const shot = new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from: b.muzzle, dir, travelled: rangeAlong(b.muzzle, b.rangeFrom, dir) });
-    this.addShot(shot, move, "player", { ...b, dir });
+    const shot = new Projectile(this.nextShotId++, HERO_SHOTS.get(kind)!, PLAYER_ID, move.id, use, p.pos, p.yaw, null, { from: b.muzzle, dir, travelled: credit, bend });
+    this.addShot(shot, move, "player", { ...b, credit });
   }
 
   /**
@@ -1543,8 +1586,9 @@ export class World {
     const dir = { ...e.enemy.aim };
     const b = e.stats.barrel;
     const rangeFrom = b ? localToWorld(e.pos, e.yaw, e.stats.muzzle) : null;
-    const shot = new Projectile(this.nextShotId++, def, e.id, move.id, e.mind.useId, e.pos, e.yaw, null, { from, dir, travelled: rangeFrom ? rangeAlong(from, rangeFrom, dir) : 0 });
-    this.addShot(shot, move, "enemy", b && rangeFrom ? { start: { x: e.pos.x, y: e.pos.y + b.pivot.y, z: e.pos.z }, muzzle: from, rangeFrom, skin: e.radius, dir } : undefined);
+    const credit = rangeFrom ? rangeAlong(from, rangeFrom, dir) : 0;
+    const shot = new Projectile(this.nextShotId++, def, e.id, move.id, e.mind.useId, e.pos, e.yaw, null, { from, dir, travelled: credit });
+    this.addShot(shot, move, "enemy", b && rangeFrom ? { start: { x: e.pos.x, y: e.pos.y + b.pivot.y, z: e.pos.z }, muzzle: from, rangeFrom, skin: e.radius, credit } : undefined);
     if (kind === "bullet") this.emit({ type: "shot", actor: e.id, charged: false, pos: xyz(from), dir });
   }
 
@@ -1572,25 +1616,29 @@ export class World {
     const n = Math.max(1, Math.ceil(len / BARREL_STEP));
     const at = { x: start.x, y: start.y, z: start.z };
     const free = { x: start.x, y: start.y, z: start.z };
+    // the range it counts as flown at a point of the barrel: its muzzle credit less the barrel still ahead (never below 0)
+    const flown = (i: number) => b.credit - (len * (n - i)) / n;
+    let last = 0;
     for (let i = 0; i <= n; i++) {
       at.x = start.x + (dx * i) / n;
       at.y = start.y + (dy * i) / n;
       at.z = start.z + (dz * i) / n;
       if (this.shotBlocked(at.x, at.y, at.z)) {
-        shot.placeAt(free, rangeAlong(free, b.rangeFrom, b.dir));
+        shot.placeAt(free, flown(last));
         shot.stop();
         return;
       }
       free.x = at.x;
       free.y = at.y;
       free.z = at.z;
+      last = i;
       if ((len * i) / n < b.skin) continue;
-      shot.placeAt(at, rangeAlong(at, b.rangeFrom, b.dir));
+      shot.placeAt(at, flown(i));
       if (team === "player") this.playerShotHits(s);
       else this.enemyShotHits(s, shield);
       if (shot.done || s.team !== team) return; // it hit, or a point-blank perfect guard sent it back from here
     }
-    shot.placeAt(muzzle, rangeAlong(muzzle, b.rangeFrom, b.dir));
+    shot.placeAt(muzzle, b.credit);
   }
 
   /** A flying shot ends here: inside the ground or a solid, or past the arena's round bound (as in Projectile.step). */
