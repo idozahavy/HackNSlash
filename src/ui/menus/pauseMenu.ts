@@ -7,6 +7,7 @@
  */
 import "./menu.css";
 import type { Settings } from "../../core/settings";
+import type { Difficulty } from "../../combat/difficulty";
 import type { EnemyKind } from "../../combat/types";
 import type { LookName } from "../../view/looks";
 import { ABILITIES, ABILITY_IDS, type AbilityDef } from "../../combat/abilities";
@@ -84,6 +85,9 @@ const AREAS: { value: LookName; label: string }[] = [
 ];
 const SCENES: { value: "arena" | "field"; label: string }[] = [
   { value: "arena", label: "Arena" }, { value: "field", label: "Field" },
+];
+const LEVELS: { value: Difficulty; label: string }[] = [
+  { value: "easy", label: "Easy" }, { value: "normal", label: "Normal" }, { value: "hard", label: "Hard" },
 ];
 const STACK_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M5 2h16l-2 4H3zM8 8h13l-1.5 3H6.5zM11 13h10l-1 2H10z" fill="currentColor"/></svg>';
 const CELLS_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M2 12l2-8h4l-2 8zM8 12l2-8h4l-2 8zM14 12l2-8h4l-2 8z" fill="currentColor"/></svg>';
@@ -367,6 +371,20 @@ export class PauseMenu {
     const i = MENU_PAGES.indexOf(this.tab);
     const next = MENU_PAGES[(i + dir + MENU_PAGES.length) % MENU_PAGES.length]!;
     this.showTab(next, intoRows);
+  }
+
+  /**
+   * Captures / tests (__game.menu(tab, row)): focus the open tab's row named `name` (case-insensitive) and scroll it
+   * into view. Returns whether a row matched.
+   */
+  focusRow(name: string): boolean {
+    const want = name.trim().toLowerCase();
+    const list = this.nav();
+    const i = list.findIndex((it) => it.el.querySelector(".row-name")?.textContent?.trim().toLowerCase() === want);
+    if (i < 0) return false;
+    this.setKeysMode(true);
+    this.focusAt(i);
+    return true;
   }
 
   private focusAt(i: number): void {
@@ -912,6 +930,11 @@ export class PauseMenu {
     this.actionRow("sandbox", "Clear enemies", "Every enemy and enemy shot leaves the arena.", "Clear", "danger", () => sb.clear());
     this.actionRow("sandbox", "Reset sandbox", "Enemies gone, dummies back, full HP, MP and items, Surge, style and readout zeroed.", "Reset", "secondary", () => sb.reset());
     this.toggleRow("sandbox", "Enemy AI", "Off: enemies stand idle but still react to hits.", () => sb.ai, (on) => sb.setAi(on));
+    // round 12 (playtest 2 #11): two separate difficulty settings, saved with the other settings
+    this.segRow("sandbox", "Enemy AI difficulty", "How many attack at once: Easy one, in front only. Normal two, none from behind. Hard the whole crowd.",
+      LEVELS, () => this.host.settings.aiDifficulty, (v) => this.host.applySettings({ aiDifficulty: v }));
+    this.segRow("sandbox", "Damage difficulty", "How much enemy hits hurt: Easy 60%, Normal 80%, Hard 100%.",
+      LEVELS, () => this.host.settings.damageDifficulty, (v) => this.host.applySettings({ damageDifficulty: v }));
     this.segRow("sandbox", "Area", "Lighting and HUD accent.", AREAS, () => sb.area, (v) => sb.setArea(v), "wide");
     this.segRow("sandbox", "Scene", "Arena: the round training plaza. Field: the free-roam terrain and ruins (reloads the page).", SCENES, () => sb.scene, (v) => sb.gotoScene(v));
     this.segRow("sandbox", "Slow motion", "Sim speed while you play.", [{ value: 1, label: "100%" }, { value: 0.5, label: "50%" }, { value: 0.25, label: "25%" }], () => sb.slowmo, (v) => sb.setSlowmo(v));

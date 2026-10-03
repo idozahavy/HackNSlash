@@ -130,7 +130,13 @@ export class Game {
     const [havok, models] = await Promise.all([HavokPhysics(), preloadModels(opts.models)]);
     stage.models = models;
     const settings = loadSettings();
-    const world = new World(stage.scene, havok, opts.seed, { hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene });
+    // ?ai= / ?damage= pin the difficulties for this page load (they reach storage only if a setting is changed)
+    if (opts.aiDifficulty) settings.aiDifficulty = opts.aiDifficulty;
+    if (opts.damageDifficulty) settings.damageDifficulty = opts.damageDifficulty;
+    const world = new World(stage.scene, havok, opts.seed, {
+      hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene,
+      aiDifficulty: settings.aiDifficulty, damageDifficulty: settings.damageDifficulty,
+    });
     const view = new View(stage, world, opts.look, settings);
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
@@ -149,7 +155,7 @@ export class Game {
       if (args.length) throw new Error("models() takes no arguments");
       return { source: stage.models.source, models: stage.models.status.map((s) => ({ ...s })) };
     });
-    registerDebug("menu", (tab: unknown) => game.debugMenu(tab));
+    registerDebug("menu", (tab: unknown, row?: unknown) => game.debugMenu(tab, row));
     // Captures / tests: opens the Abilities tab at the magic deck and opens slot 0-3's spell picker popup.
     registerDebug("spellPicker", (slot: unknown) => {
       if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 0 || slot > 3) throw new Error("spellPicker(slot): slot must be an integer 0-3");
@@ -267,11 +273,13 @@ export class Game {
     this.onMenuChange?.();
   }
 
-  /** Debug (__game.menu): open a tab for captures, or "closed". Validated. */
-  debugMenu(tab: unknown): { open: boolean; tab: MenuTab } {
+  /** Debug (__game.menu): open a tab for captures, or "closed"; `row` focuses (and scrolls to) a row by its name. Validated. */
+  debugMenu(tab: unknown, row?: unknown): { open: boolean; tab: MenuTab } {
+    if (row !== undefined && (typeof row !== "string" || row.length === 0 || row.length > 60)) throw new Error("menu(tab, row?): row is a row name (1-60 characters)");
     if (tab === "closed") this.closeMenu(false);
     else if (isMenuTab(tab)) this.openMenu(tab);
-    else throw new Error(`menu(tab): one of closed, ${MENU_TABS.join(", ")}`);
+    else throw new Error(`menu(tab, row?): one of closed, ${MENU_TABS.join(", ")}`);
+    if (typeof row === "string" && !this.menu.focusRow(row)) throw new Error(`menu(tab, row?): no row named "${row}" on ${this.menu.currentTab}`);
     this.loop.advance(0);
     return { open: this.menu.isOpen, tab: this.menu.currentTab };
   }

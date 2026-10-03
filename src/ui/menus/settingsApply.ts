@@ -1,14 +1,14 @@
 /**
  * Settings menu logic as plain functions (no DOM, no Babylon): the slider scales shown to the player,
  * and `applySettings`, which validates a change, writes it into the live Settings object the view reads
- * (shake, sparks, health layout) and pushes the rest into audio, the sim and input.
+ * (shake, sparks, health layout) and pushes the rest into audio, the sim (hitstop, the two difficulties) and input.
  */
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from "../../core/settings";
 
 /** Everything a settings change reaches. The game passes the real objects; tests pass spies. */
 export interface SettingsTargets {
   sfx: { setVolume(master: number, sfx: number): void };
-  world: { setHitstop(frames: number): void };
+  world: { setHitstop(frames: number): void; setDifficulty(d: { ai?: unknown; damage?: unknown }): void };
   input: { setLookSettings(sensitivity: number, invertY: boolean): void };
   /** Hitstop ms -> whole sim frames (the sim's own conversion, sim/world hitstopFramesFromMs). */
   hitstopFrames(ms: number): number;
@@ -23,6 +23,7 @@ export function applySettings(live: Settings, change: Partial<Settings>, t: Sett
   Object.assign(live, next);
   t.sfx.setVolume(next.masterVolume, next.sfxVolume);
   t.world.setHitstop(t.hitstopFrames(next.hitstopMs));
+  t.world.setDifficulty({ ai: next.aiDifficulty, damage: next.damageDifficulty });
   t.input.setLookSettings(next.mouseSensitivity, next.invertY);
   return live;
 }

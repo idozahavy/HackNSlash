@@ -1,5 +1,6 @@
 import { EngineInstrumentation, SceneInstrumentation, Vector3 } from "@babylonjs/core";
 import { ABILITY_IDS } from "../combat/abilities";
+import { DIFFICULTIES, isDifficulty } from "../combat/difficulty";
 import { findFrameData, frameTables } from "../combat/framedata";
 import { ENEMY_KINDS, isEnemyKind } from "../combat/moves/enemies";
 import { MELEE } from "../combat/movesets";
@@ -228,6 +229,27 @@ export function installDebugApi(game: Game): void {
     setHitstop(frames: unknown) {
       if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0 || frames > MAX_HITSTOP) throw new Error(`setHitstop(frames) takes an integer 0..${MAX_HITSTOP}`);
       game.world.setHitstop(frames);
+    },
+    /**
+     * Enemy AI difficulty (the attack director's preset): enemyAi("easy" | "normal" | "hard") sets it for this page
+     * (the pause menu shows it; not saved), enemyAi() returns it.
+     */
+    enemyAi(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`enemyAi(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ ai: level });
+        game.view.settings.aiDifficulty = level;
+      }
+      return game.world.difficulty.ai;
+    },
+    /** Damage difficulty (damage the hero takes): damage("easy" | "normal" | "hard") sets it for this page, damage() returns it. */
+    damage(level?: unknown) {
+      if (level !== undefined) {
+        if (!isDifficulty(level)) throw new Error(`damage(level?): one of ${DIFFICULTIES.join(", ")}`);
+        game.world.setDifficulty({ damage: level });
+        game.view.settings.damageDifficulty = level;
+      }
+      return game.world.difficulty.damage;
     },
     /** Enemy AI on / off (off: they stand still but still react to hits). */
     setAi(on: unknown) {
