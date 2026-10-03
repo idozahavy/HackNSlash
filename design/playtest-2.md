@@ -7,7 +7,7 @@ may be parked for their own session so each fix gets a clear context.
 | # | Note | Kind | Status |
 |---|------|------|--------|
 | 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided; head rework (hair + eyes) in progress |
-| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Built on branch (7f4359b); being verified |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Review FAIL; fixes in progress |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Verified; fix in progress |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
@@ -19,7 +19,7 @@ may be parked for their own session so each fix gets a clear context.
 | 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
-| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed on branch (81da501); fix being verified |
+| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Re-review PASS WITH NOTES; last fixes, then merge |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed on branch (db31d44); fix being verified |
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
@@ -298,3 +298,13 @@ builder: no auto-lock while hanging / shimmying / climbing (it dropped the hero 
 cone narrowed to about +-60 deg, wheel while armed picks a target, a chirp when G arms, HUD weight / ink
 rim nits. #10 shadow box tuning sent to its builder (half 45, falloff 0.2, back 120, depth 230, bias
 0.00057). #14 gun re-review resumed. If any of these stopped mid-way, their work is in the worktree.
+
+**#14 final re-review:** PASS WITH NOTES (659 tests; 334 of 451 seeded rows identical to the old code,
+damage equal except point-blank 1.5 m spread / shotgun rows; rockets one frame early). Last three cheap
+fixes sent (flip snap when guns go away mid-somersault, rocket frame, flash on gun swap), then merge.
+**#2 review: FAIL.** Random multi-weapon mashing reached SSS in 15-23 s (each weapon has ~10 branch ids,
+so random input rarely repeats); the HUD held a rank with an empty gauge and flickered letters 23-29
+times a minute. Sent back: openers / first branches share one memory entry (tested: random mash tops out
+at S, intended bots unchanged), a points band instead of the time hold, splash kill bonus, blocked hits
+cost nothing, Aero ticks out of the memory. Open for the user: does cycling light strings across
+weapons (L, Q every 4th press: SSS in 23.5 s) count as varied play?
