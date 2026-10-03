@@ -71,7 +71,7 @@ export class RampGround implements Ground {
     return true;
   }
 
-  roundTop(): boolean {
+  noPerchAt(): boolean {
     return false;
   }
 }

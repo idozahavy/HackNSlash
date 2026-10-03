@@ -235,6 +235,10 @@ const CENTER = new Vector3();
 const CC_VEL = new Vector3();
 const PROBE_FROM = new Vector3();
 const PROBE_DIR = new Vector3();
+/** Scratch for integrate's push out of solids: the controller's position before the step, after it, its velocity. */
+const PREV_XZ = { x: 0, z: 0 };
+const OUT_POS = new Vector3();
+const OUT_VEL = new Vector3();
 /** Player.fitClimb: the shallower climb ends it tries (m in from the edge), and its slide step along the ledge (m). */
 const FIT_DEPTHS = [0.6, 0.4, 0.2] as const;
 const FIT_STEP = 0.05;
@@ -1238,7 +1242,7 @@ export class Player {
       const top = down.point.y;
       const rel = top - this.pos.y;
       if (rel < LEDGE.reachLo || rel > LEDGE.reachHi) continue;
-      if (this.ground.roundTop(fx - nx * 0.25, fz - nz * 0.25, top)) continue; // a tree trunk's top: no edge to hold
+      if (this.ground.noPerchAt(fx - nx * 0.25, fz - nz * 0.25, top)) continue; // a jamb pilaster, keystone or trunk top: no edge to hold
       if (this.probeWall(dir, rel + 0.3, faceDist + 0.4, 1)) continue; // the face goes on above: no edge here
       // how far onto the top the climb can end: the deepest probe (up to climbIn) still on the same top
       let depth = 0.2;
@@ -1251,6 +1255,8 @@ export class Player {
       }
       // the climb ends standing clear of every solid (a merlon beside the gap he grabbed): else no grab here
       if (!this.fitClimb(fx, fz, nx, nz, top, depth)) continue;
+      // ...and the hang itself is clear of every solid (a lower piece's merlon right beside a taller piece's top)
+      if (!this.hangClear(fx, fz, nx, nz, top)) continue;
       depth = this.climbFit.depth;
       this.hangNormal.x = nx;
       this.hangNormal.z = nz;
@@ -1346,7 +1352,7 @@ export class Player {
     PROBE_DIR.set(-nx, 0, -nz); // probeDown reused the scratch direction
     if (castRay(this.scene, PROBE_FROM, PROBE_DIR, RADIUS + 0.85)) return false;
     // and a climb from there still ends clear of every solid
-    if (!this.fitClimb(fx, fz, nx, nz, this.hangTop, this.hangDepth)) return false;
+    if (!this.fitClimb(fx, fz, nx, nz, this.hangTop, this.hangDepth) || !this.hangClear(fx, fz, nx, nz, this.hangTop)) return false;
     n.x = nx;
     n.z = nz;
     this.pos.set(fx + nx * (RADIUS + 0.05), this.hangY(fx + nx * (RADIUS + 0.05), this.hangTop, fz + nz * (RADIUS + 0.05)), fz + nz * (RADIUS + 0.05));
@@ -1354,6 +1360,12 @@ export class Player {
     this.climbTo.set(this.climbFit.x, this.hangTop + 0.02, this.climbFit.z);
     this.cc.setPosition(CENTER.set(this.pos.x, this.pos.y + HEIGHT / 2, this.pos.z));
     return true;
+  }
+
+  /** Hanging from the ledge face point (fx, fz) (face normal n) under a top at `top` leaves him clear of every solid. */
+  private hangClear(fx: number, fz: number, nx: number, nz: number, top: number): boolean {
+    const x = fx + nx * (RADIUS + 0.05), z = fz + nz * (RADIUS + 0.05);
+    return this.ground.capsuleClear(x, this.hangY(x, top, z), z, RADIUS - 0.02, HEIGHT);
   }
 
   /**
@@ -1731,15 +1743,26 @@ export class Player {
         riding = this.ground !== FLAT_GROUND;
       }
     }
+    const c0 = this.cc.getPosition();
+    PREV_XZ.x = c0.x;
+    PREV_XZ.z = c0.z;
     this.cc.setVelocity(CC_VEL);
     this.cc.integrate(dt, support, GRAVITY_VEC);
+    // the controller may have blocked us (wall, dummy): keep velocity consistent with what happened
+    const actual = this.cc.getVelocity();
+    OUT_VEL.set(actual.x, actual.y, actual.z);
+    // Out of any solid the step ended in (playtest 2 review), sideways, the way enemies are (Ground.pushOut, fences at
+    // their real height): a dodge at 21 m/s carried the capsule up to 0.42 m into a tree trunk or a column before the
+    // controller turned it, and its round bottom could rest on the edge of a no-perch top (a jamb pilaster, a keystone,
+    // a trunk: Solid.noPerch), which pushes him off it instead.
+    const c1 = this.cc.getPosition();
+    OUT_POS.set(c1.x, c1.y - HEIGHT / 2, c1.z);
+    if (this.ground.pushOut(OUT_POS, RADIUS, HEIGHT, OUT_VEL, PREV_XZ, false)) this.cc.setPosition(CENTER.set(OUT_POS.x, c1.y, OUT_POS.z));
     const p = this.cc.getPosition();
     const px = p.x, pz = p.z;
     const bottom = p.y - HEIGHT / 2;
-    // the controller may have blocked us (wall, dummy): keep velocity consistent with what happened
-    const actual = this.cc.getVelocity();
-    this.vel.x = actual.x;
-    this.vel.z = actual.z;
+    this.vel.x = OUT_VEL.x;
+    this.vel.z = OUT_VEL.z;
     // ...but where it bent the run up a face of the terrain it treats as touching (any surface within 0.15 m: a
     // ramp's foot a step before the capsule reaches it, the steep 1 m triangles along a rim cliff's foot), the
     // capsule goes back to its resting height (`bent` below; a Quick Run along the cliffs popped 0.2-0.45 m up for a

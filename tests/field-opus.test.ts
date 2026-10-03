@@ -53,7 +53,7 @@ describe("field, Opus pass: one floor API agrees with the Havok world", () => {
     const h = await headlessWorld(1, "field");
     const g = new FieldGround();
     for (const sd of FIELD_SOLIDS) {
-      if (sd.kind === "step" || sd.seal !== undefined) continue; // overlapping steps: a ray finds the next tread up; seals start open
+      if (sd.kind === "step" || sd.seal !== undefined || sd.noPerch) continue; // overlapping steps: a ray finds the next tread up; seals start open; no-perch tops are no floor
       const x = sd.x + sd.hx * 0.4 * sd.c, z = sd.z - sd.hx * 0.4 * sd.s;
       // a column top under an architrave is not a floor: the beam resting on it is
       if (sd.kind === "pillar" && FIELD_SOLIDS.some((o) => o.kind === "beam" && Math.abs(o.x - sd.x) < 0.01 && Math.abs(o.z - sd.z) < o.hz)) continue;

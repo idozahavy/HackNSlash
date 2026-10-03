@@ -301,11 +301,22 @@ User decision: the courtyard dressing and the trees collide as they look; the wa
 
 - **Merlons, jamb pilasters, keystones are solids** (`terrain.ts` `COURT_TRIM` + `courtTrim(zi)`, built into
   `FIELD_SOLIDS` as kinds `merlon` / `pilaster` / `keystone` with their `zone`; the view draws exactly those boxes).
-  Merlons: a row centred on every wall / lintel top, 1.95 m apart (+-6 cm), 0.8 m wide, 5 cm in from both faces,
-  0.5-1 m tall, 40 % fallen, rolled per courtyard (`Rng(701 + zone)`, no longer the view's shared stream): every gap
-  is at least 1 m, so the hero (0.8 m) stands between them on the wall walk, hops them, hangs from a merlon top and
-  climbs onto it. A ledge climb never ends inside a solid: `Player.fitClimb` slides its end along the ledge (up to
-  `LEDGE.fitSlide` 0.6 m) or shortens it to where `Ground.capsuleClear` holds, else there is no grab there.
+  Merlons (decision "Solid wall dressing"): a crenellated parapet on the wall's OUTER edge, a row centred on every
+  wall / lintel top, 1.95 m apart (+-6 cm), 0.8 m wide, 0.25 m thick, 3 cm in from the outer face, 0.5-1 m tall,
+  40 % fallen, rolled per courtyard (`Rng(701 + zone)`, no longer the view's shared stream). The wall walk inside it
+  stays clear (0.92 m: he walks it without a hop); a merlon top is a ledge from outside. A ledge climb never ends
+  inside a solid: `Player.fitClimb` slides its end along the ledge (up to `LEDGE.fitSlide` 0.6 m) or shortens it to
+  where `Ground.capsuleClear` holds, and the hang itself must be clear (`hangClear`), else there is no grab there.
+- **No new perches** (same decision; the round 11 rule: leaving a sealed courtyard takes 2+ wall kicks): jamb
+  pilasters, keystones and trunks are `noPerch` solids. `floorAt` / `supportAt` never stand anything on them, `pushOut`
+  pushes a body off their tops (not only out of their sides), and they are never ledges (`Ground.noPerchAt`). The hero
+  is pushed out the same way after every controller step (`Player.integrate`, fences at their real height): that also
+  ends the dodge clipping, where a 21 m/s dash carried the capsule up to 0.42 m into a trunk or a column before the
+  controller turned it (now at most 3.4 cm at a step's end, 0 for columns). `tests/helpers/escapeProbe.ts` climbs every
+  courtyard during a wave (spots along every inner face and under every inner jamb; jumps, air presses, ledge climbs,
+  launcher rises): no exit with fewer than 2 kicks. Left as it is on main (a user decision: the launcher or the wall
+  height): a heavy launcher (17 m/s follow-up) plus ONE wall kick gets out. Also left for later: the colonnade's
+  capitals stand 0.28 m over their column colliders' tops and the plinths 0.14 m past their sides.
 - **Wall tops**: every wall (ruin walls, courtyard walls and lintels, the tower's shell) is drawn `COURT_TRIM.coping`
   (0.2 m) short and its coping runs from there to the collider's top: the visible top is where he stands and the two
   meshes share no face (their coplanar tops z-fought red / pink and inked navy).
@@ -315,7 +326,7 @@ User decision: the courtyard dressing and the trees collide as they look; the wa
   the trees continue the scatter's stream at draw `TREE_DRAW` (where the rocks and grass left it), so the layout is
   the round 11 one bit for bit (rocks, grass, crags, rubble too) and no longer moves when grass changes. Each trunk is
   a `round` solid (an upright cylinder of the trunk's base radius, where the leaning trunk is 1 m up; Havok cylinder,
-  circle pushes in `Ground`); a trunk's top is never a ledge (`Ground.roundTop`). The camera keeps out of the crowns
+  circle pushes in `Ground`); a trunk's top is no perch (above). The camera keeps out of the crowns
   (ellipsoids) and 0.25 m off the bark (`cameraRig.ts` `sceneTrees`).
 - **Moonward exit**: the camera's lintel spread fanned out of the orbit centre, so passing under a lintel it kept a
   few cm (the soffit crept into the frame top), then its ray met the lintel and the climb (over the wall beyond)

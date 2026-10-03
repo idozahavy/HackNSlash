@@ -7,7 +7,7 @@ import { Rng } from "../src/core/rng";
 import type { InputFrame } from "../src/input/actions";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
-import { CLIFF, FIELD_SOLIDS, FieldGround } from "../src/sim/ground";
+import { CLIFF, FIELD_SOLIDS, FieldGround, inFootprint } from "../src/sim/ground";
 import { LEDGE } from "../src/sim/player";
 import {
   designHeight, FIELD_HALF, GRID_STEP, heightAt, MOON_GATE, RIM, rimDistance, RUIN_WALLS, SWORD, TOWER, VALLEY, ZONES,
@@ -75,6 +75,8 @@ describe("field map (round 11): the authored terrain", () => {
       if (rimDistance(x, z) < 0.5) continue;
       const hit = castRay(h.world.scene, new Vector3(x, 60, z), new Vector3(0, -1, 0), 80);
       expect(hit).not.toBeNull();
+      // a jamb pilaster, keystone or trunk top is no floor (Solid.noPerch): the ray meets it, the floor API looks past it
+      if (g.near(x, z).some((sd) => sd.noPerch && Math.abs(sd.y1 - hit!.point.y) < 0.02 && inFootprint(sd, x, z, 0.01))) continue;
       const f = g.floorAt(x, z, hit!.point.y);
       if (f > g.terrainAt(x, z) + 0.01) solidTops++;
       expect(Math.abs(hit!.point.y - f), `${x.toFixed(2)}, ${z.toFixed(2)}`).toBeLessThan(0.02);

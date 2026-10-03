@@ -478,8 +478,9 @@ export interface CourtPiece {
  *    `over` = how far it overhangs the wall's faces.
  *  - `merlon`: broken battlements along every courtyard wall and lintel top: a row centred on each piece, `pitch`
  *    apart (+- `jitter`), the end ones' centres at least `end` from the piece's ends, a share `skip` of them fallen;
- *    `width` wide, standing `inset` in from both wall faces, h[0]..h[1] tall. The gap between two standing ones
- *    (pitch - width - 2 jitter >= 1 m) takes the hero (0.8 m wide): he stands between them on the wall walk.
+ *    `width` wide, h[0]..h[1] tall, a crenellated parapet on the wall's OUTER edge (decision "Solid wall dressing"):
+ *    `depth` thick, `inset` in from the outer face, so the wall walk inside it stays clear (thick - inset - depth =
+ *    0.92 m: the hero, 0.8 m wide, walks it without a hop; the gaps take him too, >= 1 m).
  *  - `pilaster`: a jamb pilaster either side of every doorway on both wall faces, from the courtyard base to `up`
  *    over the doorway; its inner side `setBack` back from the opening, off the plane of the wall's end face (their
  *    coplanar faces drew outline lines), so the ink line falls on the doorway's own corner; its back `sunk` inside the
@@ -490,7 +491,7 @@ export interface CourtPiece {
 export const COURT_TRIM = {
   coping: 0.2,
   copingOver: 0.07,
-  merlon: { width: 0.8, pitch: 1.95, jitter: 0.06, skip: 0.4, inset: 0.05, h: [0.5, 1] as const, end: 0.85 },
+  merlon: { width: 0.8, depth: 0.25, pitch: 1.95, jitter: 0.06, skip: 0.4, inset: 0.03, h: [0.5, 1] as const, end: 0.85 },
   pilaster: { width: 0.6, depth: 0.3, sunk: 0.03, up: 0.5, setBack: 0.02 },
   keystone: { width: 0.9, height: 0.9, depth: 0.34, sunk: 0.05, drop: 0.1 },
 };
@@ -521,9 +522,12 @@ export function courtTrim(zi: number): TrimPiece[] {
   const rng = new Rng(COURT_TRIM_SEED + zi);
   const out: TrimPiece[] = [];
   const pieces = courtPieces(zi);
+  const zone = ZONES[zi]!;
   for (const p of pieces) {
     if (p.part === "seal") continue;
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+    // the parapet line: on the outer edge, across the piece (its local z: world (s, c)) away from the courtyard
+    const edge = Math.sign((p.x - zone.x) * s + (p.z - zone.z) * c) * (t / 2 - M.inset - M.depth / 2);
     // a row centred on the piece, its end merlons at least `end` (centre) from the piece's ends
     const n = p.length < 2 * M.end ? 0 : Math.floor((p.length - 2 * M.end) / M.pitch) + 1;
     for (let k = 0; k < n; k++) {
@@ -531,7 +535,7 @@ export function courtTrim(zi: number): TrimPiece[] {
       const u = (k - (n - 1) / 2) * M.pitch + (rng.next() * 2 - 1) * M.jitter;
       const h = M.h[0] + rng.next() * (M.h[1] - M.h[0]);
       if (fallen) continue;
-      out.push({ part: "merlon", x: p.x + u * c, z: p.z - u * s, yaw: p.yaw, length: M.width, thick: t - 2 * M.inset, y0: p.height, y1: p.height + h });
+      out.push({ part: "merlon", x: p.x + u * c + edge * s, z: p.z - u * s + edge * c, yaw: p.yaw, length: M.width, thick: M.depth, y0: p.height, y1: p.height + h });
     }
   }
   for (const p of pieces) {

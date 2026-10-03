@@ -33,11 +33,13 @@ export interface Ground {
   /**
    * Pushes a standing capsule (feet `pos`, `radius`, `height`) out of every solid it overlaps, sideways
    * only, and removes the velocity into the solid. Solids whose top is within STEP_UP of the feet are
-   * stood on instead (floorAt), never pushed out of. `prev` (the body's position a step ago) picks the
-   * side it came from, so a fast body cannot tunnel through a thin wall or a zone seal. Returns whether
-   * it moved; `impact` then holds the speed it lost into the solid.
+   * stood on instead (floorAt), never pushed out of, except the ones that are no perch (Solid.noPerch: off
+   * those it is pushed). `prev` (the body's position a step ago) picks the side it came from, so a fast body
+   * cannot tunnel through a thin wall or a zone seal. Fences are infinitely tall unless `fenceTall` is false
+   * (the hero, whose controller sees their real height). Returns whether it moved; `impact` then holds the
+   * speed it lost into the solid.
    */
-  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }): boolean;
+  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, fenceTall?: boolean): boolean;
   /** Speed (m/s) the last pushOut removed into a solid (0 when it did not hit one), and whether that was a zone seal. */
   readonly impact: number;
   readonly impactSeal: boolean;
@@ -52,8 +54,8 @@ export interface Ground {
    * may put the hero. A solid whose top is at or under the feet holds him up instead.
    */
   capsuleClear(x: number, y: number, z: number, radius: number, height: number): boolean;
-  /** The floor at (x, z) at height `y` is the top of a round solid (a tree trunk): no edge to hang from. */
-  roundTop(x: number, z: number, y: number): boolean;
+  /** The top at (x, z) at height `y` belongs to a solid that is no perch (Solid.noPerch): no edge to hang from. */
+  noPerchAt(x: number, z: number, y: number): boolean;
 }
 
 export interface MutVec3 {
@@ -101,7 +103,19 @@ export interface Solid {
   readonly round?: boolean;
   /** The courtyard (ZONES index) a wall, lintel, seal or piece of dressing belongs to. */
   readonly zone?: number;
+  /**
+   * Its top is no perch (jamb pilasters, keystones, tree trunks: decision "Solid wall dressing"): floorAt and
+   * supportAt never stand anything on it, pushOut pushes a body off it, and it is never a ledge. A courtyard's
+   * jambs and keystones would otherwise be steps out of it (leaving a sealed courtyard takes 2+ wall kicks).
+   */
+  readonly noPerch?: boolean;
 }
+
+/** How far over a no-perch top (m) a body is clear of it (pushOut leaves it be): more than a capsule resting on it sits. */
+const NO_PERCH_CLEAR = 0.2;
+
+/** Solid kinds whose tops are no perch (Solid.noPerch). */
+const NO_PERCH: ReadonlySet<SolidKind> = new Set<SolidKind>(["pilaster", "keystone", "trunk"]);
 
 /** A zone seal: its box, the zone and opening it closes, which way is into the courtyard, gate or rubble. */
 export interface SealSolid extends Solid {
@@ -116,12 +130,14 @@ export interface SealSolid extends Solid {
 function solid(kind: SolidKind, x: number, z: number, yaw: number, width: number, depth: number, y0: number, y1: number, fence = false, zone?: number): Solid {
   const hx = width / 2, hz = depth / 2;
   const sd: Solid = { kind, x, z, yaw, hx, hz, y0, y1, c: Math.cos(yaw), s: Math.sin(yaw), r: Math.hypot(hx, hz) };
-  return fence || zone !== undefined ? { ...sd, ...(fence ? { fence } : {}), ...(zone !== undefined ? { zone } : {}) } : sd;
+  const noPerch = NO_PERCH.has(kind);
+  if (!fence && zone === undefined && !noPerch) return sd;
+  return { ...sd, ...(fence ? { fence } : {}), ...(zone !== undefined ? { zone } : {}), ...(noPerch ? { noPerch } : {}) };
 }
 
 /** An upright cylinder (a tree trunk) of `radius` from y0 to y1. */
 function roundSolid(kind: SolidKind, x: number, z: number, radius: number, y0: number, y1: number): Solid {
-  return { kind, x, z, yaw: 0, hx: radius, hz: radius, y0, y1, c: 1, s: 0, r: radius, round: true };
+  return { kind, x, z, yaw: 0, hx: radius, hz: radius, y0, y1, c: 1, s: 0, r: radius, round: true, ...(NO_PERCH.has(kind) ? { noPerch: true } : {}) };
 }
 
 /**
@@ -359,7 +375,7 @@ export const FLAT_GROUND: Ground = {
   },
   clampIn: () => false,
   capsuleClear: () => true,
-  roundTop: () => false,
+  noPerchAt: () => false,
 };
 
 /**
@@ -424,7 +440,7 @@ export class FieldGround implements Ground {
     if (y === undefined) return h;
     const reach = y + STEP_UP;
     for (const sd of this.near(x, z)) {
-      if (sd.y1 <= h || sd.y1 > reach || !this.on(sd)) continue;
+      if (sd.y1 <= h || sd.y1 > reach || sd.noPerch || !this.on(sd)) continue;
       if (inFootprint(sd, x, z)) h = sd.y1;
     }
     return h;
@@ -434,7 +450,7 @@ export class FieldGround implements Ground {
     let h = heightAt(x, z);
     const reach = y + SUPPORT_RISE;
     for (const sd of this.near(x, z)) {
-      if (sd.y1 <= h || sd.y1 > reach || !this.on(sd)) continue;
+      if (sd.y1 <= h || sd.y1 > reach || sd.noPerch || !this.on(sd)) continue;
       if (inFootprint(sd, x, z, radius)) h = sd.y1;
     }
     return h;
@@ -448,9 +464,9 @@ export class FieldGround implements Ground {
     return true;
   }
 
-  roundTop(x: number, z: number, y: number): boolean {
+  noPerchAt(x: number, z: number, y: number): boolean {
     for (const sd of this.near(x, z)) {
-      if (sd.round && Math.abs(sd.y1 - y) < 0.05 && inFootprint(sd, x, z, 0.05)) return true;
+      if (sd.noPerch && Math.abs(sd.y1 - y) < 0.05 && inFootprint(sd, x, z, 0.05)) return true;
     }
     return false;
   }
@@ -459,12 +475,13 @@ export class FieldGround implements Ground {
     return capsuleLift(heightAt, x, z, radius);
   }
 
-  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }): boolean {
+  pushOut(pos: MutVec3, radius: number, height: number, vel?: MutVec3, prev?: { x: number; z: number }, fenceTall = true): boolean {
     let moved = false;
     this.impact = 0;
     this.impactSeal = false;
     for (const sd of this.near(pos.x, pos.z)) {
-      if (!sd.fence && sd.y1 <= pos.y + STEP_UP) continue; // stood on
+      // under the feet: stood on (STEP_UP: a step up onto it), except a no-perch top, which only a body clear above it skips
+      if (sd.noPerch ? sd.y1 < pos.y - NO_PERCH_CLEAR : !(sd.fence && fenceTall) && sd.y1 <= pos.y + STEP_UP) continue;
       if (sd.y0 >= pos.y + height || !this.on(sd)) continue; // overhead, or an open seal
       const dx = pos.x - sd.x, dz = pos.z - sd.z;
       const reach = sd.r + radius;

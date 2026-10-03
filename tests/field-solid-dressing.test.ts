@@ -6,9 +6,11 @@ import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
 import { canopyBlobs, TREE, trunkAxisAt } from "../src/sim/fieldProps";
 import { FIELD_SEALS, FIELD_SOLIDS, FIELD_TREES, FieldGround, inFootprint, type Solid } from "../src/sim/ground";
+import { MOBILITY, MOVE } from "../src/sim/player";
 import { COURT, COURT_TRIM, courtTrim, ZONES } from "../src/sim/terrain";
 import type { World } from "../src/sim/world";
 import { probeCamera } from "./helpers/cameraProbe";
+import { probeEscapes } from "./helpers/escapeProbe";
 import { headlessWorld } from "./helpers/headlessWorld";
 
 /**
@@ -75,13 +77,19 @@ describe("courtyard dressing is solid (playtest 2 #6, #12)", () => {
       }
       const walls = mine.filter((s) => s.kind === "court" || s.kind === "lintel");
       expect(mine.filter((s) => s.kind === "merlon").length).toBeGreaterThan(4);
+      const zn = ZONES[zi]!;
       for (const m of mine.filter((s) => s.kind === "merlon")) {
-        // standing on a wall or lintel top, its whole footprint on it, in from both faces
+        // standing on a wall or lintel top, its whole footprint on it
         const on = walls.find((w) => Math.abs(w.y1 - m.y0) < 1e-6 && inFootprint(w, m.x, m.z));
         expect(on, `merlon at ${m.x.toFixed(2)},${m.z.toFixed(2)}`).toBeDefined();
         const { ux, uz, vx, vz } = axes(m);
         for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) expect(inFootprint(on!, m.x + ux * m.hx * a + vx * m.hz * b, m.z + uz * m.hx * a + vz * m.hz * b)).toBe(true);
-        expect(on!.hz - m.hz).toBeCloseTo(COURT_TRIM.merlon.inset, 6);
+        // a parapet on the wall's outer edge (decision "Solid wall dressing"): its outer face `inset` in from the wall's
+        // outer face, the wall walk inside it clear and wider than the hero (0.8 m) with room to spare
+        const v = local(on!, m.x, m.z).v, outward = Math.sign(local(on!, on!.x + (on!.x - zn.x), on!.z + (on!.z - zn.z)).v);
+        expect(Math.sign(v)).toBe(outward);
+        expect(on!.hz - (Math.abs(v) + m.hz)).toBeCloseTo(COURT_TRIM.merlon.inset, 6);
+        expect(2 * on!.hz - COURT_TRIM.merlon.inset - 2 * m.hz).toBeGreaterThanOrEqual(0.9);
         // the hero (0.8 m) fits between it and the next one on the same top
         for (const o of mine) {
           if (o === m || o.kind !== "merlon" || Math.abs(o.y0 - m.y0) > 1e-6 || !inFootprint(on!, o.x, o.z)) continue;
@@ -218,7 +226,7 @@ describe("tree trunks are solid (playtest 2 #17)", () => {
 });
 
 describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
-  it("the wall-kick climb onto wellspring's north wall (the playtest's image 3) ends clear of every merlon, and he walks the wall walk hopping them", async () => {
+  it("the wall-kick climb onto wellspring's north wall (the playtest's image 3) ends clear of every merlon, and he walks the wall walk without a hop", async () => {
     const h = await headlessWorld(1, "field");
     h.world.setAi(false);
     const cam = 3.3416;
@@ -228,14 +236,21 @@ describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
     expect(of(r, "ledgeClimb").length).toBeGreaterThanOrEqual(1);
     const p = h.world.player;
     const zi = zoneIndex("wellspring");
-    const tops = FIELD_SOLIDS.filter((s) => s.zone === zi && (s.kind === "court" || s.kind === "lintel" || s.kind === "merlon"));
+    const walls = FIELD_SOLIDS.filter((s) => s.zone === zi && (s.kind === "court" || s.kind === "lintel"));
+    const onWall = () => walls.find((s) => Math.abs(s.y1 - p.pos.y) < 0.08 && inFootprint(s, p.pos.x, p.pos.z, 0.35));
     expect(p.grounded).toBe(true);
-    expect(tops.some((s) => Math.abs(s.y1 - p.pos.y) < 0.08 && inFootprint(s, p.pos.x, p.pos.z, 0.35)), `on a wall or merlon top at ${p.pos.y.toFixed(2)}`).toBe(true);
-    // west along the top (stick right with the camera facing south), hopping the merlons in the way
+    const wall = onWall();
+    expect(wall, `on the wall walk at ${p.pos.y.toFixed(2)}`).toBeDefined();
+    // west along the walk (stick right with the camera facing south), past the parapet's merlons, never a jump
     const before = p.pos.x;
-    const hops = Array.from({ length: 8 }, (_, k) => ({ at: 4 + k * 22, tap: ["jump"] }));
-    play(h, 180, [{ at: 0, move: [1, 0] }, ...hops], cam, (_f, w) => neverInside(w));
-    expect(before - p.pos.x, "walked west along the wall").toBeGreaterThan(3);
+    let jumps = 0;
+    const r2 = play(h, 45, [{ at: 0, move: [1, 0] }], cam, (_f, w) => {
+      neverInside(w);
+      expect(onWall(), `still on the wall walk (${w.player.pos.x.toFixed(2)}, ${w.player.pos.y.toFixed(2)}, ${w.player.pos.z.toFixed(2)}) local ${JSON.stringify(local(wall!, w.player.pos.x, w.player.pos.z))} wall top ${wall!.y1.toFixed(2)} hx ${wall!.hx}`).toBeDefined();
+    });
+    jumps = of(r2, "jump").length;
+    expect(jumps).toBe(0);
+    expect(before - p.pos.x, "walked west along the wall").toBeGreaterThan(4);
     h.dispose();
   });
 
@@ -250,7 +265,7 @@ describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
       // the next merlon along +u on this piece, and the free length to it (or to the piece's end)
       const others = FIELD_SOLIDS.filter((o) => o !== m && o.kind === "merlon" && o.zone === zi && Math.abs(o.y0 - m.y0) < 1e-6 && inFootprint(piece, o.x, o.z)).map((o) => local(piece, o.x, o.z).u).filter((u) => u > lm.u);
       const next = others.length ? Math.min(...others) - m.hx : piece.hx;
-      if (next - (lm.u + m.hx) < needGap) continue;
+      if (next - (lm.u + m.hx) < needGap || piece.hx - Math.abs(lm.u) < 1.5) continue;
       const { vx, vz } = axes(piece);
       const sgn = (piece.x - zn.x) * vx + (piece.z - zn.z) * vz > 0 ? 1 : -1;
       return { m, piece, u: lm.u, nx: vx * sgn, nz: vz * sgn };
@@ -258,34 +273,35 @@ describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
     throw new Error(`no merlon with ${needGap} m beside it in ${zone}`);
   }
 
-  it("a merlon's top is a ledge: he hangs from it and climbs onto it", async () => {
+  it("a merlon's top is a ledge from outside: he hangs from it and climbs onto it", async () => {
     const h = await headlessWorld(1, "field");
     h.world.setAi(false);
     const { m, piece, nx, nz } = pickMerlon("hollow", 1.2);
     const off = piece.hz + h.world.player.radius + 0.06;
-    h.world.player.place(new Vector3(m.x + nx * off, m.y1 - 1.6, m.z + nz * off), Math.atan2(-nx, -nz));
+    // under the merlon, on the wall's outer face (the merlon's own face stands inset behind it)
+    const mv = local(piece, m.x, m.z), { ux, uz } = axes(piece);
+    const x = piece.x + ux * mv.u + nx * off, z = piece.z + uz * mv.u + nz * off;
+    h.world.player.place(new Vector3(x, m.y1 - 1.6, z), Math.atan2(-nx, -nz));
     let r = play(h, 20, [], 0, (_f, w) => neverInside(w));
     expect(of(r, "ledgeGrab")).toHaveLength(1);
     expect(h.world.player.ledge.top).toBeCloseTo(m.y1, 2);
     r = play(h, 40, [{ at: 0, tap: ["jump"] }], 0, (_f, w) => neverInside(w));
     expect(of(r, "ledgeClimb")).toHaveLength(1);
     const p = h.world.player;
-    expect(p.grounded).toBe(true);
     expect(p.pos.y).toBeCloseTo(m.y1, 1);
     expect(inFootprint(m, p.pos.x, p.pos.z)).toBe(true);
     h.dispose();
   });
 
-  it("a climb in the gap right beside a merlon ends on the wall top clear of it (slid along the ledge)", async () => {
+  it("from inside, a climb onto the wall walk right in front of a merlon ends on the walk clear of it", async () => {
     const h = await headlessWorld(1, "field");
     h.world.setAi(false);
-    const { m, piece, u, nx, nz } = pickMerlon("hollow", 1.2);
-    const { ux, uz } = axes(piece);
-    // his axis 0.15 m past the merlon's side: standing there, his capsule would be 0.25 m inside it
-    const at = u + m.hx + 0.15 - local(piece, m.x, m.z).u;
+    const { m, piece, nx, nz } = pickMerlon("hollow", 1.2);
+    const mv = local(piece, m.x, m.z), { ux, uz } = axes(piece);
+    // facing the inner face (outward), level with the merlon behind the wall walk
     const off = piece.hz + h.world.player.radius + 0.06;
-    const x = m.x + ux * at + nx * off, z = m.z + uz * at + nz * off;
-    h.world.player.place(new Vector3(x, piece.y1 - 1.6, z), Math.atan2(-nx, -nz));
+    const x = piece.x + ux * mv.u - nx * off, z = piece.z + uz * mv.u - nz * off;
+    h.world.player.place(new Vector3(x, piece.y1 - 1.6, z), Math.atan2(nx, nz));
     let r = play(h, 20, [], 0, (_f, w) => neverInside(w));
     expect(of(r, "ledgeGrab")).toHaveLength(1);
     expect(h.world.player.ledge.top).toBeCloseTo(piece.y1, 2);
@@ -294,25 +310,34 @@ describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
     const p = h.world.player;
     expect(p.pos.y).toBeCloseTo(piece.y1, 1);
     expect(inside(h.world)).toEqual([]);
-    expect(Math.abs(local(m, p.pos.x, p.pos.z).u)).toBeGreaterThanOrEqual(m.hx + p.radius - 0.06);
+    // on the walk, inside the parapet: his capsule short of the merlon's inner face
+    expect(Math.abs(local(piece, p.pos.x, p.pos.z).v - local(piece, m.x, m.z).v)).toBeGreaterThanOrEqual(m.hz + p.radius - 0.06);
     h.dispose();
   });
 
-  it("dodging and being knocked along the wall walk into a merlon never puts him inside it", async () => {
+  it("dodging, Quick Running and being knocked along the wall walk and into the parapet never puts him inside a merlon", async () => {
     const h = await headlessWorld(1, "field");
     h.world.setAi(false);
-    const { m, piece, u } = pickMerlon("hollow", 1.2);
+    const { m, piece, u, nx, nz } = pickMerlon("hollow", 1.2);
     const { ux, uz } = axes(piece);
-    const yaw = Math.atan2(-ux, -uz); // facing the merlon (toward -u)
-    const stand = () => {
-      const at = u + m.hx + 0.6 - local(piece, m.x, m.z).u;
-      h.world.player.place(new Vector3(m.x + ux * at, piece.y1, m.z + uz * at), yaw);
+    // on the walk 0.5 m in from the parapet line, 2 m along from the merlon
+    const v0 = local(piece, m.x, m.z).v, inward = -Math.sign(v0) * (m.hz + 0.55);
+    const { vx, vz } = axes(piece);
+    const stand = (along: number, yaw: number) => {
+      const at = u + along, v = v0 + inward;
+      h.world.player.place(new Vector3(piece.x + ux * at + vx * v, piece.y1, piece.z + uz * at + vz * v), yaw);
       h.idle(3);
     };
-    stand();
-    play(h, 50, [{ at: 0, move: [0, 1] }, { at: 0, tap: ["rush"] }], yaw, (_f, w) => neverInside(w));
-    stand();
-    h.world.player.takeHit({ damage: 1, reaction: "knockback", push: { x: -ux * 14, y: 2, z: -uz * 14 }, dir: { x: -ux, y: 0, z: -uz }, stun: 30, style: 0, heavy: true, blocked: false }, h.world.frame);
+    for (const [along, yaw, script] of [
+      [2, Math.atan2(-ux, -uz), [{ at: 0, move: [0, 1] }, { at: 0, tap: ["rush"] }]], // a dodge along the walk past it
+      [2, Math.atan2(-ux, -uz), [{ at: 0, move: [0, 1] }, { at: 0, press: ["quickRun"] }]],
+      [0, Math.atan2(nx, nz), [{ at: 0, move: [0, 1] }, { at: 0, tap: ["rush"] }]], // a dodge straight into the parapet
+    ] as const) {
+      stand(along, yaw);
+      play(h, 40, script as unknown as unknown[], yaw, (_f, w) => neverInside(w));
+    }
+    stand(0, 0);
+    h.world.player.takeHit({ damage: 1, reaction: "knockback", push: { x: nx * 14, y: 2, z: nz * 14 }, dir: { x: nx, y: 0, z: nz }, stun: 30, style: 0, heavy: true, blocked: false }, h.world.frame);
     play(h, 60, [], 0, (_f, w) => neverInside(w));
     h.dispose();
   });
@@ -357,6 +382,114 @@ describe("on the courtyard walls: merlons are solid (playtest 2 #6)", () => {
     expect(closest, "knocked into it").toBeLessThan(r + 0.2);
     h.dispose();
   });
+});
+
+describe("no new perches (decision \"Solid wall dressing\": leaving a sealed courtyard still takes 2+ wall kicks)", () => {
+  it("dropped onto any jamb pilaster, keystone or tree trunk top he slides off it, never stands on it", async () => {
+    const h = await headlessWorld(1, "field");
+    h.world.setAi(false);
+    const g = h.world.ground as FieldGround;
+    const tops = FIELD_SOLIDS.filter((s) => s.kind === "pilaster" || s.kind === "keystone" || s.kind === "trunk");
+    expect(tops).toHaveLength(68 + 34 + FIELD_TREES.length);
+    const stood: string[] = [];
+    for (const sd of tops) {
+      expect(sd.noPerch).toBe(true);
+      // floor queries never stand anything on it
+      expect(g.floorAt(sd.x, sd.z, sd.y1 + 0.05)).toBeLessThan(sd.y1 - 0.01);
+      expect(g.supportAt(sd.x, sd.z, sd.y1 + 0.02, 0.35)).toBeLessThan(sd.y1 - 0.01);
+      for (const [dx, dz] of [[0, 0], [0.25, 0], [0, -0.25]] as const) {
+        h.world.player.place(new Vector3(sd.x + dx, sd.y1 + 0.05, sd.z + dz), 0);
+        let on = 0;
+        for (let i = 0; i < 30; i++) {
+          h.idle(1);
+          const p = h.world.player.pos;
+          if (h.world.player.grounded && Math.abs(p.y - sd.y1) < 0.2 && inFootprint(sd, p.x, p.z, h.world.player.radius - 0.05)) on++;
+        }
+        const p = h.world.player.pos;
+        if (on > 2 || (Math.abs(p.y - sd.y1) < 0.3 && inFootprint(sd, p.x, p.z, h.world.player.radius - 0.05))) stood.push(`${sd.kind} at ${sd.x.toFixed(1)},${sd.z.toFixed(1)}`);
+      }
+    }
+    expect(stood).toEqual([]);
+    h.dispose();
+  });
+
+  it("a jamb pilaster's or keystone's top is never a ledge to hang from", async () => {
+    const h = await headlessWorld(1, "field");
+    h.world.setAi(false);
+    const zi = zoneIndex("wellspring");
+    for (const sd of FIELD_SOLIDS.filter((s) => s.zone === zi && (s.kind === "pilaster" || s.kind === "keystone"))) {
+      // in front of it, its top at hand height, facing it (toward the wall behind it)
+      const { vx, vz } = axes(sd);
+      // on its free face's side (the other side is the wall)
+      for (const side of [-1, 1]) {
+        const off = sd.hz + h.world.player.radius + 0.08;
+        const x = sd.x + vx * side * off, z = sd.z + vz * side * off;
+        if (h.world.ground.blocked(x, sd.y1 - 1, z)) continue; // that side is the wall
+        for (const rise of [0, 4]) {
+          h.world.player.place(new Vector3(x, sd.y1 - 1.6, z), Math.atan2(-vx * side, -vz * side));
+          h.world.player.vel.y = rise;
+          const r = play(h, 30);
+          expect(of(r, "ledgeGrab").filter(() => Math.abs(h.world.player.ledge.top - sd.y1) < 0.05), `${sd.kind} at ${sd.x.toFixed(1)},${sd.z.toFixed(1)}`).toHaveLength(0);
+        }
+      }
+    }
+    h.dispose();
+  });
+
+  it("the escape probe (a light pass; the full one: tests/helpers/escapeProbe.ts defaults): every courtyard during a wave, no way out over the walls with fewer than 2 wall kicks", async () => {
+    // a jump or a launcher's 13.5 m/s rise; the heavy launchers' 17 m/s plus one kick does get out, as on main (design/round11/field.md)
+    const r = await probeEscapes({ step: 4, offsets: [0.6, 2.6], jambOffsets: [0.5, 2.5], rises: [0, 13.5], presses: [[0, 14, 28], [6, 26, 40]], frames: 150 });
+    expect(r.runs).toBeGreaterThan(800);
+    expect(r.escapes.slice(0, 10)).toEqual([]);
+    expect(r.perches).toBe(0);
+  }, 300_000);
+});
+
+describe("fast moves never end inside thin solids (playtest 2 review: dodges clipped 0.42 m into trunks)", () => {
+  /** How far (m) the hero's capsule is inside a solid at the end of a step (its axis to the footprint, under his radius). */
+  const depthIn = (w: World, sd: Solid) => {
+    const p = w.player.pos;
+    if (sd.y1 <= p.y + 0.6 || sd.y0 >= p.y + w.player.height) return 0;
+    const { u, v } = local(sd, p.x, p.z);
+    const d = sd.round ? Math.hypot(p.x - sd.x, p.z - sd.z) - sd.hx : Math.hypot(Math.max(0, Math.abs(u) - sd.hx), Math.max(0, Math.abs(v) - sd.hz));
+    return Math.max(0, w.player.radius - d);
+  };
+  it("dodges at 21 m/s and Quick Runs at 18 m/s into trunks and columns from every side: never more than 5 cm in at a step's end", async () => {
+    const h = await headlessWorld(1, "field");
+    h.world.setAi(false);
+    const rush = MOBILITY.rushRun;
+    try {
+      MOBILITY.rushRun = 18 / MOVE.runSpeed;
+      const targets = [...FIELD_SOLIDS.filter((s) => s.kind === "trunk").slice(0, 8), ...FIELD_SOLIDS.filter((s) => s.kind === "pillar")];
+      let worst = 0, where = "";
+      for (const sd of targets) {
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          for (const lat of [-0.25, 0, 0.25]) {
+            for (const [label, script, from] of [["dodge", [{ at: 0, move: [0, 1] }, { at: 0, tap: ["rush"] }], 2.5], ["Quick Run", [{ at: 0, move: [0, 1] }, { at: 0, press: ["quickRun"] }], 5]] as const) {
+              const dx = Math.sin(a), dz = Math.cos(a);
+              const sx = sd.x - dx * (from + sd.hx) - dz * lat, sz = sd.z - dz * (from + sd.hx) + dx * lat;
+              if (h.world.ground.blocked(sx, h.world.groundY(sx, sz) + 1, sz)) continue;
+              const yaw = Math.atan2(dx, dz);
+              h.world.player.place(new Vector3(sx, h.world.groundY(sx, sz), sz), yaw);
+              h.idle(2);
+              play(h, 30, script as unknown as unknown[], yaw, (_f, w) => {
+                const d = depthIn(w, sd);
+                if (d > worst) {
+                  worst = d;
+                  where = `${label} into the ${sd.kind} at ${sd.x.toFixed(1)},${sd.z.toFixed(1)} from ${((a * 180) / Math.PI).toFixed(0)} deg`;
+                }
+              });
+            }
+          }
+        }
+      }
+      expect(worst, where).toBeLessThan(0.05);
+    } finally {
+      MOBILITY.rushRun = rush;
+    }
+    h.dispose();
+  }, 300_000);
 });
 
 describe("the camera keeps out of the crowns and ducks under a doorway's lintel (playtest 2 #17 and the moonward exit)", () => {
