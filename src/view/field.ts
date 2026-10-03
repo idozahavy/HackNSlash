@@ -128,16 +128,23 @@ function nearDoor(x: number, z: number, r: number): boolean {
  * ramp's half width from its line. Filtered after the scatter has drawn them all, so every other prop keeps its
  * place (rejecting them inside the loops shifted the seeded rolls and reshuffled the whole map's props).
  */
-function offRamps(props: Scatter[], pad: number): Scatter[] {
-  return props.filter((p) => {
-    for (let i = 0; i < RAMP_LINES.length; i++) {
-      const [ax, az, bx, bz] = RAMP_LINES[i]!;
-      const dx = bx - ax, dz = bz - az;
-      const t = sat(((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz));
-      if (Math.hypot(p.x - ax - dx * t, p.z - az - dz * t) < RAMPS[i]!.half + pad) return false;
-    }
-    return true;
-  });
+function offRamps(props: Scatter[], pad: number, ext = 0): Scatter[] {
+  return props.filter((p) => !RAMP_LINES.some((_, i) => rampDistance(i, p.x, p.z, ext) < RAMPS[i]!.half + pad));
+}
+
+/**
+ * Grass clear of the ramps (review of round 12): their surface and their cut / filled banks (`pad` m past the
+ * ramp's half width: its blend and a little more), and `ext` m past both ends, where the camera follows the hero
+ * up or down (tufts on the bank stood between it and him).
+ */
+const RAMP_CLEAR = { pad: 3.5, ext: 6 };
+
+/** Distance from (x, z) to ramp `i`'s centre line, the line run on `ext` m past both its ends. */
+function rampDistance(i: number, x: number, z: number, ext = 0): number {
+  const [ax, az, bx, bz] = RAMP_LINES[i]!;
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+  const t = Math.max(-ext / len, Math.min(1 + ext / len, ((x - ax) * dx + (z - az) * dz) / (len * len)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
 }
 
 function distToPaths(x: number, z: number, paths: readonly (readonly [number, number])[][] = PATHS): number {
@@ -204,15 +211,39 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);
+  const toSun = stage.sun.direction.normalizeToNew().scaleInPlace(-1); // the ramp banks turned from the sun are lit up
   // 1 m vertices inside the field square: exactly the collider's grid
-  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, _h, slope) => {
+  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, h, slope) => {
     const n1 = fbm(x * 0.045, z * 0.045, 3), n2 = valueNoise(x * 0.35, z * 0.35, 9);
     const rim = Math.abs(x) <= FIELD_HALF + 2 && Math.abs(z) <= FIELD_HALF + 2 ? rimDistance(x, z) : -30;
     if (rim < -2) return scale(rock, 0.72 + 0.35 * n1 - 0.12 * smooth(-2, -40, rim)); // the mountains behind the cliffs
-    let c = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
-    c = mix(c, dirt, smooth(0.16, 0.34, slope) * 0.8);
+    const turf = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
+    let c = mix(turf, dirt, smooth(0.16, 0.34, slope) * 0.8);
     const path = distToPaths(x, z, DIRT_PATHS) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
     c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, path)) * 0.85);
+    // the doorway ramps (review of round 12): a worn dirt road its full width, a darker band along its edges
+    // (by the curb stones), so it reads as a built way up and not as a bare clearing
+    for (let i = 0; i < RAMPS.length; i++) {
+      const r = RAMPS[i]!, d = rampDistance(i, x, z);
+      if (d > r.half + r.blend + 1) continue;
+      const road = 1 - smooth(r.half - 0.5, r.half + 0.3, d), bank = 1 - smooth(r.half + r.blend, r.half + r.blend + 1, d);
+      // outside the curb the turf comes back where the bank is gentle (the old path's dirt made it a bare clearing)
+      c = mix(c, turf, (1 - road) * bank * (1 - smooth(0.3, 0.55, slope)) * 0.7);
+      c = mix(c, scale(dirt, 1.02 + 0.1 * n2), road * 0.85);
+      c = scale(c, 1 - 0.25 * (1 - smooth(0, 0.9, Math.abs(d - r.half - 0.3))));
+      // its cut / filled banks: a steep face turned from the sun gets only the sky (the ground takes no ambient
+      // fill) and went near black (RGB ~28, 10, 15 by moonward's ramp against the rim cliffs' ~60, 22, 29): a warm
+      // earth up to 1.7x as bright, about as lit as those rock faces, warmed against the sky's tint (lit by the sky
+      // alone it read magenta, like plaster)
+      if (d > r.half && slope > 0.4) {
+        const gx = (viewHeight(x + 0.5, z) - viewHeight(x - 0.5, z)), gz = (viewHeight(x, z + 0.5) - viewHeight(x, z - 0.5));
+        const lit = (-gx * toSun.x + toSun.y - gz * toSun.z) / Math.hypot(gx, 1, gz);
+        const k = smooth(0.4, 0.9, slope) * (1 - smooth(0.1, 0.5, lit)) * bank;
+        const layer = 0.85 + 0.3 * smooth(0.3, 0.7, valueNoise(h * 0.7, (x + z) * 0.05, 17));
+        c = mix(c, scale(mix(dirt, sand, 0.45), layer), k * 0.6);
+        c = [c[0] * (1 + 0.85 * k), c[1] * (1 + 0.7 * k), c[2] * (1 + 0.25 * k)];
+      }
+    }
     const bed = riverbedDepth(x, z);
     c = mix(c, wet, smooth(0.35, 1.2, bed) * 0.85);
     c = mix(c, scale(sand, 0.9 + 0.2 * n2), smooth(1.55, 2.1, bed));
@@ -483,7 +514,36 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     tufts.push({ x, y: heightAt(x, z) - 0.02, z, yaw: scatterRng.next() * 6.28, tilt: 0, sx: s, sy: s * (0.8 + scatterRng.next() * 0.7), sz: s, color: Color3.Lerp(gA, gB, scatterRng.next()).scale(0.95 + scatterRng.next() * 0.35) });
   }
   const tuft = P(tuftMesh(stage));
-  scatter(tuft, offRamps(tufts, 0), stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
+  // no grass on a ramp, on its cut banks or on the camera's line up / down it (RAMP_CLEAR), nor on the dirt paths
+  // the round 12 map re-routed (the moon path now runs up moonward's ramp)
+  const grass = offRamps(tufts, RAMP_CLEAR.pad, RAMP_CLEAR.ext).filter((p) => distToPaths(p.x, p.z, DIRT_PATHS) >= 1.4);
+  scatter(tuft, grass, stage.mat("tuftM", "#ffffff", { spec: 0, rim: false }));
+
+  // a curb of low cut stones along both sides of every ramp, set end to end with uneven lengths and joints: its edge
+  // reads against the bank (it read as a bare clearing); the courtyards' warm stone, not the boulders' grey-violet
+  const curbs: Scatter[] = [], curbRng = new Rng(31); // its own rolls: the trees after it keep their seeded places
+  const curbStone = Color3.Lerp(hex(pal.sand), hex(pal.dirt), 0.35).scale(1.1);
+  RAMPS.forEach((r, i) => {
+    const [ax, az, bx, bz] = RAMP_LINES[i]!;
+    const len = Math.hypot(bx - ax, bz - az), ox = (bx - ax) / len, oz = (bz - az) / len, yaw = Math.atan2(ox, oz);
+    for (const side of [-1, 1]) {
+      for (let s = 0.25 + curbRng.next() * 0.25; s < len - 0.3; ) {
+        const l = 0.32 + curbRng.next() * 0.26, w = 0.2 + curbRng.next() * 0.08, h = 0.15 + curbRng.next() * 0.07;
+        const off = r.half + 0.08 + w / 2 + (curbRng.next() - 0.5) * 0.05, m = s + l / 2;
+        const x = ax + ox * m - oz * side * off, z = az + oz * m + ox * side * off;
+        // sunk to the mean of its two ends: it follows the ramp's slope with neither end in the air
+        const y = (heightAt(x - ox * l * 0.5, z - oz * l * 0.5) + heightAt(x + ox * l * 0.5, z + oz * l * 0.5)) / 2 - h * 0.2;
+        curbs.push({ x, y, z, yaw: yaw + (curbRng.next() - 0.5) * 0.12, tilt: 0, sx: w, sy: h, sz: l, color: curbStone.scale(0.82 + curbRng.next() * 0.3) });
+        s += l + 0.015 + curbRng.next() * 0.035;
+      }
+    }
+  });
+  // plain light stone (the masonry texture read as tiny bricks, the outline as separate dark sleepers)
+  const curbMesh = P(MeshBuilder.CreateBox("rampCurb", { size: 1 }, scene));
+  const curbM = stage.mat("curbM", "#ffffff", { spec: 0.04 });
+  curbM.ambientColor = Color3.White(); // the field's ambient fill, like the rocks: no plum faces in the shade
+  scatter(curbMesh, curbs, curbM);
+  curbMesh.receiveShadows = true;
 
   const trunks: Scatter[] = [], crowns: Scatter[] = [];
   const bark = hex(pal.bark), leaf = hex(pal.leaf);
