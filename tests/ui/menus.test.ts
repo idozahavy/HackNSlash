@@ -83,9 +83,19 @@ describe("binding list", () => {
     const pause = rows.find((r) => r.id === "pause")!;
     expect(pause.keys.map((c) => c.label)).toEqual(["Esc"]);
     expect(pause.pad.map((c) => c.label)).toEqual(["Start"]);
+    // decision 2a: 1 alone casts spell 1 (gamepad LT + Y); Tab + 1 uses item 1 (RT + Y); Shift = Quick Run
     const slot1 = rows.find((r) => r.id === "slot1")!;
-    expect(slot1.keyHold?.map((c) => c.label)).toEqual(["Shift", "Tab"]);
+    expect(slot1.label).toBe("Spell 1");
+    expect(slot1.keyHold).toBeUndefined();
+    expect(slot1.keys.map((c) => c.label)).toEqual(["1"]);
+    expect(slot1.padHold?.map((c) => c.label)).toEqual(["LT"]);
     expect(slot1.pad[0]).toEqual({ label: "Y", shape: "pad", pos: 0 });
+    const item1 = rows.find((r) => r.id === "item1")!;
+    expect([item1.label, item1.keyHold?.map((c) => c.label), item1.keys.map((c) => c.label), item1.padHold?.map((c) => c.label)]).toEqual(["Item 1", ["Tab"], ["1"], ["RT"]]);
+    expect(rows.map((r) => r.id).slice(rows.findIndex((r) => r.id === "slot1"), rows.findIndex((r) => r.id === "item4") + 1)).toEqual(["slot1", "slot2", "slot3", "slot4", "item1", "item2", "item3", "item4"]);
+    expect(rows.find((r) => r.id === "quickRun")!.keys.map((c) => c.label)).toEqual(["Shift"]);
+    expect(rows.find((r) => r.id === "magicDeck")!.keys).toEqual([]);
+    expect(rows.flatMap((r) => [...r.keys, ...(r.keyHold ?? [])]).filter((c) => c.label === "Shift")).toHaveLength(1);
   });
 
   it("labels keys and pad buttons for chips", () => {

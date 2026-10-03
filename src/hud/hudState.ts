@@ -41,6 +41,7 @@ export interface HudSlot {
 }
 
 export interface HudDeck {
+  /** Shown open (slots listed). Magic: unless the items deck is open (decision 2a). Items: while its key is held. */
   open: boolean;
   slots: HudSlot[];
 }
@@ -184,7 +185,7 @@ export function createHudState(): HudState {
     enemyShow: false, enemyId: -1, enemyName: "", enemyHp: 0, enemyHpMax: 1, enemyLocked: false, enemyTag: "", enemyTrail: null,
     weapon: "blade", nextWeapon: "gauntlets",
     gun: "pistols", nextGun: "shotgun", gunCharge: 0, gunReady: false,
-    magic: deck(), items: deck(),
+    magic: { ...deck(), open: true }, items: deck(),
     deniedSerial: 0, deniedDeck: "magic", deniedSlot: 0, deniedReason: "mp",
     reaction: "",
     readout: {
@@ -317,9 +318,10 @@ export function buildHudState(src: HudSource, ctx: HudContext, out: HudState = c
   out.gunReady = gv.level === 1;
   out.gunCharge = def.trigger === "charge" ? (out.gunReady ? 1 : clamp01(gv.charge / (GUNS.chargeFull - GUNS.chargeStart))) : 0;
 
-  // Decks
+  // Decks (decision 2a): 1-4 cast magic unless the items key is held, so the magic deck shows open
+  // by default and folds while the items deck is open
   const moveId = p.combat.move?.id;
-  fillDeck(out.magic, p.deck.magic, "magic", p.deck.open === "magic", moveId);
+  fillDeck(out.magic, p.deck.magic, "magic", p.deck.open !== "items", moveId);
   fillDeck(out.items, p.deck.items, "items", p.deck.open === "items", moveId);
   for (const e of ctx.events) {
     if (e.type !== "castFail") continue;

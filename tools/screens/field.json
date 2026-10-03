@@ -980,21 +980,9 @@
         ]
       },
       {
-        "at": 2,
-        "press": [
-          "magicDeck"
-        ]
-      },
-      {
         "at": 4,
         "tap": [
           "slot4"
-        ]
-      },
-      {
-        "at": 6,
-        "release": [
-          "magicDeck"
         ]
       },
       {

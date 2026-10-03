@@ -23,7 +23,9 @@ export const DEFAULT_BINDINGS: Record<Action, Binding[]> = {
   gunNext: [key("KeyR")],
   surge: [key("KeyF")],
   reaction: [key("KeyE")],
-  magicDeck: [key("ShiftLeft")],
+  /** Decision 2a: no keyboard magic modifier; 1-4 alone cast the magic deck (the gamepad keeps LT). */
+  magicDeck: [],
+  /** Held + 1-4 = the item in that slot (mouse 4 = the forward side button). */
   itemDeck: [key("Tab"), mouse(4)],
   slot1: [key("Digit1")],
   slot2: [key("Digit2")],
@@ -33,6 +35,8 @@ export const DEFAULT_BINDINGS: Record<Action, Binding[]> = {
   lockNext: [],
   lockPrev: [],
   rush: [key("KeyX")],
+  /** Decision 2a: Shift (either one) held while moving = Quick Run with no dodge roll first. */
+  quickRun: [key("ShiftLeft"), key("ShiftRight")],
 };
 
 /** Mouse wheel actions (not buttons: each notch is a press). +1 = wheel down, -1 = wheel up. */
@@ -72,7 +76,7 @@ export const PAD_BINDINGS: Partial<Record<Action, number[]>> = {
   swapNext: [PAD.RIGHT],
   gunNext: [PAD.DOWN],
   surge: [PAD.UP],
-  /** Left stick click (round 8); Surge moved to D-pad up only. */
+  /** Left stick click (round 8); Surge moved to D-pad up only. Held = the roll into Quick Run (no separate quickRun button). */
   rush: [PAD.L3],
   pause: [PAD.START],
 };

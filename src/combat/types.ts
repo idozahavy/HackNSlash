@@ -333,8 +333,9 @@ export interface DeckSlotView {
   usable: boolean;
 }
 
-/** Shortcut decks (decision 3b / 4c): hold Shift = magic, hold Tab = items, then 1-4. */
+/** Shortcut decks (decision 3b / 4c; keyboard 2a): 1-4 = magic, hold Tab = items, then 1-4. */
 export interface DeckView {
+  /** The deck whose modifier is held (Tab / RT = items, LT = magic), else null (slots then cast magic). */
   open: "magic" | "items" | null;
   magic: DeckSlotView[];
   items: DeckSlotView[];

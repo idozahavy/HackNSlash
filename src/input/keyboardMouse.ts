@@ -106,7 +106,10 @@ export class KeyboardMouse implements InputSource {
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
       if (!this.mouseActive) return;
-      const dir = this.wheel.add(e.deltaY, e.deltaMode, e.timeStamp);
+      // Shift is Quick Run (decision 2a), and browsers turn Shift + wheel into a sideways scroll (deltaX,
+      // deltaY 0): read it as the vertical wheel so the target still switches while running.
+      const dy = e.deltaY !== 0 ? e.deltaY : e.shiftKey ? e.deltaX : 0;
+      const dir = this.wheel.add(dy, e.deltaMode, e.timeStamp);
       if (dir === 0) return;
       for (const a of ACTIONS) if (WHEEL_BINDINGS[a] === dir) this.edges[a] = true;
     }, { passive: false });
