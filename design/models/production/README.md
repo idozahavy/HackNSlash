@@ -10,7 +10,9 @@
 - `APPROVAL.md`: user approval and production scope.
 - `build-stats.json`, `project-check.json`, `validation.json`: triangle/file statistics and validation evidence.
 
-The source modeller is `meshlib.py`, `characters.py`, and `weapons.py`. It creates custom lofts, curved sweeps, beveled polygon shells and hollow cuffs/barrels. All geometry and named colors are embedded; no textures, vertex colors, skins, morph targets, animations, cameras, lights or glTF extensions are included.
+The source modeller is `meshlib.py`, `characters.py`, `hero_head.py` and `weapons.py`. It creates custom lofts, curved sweeps, beveled polygon shells and hollow cuffs/barrels. All geometry and named colors are embedded; no textures, vertex colors, skins, morph targets, animations, cameras, lights or glTF extensions are included.
+
+`hero_head.py` (playtest 2) builds the hero's head: the skull with the nose as a soft bump of its surface (a separate small shell gets a line drawn down the cheek by the ink hull), the eyes, brows, mouth and nose shadow as thin closed decals laid onto the skin (`star_decal`, `strip_decal`: the game draws no ink outline on heroEyeWhite / heroIris / heroInk), and the hair: one closed mass 20-32 mm off the skull plus 25 round tapering locks (`Lock`: paths walked over the head, twist-free frames, tips aimed or lifted). The build fails when a lock is rooted less than 10 mm into the mass, bends tighter than 1.5 lock radii, hangs off the head before its tip lifts, lies in front of an eye from the front, 3/4 or game-camera views, or points its tip within 30 degrees of the game camera behind the hero (an end-on spike reads as an ink oval).
 
 ## Rebuild
 

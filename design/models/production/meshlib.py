@@ -320,7 +320,7 @@ def _ray_poly(o,d,poly):
         if t>1e-12 and -1e-9<=u<=1+1e-9 and (best is None or t<best):best=t
     return best
 
-def star_decal(center,rim,mat,surface,front,back,clip=None,fracs=(.5,.9,1.)):
+def star_decal(center,rim,mat,surface,front,back,clip=None,fracs=(.6,1.)):
     """A thin closed disc-like decal laid on a surface seen along -z (eye whites, irises, pupils, glints): `rim` is
     its outline, star-shaped around `center`; inner rings at `fracs` of the way out keep it on a curved surface.
     `clip`: a convex (x, y) outline it is cut to (each spoke from the centre is shortened to stay inside it)."""
