@@ -27,6 +27,8 @@ export class WispRig extends EnemyRig {
   private readonly eyeNode: TransformNode;
   private spin = 0;
   private pitch = 0;
+  /** Tail swing (rad) trailing a turn. */
+  private drag = 0;
   private readonly hr = new Vector3();
   private readonly hl = new Vector3();
   private readonly aura: Color4;
@@ -88,7 +90,7 @@ export class WispRig extends EnemyRig {
   }
 
   protected reset(): void {
-    this.spin = this.pitch = 0;
+    this.spin = this.pitch = this.drag = 0;
     this.orb.setEnabled(false);
   }
 
@@ -102,10 +104,12 @@ export class WispRig extends EnemyRig {
     // bob and drift
     const bob = Math.sin(t * 2.2 + (this.target?.id ?? 0)) * 0.08;
     this.float.position.y = 0.5 + bob;
-    // tail trails with a travelling wave, whipping harder while moving
+    // tail trails with a travelling wave, whipping harder while moving; a turn on the spot swings it out behind
+    // (it hovers: no legs to step round with)
     const whip = 0.25 + Math.min(1, a.speed / 3) * 0.35;
+    this.drag = this.ap(this.drag, Math.max(-0.25, Math.min(0.25, -a.turn * 0.04)), 5, dt); // per tail joint: ~40 deg at the tip
     this.tail.forEach((n, i) => {
-      n.rotation.set(0.25 + Math.sin(t * 3 - i * 0.9) * 0.15, Math.sin(t * 2.4 - i * 1.1) * whip, 0);
+      n.rotation.set(0.25 + Math.sin(t * 3 - i * 0.9) * 0.15, Math.sin(t * 2.4 - i * 1.1) * whip + this.drag, 0);
     });
     // aim pitch: lean the whole body toward the hero below while casting
     const aimPitch = Math.asin(Math.max(-1, Math.min(1, -v.aim.y)));

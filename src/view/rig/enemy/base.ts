@@ -1,6 +1,7 @@
 import { Color3, Color4, TransformNode, Vector3, type InstancedMesh, type Mesh, type Quaternion, type StandardMaterial } from "@babylonjs/core";
 import { ENEMY_ATTACKS, activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { EnemyKind, EnemyView, HitReaction, MoveDef, Vec3 } from "../../../combat/types";
+import { angleDiff } from "../../../combat/vec";
 import type { Target } from "../../../sim/actors";
 import type { Vfx } from "../../fx/vfx";
 import type { Look } from "../../looks";
@@ -27,11 +28,18 @@ export interface Act {
   tell: number;
   /** Ground speed (m/s) for walk cycles. */
   speed: number;
+  /**
+   * Turning on its feet (rad/s, + = yaw growing; smoothed from the sim's yaw): free on the ground only (idle,
+   * guard, move), 0 otherwise. Rigs with legs step round with it, so a pivot on the spot reads as a turn.
+   */
+  turn: number;
   /** Seconds since death (-1 alive). */
   dead: number;
 }
 
 const DISSOLVE_AT = 0.45; // s after death the body starts to come apart
+/** Yaw rates above this (rad/s; the fastest turner, the imp, does 14) are jumps, not turns: no stepping from them. */
+const TURN_CAP = 16;
 /** Blob shadow radius on the floor per kind (m). */
 const BLOB: Record<EnemyKind, number> = { imp: 0.5, wisp: 0.55, brute: 1.1, gunner: 0.5 };
 const DISSOLVE_FOR = 0.75;
@@ -69,6 +77,9 @@ export abstract class EnemyRig implements TargetRig {
   private spawnT = 1;
   private readonly lastPos = new Vector3();
   private walkSpeed = 0;
+  private lastYaw = 0;
+  /** Smoothed yaw rate (rad/s) of the sim's facing. */
+  private turnRate = 0;
   private tellKick = 0;
   /** Seconds left of flying as a thrown missile (gauntlets throw): spin and a mote trail. */
   private missileT = 0;
@@ -105,7 +116,7 @@ export abstract class EnemyRig implements TargetRig {
     this.react = new HitReact(this.tilt, this.squash, center, lieLift, [], rim);
     this.pvView = { kind, state: "idle", move: null, frame: 0, tell: 0, guarding: false, aim: { x: 0, y: 0, z: 1 } };
     this.missileColor = Color4.FromColor3(hex(this.look.slash[1]), 1);
-    this.act = { view: this.pvView, f: 0, p: -1, tell: -1, speed: 0, dead: -1 };
+    this.act = { view: this.pvView, f: 0, p: -1, tell: -1, speed: 0, turn: 0, dead: -1 };
     this.blob = makeBlob(stage, kind + "Blob");
     this.blob.setEnabled(false);
   }
@@ -117,6 +128,8 @@ export abstract class EnemyRig implements TargetRig {
     this.deadT = target.alive ? -1 : 0.2;
     this.spawnT = 0;
     this.walkSpeed = 0;
+    this.lastYaw = target.yaw;
+    this.turnRate = 0;
     this.tellKick = 0;
     this.missileT = 0;
     this.lastPos.copyFrom(target.pos);
@@ -187,8 +200,12 @@ export abstract class EnemyRig implements TargetRig {
     if (dt > 0) {
       const v = Math.hypot(this.root.position.x - this.lastPos.x, this.root.position.z - this.lastPos.z) / dt;
       this.walkSpeed += (Math.min(v, 12) - this.walkSpeed) * (1 - Math.exp(-10 * dt));
+      // and the yaw rate: a pivot on the spot has no ground speed, but its legs must still step round
+      const w = Math.max(-TURN_CAP, Math.min(TURN_CAP, angleDiff(this.lastYaw, tg.yaw) / dt));
+      this.turnRate += (w - this.turnRate) * (1 - Math.exp(-12 * dt));
     }
     this.lastPos.copyFrom(this.root.position);
+    this.lastYaw = tg.yaw;
 
     const a = this.act;
     a.view = ev;
@@ -204,6 +221,7 @@ export abstract class EnemyRig implements TargetRig {
     const maxTell = m ? ENEMY_ATTACKS.get(m.id)?.tell ?? 0 : 0;
     a.tell = v.tell > 0 && maxTell > 0 ? 1 - Math.max(0, v.tell - alpha) / maxTell : -1;
     a.speed = v.state === "move" ? this.walkSpeed : this.walkSpeed * 0.3;
+    a.turn = (v.state === "idle" || v.state === "guard" || v.state === "move") && !tg.hurt.airborne ? this.turnRate : 0;
     if (v.state === "dead" || !tg.alive) this.deadT = this.deadT < 0 ? 0 : this.deadT + dt;
     a.dead = this.deadT;
 
