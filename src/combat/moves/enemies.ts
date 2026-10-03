@@ -1,4 +1,5 @@
 import type { SlotProfile } from "../director";
+import type { GunBarrel } from "../guns";
 import type { StaggerDecayDef } from "../stagger";
 import type { EnemyKind, HitDef, HitShape, MoveDef, ProjectileDef, Weapon } from "../types";
 
@@ -57,8 +58,16 @@ export interface EnemyStats {
   downFrames: number;
   /** Frontal shield guard (shield brute). */
   guards: boolean;
-  /** Muzzle / cast point in local space (x right, y up, z forward) for ranged attacks. */
+  /**
+   * Muzzle / cast point in local space (x right, y up, z forward) for ranged attacks. With a `barrel` the shot leaves the
+   * barrel's muzzle instead and this is only the point its range is measured from (the old muzzle: the same reach).
+   */
   muzzle: { x: number; y: number; z: number };
+  /**
+   * A gun held out along the aim (gunner, playtest 2 #14): its shots leave the drawn muzzle (GunnerRig's gunMuzzle) and
+   * it aims from the barrel's pivot (combat/guns.ts GunBarrel), measured on the rig in its aiming stance.
+   */
+  barrel?: GunBarrel;
   attacks: readonly EnemyAttack[];
   /** How it asks the attack director for slots (combat/director.ts): slot points per attack and its priority. */
   slot: SlotProfile;
@@ -128,6 +137,8 @@ export const ENEMIES: Record<EnemyKind, EnemyStats> = {
   gunner: {
     kind: "gunner", hp: 60, radius: 0.4, height: 1.8, speed: 4, turnRate: 8, hover: 0, downFrames: 50, guards: false, muzzle: { x: 0.25, y: 1.35, z: 0.5 },
     slot: { cost: 1, priority: 0 },
+    // the right shoulder in the side-on aiming stance; the arm and the hand cannon reach 1.31 m along the aim
+    barrel: { pivot: { x: 0.206, y: 1.495, z: 0.082 }, reach: 1.309, up: -0.08 },
     attacks: [{ id: M.gunnerShot.id, move: M.gunnerShot, tell: 32, melee: false, cooldown: [70, 110], aimLock: 10 }],
   },
 };

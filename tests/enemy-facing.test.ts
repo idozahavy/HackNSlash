@@ -186,7 +186,7 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
     let pullAt = -1;
     let caught: number[] = [];
     const facingWell = new Map<number, number>();
-    play(h, 60, [{ at: 0, press: ["magicDeck"] }, { at: 2, tap: ["slot1"] }, { at: 4, release: ["magicDeck"] }], (i, evs) => {
+    play(h, 60, [{ at: 2, tap: ["slot1"] }], (i, evs) => {
       if (pullAt < 0 && evs.some((x) => x.type === "gravityWell" && x.phase === "pull")) {
         pullAt = i;
         caught = [...h.world.fields.gravity.ids];

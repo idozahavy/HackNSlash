@@ -44,7 +44,8 @@ function play(h: H, frames: number, script: unknown[] = []) {
 
 const of = <K extends GameEvent["type"]>(r: { events: Ev[] }, type: K) => r.events.filter((e): e is Extract<GameEvent, { type: K }> & { at: number } => e.type === type);
 /** Hold the magic deck modifier and tap a slot (1-4) at `at`. */
-const cast = (at: number, slot: 1 | 2 | 3 | 4) => [{ at, press: ["magicDeck"] }, { at: at + 2, tap: [`slot${slot}`] }, { at: at + 4, release: ["magicDeck"] }];
+/** A spell cast at `at + 2`: the number alone (decision 2a). */
+const cast = (at: number, slot: 1 | 2 | 3 | 4) => [{ at: at + 2, tap: [`slot${slot}`] }];
 const enemyAt = (s: Snap, id: number) => s.enemies.find((e) => e.id === id)!;
 
 describe("round 9 review: wells (Gravity, Magnet)", () => {

@@ -6,22 +6,29 @@ may be parked for their own session so each fix gets a clear context.
 
 | # | Note | Kind | Status |
 |---|------|------|--------|
-| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Verified; tool + #16 in progress, hair needs a decision |
-| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Verified; options for the user |
-| 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Verified; fix in progress |
-| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Verified; plan ready, needs decisions |
-| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Verified; fix in progress |
+| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided; head rework (hair + eyes) in progress |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Review FAIL; fixes in progress |
+| 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
+| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
+| 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
-| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Open |
-| 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Verified; fix in progress |
-| 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed on branch (1b894ae); fix being verified |
-| 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Verified; fix in progress |
-| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Verified; options for the user |
+| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
+| 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
+| 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
+| 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed (merged) |
+| 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Decided (director + AI and damage difficulty); building |
 | 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Verified; fix queued after #16 |
-| 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Open |
-| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Verified; fix in progress |
+| 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
+| 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
-| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Verified; fix in progress |
+| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed on branch (db31d44); fix being verified |
+| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
+| 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
+| 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
+| 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
+| 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
+| 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Measuring; sim-side fixes in progress |
+| 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
 
 ## Images
 
@@ -176,3 +183,128 @@ shield sweep or a turn-around shove) is a design choice. Builder choices to conf
 an attack only within 30 deg of facing the hero; a flanked brute turns on the spot and walks slower the
 further it faces away; Gravity / Magnet turn their victims at 10 rad/s instead of instantly. With the
 sandbox AI off, an enemy hit in the back now stays turned away (before, it faced every hit).
+
+**#8 fix** (dabf61e, before review): field camera-to-chest running at the camera 6.20 / 6.04 / 5.96 m at
+7.5 / 12 / 18 m/s (was 0.76 / 0.52 / 0.40); arena hero size +2.5 / +4.8 / +6.3% (was +7.2 / +13.6 /
++19.7), feet 73-75% of screen height (was 79-89%); courtyard walls still pull the camera in. The arena
+ray stays off: its ring wall is an invisible collider with open plaza beyond, and the ray pulled the
+camera to 1.2 m there. Leftovers: lock-on strafe target at 43-48% across (was 49-50%); courtyard
+pull-in leaves the camera 1.4 m from the chest with the feet under the HP bar (pre-existing); arena
+lamp posts near the camera outside the ring wall.
+
+**#3 fix** (e4b5bd2, follow-up in progress): the carried scythe is a torso child with a fixed transform
+and a rest depth fitted once per body by rays from behind (primitives z -0.276, hero.glb -0.245); its
+slide relative to the torso went from up to 2.07 m per frame to 0. Gap to the back, models on: idle
+0.173 -> -0.003 m, Quick Run -0.43..0.95 -> 0.025..0.033, dodge roll -0.42..0.97 -> -0.003..0.033,
+blown -0.52 -> -0.007, down -0.71 -> 0.014. New artifact sent back: strapped, the long pole stabs up to
+1.27 m through the floor for 5-7 frames of each ground roll (rule being added: the carried scythe hides
+while it would sink below the floor), and the 9 deg tilt leaves it ~10 cm off the shoulder blades (tilt
+being fitted for two-point contact). Found in passing (hero rig, pre-existing): Quick Run cuts the
+dodge roll at ~80% and the whole body snaps ~90 deg in one frame.
+
+**#20 enemies reaching a hero on a wall** (investigated): enemies are direct-chase walkers on the
+ground plane with no pathfinding and no vertical logic (`src/combat/ai.ts:103-165`; `Enemy.act` moves
+only in x / z, `src/sim/enemies.ts:109`); they step up 0.6 m (`src/sim/ground.ts:46`) and treat
+courtyard walls (9.2-11 m, fence solids) as infinitely tall. With the hero on a wall top, melee enemies
+stall at its base and their attacks miss on the height check (`src/combat/geometry.ts:28`); gunners and
+wisps still hit him. A courtyard wall top counts as inside the courtyard, so the wave stays live
+(`src/sim/zones.ts:156`). The imp is the natural climber: long clawed arms, speed 6, a lunge pose to
+reuse; `MotionSeg.up` / `gravity` exist for the hero and could drive an enemy leap.
+
+**#8 fix review** (independent, PASS WITH NOTES; 622 tests green): no regression from the hero capsule
+joining `BODY_LAYER` (10 headless scenarios incl. wall kicks, ledge climb, tower climb, courtyard escape,
+seals closing, a crowd and grapple throws: every frame identical old vs new); running at the camera the
+hero grows +2.8 / +5.3 / +6.3% at 7.5 / 12 / 18 m/s and the camera stays at 5.96 m or more; lock-on
+framing balanced around the centre (target 43-48%, hero 53-60%). Follow-up applied before merge: the
+follow made refresh-rate independent (was +1 point at 144 Hz). Open (pre-existing): a courtyard wall
+still pulls the camera to ~1.4 m from the chest (hero fills half the screen, feet under the HP bar),
+right where courtyard fights happen; arena lamp posts outside the ring wall sweep past the camera.
+
+**#14 fix review** (independent, PASS WITH NOTES; 642 tests, 23 bursts): pistols alternate R / L and
+each shot and flash comes from its own gun; reach is unchanged for every gun, pistol and rocket damage
+equal old vs new (seeded side-by-side); point-blank reflects, hugging imps, seals (old code leaked 1-7
+shots through a closed seal from 0.6-1.2 m; new none) and walls all check out. Sent back before merge:
+the shotgun / spread cone now starting 0.6 m forward is a 20-43% close-range buff (cone to be widened
+by the distance ratio); shots with no target fly 0.35 m higher and miss imps past 9 m (regression); the
+flash is a fixed world spot left behind while running / jumping; firing in the air-jump flip points the
+guns down; rocket splash (and Fire) reach through walls. The new upper-body gun stance while running /
+in the air is kept (reads like Dante).
+
+**#16 / #1 fix review** (independent, FAIL on the tool, outline PASS WITH NOTES): the ink hull keeps
+silhouettes outlined in every look (mirrored left pistol included), no outline through other
+characters, eyes / lining / shoulder caps / pistol glow / hair no longer inked, the navy shards between
+field walls gone, fewer draws (hero 282 vs 331, crowd 565 vs 661). Sent back: the turntable's neutral
+mode never cleared the canvas between views (smeared sheets; `--strict` counted on them); the hull's
+winding is read from the source mesh, not the drawn instance (latent mirror bug); silhouette lines are
+about 2/3 as wide as before (to be matched to the old look); CPU cost of the custom pass to be measured.
+For the hair rework: hair spikes seen end-on at 3/4-back views read as ink ovals (the back of the head
+looks like a face).
+
+**Eyes after the ink hull** (user: "the ink hull made the player's model eyes ugly"): the liked look was
+an accident of the old outline bug: ink flooded the brow and upper lid, so each eye read as one heavy
+dark wedge, half-lidded and calm, with a small iris crescent and a catchlight. The real geometry, now
+visible, is pale almond whites, a large saturated slit-pupil iris and near-invisible brows: a blank
+stare. Fix in the generator together with the hair rewrite (one head rework): a deliberate thick ink
+upper lid and brow, less white, a darker round iris with a catchlight. The outline fix waits to merge
+until the new head is ready.
+
+## Session state (2026-10-03, stopped by the account's spend limit)
+
+Every branch lives in `.claude/worktrees/agent-<id>` (branch `worktree-agent-<id>`). Uncommitted work
+stays on disk there. Resume = re-run the review / finish the builder, then merge into main after an
+independent review, running `npm test` + `npm run lint` on main after each merge.
+
+| Item | Branch id | Commit | State |
+|------|-----------|--------|-------|
+| #9 brute facing | - | 6c26479 | **Merged** |
+| #8 camera distance | - | c6608af | **Merged** |
+| #14 guns | a5b1a69d709519878 | 06123f4 | Built + review follow-ups committed; final re-review was running |
+| #10 shadows | acfa7eac7fa133218 | 6fa93eb | Built; review was running |
+| #18 / #19 sounds | a4d20e2a59f99b0e8 | ea92ff4 | Built; review was running |
+| #2 style | a150e172b94d19f7a | 7f4359b | Built; review was running |
+| #21 lock-on | a8261e5edf9af4b48 | fc05730 | Built; review was running |
+| #3 scythe | a3807738d5b2a7660 | 236a00a | Built + follow-up (two-point contact, hidden under the floor) committed; needs review |
+| #5 / #15 / #13 slopes + run speed | a099be72e68789ed8 | 5fe75f1 + uncommitted | In progress (run speed 11.25 being added) |
+| #16 / #1 outline + turntable | add3c2855b6f8a804 | 35b367c + uncommitted | Review FAIL follow-ups in progress (canvas clear, line width, CPU cost); merge together with the new head |
+| #1 head (hair + eyes) | aead5a1f6bbe69808 | 623af17 + uncommitted | In progress (based on the outline branch) |
+| #7 Shift run / 1-4 magic | af74a6b01dd57e7d4 | uncommitted (33 files) | In progress |
+| #11 / #9 director + difficulty + brute stagger | a55c92c1ba651c352 | 597b3fb (WIP) + uncommitted | In progress |
+| #22 perf 100+ | adadf5db3a8df1bd6 | a32a47b + uncommitted | In progress |
+| 11a camera near walls | a9fba6c504a7e8afd | uncommitted | In progress (tests green with the climb, red-on-old check was next) |
+| #6 / #12 wall geometry + merlon colliders, #17 tree colliders | - | - | Not started (after the outline merge) |
+| #4 scene switch, #20 climbing imps, #23 new enemies | - | - | Decided; each its own session |
+
+Worktrees a43d498bd31a6257a and a9bb467ce6216baea are reviewers' scratch copies of main (safe to remove).
+After merging main moves on: new feature branches merge main in first. The gait clock from the sounds
+branch (`src/sim/gait.ts` FOOTFALL) is where the run cadence for 11.25 / 18 m/s gets set after both merge.
+
+**#10 fix review** (independent, PASS WITH NOTES; 633 tests, all four looks, no acne / shimmer, arena
+shadows pixel-identical, no perf regression): one cheap tuning before merge: the 29-35 m fade shows at
+the normal camera (a tree shadow ~30 m ahead disappears). Recommended in `src/view/shadowBox.ts:120`:
+half 45, falloff 0.2, back 120, depth 230, bias 0.00057 (full shadows to 40 m, fade by 45 m, 4.4 cm
+texels; covers the measured -116..+107 m depth sweep). Harder shadow edges: keep (match the arena).
+
+**#5 / #15 / #13 built** (branch a099be72e68789ed8: 5fe75f1 slopes + steps, d14a49c run 11.25 m/s;
+619 tests, 8 of 12 new fail on old code): all 68 doorway walks pass (worst 1.10x flat; 12 never got
+through before); walkable to 33 deg, runs onto 38 deg at 11.25 m/s and 46 deg at 18 m/s, decay above
+the limit 0.75 g sin a, slide back, 0.6 m steps (rampart stair walkable), buffered Jump cleared on a
+ledge grab; approach ramps added at 5 gates. Havok does not clamp 18 m/s. Needs: independent review,
+then merge; then set the run cadence in the gait clock's FOOTFALL (walk 2.4 steps/s, run 5, Quick Run 6
+with a flight phase, +-39 / 42 / 50 deg swing) once the sounds branch is merged.
+
+**Later results:** #7 Shift run / 1-4 magic built (branch af74a6b01dd57e7d4: 4a82bfc + 4adef98; 674
+tests, input-check 19/19; needs review). #21 lock-on review PASS WITH NOTES; follow-ups sent to its
+builder: no auto-lock while hanging / shimmying / climbing (it dropped the hero off ledges), auto-pick
+cone narrowed to about +-60 deg, wheel while armed picks a target, a chirp when G arms, HUD weight / ink
+rim nits. #10 shadow box tuning sent to its builder (half 45, falloff 0.2, back 120, depth 230, bias
+0.00057). #14 gun re-review resumed. If any of these stopped mid-way, their work is in the worktree.
+
+**#14 final re-review:** PASS WITH NOTES (659 tests; 334 of 451 seeded rows identical to the old code,
+damage equal except point-blank 1.5 m spread / shotgun rows; rockets one frame early). Last three cheap
+fixes sent (flip snap when guns go away mid-somersault, rocket frame, flash on gun swap), then merge.
+**#2 review: FAIL.** Random multi-weapon mashing reached SSS in 15-23 s (each weapon has ~10 branch ids,
+so random input rarely repeats); the HUD held a rank with an empty gauge and flickered letters 23-29
+times a minute. Sent back: openers / first branches share one memory entry (tested: random mash tops out
+at S, intended bots unchanged), a points band instead of the time hold, splash kill bonus, blocked hits
+cost nothing, Aero ticks out of the memory. Open for the user: does cycling light strings across
+weapons (L, Q every 4th press: SSS in 23.5 s) count as varied play?

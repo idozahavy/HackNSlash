@@ -1,5 +1,6 @@
 import { PhysicsBody, PhysicsMotionType, PhysicsShapeCapsule, TransformNode, Vector3, type Scene } from "@babylonjs/core";
 import { EnemyMind } from "../combat/enemy";
+import { barrelMuzzle } from "../combat/guns";
 import type { EnemyStats } from "../combat/moves/enemies";
 import { VictimBody } from "../combat/reaction";
 import { StaggerDecay } from "../combat/stagger";
@@ -112,9 +113,19 @@ export class Enemy implements Target {
     return this.stagger ? Math.round(stun * this.stagger.onHit(frame, this.hp / this.hpMax)) : stun;
   }
 
-  /** Muzzle / cast point (world). */
+  /** Muzzle / cast point (world): a gun's drawn muzzle along the current aim (stats.barrel, gunner), else the stats' point. */
   muzzle(): Vec3 {
-    return localToWorld(this.pos, this.yaw, this.stats.muzzle);
+    const b = this.stats.barrel;
+    return b ? barrelMuzzle(b, this.pos, this.yaw, this.enemy.aim) : localToWorld(this.pos, this.yaw, this.stats.muzzle);
+  }
+
+  /** Where the aim is taken from: a gun's pivot raised to its barrel (so the barrel points at the hero), else the muzzle. */
+  aimPoint(): Vec3 {
+    const b = this.stats.barrel;
+    if (!b) return this.muzzle();
+    const p = localToWorld(this.pos, this.yaw, b.pivot);
+    p.y += b.up;
+    return p;
   }
 
   /** Applies the mind's output: turning, walking, root motion. Called right after `mind.step`. */
@@ -137,10 +148,10 @@ export class Enemy implements Target {
     }
   }
 
-  /** Ranged aim: unit direction from the muzzle to the hero's chest, unless the current attack has locked it. */
+  /** Ranged aim: unit direction from the aim point (aimPoint) to the hero's chest, unless the current attack has locked it. */
   aimAt(player: Vec3): void {
     if (this.mind.aimLocked) return;
-    const from = this.muzzle();
+    const from = this.aimPoint();
     const dx = player.x - from.x;
     const dy = player.y + AIM_CHEST - from.y;
     const dz = player.z - from.z;
