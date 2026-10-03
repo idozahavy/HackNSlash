@@ -317,3 +317,5 @@ weapons (L, Q every 4th press: SSS in 23.5 s) count as varied play?
 sealed courtyard gate and climb out over the lintel (fixed: an air landing needs a box edge within 0.2 m
 of the hero's centre); random mashers rank higher at the faster run (style retuned for 11.25 m/s); the
 moonward doorway shows a thin lintel sliver for one frame when running out (camera climb follow-up).
+
+**#22 perf, render side** (branch a97c687e94faa721a, before review): enemy skin parts drawn as thin instances per kind part (PERF-015) and idle glow parts from one shared copy per kind (PERF-020). CPU p95 at 100 enemies 29.0 -> 13.6 ms (budget 16.7 ms: met), at 150 31.4 -> 14.3 ms, field courtyard 150 40.7 -> 19.2 ms (over); draws at 150 948 -> 581. Captures pixel-identical to capture noise. Measured and not worth it after these (< 10%): far LOD, near-only shadows / outlines, arena shadow box, glow include list, single-mesh blob shadows. Next costs: the per-frame matrix flush and the rigs' pose updates.
