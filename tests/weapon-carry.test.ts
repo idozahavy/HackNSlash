@@ -25,9 +25,18 @@ import { headlessWorld } from "./helpers/headlessWorld";
  * surface and the body, along rays from behind (the torso's +z) against the torso and hips meshes in the current
  * pose, stays within GAP_MIN .. GAP_MAX (0 = touching, < 0 = inside: the pelvis turns under the strapped torso and
  * presses into the shaft at the waist in the twisted idle stance and the hurt poses).
+ *
+ * Follow-ups: the carry's tilt is fitted so the straight shaft rests on both the shoulder blades and the lower back
+ * (each within CONTACT of the body standing; it first touched only at the waist and stood ~10 cm off the shoulder blades)
+ * without touching the head (HEAD_CLEAR); and it hides while it would be drawn in the floor he stands on (rolls,
+ * knocked down): shown, it is never more than FLOOR_SINK under it, and it hides and shows at most once per scenario
+ * (no blinking with the lying sway).
  */
 const GAP_MIN = -0.015;
 const GAP_MAX = 0.03;
+const CONTACT = 0.02;
+const HEAD_CLEAR = 0.01;
+const FLOOR_SINK = 0.03;
 /** The shaft's radius (scytheMesh.ts; design/models/contract.json scythe: 0.062 thick). */
 const R_SHAFT = SCYTHE.shaft / 2;
 /** How far (m) the scythe may move relative to the torso from where it sat standing (float noise only). */
@@ -39,18 +48,22 @@ interface Scenario {
   frames: number;
   /** A view-only hurt pose (__game.previewHero), held for the whole run. */
   hurt?: Hurt;
+  /** The scythe must be shown in every frame from this one on (default: no frame; it may hide near the floor). */
+  shownFrom?: number;
 }
 const SCENARIOS: Record<string, Scenario> = {
-  idle: { script: [], frames: 40 },
-  "walk at 0.4": { script: [{ at: 0, move: [0, 0.4] }], frames: 50 },
-  run: { script: [{ at: 0, move: [0, 1] }], frames: 50 },
-  "Quick Run and its roll": { script: [{ at: 0, move: [0, 1] }, { at: 2, press: ["rush"] }], frames: 50 },
-  "dodge roll": { script: [{ at: 0, move: [1, 0], tap: ["rush"] }, { at: 3, move: [0, 0] }], frames: 30 },
-  "air-jump flip": { script: [{ at: 0, tap: ["jump"] }, { at: 16, tap: ["jump"] }], frames: 50 },
-  glide: { script: [{ at: 0, tap: ["jump"] }, { at: 16, press: ["jump"], move: [0, 1] }], frames: 80 },
+  idle: { script: [], frames: 40, shownFrom: 1 },
+  "walk at 0.4": { script: [{ at: 0, move: [0, 0.4] }], frames: 50, shownFrom: 1 },
+  run: { script: [{ at: 0, move: [0, 1] }], frames: 50, shownFrom: 1 },
+  // the burst roll ends by frame ~18: the scythe is back for the run itself
+  "Quick Run and its roll": { script: [{ at: 0, move: [0, 1] }, { at: 2, press: ["rush"] }], frames: 50, shownFrom: 25 },
+  "dodge roll": { script: [{ at: 0, move: [1, 0], tap: ["rush"] }, { at: 3, move: [0, 0] }], frames: 30, shownFrom: 30 },
+  "air-jump flip": { script: [{ at: 0, tap: ["jump"] }, { at: 16, tap: ["jump"] }], frames: 50, shownFrom: 1 },
+  glide: { script: [{ at: 0, tap: ["jump"] }, { at: 16, press: ["jump"], move: [0, 1] }], frames: 80, shownFrom: 1 },
   "stagger (hurt)": { script: [], frames: 20, hurt: "stagger" },
   "blown (hurt)": { script: [], frames: 20, hurt: "blown" },
-  "down (hurt)": { script: [], frames: 20, hurt: "down" },
+  // a whole period of the lying sway (2.6 s): it must not blink as the blade rocks against the floor
+  "down (hurt)": { script: [], frames: 160, hurt: "down" },
 };
 
 /** Body triangles (x, y, z per corner) of the meshes hanging directly on these nodes, in `frame`'s space. */
@@ -134,17 +147,54 @@ describe.each([
   };
   /** Points 2 cm apart along the shaft, butt to head, in the scythe's frame. */
   const SHAFT = Array.from({ length: 110 }, (_, i) => new Vector3(0, SCYTHE.butt - (i / 109) * (SCYTHE.butt + SCYTHE.head), 0));
-  /** Closest gap (m) between the shaft's surface and the torso / hips meshes, along rays from behind. */
-  const shaftGap = (): number => {
+  /**
+   * Closest gap (m) between the shaft's surface and the torso / hips meshes, along rays from behind: over the whole
+   * shaft, at the shoulder blades (torso height 0.3 m and up) and at the lower back (below).
+   */
+  const shaftGap = (): { all: number; blades: number; lower: number } => {
     const torso = node("torso");
     fresh(node("heroScythe"));
     const tris = bodyTriangles([torso, torso.parent as TransformNode], torso);
-    let gap = Infinity;
+    const out = { all: Infinity, blades: Infinity, lower: Infinity };
     for (const p of inTorso(SHAFT)) {
       const z = backZ(tris, p.x, p.y);
-      if (z !== null) gap = Math.min(gap, z - p.z - R_SHAFT);
+      if (z === null) continue;
+      const gap = z - p.z - R_SHAFT;
+      out.all = Math.min(out.all, gap);
+      if (p.y >= 0.3) out.blades = Math.min(out.blades, gap);
+      else out.lower = Math.min(out.lower, gap);
     }
-    return gap;
+    return out;
+  };
+  /** Closest the shaft's surface comes to the head's meshes (m). */
+  const headClearance = (): number => {
+    const sc = node("heroScythe"), head = node("head");
+    fresh(sc);
+    const a = Vector3.TransformCoordinates(SHAFT[0]!, sc.getWorldMatrix()), b = Vector3.TransformCoordinates(SHAFT[SHAFT.length - 1]!, sc.getWorldMatrix());
+    const ab = b.subtract(a), l2 = ab.lengthSquared(), v = new Vector3();
+    let best = Infinity;
+    for (const m of head.getChildMeshes(false)) {
+      const pos = m.getVerticesData("position")!;
+      fresh(m);
+      for (let i = 0; i < pos.length; i += 3) {
+        Vector3.TransformCoordinatesFromFloatsToRef(pos[i]!, pos[i + 1]!, pos[i + 2]!, m.getWorldMatrix(), v);
+        const t = Math.max(0, Math.min(1, Vector3.Dot(v.subtract(a), ab) / l2));
+        best = Math.min(best, Vector3.Distance(v, a.add(ab.scale(t))) - R_SHAFT);
+      }
+    }
+    return best;
+  };
+  /** How far the scythe's lowest vertex is above the floor under the hero (m; shown or not). */
+  const aboveFloor = (): number => {
+    const sc = node("heroScythe"), v = new Vector3(), p = world.player.pos;
+    fresh(sc);
+    let low = Infinity;
+    for (const m of sc.getChildMeshes(false)) {
+      const pos = m.getVerticesData("position")!;
+      const w = m.computeWorldMatrix(true);
+      for (let i = 0; i < pos.length; i += 3) low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(pos[i]!, pos[i + 1]!, pos[i + 2]!, w, v).y);
+    }
+    return low - world.ground.floorAt(p.x, p.z, p.y);
   };
   const ENDS = [new Vector3(0, SCYTHE.butt, 0), new Vector3(0, -SCYTHE.head, 0), new Vector3(SCYTHE.reach, -SCYTHE.head + SCYTHE.curl, 0)];
   let rest: Vector3[] = [];
@@ -170,30 +220,50 @@ describe.each([
     delete g.__game;
   });
 
-  test.each(Object.keys(SCENARIOS))(`${label}: %s: on the back, rigid on the torso, resting on it every frame`, (name) => {
+  test.each(Object.keys(SCENARIOS))(`${label}: %s: on the back, rigid on the torso, resting on it, clear of the head, never drawn in the floor`, (name) => {
     const s = SCENARIOS[name]!;
     reset();
     if (s.hurt) debug.previewHero!(s.hurt, 0);
     const hub = new InputHub([]);
     hub.setScript(new ScriptInput(parseScript(s.script)));
     const gaps: number[] = [];
-    let moved = 0;
+    let moved = 0, head = Infinity, shownLow = Infinity, hidden = 0, flips = 0, was: boolean | null = null;
     for (let f = 1; f <= s.frames; f++) {
       step(hub);
       const sc = node("heroScythe");
-      expect(sc.isEnabled() && sc.parent?.name, `${name} frame ${f}: the scythe is on the back`).toBe("heroScytheBack");
+      expect(sc.parent?.name, `${name} frame ${f}: the scythe is on the back`).toBe("heroScytheBack");
+      const shown = sc.isEnabled(), low = aboveFloor();
+      if (s.shownFrom !== undefined && f >= s.shownFrom) expect(shown, `${name} frame ${f}: shown (lowest point ${low.toFixed(3)} m over the floor)`).toBe(true);
+      if (shown) shownLow = Math.min(shownLow, low);
+      else hidden++;
+      if (was !== null && shown !== was) flips++;
+      was = shown;
       const pts = inTorso(ENDS);
       for (let i = 0; i < pts.length; i++) moved = Math.max(moved, Vector3.Distance(pts[i]!, rest[i]!));
-      gaps.push(shaftGap());
+      gaps.push(shaftGap().all);
+      head = Math.min(head, headClearance());
     }
     const lo = Math.min(...gaps), hi = Math.max(...gaps);
-    console.log(`${label} / ${name}: gap ${lo.toFixed(3)} .. ${hi.toFixed(3)} m, moved vs torso ${moved.toFixed(3)} m`);
+    console.log(`${label} / ${name}: gap ${lo.toFixed(3)} .. ${hi.toFixed(3)} m, moved vs torso ${moved.toFixed(3)} m, head ${head.toFixed(3)} m, shown lowest ${shownLow.toFixed(3)} m over the floor, hidden ${hidden}/${s.frames}, flips ${flips}`);
+    expect(flips, `${name}: hidden / shown changes`).toBeLessThanOrEqual(2);
     expect(moved, `${name}: the scythe moved relative to the torso (m)`).toBeLessThan(RIGID_TOL);
     expect(lo, `${name}: closest shaft-to-back gap (m, < 0 = inside the body)`).toBeGreaterThanOrEqual(GAP_MIN);
     expect(hi, `${name}: closest shaft-to-back gap (m, floating off the back)`).toBeLessThanOrEqual(GAP_MAX);
+    expect(head, `${name}: the shaft's closest approach to the head (m)`).toBeGreaterThanOrEqual(HEAD_CLEAR);
+    expect(shownLow, `${name}: the shown scythe's lowest point over the floor (m)`).toBeGreaterThanOrEqual(-FLOOR_SINK);
   });
 
-  test(`${label}: standing and running: head up behind the left shoulder, butt behind the right hip, clear of the chest`, () => {
+  test(`${label}: standing, the shaft rests on both the shoulder blades and the lower back`, () => {
+    reset();
+    const standing = shaftGap();
+    console.log(`${label}: standing gap at the shoulder blades ${standing.blades.toFixed(3)} m, at the lower back ${standing.lower.toFixed(3)} m`);
+    for (const [where, gap] of [["shoulder blades", standing.blades], ["lower back", standing.lower]] as const) {
+      expect(gap, `${where} (m)`).toBeGreaterThanOrEqual(GAP_MIN);
+      expect(gap, `${where} (m)`).toBeLessThanOrEqual(CONTACT);
+    }
+  });
+
+  test(`${label}: standing and running: head up behind the left shoulder, butt low behind him, crossing the strap`, () => {
     for (const mode of ["idle", "run"] as const) {
       reset();
       const hub = new InputHub([]);
@@ -209,23 +279,19 @@ describe.each([
       const [butt, head] = ENDS.map((p) => Vector3.TransformCoordinates(p, toHero)) as [Vector3, Vector3, Vector3];
       expect(head.y, `${mode} head end above the shoulders`).toBeGreaterThan(1.7);
       expect(butt.y, `${mode} butt off the floor`).toBeGreaterThan(0.25);
-      // round 11 second review: head behind the LEFT shoulder, butt at the right hip, so the shaft crosses the model's
+      // round 11 second review: head behind the LEFT shoulder, butt low on the right, so the shaft crosses the model's
       // harness strap (right shoulder -> left hip) in an X instead of lining up with it; the crescent curls to the
-      // right. In the torso's frame, where the strap is.
+      // right. In the torso's frame, where the strap is. The fit slides the shaft left until it clears the head, which
+      // brings the butt in toward the spine (never left of it, never out by the hanging right hand: it read as a baton
+      // in the fist). Whether it goes into the body is the per-frame gap check against the real meshes above.
       const [tb, th, tt, tm] = inTorso([...ENDS, new Vector3(0, (SCYTHE.butt - SCYTHE.head) / 2, 0)]) as [Vector3, Vector3, Vector3, Vector3];
       expect(th.x, `${mode} head end`).toBeLessThan(-0.1);
-      expect(tb.x, `${mode} butt`).toBeGreaterThan(0.03);
-      expect(tb.x, `${mode} butt`).toBeLessThan(0.2); // tucked behind the right hip, clear of the hanging right hand (it read as a baton in the fist)
+      expect(tb.x, `${mode} butt`).toBeGreaterThan(-0.05);
+      expect(tb.x, `${mode} butt`).toBeLessThan(0.2);
       expect(tt.x).toBeGreaterThan(th.x + 0.4);
       // behind the back: the head end, the shaft's middle and the blade tip; the butt hangs below the waist, behind the hips
       for (const p of [th, tm, tt]) expect(p.z, `${mode} ${p.toString()} behind the back`).toBeLessThan(-0.14);
       expect(tb.z, `${mode} butt ${tb.toString()} behind the hips`).toBeLessThan(-0.05);
-      // the shaft (radius included) never enters the chest volume (design/models/contract.json torso: 0.42 wide x
-      // 0.30 deep, from the torso joint up 0.66), sampled along its whole length in the torso's own frame
-      for (const [i, p] of inTorso(SHAFT).entries()) {
-        const inside = Math.abs(p.x) < 0.21 + R_SHAFT && p.y > 0 && p.y < 0.66 && Math.abs(p.z) < 0.15 + R_SHAFT;
-        expect(inside, `${mode} shaft point ${i} ${p.toString()} inside the chest`).toBe(false);
-      }
     }
   });
 
