@@ -10,7 +10,8 @@ export interface RayHit {
  * Collision filter layers. Static level geometry (terrain, walls, arena ring) keeps Havok's default
  * membership; the training dummies' and enemies' ANIMATED capsules move to BODY_LAYER so world probes can
  * skip them (a wall kick off an imp's back, or the camera zooming in whenever an enemy walks behind the
- * hero, were both bugs). The hero's character controller still collides with every layer.
+ * hero, were both bugs). The hero's character controller still collides with every layer. BODY_LAYER capsules
+ * do not collide with each other (filterCollideMask = ~BODY_LAYER): animated bodies cannot push one another.
  */
 export const BODY_LAYER = 2;
 const STATIC_ONLY: IRaycastQuery = { collideWith: ~BODY_LAYER };

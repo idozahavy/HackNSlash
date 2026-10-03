@@ -63,6 +63,10 @@ export class Enemy implements Target {
     const half = Math.max(0, this.height / 2 - this.radius);
     this.collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     this.collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
+    // ...and never pairs with another enemy / dummy capsule: two animated bodies cannot push each other (sim
+    // separate() spaces them), so Havok's narrowphase over a packed crowd was pure cost. The hero's character
+    // controller and the static world still collide with it.
+    this.collider.shape.filterCollideMask = ~BODY_LAYER;
     this.collider.disablePreStep = false;
     // nothing reads the body back: syncCollider() writes `node` before every physics step, so Babylon's
     // read-back of every animated body into its node after the step (7% of the 150-enemy sim step) is skipped
