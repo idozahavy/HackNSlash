@@ -102,7 +102,7 @@ Round 9 console: `__game.gotoScene("arena"|"field")`, `__game.setCameraDistance(
 
 Pause menu: Esc / Start / lost mouse capture (live play only); `__game.menu("controls"|"video"|"audio"|"hud"|"abilities"|"spells"|"sandbox"|"closed")`, `__game.framePanel(true)`. Menu screens: `tools/screens/menus.json` (`menu-<tab>-<look>`, `frames-combo-<look>`). Enemy/arsenal visual screens: `tools/screens/view-enemies.json`, previews `pv-*` / `lv-*` in `tools/screens/view.json`.
 
-HUD screens: `tools/screens/hud.json` (`hud-<preset>-<look>`, `hud-live`, `hud-rankup`); `__game.hudDemo("full"|"cells"|"deck-magic"|"deck-magic-empty"|"deck-items"|"reaction"|"low-hp"|"sss"|"empty"|"error"|"live"|"hidden")`. Hitbox overlay screens: `tools/screens/debugview.json` (`dv-*`).
+HUD screens: `tools/screens/hud.json` (`hud-<preset>-<look>`, `hud-live`, `hud-rankup`, live decks `hud-deck-default-plaza` (magic shown) / `hud-deck-tab-plaza` (Tab held: items)); `__game.hudDemo("full"|"cells"|"deck-magic"|"deck-magic-empty"|"deck-items"|"reaction"|"low-hp"|"sss"|"empty"|"error"|"live"|"hidden")`. Hitbox overlay screens: `tools/screens/debugview.json` (`dv-*`).
 
 Enemy screens live in `tools/screens/enemies.json` (`en-imps`, `en-wisp`, `en-brute-block`, `en-brute-launch`, `en-gunner`, `en-perfect`, `en-brute-back`: s1 s2 into a brute's back, side view; `--burst 8 --interval 4 --size 1280x720` = the hits (it lurches forward, no snap round), `--interval 16` = its slow stomp round to the hero and the bash that follows). Enemies keep their facing when hit and turn back at their own `turnRate` (only training dummies face each hit); the brute attacks only within `AI.brute.attackCone` (30 deg) of facing the hero.
 
