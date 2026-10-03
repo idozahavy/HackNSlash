@@ -198,6 +198,13 @@ export const STEP = {
   /** A box top holds him up while its edge is within this of his axis (m): Havok's capsule rests on an edge up to
    *  r sin 60 = 0.35 from its axis (the controller keeps ~0.5 from a face, so touching a box's side never counts). */
   support: 0.35,
+  /**
+   * Landing from the air, a box top holds him only while its edge is within this of his axis (m), his round
+   * bottom on it within ~35 deg of straight down: a 0.15 m shelf (a sealed gate's top under its lintel) caught a
+   * double jump on the capsule's side and he climbed out of the sealed courtyard from there. Less sits him
+   * down, more slides him off the edge.
+   */
+  land: 0.2,
   /** ...and a step he walks onto holds him up from where the point this far ahead along his run reaches it (m),
    *  his axis still over the tread below. */
   supportAhead: 0.3,
@@ -1720,7 +1727,7 @@ export class Player {
     // anything else that lifted him (a dummy he walked into) is not floor. Standing on an edge with the
     // centre past it (no floor under the centre) falls back to Havok's own support check (`support`).
     const g = this.ground;
-    let floor = g.supportAt(px, pz, bottom, STEP.support);
+    let floor = g.supportAt(px, pz, bottom, follow ? STEP.support : STEP.land);
     /** Where the feet (pos.y) stand: the floor, but on a step he walks onto still the tread below for a moment. */
     let feet = floor;
     let edge = false;
@@ -1764,7 +1771,10 @@ export class Player {
     }
     this.pos.set(px, y, pz);
     this.onTerrain = onFloor && terrain;
-    const supported = !nearTerrain && this.vel.y <= 0 && support.supportedState === CharacterSupportedState.SUPPORTED;
+    // Havok's own support also counts a surface within its contact tolerance (0.15 m): only over a floor the level
+    // data has under him (STEP.land), or it held him in mid-air off a gate's top edge
+    const backed = g.supportAt(px, pz, bottom + 0.05, STEP.land) >= bottom - 0.3;
+    const supported = !nearTerrain && this.vel.y <= 0 && backed && support.supportedState === CharacterSupportedState.SUPPORTED;
     const grounded = onFloor || supported;
     const landed = grounded && !this.grounded && !jumped;
     const fall = -this.vel.y;
