@@ -52,7 +52,9 @@ const enemy = (s: Snap, id: number) => s.enemies.find((e) => e.id === id)!;
 const target = (s: Snap, id: number) => s.targets.find((t) => t.id === id)!;
 const taps = (action: string, ...frames: number[]) => frames.map((at) => ({ at, tap: [action] }));
 /** Hold a deck modifier and tap a slot. */
-const deck = (at: number, which: "magicDeck" | "itemDeck", slot: 1 | 2 | 3 | 4) => [{ at, press: [which] }, { at: at + 2, tap: [`slot${slot}`] }, { at: at + 4, release: [which] }];
+/** A slot press at `at + 2`: magic = the number alone (decision 2a), items = with the items deck held round it. */
+const deck = (at: number, which: "magic" | "itemDeck", slot: 1 | 2 | 3 | 4) =>
+  which === "magic" ? [{ at: at + 2, tap: [`slot${slot}`] }] : [{ at, press: [which] }, { at: at + 2, tap: [`slot${slot}`] }, { at: at + 4, release: [which] }];
 
 describe("arsenal in the headless World", () => {
   it("swap mid-combo: blade s1 -> swap -> the next attack continues with gauntlets j2; the 6-jab string lands 6 hits", async () => {
@@ -236,12 +238,12 @@ describe("arsenal in the headless World", () => {
     h.dispose();
   });
 
-  it("Thunder strikes a hovering wisp from above (MP spent, deck events)", async () => {
+  it("Thunder strikes a hovering wisp from above (MP spent; 3 alone casts, no deck opens)", async () => {
     const h = await arena({ at: [0, -8], dummies: false });
     const [wisp] = h.world.spawn("wisp", 1, { x: 0, z: -4 });
     h.world.setAi(false);
-    const r = play(h, 60, { script: deck(0, "magicDeck", 3) });
-    expect(of(r, "deck").map((e) => [e.deck, e.open])).toEqual([["magic", true], ["magic", false]]);
+    const r = play(h, 60, { script: deck(0, "magic", 3) });
+    expect(of(r, "deck")).toEqual([]); // decision 2a: the number alone casts, no deck modifier
     expect(of(r, "spell")).toMatchObject([{ spell: "thunder", actor: PLAYER_ID }]);
     expect(moves(r)).toEqual(["magic.thunder"]);
     expect(r.byHero.find((e) => e.target === wisp)).toMatchObject({ move: "magic.thunder" });
@@ -251,12 +253,12 @@ describe("arsenal in the headless World", () => {
 
   it("Fire homes in and bursts; Blizzard (Ice) slows an imp's AI to half speed", async () => {
     const f = await arena();
-    const rf = play(f, 70, { script: [{ at: 0, tap: ["lock"] }, ...deck(1, "magicDeck", 1)] });
+    const rf = play(f, 70, { script: [{ at: 0, tap: ["lock"] }, ...deck(1, "magic", 1)] });
     expect(rf.byHero.find((e) => e.move === "magic.fire")).toMatchObject({ target: 1, reaction: "knockback" });
     f.dispose();
     const h = await arena({ at: [0, -8], dummies: false });
     const [imp] = h.world.spawn("imp", 1, { x: 0, z: -6.3 });
-    const r = play(h, 40, { script: deck(0, "magicDeck", 2) });
+    const r = play(h, 40, { script: deck(0, "magic", 2) });
     const hit = r.byHero.find((e) => e.target === imp && e.move === "magic.ice")!;
     expect(hit).toBeDefined();
     expect(enemy(r.snaps[hit.at]!, imp!).slow).toBeGreaterThan(100);
@@ -274,7 +276,7 @@ describe("arsenal in the headless World", () => {
     const h = await arena();
     const p = h.world.player;
     p.hp = 40;
-    const cure = play(h, 50, { script: deck(0, "magicDeck", 4) });
+    const cure = play(h, 50, { script: deck(0, "magic", 4) });
     expect(of(cure, "spell")).toMatchObject([{ spell: "heal" }]);
     expect(cure.last.player.hp).toBe(40 + 35);
     expect(cure.last.player.mp).toBeLessThan(100 - SPELLS.heal.cost + 2);
@@ -291,7 +293,7 @@ describe("arsenal in the headless World", () => {
     expect(of(empty, "castFail")).toMatchObject([{ reason: "empty", slot: "elixir" }]);
     expect(moves(empty)).toEqual([]);
     p.mp.value = 5;
-    const broke = play(h, 20, { script: deck(0, "magicDeck", 1) });
+    const broke = play(h, 20, { script: deck(0, "magic", 1) });
     expect(of(broke, "castFail")).toMatchObject([{ reason: "mp", slot: "fire" }]);
     h.world.resetSandbox();
     expect(h.world.snapshot().player).toMatchObject({ hp: 100, mp: 100, items: { potion: 5, ether: 3, elixir: 1, megaPotion: 2 } });
@@ -436,7 +438,7 @@ describe("arsenal in the headless World", () => {
   it("is deterministic with the arsenal: same seed + script = identical snapshots and events", async () => {
     const script = [
       ...taps("attack", 0, 8), { at: 14, tap: ["swapNext", "attack"] }, ...taps("attack", 22, 30), { at: 40, tap: ["lock"] },
-      ...taps("shoot", 50, 57, 64), ...deck(80, "magicDeck", 1), ...deck(120, "magicDeck", 2), ...deck(170, "magicDeck", 3),
+      ...taps("shoot", 50, 57, 64), ...deck(80, "magic", 1), ...deck(120, "magic", 2), ...deck(170, "magic", 3),
       ...taps("surge", 220), ...taps("attack", 225, 233, 241), { at: 260, move: [1, 0], tap: ["attack"] }, { at: 262, move: [0, 0] },
       ...taps("attack", 280), ...taps("reaction", 300, 340), ...deck(360, "itemDeck", 1),
     ];

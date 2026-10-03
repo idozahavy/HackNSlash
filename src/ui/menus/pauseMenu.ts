@@ -7,6 +7,7 @@
  */
 import "./menu.css";
 import type { Settings } from "../../core/settings";
+import type { Difficulty } from "../../combat/difficulty";
 import type { EnemyKind } from "../../combat/types";
 import type { LookName } from "../../view/looks";
 import { ABILITIES, ABILITY_IDS, type AbilityDef } from "../../combat/abilities";
@@ -84,6 +85,9 @@ const AREAS: { value: LookName; label: string }[] = [
 ];
 const SCENES: { value: "arena" | "field"; label: string }[] = [
   { value: "arena", label: "Arena" }, { value: "field", label: "Field" },
+];
+const LEVELS: { value: Difficulty; label: string }[] = [
+  { value: "easy", label: "Easy" }, { value: "normal", label: "Normal" }, { value: "hard", label: "Hard" },
 ];
 const STACK_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M5 2h16l-2 4H3zM8 8h13l-1.5 3H6.5zM11 13h10l-1 2H10z" fill="currentColor"/></svg>';
 const CELLS_ICON = '<svg viewBox="0 0 22 16" aria-hidden="true"><path d="M2 12l2-8h4l-2 8zM8 12l2-8h4l-2 8zM14 12l2-8h4l-2 8z" fill="currentColor"/></svg>';
@@ -367,6 +371,20 @@ export class PauseMenu {
     const i = MENU_PAGES.indexOf(this.tab);
     const next = MENU_PAGES[(i + dir + MENU_PAGES.length) % MENU_PAGES.length]!;
     this.showTab(next, intoRows);
+  }
+
+  /**
+   * Captures / tests (__game.menu(tab, row)): focus the open tab's row named `name` (case-insensitive) and scroll it
+   * into view. Returns whether a row matched.
+   */
+  focusRow(name: string): boolean {
+    const want = name.trim().toLowerCase();
+    const list = this.nav();
+    const i = list.findIndex((it) => it.el.querySelector(".row-name")?.textContent?.trim().toLowerCase() === want);
+    if (i < 0) return false;
+    this.setKeysMode(true);
+    this.focusAt(i);
+    return true;
   }
 
   private focusAt(i: number): void {
@@ -678,7 +696,7 @@ export class PauseMenu {
     this.abilityNote.setAttribute("role", "status");
     for (const id of ABILITY_IDS) this.abilityRow(ABILITIES[id]);
 
-    el("div", "sub", page, "Magic deck · hold Shift, then 1 to 4");
+    el("div", "sub", page, "Magic deck · 1 to 4 / LT + face button");
     this.firstSlot = this.items.abilities.length;
     for (let slot = 0; slot < 4; slot++) this.spellSlotRow(slot);
     this.spareLine = el("p", "spare", page);
@@ -906,6 +924,13 @@ export class PauseMenu {
 
   private buildSandbox(): void {
     const sb = this.host.sandbox;
+    // round 12 (playtest 2 #11): two separate difficulty settings, saved with the other settings; they apply in
+    // every scene, so they head the page instead of sitting in the Arena group
+    el("div", "sub", this.pages.sandbox, "Difficulty");
+    this.segRow("sandbox", "Enemy AI difficulty", "Easy: one attacker, in view. Normal: two, in view. Hard: two up close plus every shooter, from anywhere.",
+      LEVELS, () => this.host.settings.aiDifficulty, (v) => this.host.applySettings({ aiDifficulty: v }));
+    this.segRow("sandbox", "Damage difficulty", "How much enemy hits hurt: Easy 60%, Normal 80%, Hard 100%.",
+      LEVELS, () => this.host.settings.damageDifficulty, (v) => this.host.applySettings({ damageDifficulty: v }));
     el("div", "sub", this.pages.sandbox, "Spawn");
     for (const e of ENEMY_ROWS) this.spawnRow(e);
     el("div", "sub", this.pages.sandbox, "Arena");

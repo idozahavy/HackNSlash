@@ -21,6 +21,19 @@ describe("settings", () => {
     expect(loadSettings({ getItem: () => { throw new Error("blocked"); } })).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("Enemy AI and Damage difficulty: Normal by default, easy / normal / hard only (round 12)", () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ aiDifficulty: "normal", damageDifficulty: "normal" });
+    expect(sanitizeSettings({ aiDifficulty: "easy", damageDifficulty: "hard" })).toMatchObject({ aiDifficulty: "easy", damageDifficulty: "hard" });
+    for (const bad of ["Easy", "insane", "", 1, null, true, {}]) {
+      expect(sanitizeSettings({ aiDifficulty: bad, damageDifficulty: bad })).toMatchObject({ aiDifficulty: "normal", damageDifficulty: "normal" });
+    }
+    let stored = "";
+    saveSettings({ ...DEFAULT_SETTINGS, aiDifficulty: "hard", damageDifficulty: "easy" }, { setItem: (_k, v) => { stored = v; } });
+    expect(loadSettings({ getItem: () => stored })).toMatchObject({ aiDifficulty: "hard", damageDifficulty: "easy" });
+    // an older save without the keys plays on Normal / Normal
+    expect(loadSettings({ getItem: () => JSON.stringify({ shake: 1 }) })).toMatchObject({ shake: 1, aiDifficulty: "normal", damageDifficulty: "normal" });
+  });
+
   it("round-trips through storage", () => {
     let stored = "";
     saveSettings({ ...DEFAULT_SETTINGS, healthLayout: "cells", shake: 0.5 }, { setItem: (_k, v) => { stored = v; } });

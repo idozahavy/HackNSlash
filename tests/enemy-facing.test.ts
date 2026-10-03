@@ -48,13 +48,17 @@ function heroAt(h: H, e: Enemy, x: number, z: number): void {
   h.world.drainEvents();
 }
 
-/** Steps the world with a scripted hero; `each` runs after every step with that step's events. */
-function play(h: H, frames: number, script: unknown[], each?: (i: number, events: GameEvent[]) => void): Ev[] {
+/**
+ * Steps the world with a scripted hero; `each` runs after every step with that step's events. The camera yaw is
+ * world-fixed (`cam`, default 0: script moves are world directions); tests where the enemy must attack pass the
+ * hero's facing, so it is in front of the camera (round 12: the attack director gives no slot behind it).
+ */
+function play(h: H, frames: number, script: unknown[], each?: (i: number, events: GameEvent[]) => void, cam = 0): Ev[] {
   const hub = new InputHub([]);
   hub.setScript(new ScriptInput(parseScript(script)));
   const out: Ev[] = [];
   for (let i = 0; i < frames; i++) {
-    h.world.step(hub.sample(0), DT);
+    h.world.step(hub.sample(cam), DT);
     const evs = h.world.drainEvents();
     for (const ev of evs) out.push({ ...ev, at: i });
     each?.(i, evs);
@@ -104,10 +108,12 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
     h.world.setAi(true);
     let lastString = -1;
     const shieldUp: boolean[] = [];
-    const evs = play(h, 160, [...taps(0, 8, 22), { at: 60, move: [0, -1] }, { at: 64, move: [0, 0] }, ...taps(76)], (i, ev) => {
+    // the camera behind the hero, looking at the brute (as in play): a brute out of the frame now walks round into
+    // it (round 12 review), which a camera fixed the other way would set off; the step in is stick-forward
+    const evs = play(h, 160, [...taps(0, 8, 22), { at: 60, move: [0, 1] }, { at: 64, move: [0, 0] }, ...taps(76)], (i, ev) => {
       if (ev.some((x) => x.type === "hit" && x.target === e.id && x.move === "blade.s3")) lastString = i;
       shieldUp[i] = e.guarding;
-    });
+    }, h.world.player.yaw);
     const onBrute = evs.filter((x): x is Extract<GameEvent, { type: "hit" }> & { at: number } => x.type === "hit" && x.target === e.id);
     expect(onBrute.slice(0, 3).map((x) => x.move)).toEqual(["blade.s1", "blade.s2", "blade.s3"]);
     const late = onBrute.find((x) => x.at > lastString + 30);
@@ -128,7 +134,7 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
     const starts: { at: number; err: number; move: string }[] = [];
     const evs = play(h, 360, [], (i, ev) => {
       for (const x of ev) if (x.type === "moveStart" && x.actor === e.id) starts.push({ at: i, err: facingError(h.world, e), move: x.move });
-    });
+    }, h.world.player.yaw);
     expect(starts.length).toBeGreaterThanOrEqual(1);
     for (const s of starts) expect(s.err).toBeLessThanOrEqual(30 * DEG + 1e-9);
     const first = starts[0]!;
@@ -158,7 +164,7 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
           if (x.type === "moveStart" && x.actor === e.id && start === null) start = { at: i, err: facingError(h.world, e) };
           if (x.type === "hit" && x.target === PLAYER_ID && x.attacker === e.id && landed < 0) landed = i;
         }
-      });
+      }, h.world.player.yaw);
       expect(start, "it attacks").not.toBeNull();
       expect(landed, "its first attack lands").toBeGreaterThan(start!.at);
       h.dispose();
@@ -182,7 +188,7 @@ describe("enemies turn at their own rate after a hit (playtest 2 #9)", () => {
     let pullAt = -1;
     let caught: number[] = [];
     const facingWell = new Map<number, number>();
-    play(h, 60, [{ at: 0, press: ["magicDeck"] }, { at: 2, tap: ["slot1"] }, { at: 4, release: ["magicDeck"] }], (i, evs) => {
+    play(h, 60, [{ at: 2, tap: ["slot1"] }], (i, evs) => {
       if (pullAt < 0 && evs.some((x) => x.type === "gravityWell" && x.phase === "pull")) {
         pullAt = i;
         caught = [...h.world.fields.gravity.ids];

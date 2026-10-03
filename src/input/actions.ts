@@ -17,6 +17,10 @@ export const ACTIONS = [
   "gunNext",
   "surge",
   "reaction",
+  /**
+   * Deck modifiers, held. Magic: gamepad LT only (decision 2a: on the keyboard 1-4 alone cast the magic
+   * deck). Items: Tab / mouse forward side button / RT; a slot pressed with it held uses the item.
+   */
   "magicDeck",
   "itemDeck",
   "slot1",
@@ -27,8 +31,10 @@ export const ACTIONS = [
   /** Lock-on switching (mouse wheel down / up, right-stick flick right / left); only acts while locked. */
   "lockNext",
   "lockPrev",
-  /** Quick Run: hold while moving on the ground (burst dash, then a faster run). */
+  /** Rush (X / L3): tap = dodge roll; hold while moving on the ground = the roll flows into Quick Run. */
   "rush",
+  /** Quick Run (keyboard: left Shift, decision 2a): held while moving on the ground = Quick Run at once, no roll first. */
+  "quickRun",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

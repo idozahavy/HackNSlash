@@ -15,6 +15,7 @@
     "perf": "node tools/perf.mjs",
     "bench:sim": "node bench/sim-step.mjs",
     "style-table": "node tools/style-table.mjs",
+    "crowd-check": "node tools/crowd-check.mjs",
     "input-check": "node tools/input-check.mjs",
     "sfx-check": "node tools/sfx-check.mjs",
     "step-log": "node tools/step-log.mjs",

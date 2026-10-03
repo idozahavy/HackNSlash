@@ -1,4 +1,4 @@
-import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, type StandardMaterial } from "@babylonjs/core";
 import { GUN_ORDER, type GunId } from "../../combat/guns";
 import type { Weapon } from "../../combat/types";
 import { AERO_COLOR, GRAVITY_COLOR, MAGNET_COLOR } from "../fx/spellFx";
@@ -6,6 +6,7 @@ import type { Look } from "../looks";
 import { anchorAt, modelMaterials, nodeMeshes } from "../models/modelMeshes";
 import type { V3 } from "../models/rebase";
 import { hex, type Stage } from "../stage";
+import { fitBackCarry, LowestPoint, type BackCarry, type BackFit } from "./backCarry";
 import { buildScythe, SCYTHE, type ScytheParts } from "./scytheMesh";
 
 const DEG = Math.PI / 180;
@@ -52,18 +53,40 @@ export function castColor(look: Look, id: string): string {
 }
 
 /**
- * Round 11 scythe on the back, in the hero root's frame (x right, y up, z forward): the roll that tips the shaft
- * off vertical (deg; local -y, the head, points up and LEFT: the shaft crosses hero.glb's harness strap, which runs
- * from the right shoulder to the left hip, in an X instead of continuing its line), the scythe turned about its own
- * shaft (SCYTHE_BACK_FLIP) so the crescent still curls over the head (to the right), a backward tilt (deg) so the
- * long head end clears the head, where the shaft's middle sits relative to the torso joint, and how much of the
- * torso's lean / twist it follows (a 2.2 m pole leaning fully with a running torso swings its head in front of the face).
+ * Round 11 scythe on the back, strapped to the torso like the sword's scabbard, in the torso's frame (x right, y up,
+ * z forward): the roll that tips the shaft off vertical (deg; local -y, the head, points up and LEFT: the shaft
+ * crosses hero.glb's harness strap, which runs from the right shoulder to the left hip, in an X instead of continuing
+ * its line), the scythe turned about its own shaft (flip) so the crescent still curls over the head (to the right), and
+ * where the shaft's middle starts (x, y from the torso joint). The tilt, the depth and how far left the middle slides
+ * are fitted to the body that was built (fitBackCarry): the shaft rests on the shoulder blades and the lower back, off
+ * the torso by rest.torso and off the pelvis as it sits in the idle stance by rest.pelvis (negative: the pelvis turns
+ * 25 deg under the strap there and may sink that deep into the shaft at the waist, out of sight between the two), and
+ * clears the head by headClear in every stance pose (when no place does, it stays put and tilts as far forward from
+ * tiltFallback as the head allows). Playtest 2: a carry in the hero root's frame that followed only part of the torso's
+ * lean and twist floated 0.13-0.75 m off the back and swung through the body in the rolls and the air-jump somersault;
+ * strapped with the old fixed 9 deg backward tilt it touched only at the waist, ~10 cm off the shoulder blades.
  */
-const SCYTHE_BACK_ROLL = -170;
-const SCYTHE_BACK_FLIP = Quaternion.RotationAxis(Vector3.Up(), Math.PI);
-const SCYTHE_BACK_TILT = -9;
-const SCYTHE_BACK_MID: V3 = [-0.08, 0.5, -0.36];
-const SCYTHE_BACK_FOLLOW = { lean: 0.35, twist: 0.35 } as const;
+const SCYTHE_BACK: Omit<BackFit, "half" | "radius"> = {
+  roll: -170,
+  flip: Quaternion.RotationAxis(Vector3.Up(), Math.PI),
+  x: -0.08,
+  y: 0.5,
+  rest: { torso: 0.005, pelvis: -0.005 },
+  tilts: [-14, 8],
+  slide: 0.14,
+  headClear: 0.015,
+  tiltFallback: -9,
+  zFallback: -0.276,
+};
+/**
+ * A 2.2 m pole strapped to his back goes through the ground when he rolls over his head or lies knocked down. The
+ * carried scythe is hidden for the whole ground roll (dodge, Quick Run's burst) and back the first frame after it that
+ * all of it is `clear` m above the floor he stands on. Otherwise it hides from the frame any of it would be drawn under
+ * that floor and shows again once it has stayed `clear` above it for `hold` s. Playtest 2 follow-ups: a single 3 cm
+ * cut-off blinked with hero.glb's lying sway (its blade rocks 0.3-3.2 cm under the floor), and a floor check alone
+ * popped the crescent in for one frame mid-roll (the butt dips 1-2 cm under the floor again as he rises).
+ */
+const SCYTHE_FLOOR = { clear: 0.02, hold: 0.1 } as const;
 
 /**
  * What the hero carries besides the rig itself: gauntlets on both fists (gauntlets equipped), the
@@ -102,7 +125,7 @@ export class HeroGear {
   // blade (local -y) pointing down-left across the back: roll -32 degrees about the torso z axis
   private readonly sheathQ = Quaternion.RotationYawPitchRoll(0, 0, -32 * DEG);
 
-  constructor(stage: Stage, torso: TransformNode, private readonly handR: TransformNode, handL: TransformNode, private readonly sword: TransformNode) {
+  constructor(private readonly stage: Stage, torso: TransformNode, private readonly handR: TransformNode, handL: TransformNode, private readonly sword: TransformNode) {
     const { scene, look } = stage;
     // sheath: diagonally across the back, hilt behind the right shoulder
     this.back = new TransformNode("heroBack", scene);
@@ -290,63 +313,72 @@ export class HeroGear {
     this.scythe = buildScythe(stage, "heroScythe");
     this.scythe.root.parent = handR;
     this.scythe.root.setEnabled(false);
-    // shaft diagonal across the back, the head up behind the right shoulder and the crescent curving over the
-    // head to the left (the reaper silhouette from the chase camera), the butt down by the left hip; the blade
-    // lies flat against the back. The node sits in the hero root's frame (followBack places it every frame):
-    // parented to the torso, a pose's lean and twist swung the long pole through the chest.
-    this.torso = torso;
+    // shaft diagonal across the back, the head up behind the left shoulder and the crescent curving over the head
+    // to the right (the reaper silhouette from the chase camera), the butt down behind the right hip; the blade lies
+    // flat against the back. Strapped to the torso like the sword: it leans, twists, rolls and falls with him.
     this.scytheBack = new TransformNode("heroScytheBack", scene);
-    this.scytheBack.rotationQuaternion = new Quaternion();
-  }
-
-  private readonly torso: TransformNode;
-  private readonly tv = new Vector3();
-  private readonly tm = new Matrix();
-  private readonly tm2 = new Matrix();
-
-  /**
-   * Round 11: puts the back carry on the torso: at the torso joint (root space) plus SCYTHE_BACK_MID, following
-   * part of the torso's twist and forward lean (SCYTHE_BACK_FOLLOW). Call after the pose is applied.
-   */
-  followBack(): void {
-    if (this.scytheWhere !== "back") return;
-    const root = this.torso.parent?.parent;
-    if (!root) return;
-    if (this.scytheBack.parent !== root) this.scytheBack.parent = root;
-    root.computeWorldMatrix(true);
-    this.torso.computeWorldMatrix(true);
-    root.getWorldMatrix().invertToRef(this.tm);
-    this.torso.getWorldMatrix().multiplyToRef(this.tm, this.tm2); // torso in root space
-    const up = Vector3.TransformNormalToRef(Vector3.UpReadOnly, this.tm2, this.tv);
-    const lean = Math.atan2(up.z, up.y);
-    const fw = Vector3.TransformNormalToRef(Vector3.Forward(), this.tm2, this.tv);
-    const twist = Math.atan2(fw.x, fw.z) * SCYTHE_BACK_FOLLOW.twist;
-    Quaternion.RotationYawPitchRollToRef(twist, lean * SCYTHE_BACK_FOLLOW.lean + SCYTHE_BACK_TILT * DEG, SCYTHE_BACK_ROLL * DEG, this.scytheBack.rotationQuaternion!);
-    this.scytheBack.rotationQuaternion!.multiplyInPlace(SCYTHE_BACK_FLIP);
-    // the shaft's middle at the torso joint + the offset turned by the followed twist
-    const c = Math.cos(twist), s = Math.sin(twist), [ox, oy, oz] = SCYTHE_BACK_MID;
-    this.tm2.getTranslationToRef(this.tv);
-    this.scytheBack.position.set(this.tv.x + ox * c + oz * s, this.tv.y + oy, this.tv.z - ox * s + oz * c);
+    this.scytheBack.parent = torso;
+    const head = torso.getChildTransformNodes(true, (n) => n.name === "head")[0] ?? null;
+    this.backCarry = fitBackCarry(torso, head, { ...SCYTHE_BACK, half: (SCYTHE.head + SCYTHE.butt) / 2, radius: SCYTHE.shaft / 2 });
+    this.scytheBack.rotationQuaternion = this.backCarry.rotation.clone();
+    this.scytheBack.position.set(this.backCarry.x, this.backCarry.y, this.backCarry.z);
+    this.scytheLow = new LowestPoint(this.scythe.root);
+    this.backChain = [torso.parent!.parent as TransformNode, torso.parent as TransformNode, torso, this.scytheBack];
   }
 
   /** The scythe (round 9): in the right hand or on the back, its trail anchors and its edge glow material. */
   readonly scythe: ScytheParts;
-  /** Where the scythe hangs on the back (round 11). */
+  /** Where the scythe hangs on the back (round 11), as fitted to this body. */
   private readonly scytheBack: TransformNode;
+  readonly backCarry: BackCarry;
+  /** The scythe's lowest point (floor check) and the nodes from the hero root down to the carry. */
+  private readonly scytheLow: LowestPoint;
+  private readonly backChain: TransformNode[];
   private scytheWhere: "hand" | "back" | "off" = "off";
+  /** On the back but hidden: it went under the floor and has not yet stayed clear of it (SCYTHE_FLOOR) since. */
+  private scytheSunk = false;
+  /** How long (s) the hidden scythe has been clear, and the view time of this frame and of the last placeScythe. */
+  private scytheClearFor = 0;
+  private now = 0;
+  private placedAt = 0;
 
-  /** The scythe in the right hand, on the back (round 11: not attacking) or not shown (another weapon, thrown). */
-  placeScythe(where: "hand" | "back" | "off"): void {
-    if (where === this.scytheWhere) return;
-    this.scytheWhere = where;
+  /**
+   * The scythe in the right hand, on the back (round 11: not attacking) or not shown (another weapon, thrown). Call
+   * every frame after the pose is applied: on the back it hides while he rolls on the ground (`rolling`) and while it
+   * would be drawn in the floor (SCYTHE_FLOOR).
+   */
+  placeScythe(where: "hand" | "back" | "off", rolling = false): void {
     const r = this.scythe.root;
-    r.setEnabled(where !== "off");
-    if (where === "off") return;
-    r.parent = where === "hand" ? this.handR : this.scytheBack;
-    // on the back the scythe's frame is shifted so the shaft's middle sits at the carry node
-    r.position.set(0, where === "back" ? (SCYTHE.head - SCYTHE.butt) / 2 : 0, 0);
-    r.rotationQuaternion = Quaternion.Identity();
-    this.followBack();
+    if (where !== this.scytheWhere) {
+      this.scytheWhere = where;
+      if (where !== "off") {
+        r.parent = where === "hand" ? this.handR : this.scytheBack;
+        // on the back the scythe's frame is shifted so the shaft's middle sits at the carry node
+        r.position.set(0, where === "back" ? (SCYTHE.head - SCYTHE.butt) / 2 : 0, 0);
+        r.rotationQuaternion = Quaternion.Identity();
+      }
+    }
+    if (where !== "back") this.scytheSunk = false;
+    else if (rolling) {
+      // the hold is already served: the first frame after the roll that it is clear, it is back
+      this.scytheSunk = true;
+      this.scytheClearFor = SCYTHE_FLOOR.hold;
+    } else if (!this.scytheSunk) this.scytheSunk = !this.aboveFloor(0);
+    else {
+      this.scytheClearFor = this.aboveFloor(SCYTHE_FLOOR.clear) ? this.scytheClearFor + Math.max(0, this.now - this.placedAt) : 0;
+      if (this.scytheClearFor >= SCYTHE_FLOOR.hold) this.scytheSunk = false;
+    }
+    if (!this.scytheSunk) this.scytheClearFor = 0;
+    this.placedAt = this.now;
+    r.setEnabled(where === "hand" || (where === "back" && !this.scytheSunk));
+  }
+
+  /** Whether all of the scythe on the back is at least `margin` (m) above the floor under the hero. */
+  private aboveFloor(margin: number): boolean {
+    for (const n of this.backChain) n.computeWorldMatrix(true);
+    const hero = this.backChain[0]!.getWorldMatrix().m;
+    const floor = this.stage.ground.floorAt(hero[12]!, hero[14]!, hero[13]!);
+    return this.scytheLow.above(this.scythe.root.computeWorldMatrix(true), floor + margin);
   }
 
   /**
@@ -360,6 +392,7 @@ export class HeroGear {
    * @param stow sword on the back even with the blade equipped (gliding: the arms are wings)
    */
   update(t: number, weapon: Weapon, gun: GunId, gunsOut: boolean, gunCharge: number, bladeOut: boolean, vial: string | null, cast: { color: string; k: number } | null, stow = false): void {
+    this.now = t;
     const gauntlets = weapon === "gauntlets";
     for (const g of this.gaunts) g.setEnabled(gauntlets && !gunsOut);
     for (const p of this.pistols) p.setEnabled(gunsOut && gun === "pistols");

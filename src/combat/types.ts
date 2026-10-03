@@ -274,6 +274,11 @@ export interface EnemyView {
   frame: number;
   /** Frames until the current attack turns dangerous (telegraph), 0 = no telegraph running. */
   tell: number;
+  /**
+   * Full telegraph length (frames) of the current attack as this difficulty runs it (the attack director stretches
+   * windups on Easy / Normal, combat/director.ts); unset = the attack's authored `tell`.
+   */
+  tellLen?: number;
   /** Shield brute: frontal guard raised. */
   guarding: boolean;
   /** Unit aim direction for ranged enemies (gunner, wisp), world space. */
@@ -340,8 +345,9 @@ export interface DeckSlotView {
   usable: boolean;
 }
 
-/** Shortcut decks (decision 3b / 4c): hold Shift = magic, hold Tab = items, then 1-4. */
+/** Shortcut decks (decision 3b / 4c; keyboard 2a): 1-4 = magic, hold Tab = items, then 1-4. */
 export interface DeckView {
+  /** The deck whose modifier is held (Tab / RT = items, LT = magic), else null (slots then cast magic). */
   open: "magic" | "items" | null;
   magic: DeckSlotView[];
   items: DeckSlotView[];

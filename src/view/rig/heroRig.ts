@@ -580,7 +580,8 @@ export class HeroRig {
     this.applyPose(this.shown, t);
     // guns out (a shot this frame, or the gun layer up): no somersault, the guns keep pointing along the shots
     this.flipLayer(dt, acting, Math.max(this.firedNow && act.gunsOut ? 1 : 0, this.gunK));
-    if (this.rollK >= 0 && !acting) {
+    const rolling = this.rollK >= 0 && !acting;
+    if (rolling) {
       // one full turn over the roll, eased so it lands upright
       const e = this.rollK < 1 ? this.rollK * this.rollK * (3 - 2 * this.rollK) : 1;
       this.hips.rotationQuaternion!.multiplyInPlace(Quaternion.RotationAxisToRef(this.rollAxis, e * Math.PI * 2, this.q));
@@ -623,8 +624,7 @@ export class HeroRig {
     this.gear.update(t, act.weapon, act.gun, gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, handsBusy);
     if (act.ledge && !acting) this.ledgeHands(act.ledge, pos);
     this.scytheShown = scy;
-    this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off");
-    this.gear.followBack();
+    this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off", rolling);
     if (scy) this.gripLayer(this.shown.grip, true, this.gear.scythe.gripL);
     else if (!this.gear.swordOnBack) this.gripLayer(this.shown.grip, act.bladeOut, this.swordGripL);
     // a blocked hit shoves the guard back toward the body, then it springs out again

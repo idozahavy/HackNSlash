@@ -1,4 +1,5 @@
-import { BRAINS, type AttackTokens, type Intent, type RandomSource, type Sense } from "./ai";
+import { BRAINS, type Intent, type RandomSource, type Sense } from "./ai";
+import type { AttackSlots } from "./director";
 import { trackUntil, type ActiveHit } from "./fighter";
 import { GUARD } from "./guard";
 import { HitTracker } from "./hits";
@@ -30,14 +31,16 @@ export interface MindInput {
   dead: boolean;
   /** AI switched on (sandbox toggle); off = stand idle, still react to hits. */
   ai: boolean;
-  tokens: AttackTokens;
+  /** The attack director: every attack (melee or ranged) needs one of its slots; it also scales windups and cooldowns. */
+  slots: AttackSlots;
   rng: RandomSource;
 }
 
 /**
  * One enemy's combat state machine: asks its brain what to do when free, runs the chosen attack's frames
- * (telegraph, active hits, projectile release, root motion), holds / returns melee attack tokens and rolls
- * cooldowns. Pure logic; the sim body applies `walk` / `forward` / `face` and tests `activeHits()`.
+ * (telegraph, active hits, projectile release, root motion) as the difficulty runs them, starts / ends its
+ * attacks with the attack director (director.ts) and rolls cooldowns. Pure logic; the sim body applies
+ * `walk` / `forward` / `face` and tests `activeHits()`.
  */
 export class EnemyMind {
   attack: EnemyAttack | null = null;
@@ -76,12 +79,12 @@ export class EnemyMind {
     this.forward = null;
     if (this.shieldDown > 0) this.shieldDown--;
     if (inp.dead || inp.stunned) {
-      this.cancel(inp.tokens, inp.dead ? 0 : MIND.interruptCooldown);
+      this.cancel(inp.slots, inp.dead ? 0 : MIND.interruptCooldown);
       this.writeView(inp.dead ? "dead" : inp.down ? "down" : "hurt");
       return;
     }
     if (!inp.ai) {
-      this.cancel(inp.tokens, 0);
+      this.cancel(inp.slots, 0);
       this.writeView("idle");
       return;
     }
@@ -99,9 +102,9 @@ export class EnemyMind {
     this.writeView(null);
   }
 
-  /** Drop the current attack (hit, stagger, death, AI off) and give back its token. */
-  cancel(tokens: AttackTokens, cooldown: number): void {
-    tokens.release(this.id);
+  /** Drop the current attack (hit, stagger, death, AI off) and give back its attack slot. */
+  cancel(slots: AttackSlots, cooldown: number): void {
+    slots.release(this.id);
     if (this.attack) {
       this.attack = null;
       this.frame = 0;
@@ -112,11 +115,11 @@ export class EnemyMind {
 
   /**
    * Taken out of the fight by something that bypasses the brain for a while (Gravity / Magnet wells,
-   * round 9): the attack and its token go, and the view reads "hurt" at once instead of freezing on
+   * round 9): the attack and its slot go, and the view reads "hurt" at once instead of freezing on
    * whatever it showed (a walk, a telegraph) until the brain runs again.
    */
-  interrupt(tokens: AttackTokens, cooldown: number): void {
-    this.cancel(tokens, cooldown);
+  interrupt(slots: AttackSlots, cooldown: number): void {
+    this.cancel(slots, cooldown);
     this.walk.x = this.walk.z = 0;
     this.writeView("hurt");
   }
@@ -154,11 +157,12 @@ export class EnemyMind {
         return;
       case "attack": {
         const a = this.stats.attacks.find((x) => x.id === intent.attack);
-        if (!a || (a.melee && !inp.tokens.take(this.id))) {
+        // no slot, or inside the breather after the last attack: it stands its ground facing the hero
+        if (!a || !inp.slots.start(this.id, a)) {
           this.face = "player";
           return;
         }
-        this.start(a);
+        this.start(inp.slots.variant(a));
       }
     }
   }
@@ -193,9 +197,9 @@ export class EnemyMind {
 
   private finish(inp: MindInput): void {
     const a = this.attack!;
-    inp.tokens.release(this.id);
+    inp.slots.release(this.id);
     const [lo, hi] = a.cooldown;
-    this.cooldown = lo + Math.floor((hi - lo + 1) * inp.rng.next());
+    this.cooldown = Math.round((lo + Math.floor((hi - lo + 1) * inp.rng.next())) * inp.slots.cooldownMul);
     this.attack = null;
     this.frame = 0;
     this.aimLocked = false;
@@ -223,6 +227,7 @@ export class EnemyMind {
       const danger = dangerFrame(a.move);
       v.state = this.frame < danger ? "windup" : this.frame < activeEnd(a.move) ? "attack" : "recover";
       v.tell = this.frame >= danger - a.tell && this.frame < danger ? danger - this.frame : 0;
+      v.tellLen = a.tell;
       v.guarding = false;
       return;
     }

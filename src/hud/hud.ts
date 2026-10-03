@@ -278,7 +278,8 @@ interface SlotEls {
 interface DeckEls {
   root: HTMLElement;
   collapsed: Flag;
-  held: Flag;
+  /** The modifier key chip's held state; null = no modifier (magic, decision 2a: 1-4 cast it directly). */
+  held: Flag | null;
   now: Txt;
   nowZero: Flag;
   warn: Show;
@@ -525,7 +526,7 @@ export class Hud {
     key("E", "", reactEl);
     this.reactVerb = new Txt(text(el("b", "", reactEl)));
     this.react = new Show(reactEl);
-    this.decks = { magic: this.buildDeck(bl, "magic", "Shift", "Magic"), items: this.buildDeck(bl, "items", "Tab", "Items") };
+    this.decks = { magic: this.buildDeck(bl, "magic", null, "Magic"), items: this.buildDeck(bl, "items", "Tab", "Items") };
 
     /* ---- vitals + weapon (bottom-right) ---- */
     const vit = (this.vit = el("div", "hud-vit", this.br));
@@ -612,10 +613,11 @@ export class Hud {
     return this.reducedQuery?.matches === true;
   }
 
-  private buildDeck(parent: HTMLElement, name: DeckName, modKey: string, label: string): DeckEls {
+  /** `modKey` = the chip of the key held to open it (items: Tab); null = none (magic is open by default). */
+  private buildDeck(parent: HTMLElement, name: DeckName, modKey: string | null, label: string): DeckEls {
     const root = el("div", `hud-deck ${name} collapsed`, parent);
     const lbl = el("span", "lbl", root);
-    const mod = key(modKey, "", lbl);
+    const mod = modKey === null ? null : key(modKey, "", lbl);
     text(lbl, label);
     const now = el("span", "now", lbl);
     const nowT = new Txt(text(now));
@@ -637,7 +639,7 @@ export class Hud {
       });
     }
     return {
-      root, collapsed: new Flag(root, "collapsed"), held: new Flag(mod, "held"), now: nowT, nowZero: new Flag(now, "zero"),
+      root, collapsed: new Flag(root, "collapsed"), held: mod && new Flag(mod, "held"), now: nowT, nowZero: new Flag(now, "zero"),
       warn: new Show(warn), warnText: new Txt(text(warn)), pips, slots,
     };
   }
@@ -967,14 +969,14 @@ export class Hud {
     if (open !== this.deckOpen[name]) {
       this.deckOpen[name] = open;
       d.collapsed.set(!open);
-      d.held.set(open);
+      d.held?.set(open);
       if (open && !still) {
         const from: Keyframe = this.reduced ? { opacity: this.m.deckOpacity } : { opacity: this.m.deckOpacity, transform: `scale(${this.m.deckScale})` };
         this.motions.play(d.root, [from, { opacity: 1, transform: "none" }], { duration: this.m.fast, easing: this.m.easeSnap });
       }
     } else {
       d.collapsed.set(!open);
-      d.held.set(open);
+      d.held?.set(open);
     }
     if (name === "magic") {
       const mp = Math.floor(s.mp);

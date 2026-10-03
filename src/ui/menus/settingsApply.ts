@@ -1,14 +1,14 @@
 /**
  * Settings menu logic as plain functions (no DOM, no Babylon): the slider scales shown to the player,
  * and `applySettings`, which validates a change, writes it into the live Settings object the view reads
- * (shake, sparks, health layout) and pushes the rest into audio, the sim and input.
+ * (shake, sparks, health layout) and pushes the rest into audio, the sim (hitstop, the two difficulties) and input.
  */
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from "../../core/settings";
 
 /** Everything a settings change reaches. The game passes the real objects; tests pass spies. */
 export interface SettingsTargets {
   sfx: { setVolume(master: number, sfx: number): void };
-  world: { setHitstop(frames: number): void };
+  world: { setHitstop(frames: number): void; setDifficulty(d: { ai?: unknown; damage?: unknown }): void };
   input: { setLookSettings(sensitivity: number, invertY: boolean): void };
   /** Hitstop ms -> whole sim frames (the sim's own conversion, sim/world hitstopFramesFromMs). */
   hitstopFrames(ms: number): number;
@@ -23,8 +23,41 @@ export function applySettings(live: Settings, change: Partial<Settings>, t: Sett
   Object.assign(live, next);
   t.sfx.setVolume(next.masterVolume, next.sfxVolume);
   t.world.setHitstop(t.hitstopFrames(next.hitstopMs));
+  t.world.setDifficulty({ ai: next.aiDifficulty, damage: next.damageDifficulty });
   t.input.setLookSettings(next.mouseSensitivity, next.invertY);
   return live;
+}
+
+/**
+ * Settings pinned for this page load only (`?ai=` / `?damage=`, `__game.enemyAi()` / `__game.damage()`): the live
+ * value plays, the saved one stays in storage until the player picks a value for that key in the menu.
+ */
+export class PinnedSettings {
+  private readonly keys = new Set<keyof Settings>();
+
+  constructor(private saved: Settings) {}
+
+  /** Plays `value` for `key` this page load without saving it (writes it into `live`). */
+  pin<K extends keyof Settings>(live: Settings, key: K, value: Settings[K]): void {
+    live[key] = value;
+    this.keys.add(key);
+  }
+
+  has(key: keyof Settings): boolean {
+    return this.keys.has(key);
+  }
+
+  /**
+   * After the player changed `changed` keys (menu / Restore defaults): those are his now, no longer pinned. Returns
+   * what goes to storage: the live settings with every still-pinned key at its saved value.
+   */
+  toStore(live: Settings, changed: readonly (keyof Settings)[]): Settings {
+    for (const k of changed) this.keys.delete(k);
+    const out: Settings = { ...live };
+    for (const k of this.keys) (out as unknown as Record<string, unknown>)[k] = this.saved[k];
+    this.saved = sanitizeSettings(out);
+    return this.saved;
+  }
 }
 
 /** Back to the defaults (Restore defaults), applied like any other change. */
