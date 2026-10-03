@@ -189,6 +189,8 @@ const STAIR_CROUCH = 0.08;
  */
 const WALK_DROP = 0.07;
 const WALK_OVERLAP = 0.06;
+/** A sole's two ends in its knee's frame (z: heel, toe). */
+const SOLE_ENDS = [SOLE.heel, SOLE.toe] as const;
 /** A carried sword's tip stays at least this far (m) over the floor under it (HeroRig.aimBlade). */
 const BLADE_CLEAR = 0.12;
 /** On a stair the boots land at most this far (m) ahead of / behind the hips (they reach down a riser from there). */
@@ -456,6 +458,11 @@ export class HeroRig {
   private readonly feet = [0, 1].map(() => ({ stance: false, t: 0, span: 0, aX: 0, aY: 0, bX: 0, bY: 0 }));
   /** The hip joint's world height this frame (the run layer's legs). */
   private hipW = 0;
+  /** Both knee joints (the boots hang off them: standOnFloor). */
+  private knees: TransformNode[] = [];
+  /** The roll's chain (root to the limbs) and the points of the body it rests on (rollLayer), built once. */
+  private rollChain: TransformNode[] = [];
+  private rollContacts: { node: TransformNode; x: number; y: number; z: number }[] = [];
   /** The sword's length, grip to tip (m), and a scratch direction for it (aimBlade). */
   private bladeLen = -SWORD_ANCHORS.bladeTip[1];
   private readonly bladeDir = new Vector3();
@@ -642,6 +649,17 @@ export class HeroRig {
     }
     this.chainArmR = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, this.armBase.R, this.armTip.R];
     this.chainArmL = [this.root, hips, J.torso, J.shL, J.elL, this.handL, this.armBase.L, this.armTip.L];
+    this.knees = [J.knR, J.knL];
+    this.rollChain = [this.root, hips, J.torso, J.head, J.shR, J.elR, J.wrR, J.shL, J.elL, J.hipR, J.knR, J.hipL, J.knL];
+    const c = (node: TransformNode, x: number, y: number, z: number) => ({ node, x, y, z });
+    this.rollContacts = [
+      c(J.head, 0, 0.26, 0), c(J.head, 0, 0.1, -0.16), // the top and back of the head
+      c(J.torso, 0, 0.2, -0.16), c(J.torso, 0, 0.45, -0.16), c(J.torso, 0, 0.62, -0.16), // the back it rolls over
+      c(J.torso, -0.2, 0.6, -0.08), c(J.torso, 0.2, 0.6, -0.08), // the shoulders
+      c(hips, 0, -0.12, -0.12), // the seat
+      c(J.wrR, 0, 0, 0), c(J.knR, 0, 0, 0), c(J.knL, 0, 0, 0), c(J.elL, 0, -0.33, 0), // the hands (no left wrist joint), knees
+      c(J.knR, 0, SOLE.y, SOLE.heel), c(J.knR, 0, SOLE.y, SOLE.toe), c(J.knL, 0, SOLE.y, SOLE.heel), c(J.knL, 0, SOLE.y, SOLE.toe),
+    ];
     const sc = this.gear.scythe;
     this.chainScythe = [this.root, hips, J.torso, J.shR, J.elR, J.wrR, sc.root, sc.base, sc.tip];
 
@@ -892,6 +910,8 @@ export class HeroRig {
     // the roll's legs are its own until the dash ends (the run cycle at 21 m/s ran through it), the cycle's after
     this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking, rolling && rf < DODGE.dashFrames);
     if (rolling) this.rollLayer(rf, pos, yaw);
+    // (not in the gun stance: the sim's barrel offsets were measured on it as it stands, combat/guns.ts GUN_BARRELS)
+    else if (!airborne && !acting && !act.gunsOut) this.standOnFloor((1 - this.runLegs) * (1 - this.gunK));
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
@@ -1430,6 +1450,25 @@ export class HeroRig {
     return (p.x - this.profX) * Math.sin(this.atYaw) + (p.z - this.profZ) * Math.cos(this.atYaw);
   }
 
+  /**
+   * The stance poses' boots on the floor (weight `w`: the part of the legs that is the pose's, not the run cycle's):
+   * the idle pose's soles sat 2-3 cm in the floor, and moving off, the boot still blending out of it was lower than the
+   * one stepping (a step sound on the wrong boot). Lifts only (a pose's raised boot stays raised).
+   */
+  private standOnFloor(w: number): void {
+    if (w < 0.01) return;
+    let deficit = 0;
+    for (const kn of this.knees) {
+      const m = kn.computeWorldMatrix(true);
+      for (const z of SOLE_ENDS) {
+        const p = Vector3.TransformCoordinatesFromFloatsToRef(0, SOLE.y, z, m, this.v);
+        const floor = this.floorAt ? this.floorAt(p.x, p.z, this.at.y + 0.3) : this.at.y;
+        deficit = Math.max(deficit, floor - p.y);
+      }
+    }
+    if (deficit > 0) this.hips.position.y += deficit * w;
+  }
+
   /** The roll's pose `f` frames in: the ball, opening into a low skid, rising toward the stance; or a bump. */
   private rollTarget(T: PoseQuats, f: number): void {
     const P = POSE_QUATS;
@@ -1458,7 +1497,7 @@ export class HeroRig {
     const P = POSE_QUATS;
     copyPose(P.rollBall, T);
     const back = this.rollDir.x * Math.sin(this.atYaw) + this.rollDir.z * Math.cos(this.atYaw) < -0.4;
-    const [r0, r1] = back ? ROLL_REACH_BACK : ROLL_REACH;
+    const win = back ? ROLL_REACH_BACK : ROLL_REACH, r0 = win[0], r1 = win[1];
     // (a roll stopped by a wall reaches half as far: the wall is right there)
     const reach = smooth01((turn - r0) / 0.5) * (1 - smooth01((turn - r1) / 0.4)) * (this.rollBlockF >= 0 ? 0.55 : 1);
     if (reach > 0) for (const jn of ROLL_ARMS) Quaternion.SlerpToRef(T[jn], P.rollReach[jn], reach, T[jn]);
@@ -1477,7 +1516,6 @@ export class HeroRig {
    * (or finishes it, past half). Coming up, the sword trails back and up, clear of the floor.
    */
   private rollLayer(f: number, pos: Vector3, yaw: number): void {
-    const J = this.j;
     const turn = this.rollBlockF >= 0 ? this.blockedTurn(f) : rollTurn(f);
     // the axis (up x direction: the top of the ball turns toward the roll) in the root's frame
     const c = Math.cos(yaw), sn = Math.sin(yaw), dx = this.rollDir.x * c - this.rollDir.z * sn, dz = this.rollDir.x * sn + this.rollDir.z * c;
@@ -1498,26 +1536,17 @@ export class HeroRig {
     const floorW = 1 - smooth01((f - settle) / 3);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
-    for (const n of [this.root, this.hips, J.torso, J.head, J.shR, J.elR, J.wrR, J.shL, J.elL, J.hipR, J.knR, J.hipL, J.knL]) n.computeWorldMatrix(true);
+    for (const n of this.rollChain) n.computeWorldMatrix(true);
     if (floorW > 0) {
+      // (fixed lists, no allocation: this runs every frame of a roll)
       let low = Infinity;
-      const at = (n: TransformNode, x: number, y: number, z: number) => {
-        low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(x, y, z, n.getWorldMatrix(), this.v).y);
-      };
-      at(J.head, 0, 0.26, 0);
-      at(J.head, 0, 0.1, -0.16); // the back of the head
-      for (const y of [0.2, 0.45, 0.62]) at(J.torso, 0, y, -0.16); // the back it rolls over
-      for (const x of [-0.2, 0.2]) at(J.torso, x, 0.6, -0.08); // the shoulders
-      at(this.hips, 0, -0.12, -0.12); // the seat
-      for (const n of [J.wrR, J.knR, J.knL]) at(n, 0, 0, 0);
-      at(J.elL, 0, -0.33, 0); // the left hand (no wrist joint on that side)
-      for (const kn of [J.knR, J.knL]) for (const z of [SOLE.heel, SOLE.toe]) at(kn, 0, SOLE.y, z);
+      for (const c of this.rollContacts) low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(c.x, c.y, c.z, c.node.getWorldMatrix(), this.v).y);
       this.hips.position.y += (pos.y + 0.02 - low) * floorW;
     }
     // coming up with the sword back in hand: its blade trails back and up, out from the body
     const up = this.rollBlockF >= 0 ? 0 : smooth01((f - ROLL_OPEN) / 2) * (1 - smooth01((f - DODGE.dashFrames - 2) / 4));
     if (up > 0 && this.armMode === "sword") {
-      const fx = Math.sin(yaw), fz = Math.cos(yaw), [bx, by, bz] = ROLL_BLADE;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), bx = ROLL_BLADE[0], by = ROLL_BLADE[1], bz = ROLL_BLADE[2];
       this.aimBlade(this.bladeDir.set(bx * fz + bz * fx, by, -bx * fx + bz * fz).normalize(), up);
     }
   }

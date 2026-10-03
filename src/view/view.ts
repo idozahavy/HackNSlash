@@ -522,14 +522,18 @@ export class View {
       // ease back onto the sim yaw after getting up instead of snapping
       this.yawHold = Math.max(0, this.yawHold - dt);
       this.heroYaw += wrap(simYaw - this.heroYaw) * (1 - Math.exp(-16 * dt));
-    } else if (this.rollTurnHold > 0) {
+    } else if (this.rollTurnHold > 0 && !this.act.move) {
       // a roll turns the drawn body at most ROLL_TURN (the sim snaps him to the roll's direction, and a locked roll
-      // swings him round to the target: a pop in the tuck); it catches up just after
+      // swings him round to the target: a pop in the tuck); it catches up just after, or at once when a move starts
+      // (an attack out of a roll was half turned toward its target when its hit frames started)
       const diff = wrap(simYaw - this.heroYaw), step = ROLL_TURN * dt;
       this.heroYaw += Math.max(-step, Math.min(step, diff));
       this.rollTurnHold = Math.abs(diff) <= step ? Math.max(0, this.rollTurnHold - dt) : this.rollTurnHold;
       if (this.world.player.motion !== "dodge") this.rollTurnHold = Math.max(0, this.rollTurnHold - dt);
-    } else this.heroYaw = simYaw;
+    } else {
+      this.heroYaw = simYaw;
+      this.rollTurnHold = 0;
+    }
     return this.heroYaw;
   }
 

@@ -13,7 +13,7 @@
  * Writes qa/steps/<scene>-log.txt (the triggers, each with the planted boot's height and the other boot's),
  * qa/steps/<scene>-frames.tsv (every frame) and qa/steps/<scene>-sheet.png: the frames at the first steps of
  * each gait and at the glide start / stop / landing, side by side with their log lines.
- * FAIL when a step fires in the air, its foot is not the lower one (within TIE) or is more than PLANT_MAX m off the floor,
+ * FAIL when a step fires in the air, its foot is not the lower one (a walk: within TIE) or is more than PLANT_MAX m off the floor,
  * a step lands on top of a landing, the glide loop does not start and stop with the glide, or the page logs an error.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -27,8 +27,7 @@ for (const s of scenes) if (s !== "arena" && s !== "field") { console.error(`unk
 const shotsPerGait = Math.max(0, Math.min(12, Number(args.shots ?? 8)));
 /** A planted boot's sole must be within this of the floor (m) around its step. */
 const PLANT_MAX = 0.12;
-/** ...and no higher than the other boot's, give or take this (m): a walk's two boots are both down as one lands (and moving
- * off, both still sink a couple of cm with the stance pose they blend out of). */
+/** ...and no higher than the other boot's (walking, give or take this (m): a walk's two boots are both down as one lands). */
 const TIE = 0.02;
 /** No step within this many frames after a landing (the landing is the plant). */
 const LAND_GAP = 5;
@@ -155,8 +154,8 @@ await withBrowser(5203, async ({ browser, base }) => {
         const other = t.foot === "R" ? "L" : "R";
         const planted = Math.min(a[t.foot], b[t.foot]), free = Math.min(a[other], b[other]);
         const air = !frames.find((f) => f.frame === t.frame + 1)?.grounded;
-        // (the walk has both boots down as one lands, item #25: the landing one may tie with the other within TIE)
-        const ok = planted <= PLANT_MAX && planted < free + TIE && !air;
+        // (the walk has both boots down as one lands, item #25: there the landing one may tie with the other within TIE)
+        const ok = planted <= PLANT_MAX && planted < free + (t.gait === "walk" ? TIE : 0) && !air;
         if (!ok) fails.push(`f${t.frame} ${t.foot}: planted ${planted.toFixed(3)} m, other ${free.toFixed(3)} m${air ? ", in the air" : ""}`);
         const pair = (s) => `${f2(a[s])} -> ${f2(b[s])}`;
         lines.push(`${String(t.frame).padStart(5)}  ${t.sound.padEnd(16)} ${t.foot.padEnd(5)} ${t.gait.padEnd(5)} ${t.surface.padEnd(8)} ${t.cycle.toFixed(3)}  ${pair(t.foot).padEnd(15)}  ${pair(other).padEnd(15)}  ${a.motion}${ok ? "" : "  <- FAIL"}`);

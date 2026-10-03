@@ -97,4 +97,32 @@ describe("item #25: the dodge roll", () => {
       check(`into a wall from ${d} m`, roll(field, true, () => stick(yaw, 0), 2, () => stick(yaw, 1), 30));
     }
   });
+
+  /**
+   * The roll caps how fast the drawn body turns (no yaw pop in the tuck) and catches up just after; an attack out of
+   * the roll must not wait for that (review: half turned toward its target when the hit frames start, 30-45 degrees
+   * off after a locked roll). From its first frame the drawn hero faces where the sim does.
+   */
+  it("an attack straight out of a roll faces its target from its first frame", () => {
+    // 2.5 m from the dummies at z 14, a roll to the right (the sim snaps him to face it); the attack after it turns
+    // him back round to the nearest dummy, behind him
+    arena.place(-10, 0, 11.5, 0);
+    for (let i = 0; i < 3; i++) arena.step(stick(0, 0, 0));
+    let worst = 0, frames = 0;
+    for (let i = 0; i < 40; i++) {
+      const inp = stick(0, 0, i < 22 ? 1 : 0);
+      if (i === 0) inp.pressed.rush = inp.held.rush = true;
+      if (i === 22) inp.pressed.attack = inp.held.attack = true;
+      arena.step(inp, () => {
+        const m = arena.world.player.combat.move;
+        if (!m || arena.world.player.combat.frame >= (m.hits[0]?.from ?? 0)) return;
+        frames++;
+        const d = arena.parts.root.rotation.y - arena.world.player.yaw;
+        worst = Math.max(worst, Math.abs((Math.atan2(Math.sin(d), Math.cos(d)) * 180) / Math.PI));
+      });
+    }
+    log("attack out of a roll", { frames, worstYawOff: R2(worst) });
+    expect(frames).toBeGreaterThan(4);
+    expect(worst, "drawn yaw off the sim's before the first hit frame (deg)").toBeLessThan(2);
+  });
 });
