@@ -7,7 +7,7 @@ may be parked for their own session so each fix gets a clear context.
 | # | Note | Kind | Status |
 |---|------|------|--------|
 | 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Decided; head rework (hair + eyes) in progress |
-| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Variety gates + gestures built (06f6059); final review running |
+| 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Done (merged) |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Review PASS WITH NOTES; fixes + gait cadence in progress |
