@@ -169,6 +169,13 @@ export const DODGE = {
   dash: 21,
   dashFrames: 15,
   recoverSpeed: 4.5,
+  /**
+   * Perfect dodge (review of decision 12a: a faster roll, not a harder perfect dodge): a hit or shot reaching the
+   * body OR where the 14 m/s roll would have him (the roll's start + the distance rolled x this) during the
+   * invulnerable frames counts, so the windows stay the 14 m/s ones (claw 5 frames sideways / 2 away, bullet
+   * 1.5 m sideways / 3 m away: tests/dodge-window.test.ts).
+   */
+  perfectPace: 14 / 21,
   /** Perfect dodge: slow-mo frames signalled to the loop (World.slowMo) and style points. */
   slowMo: 30,
   style: 30,
@@ -320,6 +327,9 @@ export class Player {
   /** The current roll already scored a perfect dodge (one per roll). */
   dodgePerfected = false;
   private readonly dodgeDir = { x: 0, z: 1 };
+  /** Where the roll started, and the perfect-dodge ghost on its line (`dodgeGhost`, DODGE.perfectPace). */
+  private readonly dodgeFrom = new Vector3();
+  private readonly ghost = { pos: new Vector3(), radius: RADIUS, height: HEIGHT };
   private airJumpRising = false;
   private gliding = false;
   /** Quick Run: running with Rush held; frames Rush has been held. */
@@ -441,6 +451,16 @@ export class Player {
   /** In a dodge's invulnerable frames (hits that would land there are perfect dodges). */
   get dodging(): boolean {
     return this.dodge.active && this.dodge.invuln > 0;
+  }
+
+  /**
+   * The perfect-dodge ghost while `dodging`: the hero's capsule on the roll's line where the 14 m/s roll would be
+   * now (DODGE.perfectPace), at his height. The world counts a hit or shot on it (or on the body) as dodged.
+   */
+  get dodgeGhost(): { pos: Vector3; radius: number; height: number } {
+    const k = DODGE.perfectPace, f = this.dodgeFrom;
+    this.ghost.pos.set(f.x + (this.pos.x - f.x) * k, this.pos.y, f.z + (this.pos.z - f.z) * k);
+    return this.ghost;
   }
 
   /** A reaction command can start now: anything but reeling, knocked out or hitstop (it cuts any move short, KH-style). */
@@ -885,6 +905,7 @@ export class Player {
     d.frame = 0;
     d.invuln = DODGE.invuln;
     this.dodgePerfected = false;
+    this.dodgeFrom.copyFrom(this.pos);
     if (!lock && wishLen > 0.1) this.yaw = Math.atan2(x, z);
     ctx.emit({ type: "dodge", actor: PLAYER_ID, pos: this.xyz(), dir: { x, y: 0, z } });
   }
