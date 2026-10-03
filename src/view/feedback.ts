@@ -19,6 +19,9 @@ import { hex, type Stage } from "./stage";
 /** Projectile parry (round 8). */
 type ReflectEvent = Extract<GameEvent, { type: "reflect" }>;
 
+/** Frames (of game time) a hero muzzle flash lasts, redrawn on the live muzzle each frame (Feedback.heroShots). */
+export const HERO_FLASH_FRAMES = 4;
+
 /** Trauma added per feedback event (squared and scaled by settings.shake in the camera). */
 export const SHAKE = {
   light: 0.16, heavy: 0.5, launch: 0.22, slam: 0.32, kill: 0.3, land: 0.14, plunge: 0.5, charge1: 0.06, charge2: 0.16,
@@ -49,7 +52,7 @@ export class Feedback {
    * The hero's shots this render (playtest 2 #14): their flashes wait for the rig's pose (heroShots, after HeroRig.update),
    * so they sit on the muzzle of the hand that fired as it is drawn on the shot's frame, not on last frame's lowered hand.
    */
-  private readonly heroShotQ: { gun: GunId; hand: GunHand; dir: Vec3; charged: boolean }[] = [];
+  private readonly heroShotQ: { gun: GunId; hand: GunHand; dir: Vec3; charged: boolean; age: number; drawn: boolean }[] = [];
   /** Each gun's accent (round 9, heroGear.gunColor). */
   private readonly gunTint: Record<GunId, Color3>;
   private readonly smokeV = new Vector3();
@@ -188,7 +191,7 @@ export class Feedback {
           // the shot left) and the rig raises the guns at once; the flash follows the pose (heroShots)
           const gun = e.gun ?? "pistols", hand = e.hand ?? "R";
           this.hero.recoil(gun, hand);
-          this.heroShotQ.push({ gun, hand, dir: e.dir, charged: e.charged });
+          this.heroShotQ.push({ gun, hand, dir: e.dir, charged: e.charged, age: 0, drawn: false });
           break;
         }
         // enemy shot: the flash sits on the drawn gun's muzzle (the sim's shot origin is mid-arm)
@@ -533,32 +536,73 @@ export class Feedback {
     this.chroma = 1;
   }
 
-  /** The hero's shots of this render, flashed on the muzzles as the rig now draws them (View: right after HeroRig.update). */
-  heroShots(): void {
-    for (const s of this.heroShotQ) this.gunShot(s.gun, s.hand, s.dir, s.charged);
-    this.heroShotQ.length = 0;
+  /**
+   * The hero's shots, each flashed for HERO_FLASH_FRAMES frames of game time on the muzzle (and the rocket's breech) as
+   * the rig draws it in that frame (View: right after HeroRig.update): the flash rides the gun as it kicks up and as the
+   * hero runs or jumps, shrinking (review of playtest 2 #14: a world-space flash hung under the kicked barrel and was
+   * left behind at the chest). The sparks, smoke, rings and streaks leave once, on the shot's first frame.
+   * `dt` = this frame's game time (0 = the same frame drawn again: last frame's flash still shows).
+   */
+  heroShots(dt: number): void {
+    const effectDt = dt * (this.pop > 0.3 ? 0.3 : 1); // the effects' own clock (Feedback.update's slow-down)
+    for (let i = this.heroShotQ.length - 1; i >= 0; i--) {
+      const s = this.heroShotQ[i]!;
+      if (!s.drawn) this.gunShotOnce(s.gun, s.hand, s.dir, s.charged);
+      else if (dt <= 0) continue;
+      const j = Math.floor(s.age * 60 + 1e-6);
+      if (j >= HERO_FLASH_FRAMES) {
+        this.heroShotQ.splice(i, 1);
+        continue;
+      }
+      this.liveFlash(this.hero.muzzle(s.gun, s.gun === "pistols" ? s.hand : "R", this.v), s.gun, s.dir, s.charged, j, effectDt);
+      s.drawn = true;
+      s.age += dt;
+    }
   }
 
   /**
-   * The hero fired (round 9, per gun, in the gun's own accent; the kick was started on the event): pistols: a flash at
-   * the hand that fired (the sim's `hand`: they alternate, playtest 2 #14); shotgun: a wide flash and a cone of burning
-   * pellet streaks with a puff of smoke; spread burst: a small flash per barrel fanned across its arc;
-   * rocket: a flash and ring at the mouth, and the backblast (flame and smoke) out of the tube's back
-   * end behind the shoulder, bigger for the charged rocket.
+   * One frame of a hero shot's flash at `at` (the live muzzle), frame `j` of HERO_FLASH_FRAMES (shrinking and fading):
+   * a white core in the gun's accent; shotgun / rocket bigger (and the shotgun's wide bloom), the spread burst a small
+   * flash per barrel fanned across its arc, the rocket's backblast glow at the tube's live back end.
    */
-  private gunShot(gun: GunId, hand: GunHand, dir: Vec3, charged: boolean): void {
+  private liveFlash(at: Vector3, gun: GunId, dir: Vec3, charged: boolean, j: number, dt: number): void {
+    const vfx = this.vfx;
+    const fade = 1 - j / HERO_FLASH_FRAMES;
+    const size = 0.55 + 0.45 * fade;
+    const tint = this.gunTint[gun];
+    const k = gun === "shotgun" || gun === "rocket" ? 1.8 : 1;
+    this.c.set(fade, fade, fade, fade);
+    vfx.flareFrame(at, this.c, 0.6 * k * size, dt);
+    this.c.set(tint.r * fade, tint.g * fade, tint.b * fade, fade);
+    vfx.flareFrame(at, this.c, 1.1 * k * size, dt);
+    if (gun === "shotgun") vfx.flareFrame(at, this.c, 2.2 * size, dt);
+    if (gun === "spread") {
+      for (let i = 0; i < SPREAD.shots; i++) {
+        const a = ((i / (SPREAD.shots - 1)) * 2 - 1) * ((SPREAD.spreadDeg * Math.PI) / 360) * 0.4;
+        const c = Math.cos(a), sn = Math.sin(a);
+        this.v2.set(at.x + (dir.x * c + dir.z * sn) * 0.12, at.y, at.z + (-dir.x * sn + dir.z * c) * 0.12);
+        vfx.flareFrame(this.v2, this.c, 0.7 * size, dt);
+      }
+    }
+    if (gun === "rocket") vfx.flareFrame(this.hero.breech(this.v2), this.c, (charged ? 1.9 : 1.3) * size, dt);
+  }
+
+  /**
+   * The hero fired (round 9, per gun, in the gun's own accent; the kick was started on the event; the flash itself is
+   * liveFlash): sparks off the muzzle of the gun that fired (the sim's `hand`: the pistols alternate, playtest 2 #14);
+   * shotgun: a cone of burning pellet streaks with a puff of smoke; spread burst: its fan of streaks; rocket: a ring at
+   * the mouth and the backblast (flame and smoke) out of the tube's back end behind the shoulder, bigger charged.
+   */
+  private gunShotOnce(gun: GunId, hand: GunHand, dir: Vec3, charged: boolean): void {
     const vfx = this.vfx;
     const tint = this.gunTint[gun];
-    if (gun === "pistols") {
-      this.hero.muzzle(gun, hand, this.v);
-      this.muzzleFlash(this.v, dir, false, tint);
-      return;
-    }
-    const at = this.hero.muzzle(gun, "R", this.v);
+    const at = this.hero.muzzle(gun, gun === "pistols" ? hand : "R", this.v);
     this.c.set(tint.r, tint.g, tint.b, 1);
+    // vfx.hit sprays back against its direction: pass the reverse so sparks leave the barrel forward
+    vfx.hit(at, { x: -dir.x, y: -dir.y, z: -dir.z }, gun === "shotgun" || gun === "rocket", false);
+    this.camera.addTrauma(SHAKE.shot);
+    if (gun === "pistols") return;
     if (gun === "shotgun") {
-      this.muzzleFlash(at, dir, true, tint);
-      vfx.flare(at, this.c, 2.2, 0.1);
       this.fan(at, dir, SHOTGUN.spreadDeg, SHOTGUN.pellets, 26, 0.12, 0.07);
       this.puffs(at, dir, 4, 0.35);
       this.camera.addTrauma(SHAKE.shotgun);
@@ -566,23 +610,14 @@ export class Feedback {
     }
     if (gun === "spread") {
       this.fan(at, dir, SPREAD.spreadDeg, SPREAD.shots, 22, 0.1, 0.06);
-      for (let i = 0; i < SPREAD.shots; i++) {
-        const a = ((i / (SPREAD.shots - 1)) * 2 - 1) * ((SPREAD.spreadDeg * Math.PI) / 360) * 0.4;
-        const c = Math.cos(a), sn = Math.sin(a);
-        this.v2.set(at.x + (dir.x * c + dir.z * sn) * 0.12, at.y, at.z + (-dir.x * sn + dir.z * c) * 0.12);
-        vfx.flare(this.v2, this.c, 0.7, 0.06);
-      }
-      this.muzzleFlash(at, dir, false, tint);
       this.camera.addTrauma(SHAKE.spread);
       return;
     }
     // rocket
     const big = charged;
-    this.muzzleFlash(at, dir, true, tint);
     vfx.ring(at, { size: big ? 0.8 : 0.55, life: 0.16, gain: 2.2, core: Color3.White(), edge: tint });
     this.puffs(at, dir, big ? 5 : 3, 0.3);
     const back = this.hero.breech(this.v2);
-    vfx.flare(back, this.c, big ? 1.9 : 1.3, 0.12);
     this.smokeV.set(-dir.x * 7, 0.6, -dir.z * 7);
     for (let i = 0; i < (big ? 14 : 9); i++) {
       this.v3.set(this.smokeV.x + vfx.rand(-1.6, 1.6), this.smokeV.y + vfx.rand(-0.4, 1.2), this.smokeV.z + vfx.rand(-1.6, 1.6));

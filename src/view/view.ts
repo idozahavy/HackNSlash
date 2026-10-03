@@ -291,7 +291,7 @@ export class View {
 
     const rootAt = pv ? this.previewRoot : this.liveRoot;
     this.hero.update(dt, this.time, this.heroPos, this.facing(dt, p.yaw), pv ? 0 : speed, airborne, this.act, rootAt);
-    this.feedback.heroShots(); // muzzle flashes on the guns as posed this frame (raised on a shot's frame)
+    this.feedback.heroShots(dt); // muzzle flashes on the guns as posed this frame (raised on a shot's frame), riding them
     this.projectiles.update(pv ? this.previewProjectiles() : this.world.projectiles, alpha, this.time);
     placeBlob(this.heroBlob, this.heroPos.x, this.heroPos.z, this.heroPos.y, 0.7);
     this.chargeEmbers(dt);

@@ -12,6 +12,7 @@ import { emptyFrame, type InputFrame } from "../src/input/actions";
 import type { World } from "../src/sim/world";
 import { NO_MODELS, type ModelSet } from "../src/view/models/modelSet";
 import { Stage } from "../src/view/stage";
+import { HERO_FLASH_FRAMES } from "../src/view/feedback";
 import { View } from "../src/view/view";
 import { fixtureModels } from "./helpers/fixtureModels";
 import { headlessWorld } from "./helpers/headlessWorld";
@@ -123,6 +124,7 @@ for (const [label, makeModels] of [["models off", () => NO_MODELS], ["fixtures",
     const reset = (x = 0, z = -8, yaw = 0) => {
       world.clearEnemies();
       world.player.guns.reset();
+      world.player.guns.view.gun = "pistols";
       world.player.place(new Vector3(x, 0, z), yaw);
       for (let i = 0; i < 50; i++) frame();
     };
@@ -143,10 +145,10 @@ for (const [label, makeModels] of [["models off", () => NO_MODELS], ["fixtures",
       stage = new Stage(new NullEngine() as never);
       stage.models = (makeModels as () => ModelSet)();
       view = new View(stage, world, "plaza", { ...DEFAULT_SETTINGS });
-      // every hero muzzle flash, where it is placed (Feedback.muzzleFlash's first argument)
+      // every hero muzzle flash, where it is drawn (Feedback.liveFlash's first argument, once per frame of each flash)
       const fb = (view as unknown as { feedback: Record<string, (...a: unknown[]) => void> }).feedback;
-      const orig = fb.muzzleFlash!.bind(fb);
-      fb.muzzleFlash = (at: unknown, ...rest: unknown[]) => {
+      const orig = fb.liveFlash!.bind(fb);
+      fb.liveFlash = (at: unknown, ...rest: unknown[]) => {
         const v = at as Vec3;
         flashes.push({ at: new Vector3(v.x, v.y, v.z), frame: frameNo });
         orig(at, ...rest);
@@ -269,6 +271,60 @@ for (const [label, makeModels] of [["models off", () => NO_MODELS], ["fixtures",
         checked++;
       }
       expect(checked).toBeGreaterThanOrEqual(3);
+    });
+
+    /** Flash particles alive after this render (Vfx.flareFrame: no motion, no growth), i.e. the ones drawn this frame. */
+    const flashParticles = (): Vector3[] => {
+      const pf = (view as unknown as { vfx: { sparks: { n: number; f: Record<string, Float32Array> } } }).vfx.sparks;
+      const f = pf.f, out: Vector3[] = [];
+      for (let i = 0; i < pf.n; i++) {
+        if (f.vx![i] === 0 && f.vy![i] === 0 && f.vz![i] === 0 && f.grow![i] === 0 && f.age![i]! < f.life![i]!) out.push(new Vector3(f.px![i]!, f.py![i]!, f.pz![i]!));
+      }
+      return out;
+    };
+
+    test.each([
+      ["pistols", "standing"], ["pistols", "running"], ["pistols", "airborne"], ["shotgun", "standing"], ["rocket", "standing"], ["spread", "standing"],
+    ] as const)("%s %s: the flash rides the firing muzzle on every frame it shows (HERO_FLASH_FRAMES), then is gone", (gun, mode) => {
+      reset(0, -13, 0);
+      if (mode === "standing") world.spawn("imp", 1, { x: 0, z: -7 });
+      world.player.guns.view.gun = gun;
+      const move = mode === "running" ? 1 : 0;
+      for (let i = 0; i < 20; i++) frame({ ...emptyFrame(0), moveY: move });
+      if (mode === "airborne") {
+        const j = emptyFrame(0);
+        j.pressed.jump = j.held.jump = true;
+        frame(j);
+        for (let i = 0; i < 4; i++) frame();
+      }
+      let last: { hand: "R" | "L"; at: number } | null = null;
+      let checked = 0, shots = 0;
+      for (let i = 0; i < 26; i++) {
+        const f = shootFrame(i === 0, move);
+        const ev = frame(f);
+        const shot = ev.find((x): x is Shot => x.type === "shot" && x.actor === PLAYER_ID);
+        if (shot) {
+          last = { hand: shot.hand === "L" ? "L" : "R", at: i };
+          shots++;
+        }
+        if (mode === "airborne") expect(world.player.grounded, "still in the air").toBe(false);
+        const parts = flashParticles();
+        if (!last || i - last.at >= HERO_FLASH_FRAMES) {
+          expect(parts, `${gun} frame ${i}: no flash left over`).toEqual([]);
+          continue;
+        }
+        expect(parts.length, `${gun} frame ${i - last.at} of its flash`).toBeGreaterThan(0);
+        const muzzle = nodeWorld(muzzleNode(gun, last.hand));
+        const breech = gun === "rocket" ? nodeWorld(node("rocketBreech")) : null;
+        for (const p of parts) {
+          const d = Math.min(dist(p, muzzle), breech ? dist(p, breech) : Infinity);
+          // the spread's small flashes fan 0.12 m round its muzzle
+          expect(d, `${gun} ${mode} frame ${i - last.at}: a flash ${d.toFixed(3)} m from the muzzle`).toBeLessThan(gun === "spread" ? 0.15 : 0.03);
+        }
+        checked++;
+      }
+      expect(shots).toBeGreaterThanOrEqual(gun === "rocket" ? 1 : 2);
+      expect(checked).toBeGreaterThanOrEqual(HERO_FLASH_FRAMES);
     });
 
     test("shots at a hovering wisp (aim pitched up) and on the run still leave their muzzles", () => {
