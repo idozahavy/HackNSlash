@@ -576,7 +576,8 @@ export class HeroRig {
 
     // 5. apply
     this.applyPose(this.shown, t);
-    this.flipLayer(dt, acting);
+    // guns out (a shot this frame, or the gun layer up): no somersault, the guns keep pointing along the shots
+    this.flipLayer(dt, acting, Math.max(this.firedNow && act.gunsOut ? 1 : 0, this.gunK));
     if (this.rollK >= 0 && !acting) {
       // one full turn over the roll, eased so it lands upright
       const e = this.rollK < 1 ? this.rollK * this.rollK * (3 - 2 * this.rollK) : 1;
@@ -762,17 +763,20 @@ export class HeroRig {
     Quaternion.RotationYawPitchRollToRef(p.spin * DEG, p.tip * DEG, 0, this.hips.rotationQuaternion!);
   }
 
-  /** Air-jump somersault: whole-body pitch about the hips, easing out of the spin. */
-  private flipLayer(dt: number, acting: boolean): void {
+  /**
+   * Air-jump somersault: whole-body pitch about the hips, easing out of the spin. `still` 0..1 (the gun layer's weight;
+   * review of playtest 2 #14): with the guns out the body stays upright, so they keep pointing along the shots.
+   */
+  private flipLayer(dt: number, acting: boolean, still: number): void {
     if (this.flipT < 0) return;
     this.flipT += dt / FLIP_TIME;
     if (this.flipT >= 1 || acting) {
       this.flipT = -1;
       return;
     }
-    const k = 1 - (1 - this.flipT) * (1 - this.flipT);
+    const k = (1 - (1 - this.flipT) * (1 - this.flipT)) * (1 - still);
     Quaternion.RotationYawPitchRollToRef(this.shown.spin * DEG, (this.shown.tip + k * 360) * DEG, 0, this.hips.rotationQuaternion!);
-    this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12;
+    this.hips.position.y += Math.sin(this.flipT * Math.PI) * 0.12 * (1 - still);
   }
 
   /** Run cycle blended over the pose by speed; fades out while a move or stance plays. */

@@ -327,6 +327,37 @@ for (const [label, makeModels] of [["models off", () => NO_MODELS], ["fixtures",
       expect(checked).toBeGreaterThanOrEqual(HERO_FLASH_FRAMES);
     });
 
+    test("an air jump while firing: no somersault (the body stays upright, the guns point along the shots); without guns it flips", () => {
+      const hipsUp = (): number => {
+        const hips = (view as unknown as { hero: { hips: TransformNode } }).hero.hips;
+        nodeWorld(hips);
+        return Vector3.TransformNormal(Vector3.Up(), hips.getWorldMatrix()).normalize().y;
+      };
+      const airJump = (shooting: boolean) => {
+        reset(0, -13, 0);
+        const j = emptyFrame(0);
+        j.pressed.jump = j.held.jump = true;
+        frame(j);
+        for (let i = 0; i < 8; i++) frame();
+        let lowest = 1;
+        const offs: number[] = [];
+        for (let i = 0; i < 24; i++) {
+          const f = shooting ? shootFrame(i === 0) : emptyFrame(0);
+          if (i === 0) f.pressed.jump = f.held.jump = true; // the air jump
+          const ev = frame(f);
+          lowest = Math.min(lowest, hipsUp());
+          for (const e of ev) if (e.type === "shot" && e.actor === PLAYER_ID) offs.push(dist(e.pos, nodeWorld(muzzleNode("pistols", e.hand === "L" ? "L" : "R"))));
+        }
+        return { lowest, offs };
+      };
+      const bare = airJump(false);
+      expect(bare.lowest, "the air jump somersaults without guns").toBeLessThan(0);
+      const firing = airJump(true);
+      expect(firing.offs.length).toBeGreaterThanOrEqual(4);
+      expect(firing.lowest, "upright while firing").toBeGreaterThan(0.95);
+      for (const o of firing.offs) expect(o, `shot ${o.toFixed(3)} m from its muzzle during the air jump`).toBeLessThan(TOL);
+    });
+
     test("shots at a hovering wisp (aim pitched up) and on the run still leave their muzzles", () => {
       reset();
       world.spawn("wisp", 1, { x: 0, z: -3 });
