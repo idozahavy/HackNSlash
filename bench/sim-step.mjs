@@ -7,6 +7,8 @@
  *   node bench/sim-step.mjs --enemies 30 --print p95    one bare number (perf/baseline.json metric)
  *   node bench/sim-step.mjs --enemies 150 --print hash  the behaviour hash (a performance fix must not change it)
  *   node bench/sim-step.mjs --profile                   also a CPU profile per count -> prof/sim-step-<n>.cpuprofile
+ *   node bench/sim-step.mjs --scene field               the field: the hero in the towerfoot courtyard (sealed by its
+ *                                                       own wave on entry), the same mixes on spots inside it
  *
  * Setup per count (seed 1): hero at (0, -6) looping the same 4-hit blade string as tools/perf.mjs, AI on,
  * enemies mixed like the browser scenarios (16 = 10 imps + 2 wisps + 2 brutes + 2 gunners, 30 = 18 imps +
@@ -40,8 +42,10 @@ const counts = (args.enemies ?? "0,16,30,60,100,150").split(",").map((v) => {
 });
 const steps = Number(args.steps ?? "1800");
 if (!Number.isInteger(steps) || steps < 60 || steps > 60 * 60 * 10) fail("--steps must be an integer 60..36000");
+const scene = args.scene ?? "arena";
+if (scene !== "arena" && scene !== "field") fail("--scene must be arena or field");
 const printKey = args.print ?? null;
-const log = printKey ? (...a) => console.error(...a) : (...a) => console.log(...a);
+const log =printKey ? (...a) => console.error(...a) : (...a) => console.log(...a);
 
 const server = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null } });
 const results = {};
@@ -58,14 +62,14 @@ try {
 }
 
 await mkdir(path.join(root, "prof"), { recursive: true });
-await writeFile(path.join(root, "prof", "sim-step.json"), JSON.stringify({ date: new Date().toISOString(), node: process.version, steps, results }, null, 1));
+await writeFile(path.join(root, "prof", "sim-step.json"), JSON.stringify({ date: new Date().toISOString(), node: process.version, scene, steps, results }, null, 1));
 if (printKey) {
   const [n, stat] = printKey.includes(".") ? printKey.split(".") : [String(counts[0]), printKey];
   const v = stat === "hash" ? results[n]?.hash : results[n]?.step?.[stat];
   if (typeof v !== "number" && typeof v !== "string") { console.error(`sim-step: --print ${printKey}: no value`); process.exit(1); }
   console.log(String(v));
 } else {
-  log(`node ${process.version}, ${steps} timed steps per count (ms per 1/60 s step)`);
+  log(`node ${process.version}, ${scene}, ${steps} timed steps per count (ms per 1/60 s step)`);
   log("enemies  p50     p95     p99     max     mean    gc ms/s  alive(min..max)  havok% (profile)  hash");
   for (const [n, r] of Object.entries(results)) {
     log(`${n.padEnd(9)}${f(r.step.p50)}${f(r.step.p95)}${f(r.step.p99)}${f(r.step.max)}${f(r.step.mean)}${f(r.gcMsPerSec)} ${`${r.aliveMin}..${r.aliveMax}`.padEnd(17)}${String(r.profile ? r.profile.wasmPct : "-").padEnd(18)}${r.hash}`);
@@ -75,12 +79,16 @@ if (printKey) {
 process.exit(0);
 
 async function measure(n, m) {
-  const h = await m.headlessWorld(1);
+  const h = await m.headlessWorld(1, scene);
   const w = h.world;
   const mix = mixFor(n);
-  // imps past one spawn call go to the next spot round the hero (he stands at (0, -6)); the others have one spot
-  const spots = { imp: [{ x: 0, z: -1 }, { x: -6, z: -9 }, { x: 6, z: -9 }, { x: 0, z: -12 }], wisp: [{ x: 3, z: 1 }], brute: [{ x: -3, z: 1 }], gunner: [{ x: 4, z: -3 }] };
-  w.player.place(new m.Vector3(0, 0, -6), 0);
+  // imps past one spawn call go to the next spot round the hero; the others have one spot. Arena: the hero at
+  // (0, -6); field: in the towerfoot courtyard (62, -22), as tools/perf.mjs fieldcrowd*
+  const spots = scene === "field"
+    ? { imp: [{ x: 62, z: -19 }, { x: 60, z: -25 }, { x: 65, z: -22 }, { x: 58, z: -18 }], wisp: [{ x: 66, z: -22 }], brute: [{ x: 58, z: -21 }], gunner: [{ x: 65, z: -26 }] }
+    : { imp: [{ x: 0, z: -1 }, { x: -6, z: -9 }, { x: 6, z: -9 }, { x: 0, z: -12 }], wisp: [{ x: 3, z: 1 }], brute: [{ x: -3, z: 1 }], gunner: [{ x: 4, z: -3 }] };
+  if (scene === "field") w.player.place(new m.Vector3(62, w.groundY(62, -26), -26), 0);
+  else w.player.place(new m.Vector3(0, 0, -6), 0);
   const topUp = () => {
     const c = w.enemyCounts();
     for (const [kind, want] of mix) {
@@ -130,7 +138,7 @@ async function measure(n, m) {
   if (session) {
     const { profile: p } = await session.post("Profiler.stop");
     session.disconnect();
-    const file = path.join(root, "prof", `sim-step-${n}.cpuprofile`);
+    const file = path.join(root, "prof", `sim-step-${scene === "field" ? "field-" : ""}${n}.cpuprofile`);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, JSON.stringify(p));
     profile = { file: path.relative(root, file), ...summarize(p) };
