@@ -79,6 +79,29 @@ describe("style meter", () => {
     expect(s.rank).toBe(7);
   });
 
+  it("points landing exactly on a rank's floor drop the rank (a shown rank never has an empty gauge)", () => {
+    const B = STYLE.rankAt[3]!;
+    const s = at(B);
+    s.points = B - STYLE.drain[3]! * STYLE.bandSeconds + STYLE.drain[3]! / 60; // one step above the floor
+    s.step(DT); // lands on the floor (within float error)
+    expect(s.rank === 3 ? s.progress : 1, "rank 3 with an empty gauge").toBeGreaterThan(0);
+    const t = at(B);
+    t.points = B - STYLE.drain[3]! * STYLE.bandSeconds; // exactly the floor
+    t.addHit("x", 1, 0); // base 0: no gain, no settle
+    t.step(0); // no drain: settles at the floor itself
+    expect(t.rank).toBe(2);
+  });
+
+  it("while a gate caps the points, addHit returns only what was added (the readout's style points)", () => {
+    const s = still();
+    let use = 0;
+    for (let i = 0; i < 4; i++) for (const m of LIGHTS) s.addHit(m, ++use, 40);
+    expect(s.rank).toBe(5); // capped below SS
+    const before = s.points;
+    expect(s.addHit("whip.l2", ++use, 40)).toBe(Math.round((s.points - before) * 10) / 10);
+    expect(s.addHit("whip.l3", ++use, 40)).toBe(0); // at the cap: nothing added, nothing reported
+  });
+
   it("variety gate window: a move older than the window stops counting; a held rank keeps it gateKeep frames more", () => {
     const s = still();
     let use = 0;

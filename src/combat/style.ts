@@ -229,13 +229,15 @@ export class StyleMeter {
     return { u: fresh, share: 1 };
   }
 
+  /** Adds the points; returns what actually stayed after the cap and the variety gates (the readout's style points). */
   private gain(raw: number): number {
     const pts = Math.round(raw * 10) / 10;
     if (pts <= 0) return 0;
+    const before = this.points;
     this.points = Math.min(this.rules.max, this.points + pts);
     this.sinceGain = 0;
     this.settle();
-    return pts;
+    return Math.max(0, Math.round((this.points - before) * 10) / 10);
   }
 
   /**
@@ -258,7 +260,7 @@ export class StyleMeter {
       return;
     }
     let r = Math.min(this.rank, allowed);
-    while (r > 0 && this.points < rankFloor(r, c)) r--;
+    while (r > 0 && this.points <= rankFloor(r, c)) r--; // on the floor = an empty gauge: the rank is gone
     if (r < this.rank) this.lose(r);
   }
 
