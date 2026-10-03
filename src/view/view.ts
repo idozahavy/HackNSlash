@@ -75,6 +75,10 @@ const ROLL_TURN = ((9.5 * Math.PI) / 180) * 60;
 const ROLL_TURN_HOLD = 0.3;
 /** The roll's look ahead for a wall casts at this height over the feet (m): a stair's step is rolled up, not into. */
 const ROLL_WALL_Y = 0.9;
+/** A move that turns the hero more than MOVE_TURN_MIN (rad) turns the drawn body over its first MOVE_TURN frames. */
+const MOVE_TURN = 4;
+const MOVE_TURN_MIN = (5 * Math.PI) / 180;
+const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /**
  * Draws the world. Holds every visual object and syncs it from sim state each render frame,
@@ -181,6 +185,11 @@ export class View {
   private readonly rollRay = new Vector3();
   /** Seconds the drawn yaw stays rate-limited after a roll (it catches up with the sim's at ROLL_TURN). */
   private rollTurnHold = 0;
+  /** The move whose turn the drawn yaw eases through (moveTurn): the move, its frame last render, the yaw it turns from, whether it turns. */
+  private turnMove: MoveDef | null = null;
+  private turnMoveF = 0;
+  private turnFrom = 0;
+  private turnOn = false;
   private dodgeFrame = -1;
   private motionPreview: MotionPreview | null = null;
   private heroBlob!: Mesh;
@@ -536,10 +545,12 @@ export class View {
       // ease back onto the sim yaw after getting up instead of snapping
       this.yawHold = Math.max(0, this.yawHold - dt);
       this.heroYaw += wrap(simYaw - this.heroYaw) * (1 - Math.exp(-16 * dt));
+    } else if (this.moveTurn(simYaw)) {
+      // (a move turning him: eased in over its first MOVE_TURN frames)
     } else if (this.rollTurnHold > 0 && !this.act.move) {
       // a roll turns the drawn body at most ROLL_TURN (the sim snaps him to the roll's direction, and a locked roll
-      // swings him round to the target: a pop in the tuck); it catches up just after, or at once when a move starts
-      // (an attack out of a roll was half turned toward its target when its hit frames started)
+      // swings him round to the target: a pop in the tuck); it catches up just after, or with a move's turn when one
+      // starts (an attack out of a roll was half turned toward its target when its hit frames started)
       const diff = wrap(simYaw - this.heroYaw), step = ROLL_TURN * dt;
       this.heroYaw += Math.max(-step, Math.min(step, diff));
       this.rollTurnHold = Math.abs(diff) <= step ? Math.max(0, this.rollTurnHold - dt) : this.rollTurnHold;
@@ -549,6 +560,31 @@ export class View {
       this.rollTurnHold = 0;
     }
     return this.heroYaw;
+  }
+
+  /**
+   * A move that turns him (the sim faces him to its target at once) turns the drawn body over its first MOVE_TURN
+   * frames, eased, done before any hit frame (item #25 review: out of a roll it snapped up to 90 degrees in a frame).
+   * True while it is easing (heroYaw set).
+   */
+  private moveTurn(simYaw: number): boolean {
+    const m = this.act.move, f = this.act.f;
+    if (!m) {
+      this.turnMove = null;
+      return false;
+    }
+    if (m !== this.turnMove || f < this.turnMoveF - 0.5) {
+      // a new move (or the same one again): from where the drawn body faces now
+      this.turnMove = m;
+      this.turnFrom = this.heroYaw;
+      this.turnOn = Math.abs(wrap(simYaw - this.heroYaw)) > MOVE_TURN_MIN;
+    }
+    this.turnMoveF = f;
+    if (!this.turnOn || f >= MOVE_TURN) return false;
+    const k = smooth01((f + 1) / (MOVE_TURN + 1));
+    this.heroYaw = this.turnFrom + wrap(simYaw - this.turnFrom) * k;
+    this.rollTurnHold = 0;
+    return true;
   }
 
   /** Debug (tools/perf.mjs --scenario wave): rigs bound, targets still waiting for a rig, rigs built for this look. */

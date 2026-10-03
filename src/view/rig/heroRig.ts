@@ -301,6 +301,10 @@ const ROLL_BLADE_TRAIL = 0.26;
 const ROLL_WALL_TURN = 1.2;
 /** After a roll its blade direction eases into the stance's carry over this long (s). */
 const ROLL_BLADE_OUT = 0.15;
+/** A move straight out of a roll blends in from the roll's last pose and blade over this many frames (at most 0.8 of its windup). */
+const ROLL_INTO_MOVE = 4;
+/** A move's first frames, over which the blade is kept over the floor (bladeOverFloor). */
+const MOVE_FLOOR_FRAMES = 8;
 /** The arms the roll's reach for the floor moves, and the turns (rad) it reaches between: rolling forward, backward. */
 const ROLL_ARMS = ["shR", "elR", "shL", "elL"] as const;
 const ROLL_REACH = [0.35, 2.5] as const;
@@ -1025,14 +1029,17 @@ export class HeroRig {
     else if (!airborne && !acting && !act.gunsOut) this.standOnFloor(1 - this.gunK);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
-    // the roll's blade eases out into the stance's carry (a move takes the arm at once)
+    // the roll's blade eases out into the stance's carry, or a move's first ROLL_INTO_MOVE frames (taken at once, it
+    // snapped out of the trail into the move's windup: item #25 review)
     if (!rolling) {
-      if (acting || this.armMode !== "sword") this.bladeHoldW = 0;
+      if (this.armMode !== "sword" || (acting && act.f > ROLL_INTO_MOVE)) this.bladeHoldW = 0;
       else if (this.bladeHoldW > 0.005) {
         this.aimBlade(this.bladeHold, this.bladeHoldW);
-        this.bladeHoldW = Math.max(0, this.bladeHoldW - dt / ROLL_BLADE_OUT);
+        this.bladeHoldW = Math.max(0, this.bladeHoldW - dt / (acting ? ROLL_INTO_MOVE / 60 : ROLL_BLADE_OUT));
       }
     }
+    // a move's first frames never hold the blade through the floor (out of a roll's crouch its windup hung it through)
+    if (m && act.f < MOVE_FLOOR_FRAMES && this.armMode === "sword" && this.sword.isEnabled()) this.bladeOverFloor();
     this.coat(t, speed, airborne, acting);
     // guns: arms thrown along the aim while shooting from neutral / the air (twin pistols spread a
     // little so both read from behind; the two-handed guns bring both hands together on one weapon)
@@ -1180,8 +1187,10 @@ export class HeroRig {
     this.blendT = 0;
     this.blending = true;
     if (next.startsWith("move:") && m) {
-      // quick enough that short windups (4 frames) still reach their cocked pose
-      this.blendDur = Math.min(0.05, ((anchorsOf(m)[1] ?? 6) * 0.5) / 60);
+      // quick enough that short windups (4 frames) still reach their cocked pose; out of a roll's crouch a little
+      // longer (it stood up out of the skid in one frame: item #25 review)
+      const windup = anchorsOf(m)[1] ?? 6;
+      this.blendDur = prev === "loco:dodge" ? Math.min(ROLL_INTO_MOVE / 60, (windup * 0.8) / 60) : Math.min(0.05, (windup * 0.5) / 60);
     } else if (next.startsWith("land:")) this.blendDur = 0.03;
     else if (next.startsWith("charge")) this.blendDur = prev.startsWith("charge") ? 0.15 : 0.12;
     else if (next.startsWith("loco:")) this.blendDur = prev.startsWith("loco:") ? this.locoDur : 0.12;
@@ -1644,6 +1653,16 @@ export class HeroRig {
       }
     }
     if (deficit > 0) this.hips.position.y += deficit * w;
+  }
+
+  /** If the blade as posed has its tip under BLADE_CLEAR over the floor, tips it up (aimBlade's floor guard) along its own line. */
+  private bladeOverFloor(): void {
+    const w = this.j.wrR;
+    w.computeWorldMatrix(true);
+    const dir = Vector3.TransformNormalFromFloatsToRef(0, -1, 0, w.getWorldMatrix(), this.bladeDir).normalize();
+    const H = w.absolutePosition, L = this.bladeLen, tx = H.x + dir.x * L, ty = H.y + dir.y * L, tz = H.z + dir.z * L;
+    const floor = this.floorAt ? this.floorAt(tx, tz, H.y) : this.at.y;
+    if (ty < floor + BLADE_CLEAR) this.aimBlade(dir, 1);
   }
 
   /** The roll's pose `f` frames in: the ball, opening into a low skid, rising toward the stance; or a bump. */
