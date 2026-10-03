@@ -2,6 +2,7 @@ import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, Transf
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
 import { cadenceAt, FOOTFALL } from "../../sim/gait";
+import { DODGE } from "../../sim/player";
 import { Ribbon } from "../fx/ribbon";
 import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
 import type { ModelData, ModelMaterial, V3 } from "../models/rebase";
@@ -184,6 +185,8 @@ const STAIR_CROUCH = 0.08;
  */
 const WALK_DROP = 0.07;
 const WALK_OVERLAP = 0.06;
+/** A carried sword's tip stays at least this far (m) over the floor under it (HeroRig.aimBlade). */
+const BLADE_CLEAR = 0.12;
 /** On a stair the boots land at most this far (m) ahead of / behind the hips (they reach down a riser from there). */
 const STAIR_REACH = 0.34;
 /** The hip joint stays at least this far over a standing boot's floor (m): its knee folds no further. */
@@ -194,12 +197,51 @@ const LEG_SPLAY = 0.09;
 const TOUCH_LEAD = 0.03;
 /** A planted footprint (world): the sole's middle on the run line, its floor, the stance it belongs to (NaN = none) and how long that stance lasts (cycles). */
 interface Plant { n: number; x: number; z: number; y: number; span: number }
-/** The limbs the dodge roll folds into the air jump's tuck (the sword hand comes in to the chest with them). */
-const TUCK_JOINTS = ["hipR", "knR", "hipL", "knL", "shR", "elR", "shL", "elL"] as const;
-/** The roll's rounded back, tucked chin and sword hand turned so the blade lies back along the forearm. */
-const TUCK_TORSO = eulerQuatToRef(70, 0, 0, new Quaternion());
-const TUCK_HEAD = eulerQuatToRef(35, 0, 0, new Quaternion());
-const TUCK_WRIST = eulerQuatToRef(170, 0, 0, new Quaternion());/** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
+/**
+ * The dodge roll (decision 12a: 21 m/s, 5.7 m in 21 frames; item #25): a tucked forward roll about a horizontal axis
+ * across its direction (a side roll when locked on, a back roll going backward), its turn matched to the travel.
+ * In sim frames: it gathers (ROLL_GATHER: the turn speeding up as it tucks), rolls a full turn at ROLL_SPIN (a ball
+ * of ~0.6 m radius at 0.35 m a frame), eases out upright onto its feet by ROLL_UP, skids low to the dash's end (15)
+ * and rises over the recovery. Stopped short (a wall: the distance rolled falls ROLL_BLOCK behind the dash), the ball
+ * opens into a bump (ROLL_BUMP frames back upright, braced) instead of rolling in place.
+ */
+const ROLL_GATHER = 2;
+const ROLL_OPEN = 11;
+const ROLL_SPIN = (2 * Math.PI) / (11.5 - ROLL_GATHER / 2);
+const ROLL_EASE = 1.5;
+const ROLL_UP = 11.5 + ROLL_EASE;
+const ROLL_BLOCK = 0.12;
+const ROLL_BUMP = 5;
+/** A roll stopped short of this turn (rad: tipped onto its hands) rolls back; further on, it finishes the turn. */
+const ROLL_UNWIND = 1.75;
+/** The coat tails' turn (rad, + back) folded over the seat and back in the roll's ball. */
+const ROLL_TAILS = 2.3;
+/** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
+const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
+/** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
+const ROLL_BLADE = [0.45, 0.3, -0.84] as const;
+/** The arms the roll's reach for the floor moves, and the turns (rad) it reaches between: rolling forward, backward. */
+const ROLL_ARMS = ["shR", "elR", "shL", "elL"] as const;
+const ROLL_REACH = [0.35, 2.5] as const;
+const ROLL_REACH_BACK = [2.6, 5.75] as const;
+const smooth01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+/** How far (m) the dash has carried him `f` frames into the roll, unhindered. */
+function rollExpect(f: number): number {
+  return (DODGE.dash * Math.min(f, DODGE.dashFrames) + DODGE.recoverSpeed * Math.max(0, f - DODGE.dashFrames)) / 60;
+}
+/** The roll's turn (rad) `f` frames in: speeding up through the gather, ROLL_SPIN after, easing to a full turn at ROLL_UP. */
+function rollTurn(f: number): number {
+  const w = ROLL_SPIN, f1 = ROLL_UP - 2 * ROLL_EASE;
+  if (f <= 0) return 0;
+  if (f < ROLL_GATHER) return (w * f * f) / (2 * ROLL_GATHER);
+  if (f < f1) return w * (f - ROLL_GATHER / 2);
+  if (f < ROLL_UP) {
+    const u = f - f1;
+    return w * (f1 - ROLL_GATHER / 2) + w * u - (w / (4 * ROLL_EASE)) * u * u;
+  }
+  return 2 * Math.PI;
+}
+/** Poses that need both hands (the glide, a ledge hang / shimmy): the melee weapon goes on the back meanwhile. */
 const STOW_POSES: ReadonlySet<string> = new Set(["glide", "hang", "shimmyR", "shimmyL"]);
 
 /**
@@ -406,14 +448,28 @@ export class HeroRig {
   private readonly feet = [0, 1].map(() => ({ stance: false, t: 0, span: 0, aX: 0, aY: 0, bX: 0, bY: 0 }));
   /** The hip joint's world height this frame (the run layer's legs). */
   private hipW = 0;
+  /** The sword's length, grip to tip (m), and a scratch direction for it (aimBlade). */
+  private bladeLen = -SWORD_ANCHORS.bladeTip[1];
+  private readonly bladeDir = new Vector3();
   /** What the run layer's arm swing may move: both arms, the left and the sword carry, the left only (the scythe in hand), neither. */
   private armMode: "free" | "sword" | "left" | "busy" = "sword";
   private airLegs = 0;
   /** Air-jump flip progress 0..1 (-1 idle): one forward somersault over FLIP_TIME. */
   private flipT = -1;
-  /** Dodge roll: progress 0..1 (-1 = not rolling) and its axis in the hips frame. */
+  /** Dodge roll (item #25): progress 0..1 (-1 = not rolling), last frame's, its direction (world) and how far it has carried him (m). */
   private rollK = -1;
+  private rollLastK = -1;
+  private readonly rollDir = new Vector3(0, 0, 1);
+  private rollS = 0;
   private readonly rollAxis = new Vector3(1, 0, 0);
+  /** The roll frame it was stopped at (a wall: it turns into a bump) and its turn then (rad); -1 = rolling free. */
+  private rollBlockF = -1;
+  private rollBlockTurn = 0;
+  /** The sword was put away for the roll's ball last frame; its return glints (`glint`, fading). */
+  private swordTucked = false;
+  private glint = 0;
+  /** How balled up the roll is this frame (0..1: the coat tails fold with it). */
+  private rollTuck = 0;
   /** Dodge i-frames: a cool shimmer on the rim while invulnerable. */
   private shimmer = 0;
   private shimmerK = 0;
@@ -658,6 +714,7 @@ export class HeroRig {
       nodeMeshes(this.stage, bm, "sword", sword, "sword", modelMaterials(this.stage, "sword", bm, () => this.edgeMat, ["sword"]));
       this.bladeBase.position.set(...anchorAt(bm, "bladeBase", SWORD_ANCHORS.bladeBase));
       this.bladeTip.position.set(...anchorAt(bm, "bladeTip", SWORD_ANCHORS.bladeTip));
+      this.bladeLen = Math.abs(this.bladeTip.position.y);
       this.swordGripL = anchorAt(bm, "gripL", SWORD_ANCHORS.gripL)[1];
       return;
     }
@@ -688,14 +745,16 @@ export class HeroRig {
   }
 
   /**
-   * Dodge roll this frame: `k` 0..1 through the roll, (dx, dz) the roll direction in the hero's own
-   * frame (+z forward), `invuln` whether the i-frames are on. k < 0 ends it.
+   * Dodge roll this frame: `k` 0..1 through the roll, (wx, wz) its direction (world), `travel` how far along it the
+   * hero has come since it started (m; short of the dash = stopped by a wall), `invuln` whether the i-frames are on.
    */
-  roll(k: number, dx: number, dz: number, invuln: boolean): void {
+  roll(k: number, wx: number, wz: number, travel: number, invuln: boolean): void {
+    if (this.rollLastK < 0 || k < this.rollLastK - 0.2) this.rollBlockF = -1; // a new roll
     this.rollK = k;
-    const l = Math.hypot(dx, dz) || 1;
-    // axis = up x dir: the top of the ball turns toward the roll
-    this.rollAxis.set(dz / l, 0, -dx / l);
+    this.rollLastK = k;
+    const l = Math.hypot(wx, wz);
+    if (l > 1e-3) this.rollDir.set(wx / l, 0, wz / l);
+    this.rollS = travel;
     this.shimmer = invuln ? 1 : 0;
   }
 
@@ -759,7 +818,8 @@ export class HeroRig {
       sampleMove(ready.from, a0 + (a1 - a0) * READY_HOLD, T);
       sampleMove(ready.to, anchorsOf(ready.to)[1] ?? 0, this.readyTo);
       blendPose(T, this.readyTo, READY_LEAN * easeOut3(Math.min(1, ready.since / READY_EASE_FRAMES)), T, true);
-    } else copyPose(POSE_QUATS[this.pose], T);
+    } else if (this.rollK >= 0) this.rollTarget(T, this.rollK * DODGE.frames);
+    else copyPose(POSE_QUATS[this.pose], T);
     // scythe: in hand while it attacks (its moves, the charge stance, the guard, a pause-branch ready pose) and for
     // SCYTHE_STOW s after, held upright at his side (round 9 carry); otherwise (round 11, decision "Scythe carry")
     // it goes onto the back: running, jumping, gliding, casting, shooting, hurt
@@ -793,15 +853,14 @@ export class HeroRig {
     // guns out (a shot this frame, or the gun layer up): no somersault, the guns keep pointing along the shots
     this.flipLayer(dt, acting, Math.max(this.firedNow && act.gunsOut ? 1 : 0, this.gunK));
     const rolling = this.rollK >= 0 && !acting;
-    // the roll tucks into a ball (the air jump's tuck) in its first fifth and opens in its last (review of decision
-    // 12a: the legs ran on through it, a straight-limbed dive that turned on the head)
-    const tuck = rolling ? Math.max(0, Math.min(1, this.rollK * 8, (1 - this.rollK) * 5)) : 0;
-    if (rolling) {
-      // one full turn over the roll, eased so it lands upright, about the ball's middle
-      const e = this.rollK < 1 ? this.rollK * this.rollK * (3 - 2 * this.rollK) : 1;
-      this.hips.rotationQuaternion!.multiplyInPlace(Quaternion.RotationAxisToRef(this.rollAxis, e * Math.PI * 2, this.q));
-      this.hips.position.y = lerp(Math.max(0.45, this.hips.position.y), 0.55, tuck);
+    const rf = rolling ? this.rollK * DODGE.frames : -1;
+    // stopped short (a wall): the roll turns into a bump
+    if (rolling && this.rollBlockF < 0 && rf > 0.75 && this.rollS < rollExpect(rf) - ROLL_BLOCK) {
+      this.rollBlockF = rf;
+      this.rollBlockTurn = rollTurn(rf);
     }
+    if (this.rollK < 0) this.rollLastK = -1;
+    if (!rolling) this.rollTuck = 0;
     this.rollK = -1;
     this.ghost.update(dt);
     this.glideK = lerp(this.glideK, !acting && this.pose === "glide" ? 1 : 0, 1 - Math.exp(-10 * dt));
@@ -817,8 +876,9 @@ export class HeroRig {
     // the root first: the arm layer orients the sword hand in the world
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
-    this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking);
-    if (tuck > 0) this.tuckRoll(tuck, pos, yaw);
+    // the roll's legs are its own until the dash ends (the run cycle at 21 m/s ran through it), the cycle's after
+    this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking, rolling && rf < DODGE.dashFrames);
+    if (rolling) this.rollLayer(rf, pos, yaw);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     this.coat(t, speed, airborne, acting);
@@ -844,6 +904,13 @@ export class HeroRig {
     this.firedNow = false;
     const castK = act.cast ? act.cast.k : 0;
     this.gear.update(t, act.weapon, act.gun, gunsOut, act.gunCharge, act.bladeOut, act.vial, act.cast && castK > 0 ? act.cast : null, handsBusy);
+    // the roll's ball has no room for a 1.3 m blade (it swept a metre through the floor and a wall): it is put away
+    // while balled up (and through a bump) and glints back in hand as he comes up
+    const tucked = rolling && (this.rollBlockF >= 0 || rf < ROLL_OPEN + 2);
+    if (tucked) this.sword.setEnabled(false);
+    if (this.swordTucked && !tucked && this.sword.isEnabled()) this.glint = 1;
+    this.swordTucked = tucked;
+    this.glint = Math.max(0, this.glint - dt * 5);
     if (act.ledge && !acting) this.ledgeHands(act.ledge, pos);
     this.scytheShown = scy;
     this.gear.placeScythe(scy ? "hand" : scyEquipped ? "back" : "off", rolling);
@@ -886,7 +953,7 @@ export class HeroRig {
     else if (ready?.armed) want = 1.5 + Math.sin(t * 18) * 0.3; // the pause branch is live: the blade gleams
     if (act.surge) want = Math.max(want, 1.2);
     this.perfectK = Math.max(0, this.perfectK - dt * 3);
-    want = Math.max(want, this.perfectK * 3.5);
+    want = Math.max(want, this.perfectK * 3.5, this.glint * 2);
     this.glow = lerp(this.glow, want, 1 - Math.exp(-18 * dt));
     const hot = Math.min(1, (this.glow - 0.25) / 1.2);
     Color3.LerpToRef(this.edgeBase, act.surge ? this.edgeSurge : this.edgeHot, Math.max(0, hot), this.edgeMat.emissiveColor);
@@ -1166,7 +1233,7 @@ export class HeroRig {
     };
     if (this.armMode !== "busy") free(J.shL, J.elL, -1, swing);
     if (this.armMode === "free") free(J.shR, J.elR, 1, -swing);
-    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * (7 + 6 * fast) * w, 0, this.q2));
+    J.torso.rotationQuaternion!.multiplyInPlace(eulerQuatToRef(0, swing * (5 + 4 * fast) * w, 0, this.q2));
     if (this.armMode !== "sword") return;
     // the sword arm: half the swing, out from the hip, the elbow a little bent
     const a = back * 0.5 - 0.5 * amp * swing;
@@ -1174,14 +1241,34 @@ export class HeroRig {
     eulerQuatToRef(-(30 + 18 * fast), 0, 0, q); mix(J.elR);
     // the blade back and down past the hip (the hero's frame: out, down, back), swaying a little with the arm
     const fx = Math.sin(this.atYaw), fz = Math.cos(this.atYaw);
-    const bx = 0.42 - 0.1 * fast, by = -(0.34 - 0.1 * fast - 0.06 * rush), bz = -0.84 + 0.06 * swing;
-    const D = this.ikD.set(bx * fz + bz * fx, by, -bx * fx + bz * fz).normalize();
-    // its edge down, so the flat faces out (the side view sees the blade, not its edge)
-    const y = this.ikT.copyFrom(D).negateInPlace();
+    const bx = 0.42 - 0.1 * fast, by = -(0.3 - 0.1 * fast - 0.06 * rush), bz = -0.84 + 0.06 * swing;
+    this.aimBlade(this.bladeDir.set(bx * fz + bz * fx, by, -bx * fx + bz * fz).normalize(), w);
+  }
+
+  /**
+   * Points the sword hand's blade along `D` (world, unit), weight `w` from where it points now (the direction is
+   * blended, not the wrist: a wrist slerp from the stance's carry swept the blade straight down through the floor),
+   * its edge down so the flat faces out, and tipped up as far as it needs to keep its tip BLADE_CLEAR over the floor
+   * (a low crouch coming out of a roll).
+   */
+  private aimBlade(D: Vector3, w: number): void {
+    const J = this.j;
+    J.wrR.computeWorldMatrix(true);
+    const dir = Vector3.TransformNormalFromFloatsToRef(0, -1, 0, J.wrR.getWorldMatrix(), this.ikN).normalize();
+    dir.scaleInPlace(1 - w).addInPlace(this.ikT.copyFrom(D).scaleInPlace(w));
+    if (dir.lengthSquared() < 1e-6) dir.copyFrom(D);
+    dir.normalize();
+    const H = J.wrR.absolutePosition, L = this.bladeLen;
+    const floor = this.floorAt ? this.floorAt(H.x + dir.x * L, H.z + dir.z * L, H.y) : this.at.y;
+    const minY = Math.min(0.9, (floor + BLADE_CLEAR - H.y) / L);
+    if (dir.y < minY) {
+      const k = Math.sqrt(1 - minY * minY) / (Math.hypot(dir.x, dir.z) || 1);
+      dir.set(dir.x * k, minY, dir.z * k);
+    }
+    const y = this.ikT.copyFrom(dir).negateInPlace();
     this.ikU.set(0, -1, 0).subtractInPlace(this.ikS.copyFrom(y).scaleInPlace(-y.y)).normalize();
     Vector3.CrossToRef(this.ikU, y, this.ikPole);
-    J.wrR.computeWorldMatrix(true);
-    this.orient(J.wrR, D, this.ikPole, w);
+    this.orient(J.wrR, dir, this.ikPole, 1);
   }
 
   /** The run line's floor (PROF_*): from the hips' ground point along the facing, each sample reachable from the last. */
@@ -1310,30 +1397,96 @@ export class HeroRig {
     return (p.x - this.profX) * Math.sin(this.atYaw) + (p.z - this.profZ) * Math.cos(this.atYaw);
   }
 
+  /** The roll's pose `f` frames in: the ball, opening into a low skid, rising toward the stance; or a bump. */
+  private rollTarget(T: PoseQuats, f: number): void {
+    const P = POSE_QUATS;
+    if (this.rollBlockF >= 0) {
+      // stopped before it tips over its hands, it rolls back upright (the hands still taking the floor) and opens into
+      // the bump; once over them it finishes the turn balled up first, over its back (rolling back over the hands
+      // stood it on its head; opening upside down threw the legs up the wall)
+      const turn = this.blockedTurn(f), early = this.rollBlockTurn < ROLL_UNWIND;
+      this.rollBall(T, turn);
+      const bump = early ? 1 - smooth01((turn - 0.15) / 0.5) : smooth01((f - this.rollBlockF - ROLL_BUMP + 1) / 3);
+      if (bump > 0) blendPose(T, P.rollBump, bump, T);
+      const back = smooth01((f - Math.max(this.rollBlockF + ROLL_BUMP + 3, DODGE.dashFrames)) / 6);
+      if (back > 0) blendPose(T, P.idle, back, T);
+      return;
+    }
+    if (f < ROLL_OPEN) this.rollBall(T, rollTurn(f));
+    else if (f < DODGE.dashFrames) blendPose(P.rollBall, P.rollSkid, smooth01((f - ROLL_OPEN) / 2.5), T);
+    else blendPose(P.rollSkid, P.idle, smooth01((f - DODGE.dashFrames) / (DODGE.frames - DODGE.dashFrames)), T);
+  }
+
   /**
-   * The dodge roll's ball (weight `tuck`): the limbs fold into the air jump's tuck and the body sits on the floor by
-   * its lowest point (head top, hands, knees, boot soles) as it turns, like a rolling ball, instead of turning about
-   * the hips at a fixed height (the head went through the floor upside down, the feet floated upright).
+   * The ball at `turn` (rad): the hands reach out for the floor while it tips over its front (a back roll: as it comes
+   * over its head onto them) and wrap the shins again for the rest.
    */
-  private tuckRoll(tuck: number, pos: Vector3, yaw: number): void {
+  private rollBall(T: PoseQuats, turn: number): void {
+    const P = POSE_QUATS;
+    copyPose(P.rollBall, T);
+    const back = this.rollDir.x * Math.sin(this.atYaw) + this.rollDir.z * Math.cos(this.atYaw) < -0.4;
+    const [r0, r1] = back ? ROLL_REACH_BACK : ROLL_REACH;
+    // (a roll stopped by a wall reaches half as far: the wall is right there)
+    const reach = smooth01((turn - r0) / 0.5) * (1 - smooth01((turn - r1) / 0.4)) * (this.rollBlockF >= 0 ? 0.55 : 1);
+    if (reach > 0) for (const jn of ROLL_ARMS) Quaternion.SlerpToRef(T[jn], P.rollReach[jn], reach, T[jn]);
+  }
+
+  /** A stopped roll's turn (rad) `f` frames in: rolled back upright from short of ROLL_UNWIND, on round from past it. */
+  private blockedTurn(f: number): number {
+    const e = smooth01((f - this.rollBlockF) / ROLL_BUMP), b = this.rollBlockTurn;
+    return b < ROLL_UNWIND ? b * (1 - e) : b + (2 * Math.PI - b) * e;
+  }
+
+  /**
+   * The roll `f` frames in: the body turns about a horizontal axis across the roll (world: a locked side roll is a
+   * shoulder roll, a back roll turns backward) and about the ball's middle, and sits on the floor by its lowest point
+   * (upper back, shoulders, seat, knees, soles: the chin is tucked, the head never touches); a bump unwinds the turn
+   * (or finishes it, past half). Coming up, the sword trails back and up, clear of the floor.
+   */
+  private rollLayer(f: number, pos: Vector3, yaw: number): void {
     const J = this.j;
-    for (const jn of TUCK_JOINTS) Quaternion.SlerpToRef(J[jn].rotationQuaternion!, POSE_QUATS.airJump[jn], tuck, J[jn].rotationQuaternion!);
-    // the back rounds and the chin tucks (a straight back put the head 1 m out: it stood on it), and the sword hand
-    // turns the blade back along the forearm, inside the ball (it swept a metre into the floor)
-    for (const [n, qt] of [[J.torso, TUCK_TORSO], [J.head, TUCK_HEAD], [J.wrR, TUCK_WRIST]] as const) Quaternion.SlerpToRef(n.rotationQuaternion!, qt, tuck, n.rotationQuaternion!);
+    const turn = this.rollBlockF >= 0 ? this.blockedTurn(f) : rollTurn(f);
+    // the axis (up x direction: the top of the ball turns toward the roll) in the root's frame
+    const c = Math.cos(yaw), sn = Math.sin(yaw), dx = this.rollDir.x * c - this.rollDir.z * sn, dz = this.rollDir.x * sn + this.rollDir.z * c;
+    this.rollAxis.set(dz, 0, -dx);
+    const hq = this.hips.rotationQuaternion!;
+    ROLL_PIVOT.rotateByQuaternionToRef(hq, this.v);
+    hq.multiplyInPlace(Quaternion.RotationAxisToRef(this.rollAxis, turn, this.q));
+    ROLL_PIVOT.rotateByQuaternionToRef(hq, this.v2);
+    this.hips.position.addInPlace(this.v).subtractInPlace(this.v2);
+    // the ball over the capsule's axis, not ahead of it (it reached 0.3 m into a wall the capsule stopped at)
+    const ball = (this.rollTuck = this.rollBlockF >= 0 ? 1 - smooth01((f - Math.max(this.rollBlockF + ROLL_BUMP + 3, DODGE.dashFrames)) / 6) : smooth01(f / ROLL_GATHER) * (1 - smooth01((f - ROLL_OPEN) / 2)));
+    if (ball > 0) {
+      this.hips.position.x -= (this.hips.position.x + this.v2.x) * ball;
+      this.hips.position.z -= (this.hips.position.z + this.v2.z) * ball;
+    }
+    // on the floor by the lowest point, through the ball and the skid; the run cycle's legs take over in the recovery
+    const settle = this.rollBlockF >= 0 ? Math.max(this.rollBlockF + ROLL_BUMP + 6, DODGE.dashFrames) : DODGE.dashFrames - 2;
+    const floorW = 1 - smooth01((f - settle) / 3);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     for (const n of [this.root, this.hips, J.torso, J.head, J.shR, J.elR, J.wrR, J.shL, J.elL, J.hipR, J.knR, J.hipL, J.knL]) n.computeWorldMatrix(true);
-    let low = Infinity;
-    const at = (n: TransformNode, x: number, y: number, z: number) => {
-      low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(x, y, z, n.getWorldMatrix(), this.v).y);
-    };
-    at(J.head, 0, 0.26, 0);
-    for (const y of [0.2, 0.45, 0.62]) at(J.torso, 0, y, -0.16); // the back it rolls over
-    for (const n of [J.wrR, J.knR, J.knL]) at(n, 0, 0, 0);
-    at(J.elL, 0, -0.33, 0); // the left hand (no wrist joint on that side)
-    for (const kn of [J.knR, J.knL]) for (const z of [SOLE.heel, SOLE.toe]) at(kn, 0, SOLE.y, z);
-    this.hips.position.y += (pos.y + 0.03 - low) * tuck;
+    if (floorW > 0) {
+      let low = Infinity;
+      const at = (n: TransformNode, x: number, y: number, z: number) => {
+        low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(x, y, z, n.getWorldMatrix(), this.v).y);
+      };
+      at(J.head, 0, 0.26, 0);
+      at(J.head, 0, 0.1, -0.16); // the back of the head
+      for (const y of [0.2, 0.45, 0.62]) at(J.torso, 0, y, -0.16); // the back it rolls over
+      for (const x of [-0.2, 0.2]) at(J.torso, x, 0.6, -0.08); // the shoulders
+      at(this.hips, 0, -0.12, -0.12); // the seat
+      for (const n of [J.wrR, J.knR, J.knL]) at(n, 0, 0, 0);
+      at(J.elL, 0, -0.33, 0); // the left hand (no wrist joint on that side)
+      for (const kn of [J.knR, J.knL]) for (const z of [SOLE.heel, SOLE.toe]) at(kn, 0, SOLE.y, z);
+      this.hips.position.y += (pos.y + 0.02 - low) * floorW;
+    }
+    // coming up with the sword back in hand: its blade trails back and up, out from the body
+    const up = this.rollBlockF >= 0 ? 0 : smooth01((f - ROLL_OPEN) / 2) * (1 - smooth01((f - DODGE.dashFrames - 2) / 4));
+    if (up > 0 && this.armMode === "sword") {
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), [bx, by, bz] = ROLL_BLADE;
+      this.aimBlade(this.bladeDir.set(bx * fz + bz * fx, by, -bx * fx + bz * fz).normalize(), up);
+    }
   }
 
   /**
@@ -1376,6 +1529,12 @@ export class HeroRig {
     // each panel is pushed forward by its leg (positive swing = right leg forward)
     this.tails.R.rotation.x = base - this.legSwing * 0.45;
     this.tails.L.rotation.x = base + this.legSwing * 0.45;
+    // rolling, the tails fold up over the seat and back (hanging off the hips they stood straight up in the air when
+    // he was upside down, a pair of legs in the wrong place)
+    if (this.rollTuck > 0) {
+      this.tails.R.rotation.x = lerp(this.tails.R.rotation.x, ROLL_TAILS, this.rollTuck);
+      this.tails.L.rotation.x = lerp(this.tails.L.rotation.x, ROLL_TAILS, this.rollTuck);
+    }
   }
 
   /** Two-handed grip: the left arm reaches for the hilt just below the right fist. */

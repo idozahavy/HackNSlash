@@ -1,0 +1,100 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DODGE } from "../src/sim/player";
+import { FIELD_SEALS } from "../src/sim/ground";
+import { heightAt, ZONES } from "../src/sim/terrain";
+import { at, bladePoints, floorDepth, heroView, stick, wallDepth, worldRot, yawTurn, type HeroView } from "./helpers/heroMotion";
+
+/**
+ * Item #25 (reviews after decision 12a's faster dodge, 21 m/s / 5.7 m): the dodge roll as drawn, each sim step
+ * rendered 4 times. The sword is never inside the floor or a wall, the hands never inside a wall, and the body never
+ * turns more than 10 degrees about the vertical in one frame (out of a run, standing, locked on, reversing, into a wall).
+ */
+
+const R2 = (x: number) => Math.round(x * 1000) / 1000;
+const log = (label: string, o: Record<string, unknown>) => console.log(`[#25] ${label} ${JSON.stringify(o)}`);
+
+describe("item #25: the dodge roll", () => {
+  let arena: HeroView;
+  let field: HeroView;
+  beforeAll(async () => {
+    arena = await heroView("arena");
+    field = await heroView("field");
+  }, 60000);
+  afterAll(() => {
+    arena.dispose();
+    field.dispose();
+  });
+
+  /** Measures a roll: `lead` frames of `before` input, then a rush tap with `roll` input, then `after` frames of `roll`. */
+  function roll(hv: HeroView, field: boolean, before: (i: number) => ReturnType<typeof stick>, lead: number, rollIn: (i: number) => ReturnType<typeof stick>, frames: number) {
+    const w = hv.world;
+    for (let i = 0; i < lead; i++) hv.step(before(i));
+    let floor = 0, wall = 0, handWall = 0, maxTurn = 0, hidden = 0, rendered = 0, travel = 0, onHead = 0;
+    let prev = worldRot(hv.parts.hips);
+    const start = w.player.pos.clone();
+    for (let i = 0; i < frames; i++) {
+      const inp = rollIn(i);
+      if (i === 0) inp.pressed.rush = inp.held.rush = true;
+      hv.step(inp, (k) => {
+        const rolling = w.player.dodge.active || i < DODGE.frames;
+        if (!rolling) return;
+        rendered++;
+        const b = bladePoints(hv.parts);
+        if (!b.shown) hidden++;
+        // what the ball rolls on: the head's top must never be its lowest point near the floor (it stood on it)
+        const J = hv.parts.j;
+        const head = at(J.head!, 0, 0.26, 0);
+        const others = [at(J.torso!, 0, 0.45, -0.16), at(J.torso!, 0, 0.62, -0.16), at(J.torso!, 0.2, 0.6, -0.08), at(J.torso!, -0.2, 0.6, -0.08), at(hv.parts.hips, 0, -0.12, -0.12), at(J.knR!), at(J.knL!), at(J.knR!, 0, -0.53, 0.05), at(J.knL!, 0, -0.53, 0.05)];
+        const floorY = w.floorAt(head.x, head.z, head.y + 0.6);
+        if (head.y - floorY < 0.06 && others.every((p) => p.y > head.y + 0.01)) onHead++;
+        for (const p of b.pts) {
+          floor = Math.max(floor, floorDepth(w, p));
+          if (field) wall = Math.max(wall, wallDepth(p));
+        }
+        // the hands through the roll itself (its dash): the stance after it is the idle pose's
+        if (field && w.player.dodge.active && w.player.dodge.frame < DODGE.dashFrames) for (const hn of [hv.parts.j.wrR!, hv.parts.handL]) handWall = Math.max(handWall, wallDepth(at(hn)));
+        if (k === 4) {
+          const q = worldRot(hv.parts.hips);
+          maxTurn = Math.max(maxTurn, yawTurn(prev, q));
+          prev = q;
+        }
+      });
+    }
+    travel = Math.hypot(w.player.pos.x - start.x, w.player.pos.z - start.z);
+    return { swordInFloor: R2(floor), swordInWall: R2(wall), handInWall: R2(handWall), maxYawPerFrame: R2(maxTurn), onHead, swordHidden: hidden, rendered, travel: R2(travel) };
+  }
+
+  const check = (label: string, r: ReturnType<typeof roll>) => {
+    log(`roll ${label}`, r);
+    expect.soft(r.swordInFloor, `${label}: sword below the floor (m)`).toBeLessThanOrEqual(0.02);
+    expect.soft(r.swordInWall, `${label}: sword inside a wall (m)`).toBeLessThanOrEqual(0.01);
+    expect.soft(r.handInWall, `${label}: hand inside a wall (m)`).toBeLessThanOrEqual(0.01);
+    expect.soft(r.maxYawPerFrame, `${label}: turn about the vertical in one frame (deg)`).toBeLessThanOrEqual(10);
+    expect.soft(r.onHead, `${label}: renders balanced on the top of the head`).toBe(0);
+  };
+
+  it("out of a run, from standing (back roll) and locked on (side roll)", () => {
+    arena.place(-12, 0, -4, Math.PI / 2);
+    check("from a run", roll(arena, false, () => stick(Math.PI / 2, 1), 30, () => stick(Math.PI / 2, 1), 40));
+    arena.place(-4, 0, -4, Math.PI / 2);
+    check("standing back roll", roll(arena, false, () => stick(Math.PI / 2, 0), 5, () => stick(Math.PI / 2, 0), 30));
+    // locked on the nearest dummy ahead (z 14), rolling to the right and to the left
+    arena.place(-10, 0, 6, 0);
+    check("locked side roll", roll(arena, false, (i) => stick(0, 0, 0, { lockTap: i === 0 }), 4, () => stick(0, 0, 1), 30));
+    check("locked side roll back", roll(arena, false, () => stick(0, 0, 0), 2, () => stick(0, 0, -1), 30));
+    // a run one way, then a roll the other way (the sim turns him round at once)
+    arena.place(-12, 0, -4, Math.PI / 2);
+    check("reversing roll", roll(arena, false, () => stick(Math.PI / 2, 1), 20, () => stick(Math.PI / 2, -1), 30));
+  });
+
+  it("into a courtyard wall: no sword or hand inside the wall", () => {
+    const ws = FIELD_SEALS.find((sd) => ZONES[sd.zone]!.id === "wellspring" && ZONES[sd.zone]!.openings[sd.opening]!.side === "e")!;
+    const yaw = Math.atan2(ws.inX, ws.inZ);
+    // from 1.6 m (stopped as it tips over) and from 3 m (stopped upside down, past half a turn)
+    for (const d of [1.6, 3]) {
+      const x = ws.x - ws.inX * d - ws.inZ * 4, z = ws.z - ws.inZ * d + ws.inX * 4;
+      field.place(x, heightAt(x, z), z, yaw);
+      check(`into a wall from ${d} m`, roll(field, true, () => stick(yaw, 0), 2, () => stick(yaw, 1), 30));
+    }
+  });
+});

@@ -80,16 +80,15 @@ export class MobilityFx {
     for (let i = 0; i < 12; i++) this.speedLine(pos, fx, fz, 16);
   }
 
-  /** Dodge roll starts: dust kicked back along the roll, a few speed lines and a faint afterimage at the start. */
+  /**
+   * Dodge roll starts: dust kicked back along the roll and a few speed lines. (Item #25: the "faint afterimage" it
+   * also left, three slash-coloured flares stacked 0.5-1.4 m over the start, read as a magenta column in the plaza look.)
+   */
   dodge(pos: Vector3, dx: number, dz: number): void {
     const vfx = this.vfx;
     this.p.set(pos.x - dx * 0.3, pos.y, pos.z - dz * 0.3);
     vfx.dustBurst(this.p, 10, 0.4, 3.5);
     for (let i = 0; i < 8; i++) this.speedLine(pos, dx, dz, 12);
-    for (const y of [0.5, 1.0, 1.4]) {
-      this.p.set(pos.x, pos.y + y, pos.z);
-      vfx.flare(this.p, this.soft, 0.7, 0.16);
-    }
   }
 
   /** While the roll dashes: a low dust streak off the ground and a few lines. */
@@ -164,9 +163,12 @@ export class MobilityFx {
   private speedLine(pos: Vector3, fx: number, fz: number, speed: number, long = false): void {
     const side = this.vfx.rand(-1, 1);
     const y = this.vfx.rand(long ? 0.1 : 0.15, long ? 2.1 : 1.75);
-    const wide = long ? 0.45 + Math.abs(side) * 0.9 : 0.55 * Math.abs(side);
-    // offset sideways (perpendicular to the motion) so the lines frame the body instead of crossing it
-    const sd = side < 0 ? -wide : wide;
+    const wide = long ? 0.7 + Math.abs(side) * 0.8 : 0.55 * Math.abs(side);
+    // offset sideways (perpendicular to the motion) so the lines frame the body instead of crossing it; seen from the
+    // side, every line goes on the far side of him (item #25: the near ones streaked across his body; the far ones
+    // pass behind it), seen from behind / ahead either side, clear of his outline
+    const cam = this.vfx.cam.fwd, across = -fz * cam.x + fx * cam.z; // the camera's view along the lines' sideways axis
+    const sd = Math.abs(across) > 0.35 ? (across > 0 ? wide : -wide) : side < 0 ? -wide : wide;
     this.p.set(pos.x - fz * sd + fx * (long ? 0.6 : -0.2), pos.y + y, pos.z + fx * sd + fz * (long ? 0.6 : -0.2));
     this.v.set(-fx * speed * 0.9, 0, -fz * speed * 0.9);
     this.vfx.streak(this.p, this.v, long ? 0.2 : 0.14, long ? 0.03 : 0.045, long ? 0.16 : 0.07, this.line);

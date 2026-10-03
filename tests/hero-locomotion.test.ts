@@ -165,12 +165,28 @@ describe("item #25: the walk and the run on flat ground", () => {
     expect(r.slide, "a heel within 3 cm of the floor moving along it (m)").toBeLessThanOrEqual(0.03);
   }, 30000);
 
-  it("running (11.25 m/s) and Quick Running (18 m/s): numbers", () => {
+  /**
+   * The upper body (before: the sword arm held straight back at shoulder height, 92 degrees off hanging, the elbow
+   * fixed at 20; the free arm's elbow opening to 52 at the walk; the shoulders turning 7 degrees): bent elbows, the
+   * sword arm low with its blade trailing over the floor, the shoulders turning against the hips; the Quick Run's
+   * support knee not crouched at contact.
+   */
+  it("running (11.25 m/s) and Quick Running (18 m/s): bent elbows, the sword carried low, the blade clear of the floor", () => {
+    const walk = flat(0.27, false, 100, 45);
     const run = flat(1, false, 90, 45);
     log("run", run);
     const qr = flat(1, true, 76, 45);
     log("quick run", qr);
     expect(run.speed).toBeGreaterThan(11);
     expect(qr.speed).toBeGreaterThan(17.5);
-  });
+    for (const [name, r] of [["walk", walk], ["run", run], ["quick run", qr]] as const) {
+      expect(r.upperArmR.max, `${name}: sword arm off hanging (deg)`).toBeLessThan(75);
+      expect(r.elbowR.min, `${name}: sword elbow bent (deg)`).toBeGreaterThan(20);
+      expect(r.elbowL.min, `${name}: free elbow bent (deg)`).toBeGreaterThan(name === "walk" ? 15 : 45);
+      expect(r.bladeTipY!.min, `${name}: blade tip over the floor (m)`).toBeGreaterThan(0.15);
+      expect(r.torsoTwist, `${name}: shoulders turning against the hips (deg, both ways)`).toBeGreaterThan(6);
+      expect(r.torsoTwist).toBeLessThan(25);
+    }
+    expect(qr.kneeAtContact!.max, "Quick Run: support knee bend at contact (deg)").toBeLessThan(35);
+  }, 60000);
 });
