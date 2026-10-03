@@ -27,9 +27,11 @@
  *   crowd    8 imps + 2 wisps + 2 brutes + 2 gunners, AI on, hero looping a 4-hit blade string
  *   fx       crowd + Trigger Surge + Fire / Blizzard / Thunder casts between blade strings
  *   crowd30  18 imps + 4 wisps + 4 brutes + 4 gunners, same combo loop (scaling)
- *   crowd60  36 imps + 8 wisps + 8 brutes + 8 gunners: the MAX_ENEMIES cap (scaling)
+ *   crowd60  36 imps + 8 wisps + 8 brutes + 8 gunners (scaling; the cap before the 100+ enemy work)
+ *   crowd100 / crowd150   61 + 13 + 13 + 13 / 90 + 20 + 20 + 20 round the hero (150 = MAX_ENEMIES)
  *   field       field scene idle (terrain, ruins, props), no enemies
  *   fieldcrowd  a sealed field courtyard: its wave + 25 more (crowd30 mix), same combo loop
+ *   fieldcrowd100 / fieldcrowd150   the same courtyard with its wave + 90 / + 140
  * Crowd scenarios keep their count: once a second, enemies the hero killed are replaced at the scenario's
  * spawn spots (a wave; __game.spawn draws one extra frame, so ~1 frame in 60 renders twice); fx also
  * refills the Surge meter once a second so the Trigger Surge stays on.
@@ -110,11 +112,20 @@ const PLACE = ["placePlayer", [0, -6, 0]];
 const spawns = (list) => list.map(([kind, n, x, z]) => ["spawn", [kind, n, x, z]]);
 const CROWD = [["imp", 8, 0, -1], ["wisp", 2, 3, 1], ["brute", 2, -3, 1], ["gunner", 2, 4, -3]];
 const CROWD30 = [["imp", 18, 0, -1], ["wisp", 4, 3, 1], ["brute", 4, -3, 1], ["gunner", 4, 4, -3]];
-/** The game's cap (MAX_ENEMIES = 60 alive): imps come in two spawn calls (MAX_SPAWN = 30 per call). */
+/** The old cap (MAX_ENEMIES was 60 alive): imps come in two spawn calls (MAX_SPAWN = 30 per call). */
 const CROWD60 = [["imp", 18, 0, -1], ["imp", 18, -5, -3], ["wisp", 8, 3, 1], ["brute", 8, -3, 1], ["gunner", 8, 4, -3]];
+/**
+ * 100+ enemies round the hero (the user's "over 100 enemies around me"): 2/15 each of wisps, brutes and
+ * gunners, the rest imps (bench/sim-step.mjs uses the same mix), imps in chunks of 30 on spots round the hero.
+ */
+const CROWD100 = [["imp", 30, 0, -1], ["imp", 30, -6, -9], ["imp", 1, 6, -9], ["wisp", 13, 3, 1], ["brute", 13, -3, 1], ["gunner", 13, 4, -3]];
+const CROWD150 = [["imp", 30, 0, -1], ["imp", 30, -6, -9], ["imp", 30, 6, -9], ["wisp", 20, 3, 1], ["brute", 20, -3, 1], ["gunner", 20, 4, -3]];
 
 /** fieldcrowd: the crowd30 mix inside the towerfoot courtyard (62, -22, sealed while its wave runs); the zone adds its own two-part wave on entry. */
 const FIELD_CROWD = [["imp", 16, 62, -19], ["wisp", 3, 66, -22], ["brute", 3, 58, -22], ["gunner", 3, 63, -17]];
+/** The same courtyard with 90 / 140 spawned (+ the zone's own 7-10): the 100 / 150 crowds in a sealed ruin. */
+const FIELD_CROWD100 = [["imp", 30, 62, -19], ["imp", 24, 60, -25], ["wisp", 12, 66, -22], ["brute", 12, 58, -21], ["gunner", 12, 65, -26]];
+const FIELD_CROWD150 = [["imp", 30, 62, -19], ["imp", 30, 60, -25], ["imp", 24, 65, -22], ["wisp", 18, 66, -22], ["brute", 18, 58, -21], ["gunner", 20, 65, -26]];
 
 /** Top-up targets per kind (a kind spawned in two calls counts once, with the sum, at its first spot). */
 function mergeKeep(list) {
@@ -153,9 +164,13 @@ const SCENARIOS = {
   crowd30: { desc: "18 imps + 4 wisps + 4 brutes + 4 gunners, AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
   crowd30whip: { desc: "crowd30 with the whip equipped (round 9): whip-string loop", setup: [PLACE, ["setWeapon", ["whip"]], ...spawns(CROWD30)], keep: CROWD30, script: (n) => combo(n) },
   fieldcrowd: { desc: "field scene: a sealed ruin courtyard (towerfoot) with 30 enemies (the zone wave + a crowd30 mix), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [62, -26, 0]], ...spawns(FIELD_CROWD)], keep: FIELD_CROWD, script: (n) => combo(n) },
-  crowd60: { desc: "36 imps + 8 wisps + 8 brutes + 8 gunners (the MAX_ENEMIES cap), AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD60)], keep: mergeKeep(CROWD60), script: (n) => combo(n) },
+  crowd60: { desc: "36 imps + 8 wisps + 8 brutes + 8 gunners (the old MAX_ENEMIES cap), AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD60)], keep: mergeKeep(CROWD60), script: (n) => combo(n) },
+  crowd100: { desc: "61 imps + 13 wisps + 13 brutes + 13 gunners round the hero, AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD100)], keep: mergeKeep(CROWD100), script: (n) => combo(n) },
+  crowd150: { desc: "90 imps + 20 wisps + 20 brutes + 20 gunners round the hero (the MAX_ENEMIES cap), AI on, blade-string loop", setup: [PLACE, ...spawns(CROWD150)], keep: mergeKeep(CROWD150), script: (n) => combo(n) },
+  fieldcrowd100: { desc: "field: the towerfoot courtyard sealed with ~100 enemies (its wave + 90), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [62, -26, 0]], ...spawns(FIELD_CROWD100)], keep: mergeKeep(FIELD_CROWD100), script: (n) => combo(n) },
+  fieldcrowd150: { desc: "field: the towerfoot courtyard sealed with ~150 enemies (its wave + 140, the cap), AI on, blade-string loop", scene: "field", setup: [["placePlayer", [62, -26, 0]], ...spawns(FIELD_CROWD150)], keep: mergeKeep(FIELD_CROWD150), script: (n) => combo(n) },
 };
-for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn`);
+for (const n of scenarioNames) if (n !== "startup" && n !== "build" && n !== "spawn" && n !== "wave" && !SCENARIOS[n]) fail(`unknown scenario "${n}". Known: ${Object.keys(SCENARIOS).join(", ")}, startup, build, spawn, wave`);
 
 /** View-side switches applied through __game.scene (no product code involved), one extra run each. */
 const ABLATIONS = {
@@ -185,7 +200,7 @@ for (const a of [...ablations.flatMap((x) => x.split("+")), ...abList]) if (!ABL
 
 await mkdir(OUT, { recursive: true });
 const t0 = Date.now();
-const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, build: null };
+const result = { ab: {}, date: new Date().toISOString(), viewport, dpr, cpuThrottle, look, models, serve, gpuMode, warmupS, windowS, runs, renderer: null, software: null, scenarios: {}, ablations: {}, startup: null, spawn: null, wave: null, build: null };
 let pageErrors = false;
 
 if (serve === "dist" && (!args["no-build"] || !(await exists(path.join(DIST, "index.html"))))) {
@@ -205,6 +220,10 @@ try {
     }
     if (name === "spawn") {
       result.spawn = await spawnRuns(server.base);
+      continue;
+    }
+    if (name === "wave") {
+      result.wave = await waveRuns(server.base);
       continue;
     }
     result.scenarios[name] = await scenarioRuns(server.base, name, []);
@@ -331,7 +350,11 @@ async function scenarioOnce(browser, base, name, ablate) {
   const gpu = await rendererOf(page);
   await page.keyboard.press("z"); // a user gesture (unbound key): the game unlocks its AudioContext, as for a player
   await page.evaluate(() => window.__game.setCamera(0, 0.3));
-  for (const [call, a] of sc.setup) await page.evaluate(({ call, a }) => window.__game[call](...a), { call, a });
+  // main-thread time of the setup calls (a spawn builds every rig its pool lacks and draws one frame): the
+  // freeze a fresh wave of this size causes
+  let setupMs = 0;
+  for (const [call, a] of sc.setup) setupMs += await page.evaluate(({ call, a }) => { const t = performance.now(); window.__game[call](...a); return performance.now() - t; }, { call, a });
+  setupMs = round(setupMs, 1);
   if (weapon) await page.evaluate((w) => window.__game.weapon(w), weapon);
   await applyAblations(page, ablate);
   const abS = abList.length * abRounds * 2 * (abWindowS + 0.5);
@@ -370,7 +393,7 @@ async function scenarioOnce(browser, base, name, ablate) {
   await page.evaluate(() => window.__game.setPaused(true));
   await context.close();
   if (errors.some((e) => e.startsWith("pageerror") || e.startsWith("error"))) pageErrors = true;
-  return { scenario: name, desc: sc.desc, ablate, renderer: gpu.renderer, software: gpu.software, boostedProcesses: boosted, systemBusyPct, contended: systemBusyPct > CONTENDED_PCT, ...summarizeFrames(data, warm), sim: { before, after, topUpSpawns: spawned }, shaderLinks, profile: prof, errors };
+  return { scenario: name, desc: sc.desc, ablate, renderer: gpu.renderer, software: gpu.software, boostedProcesses: boosted, systemBusyPct, contended: systemBusyPct > CONTENDED_PCT, ...summarizeFrames(data, warm), setupMs, sim: { before, after, topUpSpawns: spawned }, shaderLinks, profile: prof, errors };
 }
 
 /** Replaces killed enemies once a second (crowd scenarios); returns how many were spawned. */
@@ -525,6 +548,64 @@ async function abWindows(page) {
  * rig its pool lacks): a fresh page (empty pools: every rig is built) vs the same wave after clearEnemies
  * (pooled rigs). One plain render is timed first as the reference. Median over --runs fresh pages.
  */
+/**
+ * A big first wave in the running game (fresh page: only the prewarmed rig pools): the hero idles at (0, -6), the
+ * loop runs, then one `__game.spawnWave` puts the crowd100 / crowd150 mix into the sim WITHOUT drawing, so the next
+ * frames meet every new enemy, as with a courtyard wave. Per wave size (--wave, default 100,150): the spawn call's
+ * own time, the worst frame (CPU of the rAF tick) and the worst frame interval in the 4 s after it, how many
+ * intervals passed 33 ms, and how many frames until every enemy has a visible rig. Median over --runs fresh pages.
+ */
+async function waveRuns(base) {
+  const sizes = (args.wave ?? "100,150").split(",").map((v) => int(v, 1, 150, "--wave"));
+  const out = {};
+  for (const size of sizes) {
+    const groups = size >= 150 ? CROWD150 : size >= 100 ? CROWD100 : CROWD60;
+    const list = [];
+    for (let i = 0; i < runs; i++) {
+      const quiet = await waitQuiet();
+      const browser = await launch();
+      try {
+        const context = await browser.newContext({ viewport, deviceScaleFactor: dpr });
+        const page = await context.newPage();
+        const errors = watchErrors(page, base);
+        await openGame(page, base);
+        await boost(browser);
+        await page.keyboard.press("z"); // a user gesture: the game unlocks its AudioContext, as for a player
+        await page.evaluate(() => { const g = window.__game; g.setCamera(0, 0.3); g.placePlayer(0, -6, 0); g.setPaused(false); });
+        await page.waitForTimeout(1500);
+        const c0 = cpuTimes();
+        await page.evaluate(() => window.__game.perfSample(true));
+        await page.waitForTimeout(500);
+        const spawnMs = await page.evaluate((gs) => { const t = performance.now(); window.__game.spawnWave(gs); return performance.now() - t; }, groups);
+        // frames until every enemy's rig is bound and shown (rigs bound later pop in later)
+        const shown = await page.evaluate(async () => {
+          const g = window.__game;
+          for (let f = 0; f < 600; f++) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const s = g.rigStatus?.();
+            if (!s || s.unbound === 0) return { frames: f + 1, status: s ?? null };
+          }
+          return { frames: -1, status: g.rigStatus?.() ?? null };
+        });
+        await page.waitForTimeout(3500);
+        const d = await page.evaluate(() => window.__game.perfSample(false));
+        const sys = busyPct(c0, cpuTimes());
+        const cpu = d.cpu.slice(1), iv = d.interval.slice(1);
+        const r = { spawnMs: round(spawnMs, 1), maxFrameCpuMs: round(Math.max(...cpu), 1), maxIntervalMs: round(Math.max(...iv), 1), over33: iv.filter((v) => v > 33.4).length, framesToShowAll: shown.frames, frames: cpu.length, cpuP50: stats(cpu).p50, systemBusyPct: sys, contended: sys > CONTENDED_PCT, quietWait: quiet, errors };
+        if (errors.some((e) => e.startsWith("pageerror") || e.startsWith("error"))) pageErrors = true;
+        list.push(r);
+        log(`wave ${size} run ${i + 1}/${runs}${r.contended ? ` CONTENDED (system ${sys}% busy)` : ""}: spawn call ${r.spawnMs} ms, worst frame ${r.maxFrameCpuMs} ms, worst interval ${r.maxIntervalMs} ms, ${r.over33} intervals > 33 ms, all shown after ${r.framesToShowAll} frames`);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    }
+    const med = (sel) => median(list.map(sel));
+    out[size] = { spawnMs: med((r) => r.spawnMs), maxFrameCpuMs: med((r) => r.maxFrameCpuMs), maxIntervalMs: med((r) => r.maxIntervalMs), over33: med((r) => r.over33), framesToShowAll: med((r) => r.framesToShowAll), runs: list };
+  }
+  return out;
+}
+
 async function spawnRuns(base) {
   const WAVE = [["imp", 8], ["brute", 2], ["gunner", 2], ["wisp", 2]];
   const list = [];
@@ -839,14 +920,14 @@ function printReport(r) {
   const rows = [...Object.entries(r.scenarios), ...Object.entries(r.ablations)];
   if (rows.length) {
     log("");
-    log(pad("scenario", 22) + pad("fps", 6) + pad("cpu p50/p95/p99/max ms", 26) + pad("gpu p50/p95 ms", 16) + pad("interval p50/p95", 18) + pad("drop%", 7) + pad("draws", 7) + pad("active", 8) + pad("sim/view/hud/scene p50 ms", 28) + pad("enemies", 9) + "sys cpu%");
+    log(pad("scenario", 22) + pad("fps", 6) + pad("cpu p50/p95/p99/max ms", 26) + pad("gpu p50/p95 ms", 16) + pad("interval p50/p95", 18) + pad("drop%", 7) + pad("draws", 7) + pad("active", 8) + pad("sim/view/hud/scene p50 ms", 28) + pad("enemies", 9) + pad("setup ms", 10) + "sys cpu%");
     for (const [name, s] of rows) {
       const ph = s.phases;
       log(pad(name, 22) + pad(fmt(s.fps), 6) + pad(`${fmt(s.cpu?.p50)}/${fmt(s.cpu?.p95)}/${fmt(s.cpu?.p99)}/${fmt(s.cpu?.max)}`, 26) +
         pad(s.gpu ? `${fmt(s.gpu.p50)}/${fmt(s.gpu.p95)}` : "n/a", 16) + pad(`${fmt(s.interval?.p50)}/${fmt(s.interval?.p95)}`, 18) + pad(fmt(s.droppedPct), 7) +
         pad(String(s.draws?.p50 ?? "-"), 7) + pad(String(s.active?.p50 ?? "-"), 8) +
         pad(`${fmt(ph?.stepMs.p50)}/${fmt(ph?.view.p50)}/${fmt(ph?.hud.p50)}/${fmt(ph?.scene.p50)}`, 28) +
-        pad(`${s.sim?.before?.enemiesAlive ?? "-"}->${s.sim?.after?.enemiesAlive ?? "-"}`, 9) + `${fmt(s.systemBusyPct)}${s.contended ? " CONTENDED" : ""}`);
+        pad(`${s.sim?.before?.enemiesAlive ?? "-"}->${s.sim?.after?.enemiesAlive ?? "-"}`, 9) + pad(fmt(s.setupMs), 10) + `${fmt(s.systemBusyPct)}${s.contended ? " CONTENDED" : ""}`);
     }
     for (const [name, s] of rows) {
       if (!s.profile) continue;
@@ -856,6 +937,11 @@ function printReport(r) {
       for (const f of s.profile.top.slice(0, 12)) log(`    ${pad(fmt(f.pct) + "%", 8)}${f.fn}`);
       log("  top inclusive:");
       for (const f of s.profile.inclusive.slice(0, 20)) log(`    ${pad(fmt(f.pct) + "%", 8)}${f.fn}`);
+    }
+  }
+  if (r.wave) {
+    for (const [size, w] of Object.entries(r.wave)) {
+      log(`\nwave of ${size} (median of ${w.runs.length} fresh pages): spawn call ${w.spawnMs} ms, worst frame ${w.maxFrameCpuMs} ms, worst interval ${w.maxIntervalMs} ms, ${w.over33} intervals > 33 ms, every rig shown after ${w.framesToShowAll} frames`);
     }
   }
   if (r.startup) {
@@ -934,6 +1020,7 @@ function pick(r, key) {
   const parts = key.split(".");
   if (parts[0] === "startup") return parts.slice(1).reduce((o, k) => o?.[k], r.startup);
   if (parts[0] === "spawn") return parts.slice(1).reduce((o, k) => o?.[k], r.spawn);
+  if (parts[0] === "wave") return parts.slice(1).reduce((o, k) => o?.[k], r.wave);
   if (parts[0] === "build") return parts.slice(1).reduce((o, k) => o?.[k], r.build);
   const all = { ...r.scenarios, ...r.ablations };
   const scen = all[parts[0]] ? parts.shift() : Object.keys(all).length === 1 ? Object.keys(all)[0] : null;

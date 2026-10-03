@@ -1,5 +1,5 @@
 {
-  "date": "2026-09-26T12:30:00",
+  "date": "2026-10-03T16:40:00",
   "regression_threshold_pct": 10,
   "machine": "AMD Ryzen 5 5600X, NVIDIA GeForce RTX 5060 Ti (ANGLE D3D11, Edge 153 headless), Windows 10; 1920x1080 @1x, look plaza, seed 1, production build",
   "conditions": "frame metrics: median of 3 runs on a quiet machine (system CPU 5-15 %), HEAD 43258c6 (Round 8 + PERF-001/008/007); tools/perf.mjs records the system CPU per run and drops runs above 15 %",
@@ -181,6 +181,152 @@
       "note": "PERF-007: 2006 -> 675"
     },
     {
+      "id": "frame_cpu_p95_crowd100",
+      "command": "node tools/perf.mjs --scenario crowd100 --runs 3 --print cpu.p95",
+      "unit": "ms",
+      "runs": [
+        26.985,
+        32.58,
+        25.487
+      ],
+      "median": 26.985,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 30.765. Budget <= 16.7 PROPOSED, not met: the frame is render-bound (perf/state.md PERF-015..019). Re-run on a quiet machine before using it as a guard",
+      "budget": "<= 16.7 (PROPOSED)"
+    },
+    {
+      "id": "frame_gpu_p95_crowd100",
+      "command": "node tools/perf.mjs --scenario crowd100 --runs 3 --print gpu.p95",
+      "unit": "ms",
+      "runs": [
+        12.638,
+        15.006,
+        11.86
+      ],
+      "median": 12.638,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.026. Re-run on a quiet machine before using it as a guard",
+      "budget": "<= 16.7 (PROPOSED)"
+    },
+    {
+      "id": "draws_p50_crowd100",
+      "command": "node tools/perf.mjs --scenario crowd100 --print draws.p50",
+      "unit": "draw calls",
+      "runs": [
+        854,
+        851.5,
+        852.5
+      ],
+      "median": 852.5,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 851.5. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_cpu_p95_crowd150",
+      "command": "node tools/perf.mjs --scenario crowd150 --runs 3 --print cpu.p95",
+      "unit": "ms",
+      "runs": [
+        34.205,
+        35.988,
+        50.207
+      ],
+      "median": 35.988,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 43.1. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_gpu_p95_crowd150",
+      "command": "node tools/perf.mjs --scenario crowd150 --runs 3 --print gpu.p95",
+      "unit": "ms",
+      "runs": [
+        14.71,
+        16.101,
+        20.834
+      ],
+      "median": 16.101,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 19.519. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "draws_p50_crowd150",
+      "command": "node tools/perf.mjs --scenario crowd150 --print draws.p50",
+      "unit": "draw calls",
+      "runs": [
+        1039,
+        1042,
+        1042.5
+      ],
+      "median": 1042,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1041.5. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_cpu_p95_fieldcrowd100",
+      "command": "node tools/perf.mjs --scenario fieldcrowd100 --runs 3 --print cpu.p95",
+      "unit": "ms",
+      "runs": [
+        36.47,
+        31.07,
+        32.81
+      ],
+      "median": 32.81,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 28.733. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_gpu_p95_fieldcrowd100",
+      "command": "node tools/perf.mjs --scenario fieldcrowd100 --runs 3 --print gpu.p95",
+      "unit": "ms",
+      "runs": [
+        17.089,
+        14.407,
+        16.302
+      ],
+      "median": 16.302,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.385. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "draws_p50_fieldcrowd100",
+      "command": "node tools/perf.mjs --scenario fieldcrowd100 --print draws.p50",
+      "unit": "draw calls",
+      "runs": [
+        923,
+        923,
+        923
+      ],
+      "median": 923,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 923. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_cpu_p95_fieldcrowd150",
+      "command": "node tools/perf.mjs --scenario fieldcrowd150 --runs 3 --print cpu.p95",
+      "unit": "ms",
+      "runs": [
+        46.945,
+        40.763,
+        65.638
+      ],
+      "median": 46.945,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 45.295. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "frame_gpu_p95_fieldcrowd150",
+      "command": "node tools/perf.mjs --scenario fieldcrowd150 --runs 3 --print gpu.p95",
+      "unit": "ms",
+      "runs": [
+        20.621,
+        16.96,
+        22.626
+      ],
+      "median": 20.621,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 18.897. Re-run on a quiet machine before using it as a guard"
+    },
+    {
+      "id": "draws_p50_fieldcrowd150",
+      "command": "node tools/perf.mjs --scenario fieldcrowd150 --print draws.p50",
+      "unit": "draw calls",
+      "runs": [
+        1047,
+        1044.5,
+        1051
+      ],
+      "median": 1047,
+      "note": "CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1047.5. Re-run on a quiet machine before using it as a guard"
+    },
+    {
       "id": "spawn_wave_cold",
       "command": "node tools/perf.mjs --scenario spawn --runs 3 --print spawn.coldWaveMs",
       "unit": "ms",
@@ -203,6 +349,31 @@
       ],
       "median": 27.8,
       "note": "same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw)"
+    },
+    {
+      "id": "wave_worst_frame_150",
+      "command": "node tools/perf.mjs --scenario wave --wave 150 --runs 3 --print wave.150.maxFrameCpuMs",
+      "unit": "ms",
+      "runs": [
+        44.9,
+        44.6,
+        48.6
+      ],
+      "median": 44.9,
+      "budget": "<= 33 (target)",
+      "note": "worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 168.3 (runs 168.3, 188, 166.9). PERF-019; every rig shown after 32 frames (was 1). The steady 150-enemy frame is itself p95 ~36 ms on the loaded machine"
+    },
+    {
+      "id": "wave_worst_frame_100",
+      "command": "node tools/perf.mjs --scenario wave --wave 100 --runs 3 --print wave.100.maxFrameCpuMs",
+      "unit": "ms",
+      "runs": [
+        45.5,
+        55.6,
+        97.3
+      ],
+      "median": 55.6,
+      "note": "worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 133.6 (runs 115.1, 134.2, 133.6). PERF-019; every rig shown after 19 frames (was 1)"
     },
     {
       "id": "draws_p50_empty",
@@ -278,7 +449,57 @@
       ],
       "median": 0.2226,
       "budget": "<= 2",
-      "note": "1800 timed steps, each timed alone; Node 24, NullEngine + Havok"
+      "note": "1800 timed steps, each timed alone; Node 24, NullEngine + Havok. Quiet value from 2026-09-26, kept: PERF-011..014 made 30 enemies faster in alternated loaded runs (p50 0.292 -> 0.201, p95 0.458 -> 0.361; the 2026-10-03 runs had the machine at 60-100 % CPU from other agents), so this guard is looser than the code; re-measure on a quiet machine before tightening"
+    },
+    {
+      "id": "sim_step_p95_60",
+      "command": "node bench/sim-step.mjs --enemies 60 --print p95",
+      "unit": "ms",
+      "runs": [
+        0.375,
+        0.337,
+        0.38
+      ],
+      "median": 0.375,
+      "note": "36 imps + 8 + 8 + 8. Merged code (main b2f03cc + PERF-011/012/014), alternated with main + the 150 cap, 3 rounds, machine 20-50 % busy from other agents: p50 0.339 -> 0.241, p95 0.544 -> 0.375. Hash 6a40d0ae (same as main)"
+    },
+    {
+      "id": "sim_step_p95_100",
+      "command": "node bench/sim-step.mjs --enemies 100 --print p95",
+      "unit": "ms",
+      "runs": [
+        0.626,
+        0.485,
+        0.498
+      ],
+      "median": 0.498,
+      "note": "61 imps + 13 + 13 + 13, merged code, alternated: p50 0.600 -> 0.370, p95 0.969 -> 0.498. Hash d1fef2b0 (same as main)"
+    },
+    {
+      "id": "sim_step_p95_150",
+      "command": "node bench/sim-step.mjs --enemies 150 --print p95",
+      "unit": "ms",
+      "runs": [
+        0.7,
+        0.683,
+        0.802
+      ],
+      "median": 0.7,
+      "budget": "<= 2 (PROPOSED)",
+      "note": "90 imps + 20 + 20 + 20 (MAX_ENEMIES), merged code, alternated: p50 0.978 -> 0.562 (-43 %), p95 1.572 -> 0.700 (-55 %). PERF-011 separate, PERF-012 no read-back, PERF-014 static world ignores the capsules (PERF-013 reverted). Hash a42c5aa5 (same as main)"
+    },
+    {
+      "id": "sim_step_p95_field_150",
+      "command": "node bench/sim-step.mjs --scene field --enemies 150 --print p95",
+      "unit": "ms",
+      "runs": [
+        0.834,
+        0.782,
+        0.944
+      ],
+      "median": 0.834,
+      "budget": "<= 2 (PROPOSED)",
+      "note": "the towerfoot courtyard with 150 enemies, merged code, alternated: p50 1.136 -> 0.652 (-43 %), p95 1.647 -> 0.834 (-49 %). Hash 9bf2eb90 (same as main)"
     },
     {
       "id": "startup_cold",
@@ -820,6 +1041,48 @@
             170.23
           ],
           "note": "PERF-008 before (cbbd1e5)"
+        }
+      }
+    },
+    {
+      "date": "2026-10-03T15:00:00",
+      "tag": "100+ enemies: pre-merge values (branch before merging main 8aa2707 / b2f03cc; PERF-013 still in)",
+      "values": {
+        "sim_step_p95_60": {
+          "median": 0.547,
+          "runs": [
+            0.547,
+            0.566,
+            0.494
+          ],
+          "note": "36 imps + 8 + 8 + 8. 2026-10-03 after PERF-011..014, loaded machine (60-100 % CPU from other agents), the B side of an alternated before / after (before 27a5740: p50 0.514, p95 0.782). Hash 35cb96e6"
+        },
+        "sim_step_p95_100": {
+          "median": 0.837,
+          "runs": [
+            0.837,
+            0.896,
+            0.599
+          ],
+          "note": "61 imps + 13 + 13 + 13, loaded machine, alternated; before 27a5740: p50 0.791, p95 1.101 -> after p50 0.455. Hash 617ba760"
+        },
+        "sim_step_p95_150": {
+          "median": 0.986,
+          "runs": [
+            0.893,
+            1.153,
+            0.986
+          ],
+          "note": "90 imps + 20 + 20 + 20 (MAX_ENEMIES), loaded machine, alternated; before 27a5740: p50 1.383, p95 2.022 -> after p50 0.696 (-50 %). PERF-011 separate, PERF-012 no read-back, PERF-013 / 014 no Havok pairs. Hash d74573f5"
+        },
+        "sim_step_p95_field_150": {
+          "median": 0.98,
+          "runs": [
+            0.98,
+            1.733,
+            0.908
+          ],
+          "note": "the towerfoot courtyard with 150 enemies, loaded machine, alternated; before 27a5740: p50 1.797, p95 3.051 -> after p50 0.686 (-62 %; PERF-014 alone -40 %: capsule vs terrain-mesh pairs). Hash 8d70fd67"
         }
       }
     }

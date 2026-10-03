@@ -176,8 +176,34 @@ export function installDebugApi(game: Game): void {
         near = { x, z };
       }
       game.world.spawn(kind, count, near);
+      game.view.flushRigs(); // tools draw this one frame: every new rig shows at once (live waves build a few per frame)
       game.loop.advance(0);
       return game.world.snapshot();
+    },
+    /**
+     * A whole wave in one go, like a courtyard wave: [[kind, count 1..30, x, z], ...] (at most 10 groups), spawned
+     * in the sim WITHOUT drawing a frame, so the next frame of the running loop meets every new enemy at once
+     * (tools/perf.mjs --scenario wave measures that frame). Returns the number spawned.
+     */
+    spawnWave(groups: unknown) {
+      if (!Array.isArray(groups) || groups.length < 1 || groups.length > 10) throw new Error("spawnWave([[kind, count, x, z], ...]): 1..10 groups");
+      const b = game.world.bounds;
+      const checked = groups.map((g) => {
+        if (!Array.isArray(g) || g.length !== 4) throw new Error("each group is [kind, count, x, z]");
+        const [kind, count, x, z] = g as unknown[];
+        if (!isEnemyKind(kind)) throw new Error(`kind must be one of ${ENEMY_KINDS.join(", ")}`);
+        if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_SPAWN) throw new Error(`count must be an integer 1..${MAX_SPAWN}`);
+        if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) > b - 1) throw new Error(`x, z must be finite and within ${b - 1} m of the scene center`);
+        return { kind, count, near: { x, z } };
+      });
+      let n = 0;
+      for (const g of checked) n += game.world.spawn(g.kind, g.count, g.near).length;
+      return n;
+    },
+    /** Enemy rigs: bound to targets, targets still waiting for one (built a few per frame), built for this look. */
+    rigStatus(...args: unknown[]) {
+      noArgs("rigStatus", args);
+      return game.view.rigStatus();
     },
     /** Remove every enemy (and enemy projectile). */
     clearEnemies(...args: unknown[]) {

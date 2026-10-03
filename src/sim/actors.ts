@@ -81,6 +81,9 @@ export class Dummy implements Target {
     collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
     collider.disablePreStep = false; // the physics step teleports the body to `node` every step
+    // ...and nothing reads the body back: syncCollider() writes `node` before every step, so the physics
+    // step's read-back into it (Babylon syncs non-static bodies by default) was pure cost
+    collider.disableSync = true;
   }
 
   syncCollider(): void {

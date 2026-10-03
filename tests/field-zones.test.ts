@@ -9,7 +9,7 @@ import { FIELD_SEALS, type SealSolid } from "../src/sim/ground";
 import { COURT, insideZone, ZONES, zoneWorld } from "../src/sim/terrain";
 import { castRay } from "../src/sim/wallSense";
 import type { World } from "../src/sim/world";
-import { MAX_ENEMIES } from "../src/sim/world";
+import { MAX_ENEMIES, MAX_SPAWN } from "../src/sim/world";
 import { rollWave, SEAL, WAVE } from "../src/sim/zones";
 import { headlessWorld } from "./helpers/headlessWorld";
 
@@ -32,6 +32,16 @@ const of = <K extends GameEvent["type"]>(r: { events: Ev[] }, type: K) => r.even
 
 const zoneIndex = (id: string) => ZONES.findIndex((z) => z.id === id);
 const P = { x: 0, z: 0 };
+/** Open field spots away from every courtyard, for filling the enemy cap. */
+const FILL_SPOTS = [{ x: 20, z: 15 }, { x: 10, z: 0 }, { x: 25, z: 0 }, { x: 0, z: 30 }, { x: -10, z: 22 }];
+/** Spawns `count` imps in MAX_SPAWN chunks (the cap takes several spawn calls), one chunk per spot in turn. */
+function spawnImps(w: World, count: number, spots: readonly { x: number; z: number }[]): void {
+  for (let i = 0; count > 0; i++) {
+    const n = Math.min(count, MAX_SPAWN);
+    w.spawn("imp", n, spots[i % spots.length]!);
+    count -= n;
+  }
+}
 /** Puts the hero at zone-local (lx, lz) of zone `zi`, on the floor. */
 function placeIn(h: H, zi: number, lx: number, lz: number, yaw = 0): void {
   const p = zoneWorld(ZONES[zi]!, lx, lz, P);
@@ -241,8 +251,7 @@ describe("field zones (round 11): enclosed ruin courtyards sealed during a wave"
   it("no ambush at the enemy cap: no wave, no seals", async () => {
     const h = await headlessWorld(2, "field");
     h.world.setAi(false);
-    h.world.spawn("imp", 30, { x: 0, z: 30 });
-    h.world.spawn("imp", 30, { x: -10, z: 22 });
+    spawnImps(h.world, MAX_ENEMIES, [{ x: 0, z: 30 }, { x: -10, z: 22 }, ...FILL_SPOTS]);
     expect(h.world.enemies.filter((e) => e.alive)).toHaveLength(MAX_ENEMIES);
     const zi = zoneIndex("wellspring");
     placeIn(h, zi, 0, 0);
@@ -401,8 +410,7 @@ describe("field waves (round 11): 7-10 enemies in two seeded parts", () => {
     const z = h.world.zones.zones[zi]!;
     const first = [...z.first];
     // fill the cap elsewhere (the kills below leave corpses, which do not count)
-    h.world.spawn("imp", 30, { x: 30, z: 60 });
-    h.world.spawn("imp", MAX_ENEMIES - 30 - first.length, { x: -20, z: 60 });
+    spawnImps(h.world, MAX_ENEMIES - first.length, [{ x: 30, z: 60 }, { x: -20, z: 60 }, ...FILL_SPOTS]);
     killAll(h.world, first);
     h.world.spawn("imp", first.length, { x: 0, z: 40 }); // back at the cap
     h.world.drainEvents();

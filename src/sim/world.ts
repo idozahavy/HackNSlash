@@ -57,9 +57,12 @@ export const PLAYER_SPAWN = new Vector3(0, 0, -6);
 export const RESPAWN_FRAMES = 120;
 /** Upper bound for hitstop (settings allow 0..120 ms = 0..7 frames). */
 export const MAX_HITSTOP = 10;
-/** Sandbox spawn limits: per call, and enemies alive at once. */
+/**
+ * Sandbox spawn limits: per call, and enemies alive at once. The alive cap was 60 until the 100+ enemy
+ * performance work (perf/baseline.md, scenarios crowd100 / crowd150): 150 is the largest measured crowd.
+ */
 export const MAX_SPAWN = 30;
-export const MAX_ENEMIES = 60;
+export const MAX_ENEMIES = 150;
 /** A thrown enemy stays a missile at most this many frames (or until it lands and slows down). */
 export const THROW_FRAMES = 60;
 
@@ -2213,25 +2216,81 @@ export class World {
    * ones (the hero carries a juggled dummy along with an air spin) and knockback slides. Downed
    * dummies are stepped over, so they are left alone. Heavy bodies (dummies, brutes) give way less:
    * an imp swarm flows round a dummy instead of shoving it. A held victim is left where the grip puts it.
+   *
+   * Every pair is visited in id order and pushed in place (a push moves bodies the later pairs see), as it
+   * always was; the pair loop runs on copies of the positions in flat arrays and writes them back once
+   * (same arithmetic, bit-identical results), with an exact early out for pairs further apart than their
+   * radii along x or z (Math.hypot(dx, dz) >= |dx|). It was a third of the sim step at 150 enemies.
    */
   private separate(): void {
     const ts = this.targets;
+    const n = ts.length;
+    if (SEP.cap < n) SEP = sepBuffers(Math.max(n, SEP.cap * 2));
+    const { x: X, z: Z, y: Y, h: H, r: R, w: W, on: ON, moved: MV } = SEP;
     const heldId = this.held?.id;
-    const skip = (id: number) => id === heldId || this.inWell(id);
-    const weight = (t: Target) => (t.kind === "dummy" || t.kind === "brute" ? 3 : 1);
-    for (let i = 0; i < ts.length; i++) {
-      const a = ts[i]!;
-      if (!a.alive || skip(a.id)) continue;
-      for (let j = i + 1; j < ts.length; j++) {
-        const b = ts[j]!;
-        if (b.alive && !skip(b.id)) push(a.pos, a.height, b.pos, b.height, a.radius + b.radius, weight(a) / (weight(a) + weight(b)));
+    for (let i = 0; i < n; i++) {
+      const t = ts[i]!;
+      X[i] = t.pos.x;
+      Z[i] = t.pos.z;
+      Y[i] = t.pos.y;
+      H[i] = t.height;
+      R[i] = t.radius;
+      W[i] = t.kind === "dummy" || t.kind === "brute" ? 3 : 1;
+      ON[i] = t.alive && t.id !== heldId && !this.inWell(t.id) ? 1 : 0;
+      MV[i] = 0;
+    }
+    const p = this.player;
+    const px = p.pos.x, py = p.pos.y, pz = p.pos.z, ph = p.height, pr = p.radius;
+    for (let i = 0; i < n; i++) {
+      if (ON[i] === 0) continue;
+      const yi = Y[i]!, hi = H[i]!, ri = R[i]!, wi = W[i]!; // never change here (only x / z do)
+      for (let j = i + 1; j < n; j++) {
+        // push(a = i, b = j): b gives way by the weight share, a by the rest
+        if (ON[j] === 0 || yi > Y[j]! + H[j]! || Y[j]! > yi + hi) continue;
+        const minDist = ri + R[j]!;
+        const dx = X[j]! - X[i]!;
+        if (dx >= minDist || dx <= -minDist) continue;
+        const dz = Z[j]! - Z[i]!;
+        if (dz >= minDist || dz <= -minDist) continue;
+        const d = Math.hypot(dx, dz);
+        if (d >= minDist) continue;
+        const bShare = wi / (wi + W[j]!);
+        const nx = d > 1e-4 ? dx / d : 1;
+        const nz = d > 1e-4 ? dz / d : 0;
+        const over = minDist - d;
+        X[j] = X[j]! + nx * over * bShare;
+        Z[j] = Z[j]! + nz * over * bShare;
+        MV[j] = 1;
+        if (bShare < 1) {
+          X[i] = X[i]! - nx * over * (1 - bShare);
+          Z[i] = Z[i]! - nz * over * (1 - bShare);
+          MV[i] = 1;
+        }
       }
-      const p = this.player;
-      if (!a.hurt.down) push(p.pos, p.height, a.pos, a.height, a.radius + p.radius, 1);
+      // push(a = the hero, b = i, share 1): the hero is authoritative, only the target moves
+      if (ts[i]!.hurt.down || py > yi + hi || yi > py + ph) continue;
+      const minDist = ri + pr;
+      const dx = X[i]! - px;
+      const dz = Z[i]! - pz;
+      const d = Math.hypot(dx, dz);
+      if (d >= minDist) continue;
+      const nx = d > 1e-4 ? dx / d : 1;
+      const nz = d > 1e-4 ? dz / d : 0;
+      const over = minDist - d;
+      X[i] = X[i]! + nx * over * 1;
+      Z[i] = Z[i]! + nz * over * 1;
+      MV[i] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      if (MV[i] === 0) continue;
+      const pos = ts[i]!.pos;
+      pos.x = X[i]!;
+      pos.z = Z[i]!;
     }
     const g = this.ground;
-    for (const t of ts) {
-      if (!t.alive || skip(t.id)) continue;
+    for (let i = 0; i < n; i++) {
+      const t = ts[i]!;
+      if (ON[i] === 0) continue;
       t.body.keepInside(this.bounds);
       // field: out of the ruins' walls, the landmarks, the rim cliffs and closed zone seals (enemies are not
       // Havok bodies: nothing else stops them); from the side each came from, so a thrown body cannot tunnel
@@ -2468,20 +2527,15 @@ function clampInto(v: { x: number; z: number }, max: number): void {
   v.z = (v.z / d) * max;
 }
 
-/** Pushes b (and a by `share`) apart horizontally when the two vertical capsules overlap. */
-function push(a: Vector3, ah: number, b: Vector3, bh: number, minDist: number, bShare: number): void {
-  if (a.y > b.y + bh || b.y > a.y + ah) return;
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const d = Math.hypot(dx, dz);
-  if (d >= minDist) return;
-  const nx = d > 1e-4 ? dx / d : 1;
-  const nz = d > 1e-4 ? dz / d : 0;
-  const over = minDist - d;
-  b.x += nx * over * bShare;
-  b.z += nz * over * bShare;
-  if (bShare < 1) {
-    a.x -= nx * over * (1 - bShare);
-    a.z -= nz * over * (1 - bShare);
-  }
+/**
+ * World.separate()'s per-target scratch (feet x / z / y, height, radius, push weight, takes part, was
+ * pushed), grown on demand and shared by every World (the sim is single-threaded and separate() never
+ * re-enters).
+ */
+function sepBuffers(cap: number) {
+  return {
+    cap, x: new Float64Array(cap), z: new Float64Array(cap), y: new Float64Array(cap), h: new Float64Array(cap),
+    r: new Float64Array(cap), w: new Float64Array(cap), on: new Uint8Array(cap), moved: new Uint8Array(cap),
+  };
 }
+let SEP = sepBuffers(64);

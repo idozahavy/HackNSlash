@@ -68,7 +68,13 @@ export class Enemy implements Target {
     const half = Math.max(0, this.height / 2 - this.radius);
     this.collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     this.collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
+    // The static world ignores it (arenaColliders.ts ignoreBodies). It still pairs with other enemy capsules:
+    // filtering those pairs too (perf PERF-013) was 18 % of the 150-enemy step, but it changed the simulation
+    // (the hero's controller contacts in a packed field crowd), so it was reverted.
     this.collider.disablePreStep = false;
+    // nothing reads the body back: syncCollider() writes `node` before every physics step, so Babylon's
+    // read-back of every animated body into its node after the step (7% of the 150-enemy sim step) is skipped
+    this.collider.disableSync = true;
     this.syncCollider();
   }
 

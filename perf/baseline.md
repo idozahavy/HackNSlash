@@ -27,10 +27,19 @@ regression_threshold_pct: 10
 | Frame CPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | the game targets 60 fps |
 | Frame GPU p95, scenarios `empty`, `crowd`, `fx`, `field` | <= 16.7 ms | same, on the measuring machine's GPU |
 | Sim step p95 at 30 enemies (headless) | <= 2 ms | leaves the frame to rendering |
+| Sim step p95 at 150 enemies (headless, arena and field) | <= 2 ms (PROPOSED, 2026-10-03) | the 100+ enemy request: the sim must stay a small part of the frame at the cap |
+| Frame CPU p95, scenario `crowd100` (100 enemies round the hero) | <= 16.7 ms (PROPOSED, 2026-10-03) | the user's "perform well with over 100 enemies around me": 60 fps on this machine |
+| Frame GPU p95, scenario `crowd100` | <= 16.7 ms (PROPOSED, 2026-10-03) | same |
 | Startup to `__game.ready`, warm (second visit) | <= 10 s | |
 | Startup to `__game.ready`, cold (fresh browser, empty caches) | <= 30 s | the user accepts a ~30 s first load |
 
-`crowd30` (30 enemies) and `crowd60` (the MAX_ENEMIES cap) are scaling probes, not budgeted scenarios.
+`crowd30`, `crowd60` and `crowd150` (the MAX_ENEMIES cap since the 100+ enemy work; it was 60) are scaling
+probes, not budgeted scenarios. The PROPOSED rows wait for the user's yes; until then a miss is reported, not
+treated as a regression.
+Check of the PROPOSED rows (2026-10-03, merged with main b2f03cc, machine 40-55 % busy from other agents): sim step
+p95 at 150 MET (arena 0.70 ms, field 0.83 ms, was 1.57 / 1.65); frame CPU p95 at `crowd100` NOT MET (27.0 ms, was
+30.8; p50 19.0): the frame is render-bound (Babylon scene.render ~75-85 %), see perf/state.md PERF-015..019;
+GPU p95 at `crowd100` met (12.6 ms).
 
 Last budget check (2026-09-26 audit): Budget violations: none (9 budgets checked: frame CPU p95 and GPU p95
 for `empty` / `crowd` / `fx`, sim step p95 at 30 enemies, startup warm and cold). Closest to its limit:
@@ -98,6 +107,24 @@ called twice per mesh.
   CPU p95 6.95 -> 7.52 (+8 %), GPU p95 6.81 -> 7.15 (+5 %) (Babylon refills the instance buffers for every render
   pass: shadow, main, 2 outline passes), and the first fresh wave links one shader variant (spawn wave 39 -> 48
   ms). Startup got faster (warm 0.80 -> 0.71 s, heap at ready 61 -> 54 MB). To undo: revert 43258c6.
+- **PERF-011 flat separate() (9938c06): ~8 typed arrays of module scratch for a flat pair loop.** World.separate()
+  copies positions into Float64Arrays (grown to the target count, shared by every World), runs the same pairs
+  in the same order with an exact early out (|dx| or |dz| >= the radii sum), writes back once. Still O(n^2)
+  (11.7k pairs at 150, ~0.1 ms). bench:sim hash unchanged. 150 enemies: sim step p50 1.68 -> 0.87 ms.
+- **PERF-012 no collider read-back (e4b76f7): a collider node no longer mirrors Havok's pose.** Enemy and
+  Dummy colliders set `disableSync = true`; syncCollider() writes the node before every step and nothing reads
+  it back. Anything that wants the body's pose must ask Havok or call syncCollider(). 150: sim step mean -15 %.
+- PERF-013 (enemy / dummy capsules ignore each other in Havok, ccedebe) was REVERTED (eaa694a): on the merged
+  main it changed the simulation (field, 100 enemies), although it saved ~18 % of the 150-enemy step.
+- **PERF-014 static world ignores the capsules (adf11e8, eaa694a): no capsule-floor / -wall pairs in Havok.**
+  Arena floor / walls and field terrain / solids / seals get `filterCollideMask = ~BODY_LAYER`
+  (arenaColliders.ts `ignoreBodies`); the hero's capsule moved from BODY_LAYER to its own HERO_LAYER so the
+  static world still collides with him (world probes skip both layers, as before). A future dynamic BODY_LAYER
+  body (debris) would fall through the world unless it gets its own layer. Field 100: sim step p50 -25 %.
+- **PERF-019 rigs built 4 per frame (targetRigs.ts RIG_BUILDS_PER_FRAME): a big wave pops in over a few frames.**
+  A fresh wave larger than the pools used to build every missing rig in one frame (worst frame 134 ms at 100, 168 ms
+  at 150); now 56 / 45 ms, and every rig shows after 19 / 32 frames (~0.5 s at 150). Debug spawns / captures flush
+  (all rigs in their one frame). To undo: RIG_BUILDS_PER_FRAME = Infinity.
 
 ## How to measure
 
@@ -111,7 +138,11 @@ npm run perf -- --scenario fx --dpr 2               # HiDPI: 3840x2160 pixels
 npm run perf -- --scenario spawn --runs 3           # spawn-wave freeze: empty rig pools vs pooled
 npm run perf -- --scenario startup --runs 3         # cold + warm load
 npm run perf -- --scenario fx --profile             # CPU profile -> prof/perf/fx.cpuprofile (DevTools > Performance)
-npm run bench:sim                                   # headless sim step at 0 / 16 / 30 enemies
+npm run perf -- --scenario crowd100,crowd150,fieldcrowd100,fieldcrowd150   # 100+ enemies (arena / courtyard); "setup ms" = spawn freeze
+npm run perf -- --scenario wave --runs 3                 # first-wave freeze: worst frame / interval after a fresh 100 / 150 wave (--wave 100,150)
+npm run perf -- --scenario crowd150 --ab outline,shadows,glow,enemydraw,autoextend --ab-rounds 3   # what each render pass costs at the cap
+npm run bench:sim                                   # headless sim step at 0 / 16 / 30 / 60 / 100 / 150 enemies + behaviour hash
+npm run bench:sim -- --scene field                  # the same in the field's towerfoot courtyard
 node bench/bundle.mjs                               # bundle composition from the source maps
 node bench/baseline-table.mjs                       # regenerate the table below
 ```
@@ -119,7 +150,7 @@ node bench/baseline-table.mjs                       # regenerate the table below
 ## Current numbers
 
 <!-- numbers:start -->
-Generated from perf/baseline.json (2026-09-26T12:30:00) by `node bench/baseline-table.mjs`.
+Generated from perf/baseline.json (2026-10-03T16:40:00) by `node bench/baseline-table.mjs`.
 
 | Metric | Median | Unit | Runs | Budget | Notes |
 |---|---|---|---|---|---|
@@ -137,15 +168,33 @@ Generated from perf/baseline.json (2026-09-26T12:30:00) by `node bench/baseline-
 | `frame_cpu_p95_crowd60` | 13.095 | ms | 12.845, 13.185, 13.095 | - | the MAX_ENEMIES cap; PERF-007: 16.17 -> 13.10, p99 20.8 -> 15.7 |
 | `frame_gpu_p95_crowd60` | 8.382 | ms | 8.637, 7.992, 8.382 | - | PERF-007: 10.95 -> 8.38 |
 | `draws_p50_crowd60` | 675 | draw calls | 675, 675, 675 | - | PERF-007: 2006 -> 675 |
+| `frame_cpu_p95_crowd100` | 26.985 | ms | 26.985, 32.58, 25.487 | <= 16.7 (PROPOSED) | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 30.765. Budget <= 16.7 PROPOSED, not met: the frame is render-bound (perf/state.md PERF-015..019). Re-run on a quiet machine before using it as a guard |
+| `frame_gpu_p95_crowd100` | 12.638 | ms | 12.638, 15.006, 11.86 | <= 16.7 (PROPOSED) | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.026. Re-run on a quiet machine before using it as a guard |
+| `draws_p50_crowd100` | 852.5 | draw calls | 854, 851.5, 852.5 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 851.5. Re-run on a quiet machine before using it as a guard |
+| `frame_cpu_p95_crowd150` | 35.988 | ms | 34.205, 35.988, 50.207 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 43.1. Re-run on a quiet machine before using it as a guard |
+| `frame_gpu_p95_crowd150` | 16.101 | ms | 14.71, 16.101, 20.834 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 19.519. Re-run on a quiet machine before using it as a guard |
+| `draws_p50_crowd150` | 1042 | draw calls | 1039, 1042, 1042.5 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1041.5. Re-run on a quiet machine before using it as a guard |
+| `frame_cpu_p95_fieldcrowd100` | 32.81 | ms | 36.47, 31.07, 32.81 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 28.733. Re-run on a quiet machine before using it as a guard |
+| `frame_gpu_p95_fieldcrowd100` | 16.302 | ms | 17.089, 14.407, 16.302 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 14.385. Re-run on a quiet machine before using it as a guard |
+| `draws_p50_fieldcrowd100` | 923 | draw calls | 923, 923, 923 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 923. Re-run on a quiet machine before using it as a guard |
+| `frame_cpu_p95_fieldcrowd150` | 46.945 | ms | 46.945, 40.763, 65.638 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 45.295. Re-run on a quiet machine before using it as a guard |
+| `frame_gpu_p95_fieldcrowd150` | 20.621 | ms | 20.621, 16.96, 22.626 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 18.897. Re-run on a quiet machine before using it as a guard |
+| `draws_p50_fieldcrowd150` | 1047 | draw calls | 1047, 1044.5, 1051 | - | CONTENDED: other agents kept the machine at 40-55 % CPU (tools/perf.mjs marks > 15 %); the B side of 3 alternated rounds vs main b2f03cc + the cap (A): before 1047.5. Re-run on a quiet machine before using it as a guard |
 | `spawn_wave_cold` | 47.8 | ms | 46.4, 57, 47.8 | - | fresh page (prewarmed pools); PERF-001: 159.9 -> 39.3, PERF-007 trade: 39.3 -> 47.8 (one instanced shader variant links on the first wave) |
 | `spawn_wave_pooled` | 27.8 | ms | 22.8, 27.8, 28.9 | - | same wave after clearEnemies (pooled rigs; includes the 4 frames the spawn calls draw) |
+| `wave_worst_frame_150` | 44.9 | ms | 44.9, 44.6, 48.6 | <= 33 (target) | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 168.3 (runs 168.3, 188, 166.9). PERF-019; every rig shown after 32 frames (was 1). The steady 150-enemy frame is itself p95 ~36 ms on the loaded machine |
+| `wave_worst_frame_100` | 55.6 | ms | 45.5, 55.6, 97.3 | - | worst frame CPU (rAF tick) in the 4 s after a fresh wave via __game.spawnWave, running game, fresh page (prewarmed pools only); CONTENDED (system 30-55 % busy); 3 rounds alternated with RIG_BUILDS_PER_FRAME = Infinity (the old one-frame build): before 133.6 (runs 115.1, 134.2, 133.6). PERF-019; every rig shown after 19 frames (was 1) |
 | `draws_p50_empty` | 339 | draw calls | 339, 339, 339 | - |  |
 | `draws_p50_crowd` | 504 | draw calls | 504, 504, 504 | - | PERF-007: 692 -> 504 |
 | `draws_p50_crowd30` | 566 | draw calls | 569, 566, 566 | - | PERF-007: 1147 -> 566 |
 | `heap_max_crowd30` | 91.167 | MB | 91.283, 91.167, 91.099 | - | JS heap (performance.memory, precise) |
 | `sim_step_p95_0` | 0.157 | ms | 0.157 | - |  |
 | `sim_step_p95_16` | 0.2064 | ms | 0.2064 | - |  |
-| `sim_step_p95_30` | 0.2226 | ms | 0.2226 | <= 2 | 1800 timed steps, each timed alone; Node 24, NullEngine + Havok |
+| `sim_step_p95_30` | 0.2226 | ms | 0.2226 | <= 2 | 1800 timed steps, each timed alone; Node 24, NullEngine + Havok. Quiet value from 2026-09-26, kept: PERF-011..014 made 30 enemies faster in alternated loaded runs (p50 0.292 -> 0.201, p95 0.458 -> 0.361; the 2026-10-03 runs had the machine at 60-100 % CPU from other agents), so this guard is looser than the code; re-measure on a quiet machine before tightening |
+| `sim_step_p95_60` | 0.375 | ms | 0.375, 0.337, 0.38 | - | 36 imps + 8 + 8 + 8. Merged code (main b2f03cc + PERF-011/012/014), alternated with main + the 150 cap, 3 rounds, machine 20-50 % busy from other agents: p50 0.339 -> 0.241, p95 0.544 -> 0.375. Hash 6a40d0ae (same as main) |
+| `sim_step_p95_100` | 0.498 | ms | 0.626, 0.485, 0.498 | - | 61 imps + 13 + 13 + 13, merged code, alternated: p50 0.600 -> 0.370, p95 0.969 -> 0.498. Hash d1fef2b0 (same as main) |
+| `sim_step_p95_150` | 0.7 | ms | 0.7, 0.683, 0.802 | <= 2 (PROPOSED) | 90 imps + 20 + 20 + 20 (MAX_ENEMIES), merged code, alternated: p50 0.978 -> 0.562 (-43 %), p95 1.572 -> 0.700 (-55 %). PERF-011 separate, PERF-012 no read-back, PERF-014 static world ignores the capsules (PERF-013 reverted). Hash a42c5aa5 (same as main) |
+| `sim_step_p95_field_150` | 0.834 | ms | 0.834, 0.782, 0.944 | <= 2 (PROPOSED) | the towerfoot courtyard with 150 enemies, merged code, alternated: p50 1.136 -> 0.652 (-43 %), p95 1.647 -> 0.834 (-49 %). Hash 9bf2eb90 (same as main) |
 | `startup_cold` | 1096 | ms | 1117, 1093, 1096 | <= 30000 | fresh browser, local preview server, navigation to __game.ready (PERF-001 +216 ms, PERF-007 -80 ms) |
 | `startup_warm` | 714 | ms | 706, 714, 731 | <= 10000 | PERF-001 trade: +202 ms |
 | `startup_heap` | 54 | MB | 54, 54, 54 | - | JS heap at __game.ready (cold); PERF-001 trade: +15 MB (24 prewarmed rigs) |
