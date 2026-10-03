@@ -16,7 +16,7 @@ import { centerOf } from "../sim/actors";
 import { DODGE, HERO } from "../sim/player";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
-import { CameraRig } from "./cameraRig";
+import { CameraRig, usesObstructionRay } from "./cameraRig";
 import { buildField } from "./field";
 import { layOnGround } from "./groundFx";
 import { HeavyFx } from "./heavyFx";
@@ -176,9 +176,9 @@ export class View {
   private magnetFade = 0;
 
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
-    // Obstruction pull-in only on the field (round 9): the arena's captures and feel are already tuned
-    // without it, and a raycast there would also catch the training dummies' capsules.
-    this.camera = new CameraRig(stage.camera, settings, world.sceneKind === "field" ? stage.scene : null, world.ground);
+    // Obstruction pull-in on the field (terrain, ruin walls), not in the arena: its ring wall is an invisible
+    // collider with open plaza beyond it (usesObstructionRay).
+    this.camera = new CameraRig(stage.camera, settings, usesObstructionRay(world.sceneKind) ? stage.scene : null, world.ground);
     stage.ground = world.ground; // shadows, ground rings and decals sit on the world's floor (Opus pass)
     this.setLook(look);
     this.registerPreviews();

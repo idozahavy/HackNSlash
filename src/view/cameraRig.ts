@@ -17,6 +17,29 @@ const AIR_AIM = 1.3;
 const AIR_AIM_K = 0.65;
 const AIR_PULL = 0.32;
 const AIR_PULL_MAX = 1.6;
+/**
+ * Follow rates (1/s) of the orbit centre (playtest-2 #8). Across the view it trails the hero a little, so a
+ * strafe or a turn reads as motion (~0.47 m at 7.5 m/s); along the view it keeps up, so running straight at
+ * the camera or away from it barely changes his size on screen (one 14/s rate grew him 7-20 % at 7.5-18 m/s
+ * toward the camera and sank his feet behind the HP bar).
+ */
+const FOLLOW_ACROSS = 14;
+const FOLLOW_ALONG = 30;
+/**
+ * The view's aim eases at this rate (1/s), but only its lock-on shift across the floor and its height: the
+ * orbit centre it aims at already trails the hero, and easing the aim a second time aimed the view up to
+ * 2.8 m past him at speed.
+ */
+const AIM_EASE = 10;
+
+/**
+ * Scenes whose camera pulls in when static geometry comes between it and the hero. Not the arena: its ring
+ * wall is an invisible collider with open floor and sky beyond it, so the camera may sit outside it, and a
+ * pull-in there would close in on the hero at the plaza's edge for nothing the player can see.
+ */
+export function usesObstructionRay(scene: "arena" | "field"): boolean {
+  return scene === "field";
+}
 
 /**
  * Third-person orbit camera. The mouse (or right stick) orbits freely; while locked on,
@@ -35,6 +58,8 @@ export class CameraRig {
   private readonly lookAt = new Vector3(0, 1.5, 0);
   /** Where the view aims before the lock-on shift: the orbit centre, raised toward the airborne hero. */
   private readonly aim = new Vector3();
+  /** The lock-on shift of the aim across the floor (part way to the target), eased in and out. */
+  private readonly lockShift = { x: 0, z: 0 };
   /** Smoothed hero height above the floor (m) for the air framing. */
   private lift = 0;
   private readonly wantLook = new Vector3();
@@ -80,10 +105,15 @@ export class CameraRig {
       const want = Math.atan2(lockTarget.x - hero.x, lockTarget.z - hero.z);
       this.yaw += angleDiff(this.yaw, want) * (1 - Math.exp(-3.5 * dt));
     }
-    const k = this.snap ? 1 : 1 - Math.exp(-14 * dt);
+    const k = this.snap ? 1 : 1 - Math.exp(-FOLLOW_ACROSS * dt);
+    const ka = this.snap ? 1 : 1 - Math.exp(-FOLLOW_ALONG * dt);
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
-    this.pivot.x += (hero.x - this.pivot.x) * k;
-    this.pivot.z += (hero.z - this.pivot.z) * k;
+    // the hero's offset from the orbit centre, split along the view (fx, fz) and across it
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const ex = hero.x - this.pivot.x, ez = hero.z - this.pivot.z;
+    const along = ex * fx + ez * fz;
+    this.pivot.x += (ex - along * fx) * k + along * fx * ka;
+    this.pivot.z += (ez - along * fz) * k + along * fz * ka;
     // height above the floor under the hero (the field's terrain / a ruin top), not above world y = 0: on a
     // hill the air framing read him as metres up and dropped the orbit into his back
     const up = Math.max(0, hero.y - (this.ground?.floorAt(hero.x, hero.z, hero.y) ?? 0));
@@ -92,7 +122,11 @@ export class CameraRig {
     this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
     if (lockTarget) Vector3.LerpToRef(this.aim, lockTarget, 0.35, this.wantLook);
     else this.wantLook.copyFrom(this.aim);
-    Vector3.LerpToRef(this.lookAt, this.wantLook, this.snap ? 1 : 1 - Math.exp(-10 * dt), this.lookAt);
+    // across the floor the view aims at the orbit centre itself plus the eased lock-on shift; its height eases
+    const ke = this.snap ? 1 : 1 - Math.exp(-AIM_EASE * dt);
+    this.lockShift.x += (this.wantLook.x - this.aim.x - this.lockShift.x) * ke;
+    this.lockShift.z += (this.wantLook.z - this.aim.z - this.lockShift.z) * ke;
+    this.lookAt.set(this.aim.x + this.lockShift.x, this.lookAt.y + (this.wantLook.y - this.lookAt.y) * ke, this.aim.z + this.lockShift.z);
     this.snap = false;
 
     // orbit the hero; the lock target only shifts where we aim, never how close we sit to the hero.
