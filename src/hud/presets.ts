@@ -9,7 +9,7 @@ import { SURGE_RANK_MUL } from "../combat/surge";
 import type { Area } from "../ui/area";
 import { createHudState, LOW_HP, type HealthLayout, type HudDeck, type HudState } from "./hudState";
 
-export const HUD_PRESETS = ["full", "cells", "deck-magic", "deck-magic-empty", "deck-items", "reaction", "low-hp", "sss", "empty", "error"] as const;
+export const HUD_PRESETS = ["full", "cells", "deck-magic", "deck-magic-empty", "deck-items", "reaction", "low-hp", "sss", "empty", "error", "lock-armed"] as const;
 export type HudPreset = (typeof HUD_PRESETS)[number];
 
 let deniedSerial = 1_000_000;
@@ -66,7 +66,7 @@ function full(area: Area, layout: HealthLayout): HudState {
   Object.assign(s, {
     area, layout, hp: 62, hpMax: 100, hpTrail: 0.84, mp: 34, mpMax: 100, surgeBars: 6, surge: "ready",
     comboShow: true, comboHits: 27, comboDamage: 3412,
-    enemyShow: true, enemyId: 1, enemyName: "Training Dummy", enemyHp: 192, enemyHpMax: 300, enemyLocked: true, enemyTag: "Stagger", enemyTrail: 0.71,
+    enemyShow: true, enemyId: 1, enemyName: "Training Dummy", enemyHp: 192, enemyHpMax: 300, enemyLocked: true, lockArmed: true, enemyTag: "Stagger", enemyTrail: 0.71,
     weapon: "blade", nextWeapon: "gauntlets", reaction: REACTIONS.counter.name,
   });
   setRank(s, 4, 0.58);
@@ -144,6 +144,11 @@ function build(name: HudPreset, area: Area, layout: HealthLayout): HudState {
       // A fresh serial on every call, so the refused-slot flash replays each time the preset is applied.
       Object.assign(s, { mp: 10, reaction: "", deniedSerial: ++deniedSerial, deniedDeck: "magic", deniedSlot: 2, deniedReason: "mp" });
       fillMagic(s.magic, 10, true);
+      break;
+    case "lock-armed":
+      // the fight just ended: lock-on still armed, no target in range (the armed line instead of the enemy bar)
+      Object.assign(s, { reaction: "", comboShow: false, enemyShow: false, enemyLocked: false, lockArmed: true });
+      s.magic.open = false;
       break;
   }
   return s;

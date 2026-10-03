@@ -272,6 +272,7 @@ export class World {
   private readonly gunRng: Rng;
   private regenAcc = 0;
   private lastLock: number | null = null;
+  private lastArmed = false;
   private events: GameEvent[] = [];
   /** Hitbox view: collect DebugShapes at the end of each step. */
   private debugOn = false;
@@ -331,12 +332,16 @@ export class World {
     if (this.debugOn) this.dbgConnected.clear();
     if (this.slowMo > 0) this.slowMo--;
     for (const t of this.targets) t.prevPos.copyFrom(t.pos);
-    this.lock.step(input, p.pos, p.yaw, this.targets);
+    // no automatic pick while knocked out or on a ledge (hang / shimmy / climb): the lock would turn the camera
+    // and the camera-relative stick would read as "push away" and drop him
+    const ledge = p.ledge.on || p.motion === "hang" || p.motion === "shimmy" || p.motion === "climb";
+    this.lock.step(input, p.pos, p.yaw, this.targets, !p.ko && !ledge);
     if (this.lock.switched) this.emit({ type: "lockSwitch", from: this.lock.switched.from, to: this.lock.switched.to });
     const lockId = this.lock.target?.id ?? null;
-    if (lockId !== this.lastLock) {
+    if (lockId !== this.lastLock || this.lock.armed !== this.lastArmed) {
       this.lastLock = lockId;
-      this.emit({ type: "lock", target: lockId });
+      this.lastArmed = this.lock.armed;
+      this.emit({ type: "lock", target: lockId, armed: this.lock.armed, press: input.pressed.lock });
     }
     this.stepSurge(input.pressed.surge, dt);
     if (input.pressed.reaction) this.useReaction();
@@ -479,6 +484,7 @@ export class World {
     this.syncFields();
     this.resetDummies();
     this.zones.reset(this.player.pos.x, this.player.pos.z);
+    this.lock.clear(); // a reset disarms the lock-on (it stays armed across fights otherwise)
     this.player.resetCombat();
     if (this.surge.active) this.emit({ type: "surge", on: false });
     this.surge.reset();
@@ -2084,6 +2090,7 @@ export class World {
         guns: { gun: p.guns.view.gun, charge: p.guns.view.charge, level: p.guns.view.level, lastShot: p.guns.view.lastShot }, surge: c.surge,
       },
       lock: this.lock.target?.id ?? null,
+      lockArmed: this.lock.armed,
       soft: this.lock.soft?.id ?? null,
       targets: this.targets.map((t) => ({
         id: t.id, kind: t.kind, pos: v3(t.pos), alive: t.alive, hp: t.hp,
