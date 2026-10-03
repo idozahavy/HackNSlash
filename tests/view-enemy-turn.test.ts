@@ -1,6 +1,7 @@
 import { NullEngine, Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { angleDiff, yawTo } from "../src/combat/vec";
+import { STEP } from "../src/core/loop";
 import { DEFAULT_SETTINGS } from "../src/core/settings";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
@@ -147,5 +148,69 @@ describe.each([["primitive rigs", () => NO_MODELS], ["fixture models", fixtureMo
     expect(swing.gunner).toBeGreaterThan(0.15);
     expect(rig(wisp)["drag"]).toBeLessThan(-0.15); // turning one way, its tail trails the other
     world.setAi(true);
+  });
+
+  /**
+   * Draws `seconds` of game time at `hz` the way FixedLoop does: fixed 1/60 s sim steps (`onStep` after each), one
+   * render per display frame with its interpolation alpha, `each(simSeconds)` after every render.
+   */
+  const runAt = (hz: number, seconds: number, onStep: () => void, each: (simT: number) => void) => {
+    let steps = 0;
+    for (let i = 1; i <= Math.round(seconds * hz); i++) {
+      const due = (i * 60) / hz;
+      while (steps + 1 <= due + 1e-9) {
+        world.step(hub.sample(0), STEP);
+        onStep();
+        steps++;
+      }
+      view.render(due - steps, 1 / hz, { dx: 0, dy: 0 }, world.drainEvents());
+      each(steps * STEP);
+    }
+  };
+  type Reading = { turn: number; swing: number };
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+
+  test("the turn reading and its stepping are the same drawn at 60, 144 or 240 Hz", () => {
+    const rates = [60, 144, 240] as const;
+    // an imp turned at its full 14 rad/s every sim step (AI off: only the test turns it)
+    const imp = new Map<number, Reading>();
+    for (const hz of rates) {
+      world.clearEnemies();
+      world.setAi(false);
+      world.player.place(new Vector3(0, 0, -8), 0);
+      const e = world.enemyById(world.spawn("imp", 1, { x: 0, z: 2 })[0]!)!;
+      draw();
+      const rig = (view["rigs"] as TargetRigs).get(e.id) as unknown as { act: { turn: number }; legR: Node };
+      const turns: number[] = [];
+      let swing = 0;
+      runAt(hz, 0.8, () => (e.yaw += e.stats.turnRate * STEP), (simT) => {
+        if (simT < 0.25) return; // past the reading's smoothing
+        turns.push(rig.act.turn);
+        swing = Math.max(swing, Math.abs(rig.legR.rotation.x));
+      });
+      imp.set(hz, { turn: mean(turns), swing });
+    }
+    world.setAi(true);
+    // the brute turning round on its own (2.2 rad/s), flanked as above
+    const brute = new Map<number, Reading>();
+    for (const hz of rates) {
+      const { part } = flanked();
+      const rig = (view["rigs"] as TargetRigs).get(world.enemies[0]!.id) as unknown as { act: { turn: number } };
+      const legR = part("legR");
+      const turns: number[] = [];
+      let swing = 0;
+      runAt(hz, 1.1, () => undefined, (simT) => {
+        if (simT < 0.3) return;
+        turns.push(Math.abs(rig.act.turn));
+        swing = Math.max(swing, Math.abs(legR.rotation.x));
+      });
+      brute.set(hz, { turn: mean(turns), swing });
+    }
+    for (const hz of rates) {
+      expect(imp.get(hz)!.turn, `imp turn @${hz} Hz`).toBeCloseTo(14, 0);
+      expect(brute.get(hz)!.turn, `brute turn @${hz} Hz`).toBeCloseTo(2.2, 1);
+      expect(Math.abs(imp.get(hz)!.swing / imp.get(60)!.swing - 1), `imp steps @${hz} Hz`).toBeLessThan(0.1);
+      expect(Math.abs(brute.get(hz)!.swing / brute.get(60)!.swing - 1), `brute steps @${hz} Hz`).toBeLessThan(0.1);
+    }
   });
 });

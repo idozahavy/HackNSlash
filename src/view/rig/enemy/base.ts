@@ -2,6 +2,7 @@ import { Color3, Color4, TransformNode, Vector3, type InstancedMesh, type Mesh, 
 import { ENEMY_ATTACKS, activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { EnemyKind, EnemyView, HitReaction, MoveDef, Vec3 } from "../../../combat/types";
 import { angleDiff } from "../../../combat/vec";
+import { STEP } from "../../../core/loop";
 import type { Target } from "../../../sim/actors";
 import type { Vfx } from "../../fx/vfx";
 import type { Look } from "../../looks";
@@ -38,7 +39,10 @@ export interface Act {
 }
 
 const DISSOLVE_AT = 0.45; // s after death the body starts to come apart
-/** Yaw rates above this (rad/s; the fastest turner, the imp, does 14) are jumps, not turns: no stepping from them. */
+/**
+ * A sim step that changes the yaw faster than this (rad/s; the fastest turner, the imp, turns at 14) is a jump, not a
+ * turn (a yaw set outright, e.g. by a debug tool): that step reads as no turning, so it never drives steps.
+ */
 const TURN_CAP = 16;
 /** Blob shadow radius on the floor per kind (m). */
 const BLOB: Record<EnemyKind, number> = { imp: 0.5, wisp: 0.55, brute: 1.1, gunner: 0.5 };
@@ -78,7 +82,10 @@ export abstract class EnemyRig implements TargetRig {
   private readonly lastPos = new Vector3();
   private walkSpeed = 0;
   private lastYaw = 0;
-  /** Smoothed yaw rate (rad/s) of the sim's facing. */
+  /** Sim frame `lastYaw` was read on (-1 = none yet): the turn is measured per sim step, not per drawn frame. */
+  private yawFrame = -1;
+  /** The sim's yaw rate over its last step(s) (rad/s of game time), and its smoothed value. */
+  private turnWant = 0;
   private turnRate = 0;
   private tellKick = 0;
   /** Seconds left of flying as a thrown missile (gauntlets throw): spin and a mote trail. */
@@ -129,7 +136,8 @@ export abstract class EnemyRig implements TargetRig {
     this.spawnT = 0;
     this.walkSpeed = 0;
     this.lastYaw = target.yaw;
-    this.turnRate = 0;
+    this.yawFrame = -1;
+    this.turnWant = this.turnRate = 0;
     this.tellKick = 0;
     this.missileT = 0;
     this.lastPos.copyFrom(target.pos);
@@ -200,12 +208,21 @@ export abstract class EnemyRig implements TargetRig {
     if (dt > 0) {
       const v = Math.hypot(this.root.position.x - this.lastPos.x, this.root.position.z - this.lastPos.z) / dt;
       this.walkSpeed += (Math.min(v, 12) - this.walkSpeed) * (1 - Math.exp(-10 * dt));
-      // and the yaw rate: a pivot on the spot has no ground speed, but its legs must still step round
-      const w = Math.max(-TURN_CAP, Math.min(TURN_CAP, angleDiff(this.lastYaw, tg.yaw) / dt));
-      this.turnRate += (w - this.turnRate) * (1 - Math.exp(-12 * dt));
     }
     this.lastPos.copyFrom(this.root.position);
-    this.lastYaw = tg.yaw;
+    // and the yaw rate: a pivot on the spot has no ground speed, but its legs must still step round. The yaw is not
+    // interpolated (it changes once per sim step; the frames drawn between two steps see the same value), so it is
+    // measured over sim time, not per drawn frame: the same reading at 60, 144 or 240 Hz
+    const frame = this.stampFrame;
+    if (frame !== this.yawFrame) {
+      if (this.yawFrame >= 0 && frame > this.yawFrame) {
+        const w = angleDiff(this.lastYaw, tg.yaw) / ((frame - this.yawFrame) * STEP);
+        this.turnWant = Math.abs(w) > TURN_CAP ? 0 : w;
+      }
+      this.lastYaw = tg.yaw;
+      this.yawFrame = frame;
+    }
+    if (dt > 0) this.turnRate += (this.turnWant - this.turnRate) * (1 - Math.exp(-12 * dt));
 
     const a = this.act;
     a.view = ev;
