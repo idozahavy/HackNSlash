@@ -2,6 +2,7 @@ import { Matrix, UniversalCamera, Vector3 } from "@babylonjs/core";
 import { InputHub } from "../../src/input/inputHub";
 import { parseScript, ScriptInput } from "../../src/input/scriptInput";
 import { centerOf } from "../../src/sim/actors";
+import { FieldGround, type Ground } from "../../src/sim/ground";
 import { MOBILITY, MOVE } from "../../src/sim/player";
 import type { SceneKind, World } from "../../src/sim/world";
 import { CameraRig, usesObstructionRay } from "../../src/view/cameraRig";
@@ -26,6 +27,8 @@ export interface CameraProbe {
   rush?: boolean;
   /** Obstruction ray on / off (default: where the view turns it on). */
   ray?: boolean;
+  /** Enemy AI (default off: they stand still). */
+  ai?: boolean;
   /** Called once after the hero is placed (spawn enemies, ...). */
   setup?: (w: World) => void;
   /**
@@ -47,8 +50,29 @@ export interface CameraRow {
   footY: number;
   /** The hero's chest across the screen (0 = left edge, 0.5 = centre). */
   chestX: number;
-  /** The lock target's centre across the screen; null without a lock. */
+  /** The lock target's centre across and down the screen; null without a lock. */
   lockX: number | null;
+  lockY: number | null;
+  /** Camera height above the hero's feet (m) and its elevation seen from his chest (rad, 0 = level). */
+  camUp: number;
+  elev: number;
+  /** The camera (or a point 0.1 m from it) is inside a solid or under the terrain (the scene's floor API). */
+  inSolid: boolean;
+  /** The camera is over a wall-like solid (a wall, courtyard wall, lintel, closed seal, pillar, pier, cliff): above its top, inside its footprint. */
+  overWall: boolean;
+}
+
+const NEAR = [[0, 0, 0], [0.1, 0, 0], [-0.1, 0, 0], [0, 0.1, 0], [0, -0.1, 0], [0, 0, 0.1], [0, 0, -0.1]] as const;
+const WALL_KINDS = new Set(["wall", "court", "lintel", "seal", "pillar", "pier", "cliff", "beam", "tower"]);
+
+function overWall(g: Ground, x: number, y: number, z: number): boolean {
+  if (!(g instanceof FieldGround)) return false;
+  for (const sd of g.near(x, z)) {
+    if (!WALL_KINDS.has(sd.kind) || !g.on(sd) || y < sd.y1) continue;
+    const dx = x - sd.x, dz = z - sd.z;
+    if (Math.abs(dx * sd.c - dz * sd.s) <= sd.hx && Math.abs(dx * sd.s + dz * sd.c) <= sd.hz) return true;
+  }
+  return false;
 }
 
 const view = new Matrix(), proj = new Matrix(), vp = new Matrix(), scratch = new Vector3();
@@ -76,7 +100,7 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
       if (p.rush) MOBILITY.rushRun = p.speed / MOVE.runSpeed;
       else MOVE.runSpeed = p.speed;
     }
-    w.setAi(false);
+    w.setAi(p.ai ?? false);
     w.player.place(new Vector3(p.at[0], w.groundY(p.at[0], p.at[1]), p.at[1]), p.heroYaw);
     const cam = new UniversalCamera("probeCam", new Vector3(0, 3, -10), w.scene);
     cam.fov = 0.9; // as the stage sets it
@@ -110,14 +134,20 @@ export async function probeCamera(p: CameraProbe): Promise<CameraRow[]> {
       lastGt = gt;
       const c = cam.position;
       const foot = screen(cam, hero.x, hero.y, hero.z), head = screen(cam, hero.x, hero.y + 1.8, hero.z);
+      const lk = lock ? screen(cam, lock.x, lock.y, lock.z) : null;
       rows.push({
+        lockY: lk ? lk.sy : null,
+        camUp: c.y - hero.y,
+        elev: Math.atan2(c.y - hero.y - CHEST, Math.hypot(c.x - hero.x, c.z - hero.z)),
+        inSolid: NEAR.some(([x, y, z]) => w.ground.blocked(c.x + x, c.y + y, c.z + z)),
+        overWall: overWall(w.ground, c.x, c.y, c.z),
         speed: Math.hypot(w.player.vel.x, w.player.vel.z),
         chest: Math.hypot(c.x - hero.x, c.y - hero.y - CHEST, c.z - hero.z),
         side: (hero.x - c.x) * Math.cos(rig.yaw) - (hero.z - c.z) * Math.sin(rig.yaw),
         heroPx: Math.abs(foot.sy - head.sy) * SCREEN_H,
         footY: foot.sy,
         chestX: screen(cam, hero.x, hero.y + CHEST, hero.z).sx,
-        lockX: lock ? screen(cam, lock.x, lock.y, lock.z).sx : null,
+        lockX: lk ? lk.sx : null,
       });
     }
     return rows;

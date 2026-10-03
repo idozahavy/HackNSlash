@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ZONES } from "../src/sim/terrain";
+import { RUIN_WALLS, ZONES } from "../src/sim/terrain";
 import { probeCamera, type CameraRow } from "./helpers/cameraProbe";
 
 /**
@@ -32,6 +32,9 @@ describe("camera follow: running straight at the camera (playtest-2 #8)", () => 
     expect(last.heroPx).toBeLessThan(195);
     expect(last.footY).toBeGreaterThan(0.7);
     expect(last.footY).toBeLessThan(0.74);
+    // open ground: no wall climb (decision 11a), the player's pitch and height
+    expect(last.elev).toBeCloseTo(0.3, 3);
+    expect(last.camUp).toBeCloseTo(1.5 + 6.4 * Math.sin(0.3), 2);
   });
 
   const runs = [["run 7.5", 7.5, false], ["run 11.25", 11.25, false], ["Quick Run 12", 12, true], ["Quick Run 18", 18, true]] as const;
@@ -82,16 +85,6 @@ describe("camera follow: what must not change", () => {
     expect(side).toBeLessThan(0.52);
   });
 
-  it("a courtyard wall behind the camera still pulls it in, in front of the wall", async () => {
-    // the wellspring courtyard: the hero 4 m in from its north wall's inner face, the camera on the wall side
-    const z = ZONES.find((d) => d.id === "wellspring")!;
-    const nx = Math.sin(z.yaw), nz = Math.cos(z.yaw);
-    const rows = await probeCamera({ scene: "field", at: [z.x + nx * (z.hz - 4), z.z + nz * (z.hz - 4)], heroYaw: z.yaw + Math.PI, camYaw: z.yaw + Math.PI, script: [], frames: 40 });
-    const last = rows.at(-1)!;
-    expect(last.chest).toBeLessThan(4.6); // pulled in from 6.4 m: the wall is ~4.2 m away along the camera ray
-    expect(last.chest).toBeGreaterThan(2.5);
-  });
-
   it("arena: at the invisible ring wall the camera keeps its full distance (no pull-in for a wall nobody sees)", async () => {
     // the hero 1.2 m inside the ring wall (r 15-16 m), the camera behind him, well outside it
     const rows = await probeCamera({ scene: "arena", at: [0, -13.8], heroYaw: 0, camYaw: 0, script: [], frames: 30 });
@@ -105,6 +98,78 @@ describe("camera follow: what must not change", () => {
       expect(locked.every((r) => r.lockX !== null)).toBe(true);
       expect(min(locked, (r) => r.lockX!)).toBeGreaterThan(0.43);
       expect(max(locked, (r) => r.lockX!)).toBeLessThan(0.52);
+    }
+  });
+});
+
+/**
+ * Decision 11a: with a wall behind it the camera rises and looks down over the hero instead of closing in
+ * (it used to pull in to ~1.2-1.4 m from his chest, his feet under the HP bar, and slip into the wall).
+ * The wellspring courtyard: its north wall (9.2 m+) behind the camera, the hero facing away from it.
+ */
+describe("camera near walls (decision 11a)", () => {
+  const ws = ZONES.find((d) => d.id === "wellspring")!;
+  const sy = Math.sin(ws.yaw), cy = Math.cos(ws.yaw);
+  /** Zone-local (across, along its yaw) to world. */
+  const at = (lx: number, lz: number): [number, number] => [ws.x + lx * cy + lz * sy, ws.z - lx * sy + lz * cy];
+  const toWall = { scene: "field", heroYaw: ws.yaw + Math.PI, camYaw: ws.yaw + Math.PI } as const;
+  /** The HP bar's top edge is at 83.6 % of the screen height (1280x720): the feet stay over it with a margin. */
+  const FEET_MAX = 0.8;
+  const IDLE_PX = 190;
+
+  for (const hz of [60, 144]) {
+    for (const d of [1, 2, 3, 4]) {
+      it(`the hero ${d} m from the wall at ${hz} Hz: the camera rises, he keeps his size (15 %) and his feet stay over the HP bar`, async () => {
+        const rows = await probeCamera({ ...toWall, at: at(0, ws.hz - d), script: [], frames: 40, hz });
+        const last = rows.at(-1)!;
+        expect(last.heroPx / IDLE_PX, `size ${r2(last.heroPx / IDLE_PX)}`).toBeGreaterThan(0.85);
+        expect(last.heroPx / IDLE_PX, `size ${r2(last.heroPx / IDLE_PX)}`).toBeLessThan(1.15);
+        expect(last.footY).toBeLessThan(FEET_MAX);
+        expect(last.camUp).toBeGreaterThan(3.0); // up the wall, not down at his back
+        expect(last.elev).toBeGreaterThan(0.45); // looking down over him
+        expect(rows.some((r) => r.inSolid || r.overWall)).toBe(false);
+      });
+    }
+
+    it(`running at the camera into the wall at ${hz} Hz: every frame keeps his size (15 %) and his feet over the HP bar, never in the wall`, async () => {
+      const rows = settled(await probeCamera({ ...toWall, heroYaw: ws.yaw, at: at(0, -3), script: TOWARD, frames: 75, speed: 7.5, hz }));
+      const big = max(rows, (r) => r.heroPx) / IDLE_PX, small = min(rows, (r) => r.heroPx) / IDLE_PX;
+      expect(big, `largest ${r2(big)}`).toBeLessThan(1.15);
+      expect(small, `smallest ${r2(small)}`).toBeGreaterThan(0.85);
+      expect(max(rows, (r) => r.footY)).toBeLessThan(FEET_MAX);
+      expect(rows.filter((r) => r.inSolid || r.overWall)).toHaveLength(0);
+    });
+
+    it(`never inside a solid or over a wall top at ${hz} Hz: a corner, the doorway (lintel 4.2 m) as its gate drops, the low wall`, async () => {
+      const lw = RUIN_WALLS[4]!; // 2.3 m ledge-practice wall
+      const nx = Math.sin(lw.yaw), nz = Math.cos(lw.yaw);
+      const cases: Parameters<typeof probeCamera>[0][] = [
+        { ...toWall, heroYaw: ws.yaw + Math.PI * 1.25, camYaw: ws.yaw + Math.PI * 1.25, at: at(ws.hx - 1.5, ws.hz - 1.5), script: [], frames: 40 },
+        { scene: "field", heroYaw: ws.yaw - Math.PI / 2, camYaw: ws.yaw - Math.PI / 2, at: at(ws.hx + 5.6, 0), script: [{ at: 0, move: [0, 1] }], frames: 75, speed: 7.5 },
+        { scene: "field", heroYaw: lw.yaw + Math.PI, camYaw: lw.yaw + Math.PI, at: [lw.x - nx * (lw.thick / 2 + 1.5), lw.z - nz * (lw.thick / 2 + 1.5)], script: [], frames: 40 },
+      ];
+      for (const p of cases) {
+        const rows = await probeCamera({ ...p, hz });
+        expect(rows.filter((r) => r.inSolid || r.overWall)).toHaveLength(0);
+        expect(max(settled(rows), (r) => r.footY)).toBeLessThan(FEET_MAX);
+      }
+    });
+  }
+
+  it("locked on with the back to the wall: the target and the hero both on screen, his feet near the HP bar at worst", async () => {
+    for (const d of [1.5, 3]) {
+      const rows = await probeCamera({
+        ...toWall, at: at(0, ws.hz - d), frames: 60,
+        script: [{ at: 2, tap: ["lock"] }, { at: 20, move: [1, 0] }, { at: 40, move: [-1, 0] }],
+        setup: (w) => { const [x, z] = at(0.5, ws.hz - d - 5); w.spawn("brute", 1, { x, z }); },
+      });
+      const locked = rows.slice(10);
+      expect(locked.every((r) => r.lockX !== null)).toBe(true);
+      expect(min(locked, (r) => r.lockX!)).toBeGreaterThan(0.3);
+      expect(max(locked, (r) => r.lockX!)).toBeLessThan(0.7);
+      expect(min(locked, (r) => r.lockY!)).toBeGreaterThan(0.08);
+      expect(max(locked, (r) => r.footY)).toBeLessThan(0.86);
+      expect(rows.some((r) => r.inSolid || r.overWall)).toBe(false);
     }
   });
 });
