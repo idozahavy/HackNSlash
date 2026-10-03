@@ -1023,5 +1023,128 @@
       }
     ],
     "frames": 30
+  },
+  "fd-hc-gate-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0.45,
+      0.18
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          43.715,
+          26.39,
+          0.45
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          7
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ]
+      }
+    ],
+    "frames": 30
+  },
+  "fd-hc-hill-rush": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      -2.6916,
+      0.2
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          58.7,
+          62.01,
+          -2.6916
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          7
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          0,
+          1
+        ],
+        "press": [
+          "rush"
+        ]
+      }
+    ],
+    "frames": 6
+  },
+  "fd-stair-run": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      0,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "setAi",
+        "args": [
+          false
+        ]
+      },
+      {
+        "call": "placePlayer",
+        "args": [
+          -35.5,
+          28.5,
+          1.5708
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          9
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "move": [
+          1,
+          0
+        ]
+      }
+    ],
+    "frames": 10
   }
 }

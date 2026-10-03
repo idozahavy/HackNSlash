@@ -1,7 +1,7 @@
 import { Color3, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { Rng } from "../core/rng";
 import { FIELD_SEALS, FIELD_SOLIDS, FieldGround, type SealSolid, type Solid } from "../sim/ground";
-import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
+import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
 import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
 import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
@@ -57,8 +57,10 @@ function doorOutside(sd: SealSolid, d: number): [number, number] {
 
 /**
  * Worn dirt paths between the landmarks: spawn down the colonnade avenue to the bridge and on to the
- * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate.
+ * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate. Props keep
+ * clear of these (the scatter's seeded rolls depend on them: changing them reshuffles every prop on the map).
  */
+const MOON_PATH = 6;
 const PATHS: [number, number][][] = (() => {
   const out: [number, number][][] = [
     [[0, 12], [0, -12], [0, -36]],
@@ -88,6 +90,18 @@ const PATHS: [number, number][][] = (() => {
 })();
 
 /**
+ * The dirt the ground shows (round 12): the paths, with the one to the Moon Gate now up moonward's north ramp
+ * (it ran through the courtyard's wall and up a 60 degree bank), and a worn track up every doorway ramp.
+ */
+const DIRT_PATHS: [number, number][][] = (() => {
+  const moonRamp = RAMP_LINES[RAMPS.findIndex((r) => r.zone === "moonward" && r.side === "n")]!;
+  const out = PATHS.slice();
+  out[MOON_PATH] = [[moonRamp[2], moonRamp[3]], [MOON_GATE.x + 10, MOON_GATE.z - 2.5], [MOON_GATE.x, MOON_GATE.z - 3]];
+  for (const [x0, z0, x1, z1] of RAMP_LINES) out.push([[x0, z0], [x1, z1]]);
+  return out;
+})();
+
+/**
  * The visible ground: the sim's height grid inside the field square (so what the hero stands on is what
  * is drawn), the authored shapes past it with extra ridges as the mountains climb away from the rim.
  */
@@ -108,9 +122,9 @@ function nearDoor(x: number, z: number, r: number): boolean {
   return false;
 }
 
-function distToPaths(x: number, z: number): number {
+function distToPaths(x: number, z: number, paths: readonly (readonly [number, number])[][] = PATHS): number {
   let best = Infinity;
-  for (const p of PATHS) {
+  for (const p of paths) {
     for (let i = 0; i + 1 < p.length; i++) {
       const [ax, az] = p[i]!, [bx, bz] = p[i + 1]!;
       const dx = bx - ax, dz = bz - az;
@@ -177,7 +191,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     if (rim < -2) return scale(rock, 0.72 + 0.35 * n1 - 0.12 * smooth(-2, -40, rim)); // the mountains behind the cliffs
     let c = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
     c = mix(c, dirt, smooth(0.16, 0.34, slope) * 0.8);
-    const path = distToPaths(x, z) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
+    const path = distToPaths(x, z, DIRT_PATHS) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
     c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, path)) * 0.85);
     const bed = riverbedDepth(x, z);
     c = mix(c, wet, smooth(0.35, 1.2, bed) * 0.85);

@@ -179,16 +179,29 @@ function padWeight(p: PadDef, x: number, z: number): number {
   return 1 - smooth(0, p.blend, out);
 }
 
-/**
- * The authored ground at any (x, z), including outside the grid (the view's far terrain): base shapes,
- * pads, and the rim (a scree rise at the cliff foot inside, mountains outside). The sim reads `heightAt`
- * (the grid) instead: this function is the source the grid is sampled from.
- */
-export function designHeight(x: number, z: number): number {
+/** Base shapes and pads (no doorway ramps): what a ramp's far end meets. */
+function padHeight(x: number, z: number): number {
   let h = baseHeight(x, z);
   for (let i = 0; i < PADS.length; i++) {
     const w = padWeight(PADS[i]!, x, z);
     if (w > 0) h += (PAD_LEVEL[i]! - h) * w;
+  }
+  return h;
+}
+
+/**
+ * The authored ground at any (x, z), including outside the grid (the view's far terrain): base shapes,
+ * pads, the doorway ramps, and the rim (a scree rise at the cliff foot inside, mountains outside). The sim
+ * reads `heightAt` (the grid) instead: this function is the source the grid is sampled from.
+ */
+export function designHeight(x: number, z: number): number {
+  let h = padHeight(x, z);
+  for (const r of RAMP_SHAPES) {
+    const rx = x - r.sx, rz = z - r.sz;
+    const t = rx * r.ox + rz * r.oz;
+    if (t < 0 || t > r.length + r.blend) continue;
+    const w = (1 - smooth(r.half, r.half + r.blend, Math.abs(rz * r.ox - rx * r.oz))) * (1 - smooth(r.length, r.length + r.blend, t));
+    if (w > 0) h += (r.from + (r.to - r.from) * Math.min(1, t / r.length) - h) * w;
   }
   // outside the rim (behind the cliffs): the ground climbs into mountains
   const rim = rimDistance(x, z);
@@ -518,6 +531,59 @@ export const PADS: readonly PadDef[] = [
 ];
 /** Each pad's level: its own `h`, else the natural ground at its centre (before any pad). */
 const PAD_LEVEL: readonly number[] = PADS.map((p) => p.h ?? baseHeight(p.x, p.z));
+
+/**
+ * Doorway approach ramps (round 12, playtest-2 #5): a courtyard whose pad sits on a hillside met the natural
+ * ground in a 40-60 degree bank right outside some doorways (highcourt's plateau, towerfoot under the Tower Rise,
+ * moonward under the north ridge), too steep to run through. A ramp is a straight cut / fill out of the doorway
+ * along its outward normal: from the pad's edge its level runs evenly from the courtyard floor to the ground
+ * `length` m out, `half` m either side of its line, easing into the bank at its sides and its far end over
+ * `blend` m. Every ramp stays under SLOPE.walkMax (sim/slope.ts); the view's dirt paths run up them.
+ */
+export interface RampDef {
+  /** The courtyard (ZONES id) and the side of its doorway (its only opening on that side). */
+  zone: string;
+  side: Side;
+  length: number;
+  half: number;
+  blend: number;
+}
+
+export const RAMPS: readonly RampDef[] = [
+  { zone: "highcourt", side: "e", length: 10, half: 2.6, blend: 3 }, // up 2.1 m onto the plateau (12 deg)
+  { zone: "highcourt", side: "w", length: 10, half: 2.6, blend: 3 }, // up 3 m (17 deg)
+  { zone: "towerfoot", side: "n", length: 10, half: 2.6, blend: 3 }, // out and up 3.6 m onto the Tower Rise (20 deg)
+  { zone: "moonward", side: "n", length: 17, half: 2.6, blend: 3 }, // out and up ~7 m onto the north ridge, east of the Moon Gate (23 deg)
+  { zone: "sunken", side: "n", length: 8, half: 2.6, blend: 3 }, // down 2.4 m into the dry river (17 deg)
+];
+
+/** A ramp in world space: start (the pad's edge on the doorway's line), outward unit direction, levels at both ends. */
+interface RampShape {
+  sx: number;
+  sz: number;
+  ox: number;
+  oz: number;
+  length: number;
+  half: number;
+  blend: number;
+  from: number;
+  to: number;
+}
+
+const RAMP_SHAPES: readonly RampShape[] = RAMPS.map((r) => {
+  const zi = ZONES.findIndex((z) => z.id === r.zone);
+  const zone = ZONES[zi]!;
+  const op = zone.openings.find((o) => o.side === r.side)!;
+  const pad = PADS[zi]!; // the courtyard pads come first, in ZONES order
+  const [lx, lz, dx, dz] = r.side === "n" ? [op.at, pad.hz, 0, 1] : r.side === "s" ? [op.at, -pad.hz, 0, -1] : r.side === "e" ? [pad.hx, op.at, 1, 0] : [-pad.hx, op.at, -1, 0];
+  const s = zoneWorld(zone, lx, lz, { x: 0, z: 0 });
+  const c = Math.cos(zone.yaw), sn = Math.sin(zone.yaw);
+  const ox = dx * c + dz * sn, oz = -dx * sn + dz * c;
+  return { sx: s.x, sz: s.z, ox, oz, length: r.length, half: r.half, blend: r.blend, from: PAD_LEVEL[zi]!, to: padHeight(s.x + ox * r.length, s.z + oz * r.length) };
+});
+
+/** Each ramp's centre line in world x / z (RAMPS order): from the pad's edge at its doorway to its far end. */
+export const RAMP_LINES: readonly (readonly [number, number, number, number])[] = RAMP_SHAPES.map((r) => [r.sx, r.sz, r.sx + r.ox * r.length, r.sz + r.oz * r.length] as const);
 
 // ------------------------------------------------------------------------------------------ the grid
 
