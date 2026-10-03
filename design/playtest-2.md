@@ -6,7 +6,7 @@ may be parked for their own session so each fix gets a clear context.
 
 | # | Note | Kind | Status |
 |---|------|------|--------|
-| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Head rework built; review PASS WITH NOTES; side lock / nape fixes, then merge with #16 |
+| 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Done (merged): all-sides model check tool + new hero hair and eyes |
 | 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Done (merged) |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
@@ -21,7 +21,7 @@ may be parked for their own session so each fix gets a clear context.
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Decided (normal run 11.25 m/s); building with #5 |
 | 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Verified; fix in progress (with #5) |
-| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Review PASS WITH NOTES; merges with the new head |
+| 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed (merged) |
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Open |
 | 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
