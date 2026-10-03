@@ -12,7 +12,7 @@ may be parked for their own session so each fix gets a clear context.
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Built (d14a49c); needs review |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Verified; fix queued after #16 |
-| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Built (4a82bfc); needs review |
+| 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); camera rising near walls (11a) in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed (merged) |
