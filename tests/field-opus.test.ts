@@ -9,7 +9,7 @@ import { freshHurtView, type HitDef } from "../src/combat/types";
 import { emptyFrame, type InputFrame } from "../src/input/actions";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
-import { FIELD_SOLIDS, FieldGround, STEP_UP } from "../src/sim/ground";
+import { FIELD_SOLIDS, FieldGround, inFootprint, STEP_UP } from "../src/sim/ground";
 import { LEDGE, WALL_KICK } from "../src/sim/player";
 import { heightAt, RUIN_WALLS, TOWER } from "../src/sim/terrain";
 import { castRay } from "../src/sim/wallSense";
@@ -53,10 +53,12 @@ describe("field, Opus pass: one floor API agrees with the Havok world", () => {
     const h = await headlessWorld(1, "field");
     const g = new FieldGround();
     for (const sd of FIELD_SOLIDS) {
-      if (sd.kind === "step" || sd.seal !== undefined) continue; // overlapping steps: a ray finds the next tread up; seals start open
+      if (sd.kind === "step" || sd.seal !== undefined || sd.noPerch) continue; // overlapping steps: a ray finds the next tread up; seals start open; no-perch tops are no floor
       const x = sd.x + sd.hx * 0.4 * sd.c, z = sd.z - sd.hx * 0.4 * sd.s;
       // a column top under an architrave is not a floor: the beam resting on it is
       if (sd.kind === "pillar" && FIELD_SOLIDS.some((o) => o.kind === "beam" && Math.abs(o.x - sd.x) < 0.01 && Math.abs(o.z - sd.z) < o.hz)) continue;
+      // nor a courtyard wall's top under a merlon: the merlon standing on it is (its own top is checked)
+      if (FIELD_SOLIDS.some((o) => o.kind === "merlon" && Math.abs(o.y0 - sd.y1) < 0.01 && inFootprint(o, x, z))) continue;
       const hit = castRay(h.world.scene, new Vector3(x, sd.y1 + 0.3, z), new Vector3(0, -1, 0), 0.6);
       expect(hit, `${sd.kind} at ${x.toFixed(1)},${z.toFixed(1)}`).not.toBeNull();
       expect(Math.abs(hit!.point.y - g.floorAt(x, z, sd.y1))).toBeLessThan(0.03);

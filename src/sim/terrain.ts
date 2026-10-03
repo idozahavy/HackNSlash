@@ -1,3 +1,5 @@
+import { Rng } from "../core/rng";
+
 /**
  * Field scene layout data (round 11: a hand-made map with landmarks, decision "Round 11 / Free-roam
  * field"). Pure math and authored tables, no Babylon imports, so the sim, the view and headless tests
@@ -466,6 +468,90 @@ export interface CourtPiece {
   inX?: number;
   inZ?: number;
   seal?: "gate" | "rubble";
+}
+
+/**
+ * The masonry dressing that is also solid (playtest 2 #6, #12: what you see is what you collide with). Sizes in m.
+ *  - `coping`: the lighter capstone course at the top of every wall (ruin walls, courtyard walls and lintels, the
+ *    tower's shell). The view draws the wall `coping` short and the course from there to the top, so the visible top
+ *    is the collider's top and the two meshes share no face (their coplanar tops z-fought: the wall tops flickered).
+ *    `over` = how far it overhangs the wall's faces.
+ *  - `merlon`: broken battlements along every courtyard wall and lintel top: a row centred on each piece, `pitch`
+ *    apart (+- `jitter`), the end ones' centres at least `end` from the piece's ends, a share `skip` of them fallen;
+ *    `width` wide, h[0]..h[1] tall, a crenellated parapet on the wall's OUTER edge (decision "Solid wall dressing"):
+ *    `depth` thick, `inset` in from the outer face, so the wall walk inside it stays clear (thick - inset - depth =
+ *    0.92 m: the hero, 0.8 m wide, walks it without a hop; the gaps take him too, >= 1 m).
+ *  - `pilaster`: a jamb pilaster either side of every doorway on both wall faces, from the courtyard base to `up`
+ *    over the doorway; its inner side `setBack` back from the opening, off the plane of the wall's end face (their
+ *    coplanar faces drew outline lines), so the ink line falls on the doorway's own corner; its back `sunk` inside the
+ *    wall face, `depth` deep.
+ *  - `keystone`: over every doorway on both faces, from `drop` under the lintel's soffit, its back `sunk` inside the
+ *    face, `depth` deep. Both 0 (flush with the soffit and the wall face): hanging 0.1 m under the soffit it was a
+ *    corner the hero's head slid off when he jumped in a doorway (up to 0.18 m sideways in a frame).
+ */
+export const COURT_TRIM = {
+  coping: 0.2,
+  copingOver: 0.07,
+  merlon: { width: 0.8, depth: 0.25, pitch: 1.95, jitter: 0.06, skip: 0.4, inset: 0.03, h: [0.5, 1] as const, end: 0.85 },
+  pilaster: { width: 0.6, depth: 0.3, sunk: 0.03, up: 0.5, setBack: 0.02 },
+  keystone: { width: 0.9, height: 0.9, depth: 0.34, sunk: 0, drop: 0 },
+};
+/** Seed of the merlons' rolls (one stream per courtyard: COURT_TRIM_SEED + zone index). */
+const COURT_TRIM_SEED = 701;
+
+/** A piece of courtyard dressing: a box in world x / z (yaw as a Solid's), its height span above the courtyard base. */
+export interface TrimPiece {
+  part: "merlon" | "pilaster" | "keystone";
+  x: number;
+  z: number;
+  yaw: number;
+  /** Size along the yaw's x axis (along the wall) and across it. */
+  length: number;
+  thick: number;
+  /** Bottom and top above the courtyard base (m). */
+  y0: number;
+  y1: number;
+}
+
+/**
+ * Courtyard `zi`'s solid dressing (COURT_TRIM): merlons on its wall and lintel tops, then per doorway its jamb pilasters
+ * and keystones on both faces. Pure data: the sim builds colliders from it (sim/ground.ts), the view draws the same boxes.
+ */
+export function courtTrim(zi: number): TrimPiece[] {
+  const { merlon: M, pilaster: P, keystone: K } = COURT_TRIM;
+  const t = COURT.thick, dw = COURT.doorWidth, dh = COURT.doorHeight;
+  const rng = new Rng(COURT_TRIM_SEED + zi);
+  const out: TrimPiece[] = [];
+  const pieces = courtPieces(zi);
+  const zone = ZONES[zi]!;
+  for (const p of pieces) {
+    if (p.part === "seal") continue;
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+    // the parapet line: on the outer edge, across the piece (its local z: world (s, c)) away from the courtyard
+    const edge = Math.sign((p.x - zone.x) * s + (p.z - zone.z) * c) * (t / 2 - M.inset - M.depth / 2);
+    // a row centred on the piece, its end merlons at least `end` (centre) from the piece's ends
+    const n = p.length < 2 * M.end ? 0 : Math.floor((p.length - 2 * M.end) / M.pitch) + 1;
+    for (let k = 0; k < n; k++) {
+      const fallen = rng.next() < M.skip;
+      const u = (k - (n - 1) / 2) * M.pitch + (rng.next() * 2 - 1) * M.jitter;
+      const h = M.h[0] + rng.next() * (M.h[1] - M.h[0]);
+      if (fallen) continue;
+      out.push({ part: "merlon", x: p.x + u * c + edge * s, z: p.z - u * s + edge * c, yaw: p.yaw, length: M.width, thick: M.depth, y0: p.height, y1: p.height + h });
+    }
+  }
+  for (const p of pieces) {
+    if (p.part !== "seal") continue;
+    const ax = Math.cos(p.yaw), az = -Math.sin(p.yaw); // along the doorway
+    for (const face of [-1, 1]) {
+      const pv = face * (t / 2 - P.sunk + P.depth / 2), kv = face * (t / 2 - K.sunk + K.depth / 2);
+      for (const side of [-1, 1]) {
+        const u = side * (dw / 2 + P.setBack + P.width / 2);
+        out.push({ part: "pilaster", x: p.x + ax * u + p.inX! * pv, z: p.z + az * u + p.inZ! * pv, yaw: p.yaw, length: P.width, thick: P.depth, y0: 0, y1: dh + P.up });
+      }
+      out.push({ part: "keystone", x: p.x + p.inX! * kv, z: p.z + p.inZ! * kv, yaw: p.yaw, length: K.width, thick: K.depth, y0: dh - K.drop, y1: dh - K.drop + K.height });
+    }
+  }
+  return out;
 }
 
 /** Deterministic 0..1 per piece (broken wall tops): a hash, not the Rng, so the sim and view agree without state. */

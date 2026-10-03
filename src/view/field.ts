@@ -1,7 +1,8 @@
 import { Color3, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { Rng } from "../core/rng";
-import { FIELD_SEALS, FIELD_SOLIDS, FieldGround, type SealSolid, type Solid } from "../sim/ground";
-import { BRIDGE, COURT, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
+import { clearOfRamps, distToPaths, doorOutside, DOORS, MOON_PATH, PATHS, PROP_IGNORES, PROP_SEED, propFree, rampDistance, solidClearance, TREE } from "../sim/fieldProps";
+import { FIELD_SEALS, FIELD_SOLIDS, FIELD_TREES, FieldGround, type SealSolid, type Solid, type SolidKind } from "../sim/ground";
+import { BRIDGE, COURT, COURT_TRIM, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
 import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
 import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
@@ -50,53 +51,38 @@ const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] 
 const scale = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 const sat = (v: number) => Math.max(0, Math.min(1, v));
 const smooth = (a: number, b: number, v: number) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-
-/** A doorway's outside point (m past its seal, away from the courtyard): where the paths arrive. */
-function doorOutside(sd: SealSolid, d: number): [number, number] {
-  return [sd.x - sd.inX * d, sd.z - sd.inZ * d];
-}
+/** The ramp kerbs' grey (lit, before the tone map) and their ambient share (keeps their shaded faces off black). */
+const KERB_GREY = 0.5;
+const KERB_AMBIENT = 0.3;
 
 /**
- * Worn dirt paths between the landmarks: spawn down the colonnade avenue to the bridge and on to the
- * crossing, to the tower, the sword, the rampart; and from a hub to every courtyard's gate. Props keep
- * clear of these (the scatter's seeded rolls depend on them: changing them reshuffles every prop on the map).
+ * The light (per channel) on an upward stone face: the sky light, the directional `lights` from above, and the
+ * field's ambient fill times `ambient` (a material whose ambientColor is that share of its diffuse). A colour divided
+ * by it renders as that colour, whatever the look's light tint.
  */
-const MOON_PATH = 6;
-const PATHS: [number, number][][] = (() => {
-  const out: [number, number][][] = [
-    [[0, 12], [0, -12], [0, -36]],
-    [[0, -62], [0, -64]],
-    [[0, 12], [14, 8], [30, 4], [48, 4], [TOWER.x + 7, TOWER.z - 1]],
-    [[0, 12], [10, 22], [SWORD.x - 3, SWORD.z - 4]],
-    [[0, 12], [-10, 18], [-24, 26], [-33, 28.5]],
-    [[0, 12], [2, 30], [4, 44]],
-    [[4, 60], [-2, 70], [MOON_GATE.x, MOON_GATE.z - 3]],
-    [[-4, 2], [-14, -4]],
-  ];
-  const hubs: [number, number][] = [[0, 12], [-4, 2], [4, 44], [SWORD.x, SWORD.z - 6], [48, 4], [-24, 26], [0, -64], [-18, -36]];
-  for (const sd of FIELD_SEALS) {
-    if (sd.sealKind !== "gate") continue;
-    const door = doorOutside(sd, 2);
-    let best = hubs[0]!, bd = Infinity;
-    for (const h of hubs) {
-      const d = Math.hypot(h[0] - door[0], h[1] - door[1]);
-      if (d < bd) {
-        bd = d;
-        best = h;
-      }
-    }
-    out.push([best, doorOutside(sd, 7), door]);
+function lightOnStone(stage: Stage, lights: readonly DirectionalLight[], ambient: number): Color3 {
+  const out = stage.hemi.diffuse.scale(stage.hemi.intensity).add(stage.scene.ambientColor.scale(ambient));
+  for (const l of lights) {
+    const d = l.direction, len = Math.hypot(d.x, d.y, d.z) || 1;
+    out.addInPlace(l.diffuse.scale(l.intensity * Math.max(0, -d.y / len)));
   }
+  out.r = Math.max(out.r, 0.05);
+  out.g = Math.max(out.g, 0.05);
+  out.b = Math.max(out.b, 0.05);
   return out;
-})();
+}
+
+/** The capstone course on every wall top (terrain.ts COURT_TRIM): its height (the wall is drawn this short) and overhang. */
+const COPE = COURT_TRIM.coping;
+const COPE_OVER = COURT_TRIM.copingOver;
 
 /**
  * The dirt the ground shows (round 12): the paths, with the one to the Moon Gate now up moonward's north ramp
  * (it ran through the courtyard's wall and up a 60 degree bank), and a worn track up every doorway ramp.
  */
-const DIRT_PATHS: [number, number][][] = (() => {
+const DIRT_PATHS: (readonly (readonly [number, number])[])[] = (() => {
   const moonRamp = RAMP_LINES[RAMPS.findIndex((r) => r.zone === "moonward" && r.side === "n")]!;
-  const out = PATHS.slice();
+  const out: (readonly (readonly [number, number])[])[] = PATHS.slice();
   out[MOON_PATH] = [[moonRamp[2], moonRamp[3]], [MOON_GATE.x + 10, MOON_GATE.z - 2.5], [MOON_GATE.x, MOON_GATE.z - 3]];
   for (const [x0, z0, x1, z1] of RAMP_LINES) out.push([[x0, z0], [x1, z1]]);
   return out;
@@ -116,8 +102,8 @@ function viewHeight(x: number, z: number): number {
 
 /** (x, z) is within `r` m of any courtyard doorway's outside approach (props stay off the way in). */
 function nearDoor(x: number, z: number, r: number): boolean {
-  for (const sd of FIELD_SEALS) {
-    const [dx, dz] = doorOutside(sd, r * 0.5);
+  for (const door of DOORS) {
+    const [dx, dz] = doorOutside(door, r * 0.5);
     if (Math.hypot(x - dx, z - dz) < r) return true;
   }
   return false;
@@ -129,7 +115,7 @@ function nearDoor(x: number, z: number, r: number): boolean {
  * place (rejecting them inside the loops shifted the seeded rolls and reshuffled the whole map's props).
  */
 function offRamps(props: Scatter[], pad: number, ext = 0): Scatter[] {
-  return props.filter((p) => !RAMP_LINES.some((_, i) => rampDistance(i, p.x, p.z, ext) < RAMPS[i]!.half + pad));
+  return props.filter((p) => clearOfRamps(p.x, p.z, pad, ext));
 }
 
 /**
@@ -139,39 +125,10 @@ function offRamps(props: Scatter[], pad: number, ext = 0): Scatter[] {
  */
 const RAMP_CLEAR = { pad: 3.5, ext: 6 };
 
-/** Distance from (x, z) to ramp `i`'s centre line, the line run on `ext` m past both its ends. */
-function rampDistance(i: number, x: number, z: number, ext = 0): number {
-  const [ax, az, bx, bz] = RAMP_LINES[i]!;
-  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
-  const t = Math.max(-ext / len, Math.min(1 + ext / len, ((x - ax) * dx + (z - az) * dz) / (len * len)));
-  return Math.hypot(x - ax - dx * t, z - az - dz * t);
-}
-
-function distToPaths(x: number, z: number, paths: readonly (readonly [number, number])[][] = PATHS): number {
-  let best = Infinity;
-  for (const p of paths) {
-    for (let i = 0; i + 1 < p.length; i++) {
-      const [ax, az] = p[i]!, [bx, bz] = p[i + 1]!;
-      const dx = bx - ax, dz = bz - az;
-      const t = sat(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
-      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
-    }
-  }
-  return best;
-}
-
-/** Distance (capped at SOLID_NEAR) from (x, z) to the nearest standing solid's footprint: AO at wall feet, prop clearance. */
+/** Darkening at the foot of every standing solid (not the rim cliffs, whose crags have their own; not the trunks). */
+const AO_IGNORES: ReadonlySet<SolidKind> = new Set<SolidKind>(["cliff", "trunk"]);
+/** How far (m) the solids' clearance looks: the AO's reach, and more than any prop's clearance. */
 const SOLID_NEAR = 4.5;
-function distToSolids(ground: FieldGround, x: number, z: number): number {
-  let best = SOLID_NEAR;
-  for (const sd of ground.near(x, z)) {
-    if (sd.kind === "cliff" || sd.seal !== undefined || sd.y0 > heightAt(sd.x, sd.z) + 0.5) continue;
-    const dx = x - sd.x, dz = z - sd.z;
-    const lx = Math.abs(dx * sd.c - dz * sd.s) - sd.hx, lz = Math.abs(dx * sd.s + dz * sd.c) - sd.hz;
-    best = Math.min(best, Math.hypot(Math.max(0, lx), Math.max(0, lz)));
-  }
-  return best;
-}
 
 type Parent = <T extends Mesh>(m: T) => T;
 
@@ -251,7 +208,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     for (const zn of ZONES) if (insideZone(zn, x, z, -(COURT.thick + 3))) c = mix(c, scale(dirt, 0.95 + 0.1 * n2), 0.45);
     const sw = Math.hypot(x - SWORD.x, z - SWORD.z);
     if (sw < 7) c = mix(c, scale(dirt, 0.7 + 0.2 * n2), (1 - smooth(2.5, 7, sw)) * 0.8);
-    const ao = distToSolids(ground, x, z);
+    const ao = solidClearance(ground.near(x, z), x, z, SOLID_NEAR, AO_IGNORES);
     if (ao < 3) c = scale(c, 0.62 + 0.38 * smooth(0, 3, ao));
     // scree at the cliff foot
     if (rim < 7) c = mix(c, scale(rock, 0.85 + 0.3 * n1), (1 - smooth(-2, 7, rim)) * 0.85);
@@ -288,9 +245,10 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   // the tower: its own red stone in every look (pal.tower), lifted per look so it never reads as a black slab
   const towerM = stoneM("fieldTowerM", pal.tower, pal.towerLift);
   const towerCopeM = stoneM("fieldTowerCopeM", pal.tower, pal.towerLift * (1.35 / 1.15)); // its shelves, roof and corbels: the same stone, a lighter course
-  const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean): Mesh => {
-    const m = P(stoneBox(name, sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, scene));
-    m.position.set(sd.x, (sd.y0 + sd.y1) / 2, sd.z);
+  /** The solid's box, `short` m short of its top (a wall under its coping). */
+  const box = (sd: Solid, name: string, mat: StandardMaterial, cast: boolean, short = 0): Mesh => {
+    const m = P(stoneBox(name, sd.hx * 2, sd.y1 - short - sd.y0, sd.hz * 2, scene));
+    m.position.set(sd.x, (sd.y0 + sd.y1 - short) / 2, sd.z);
     m.rotation.y = sd.yaw;
     m.material = mat;
     m.receiveShadows = true;
@@ -298,10 +256,14 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     if (cast) stage.caster(m);
     return m;
   };
-  /** A lighter capstone course flush with the top, overhanging a little: the wall reads as built, not extruded. */
+  /**
+   * A lighter capstone course, overhanging a little, from COPE under the solid's top to the top (the wall itself is
+   * drawn COPE short): the wall reads as built, its top is where the hero stands, and no face of the two is shared
+   * (their coplanar tops z-fought: the flickering wall tops of playtest 2 #6).
+   */
   const coping = (sd: Solid, mat: StandardMaterial): void => {
-    const m = P(stoneBox("coping", sd.hx * 2 + 0.12, 0.16, sd.hz * 2 + 0.12, scene));
-    m.position.set(sd.x, sd.y1 - 0.08, sd.z);
+    const m = P(stoneBox("coping", sd.hx * 2 + 2 * COPE_OVER, COPE, sd.hz * 2 + 2 * COPE_OVER, scene));
+    m.position.set(sd.x, sd.y1 - COPE / 2, sd.z);
     m.rotation.y = sd.yaw;
     m.material = mat;
     stage.outline(m);
@@ -348,7 +310,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
     const mi = wi % wallMats.length;
     switch (sd.kind) {
       case "wall":
-        box(sd, "ruinWall", wallMats[mi]!, sd.y1 - sd.y0 > 3.2);
+        box(sd, "ruinWall", wallMats[mi]!, sd.y1 - sd.y0 > 3.2, COPE);
         coping(sd, copeMats[mi]!);
         addRubble(sd, 5 + Math.round(sd.hx * 1.5), wallMats[mi]!.diffuseColor);
         wi++;
@@ -364,7 +326,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
         break;
       case "tower":
       case "shell":
-        box(sd, sd.kind, towerM, true);
+        box(sd, sd.kind, towerM, true, sd.kind === "shell" ? COPE : 0);
         if (sd.kind === "shell") coping(sd, towerCopeM);
         break;
       case "shelf":
@@ -477,15 +439,10 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   rubbleMesh.receiveShadows = true;
 
   // ---------------------------------------------------------------- props: rocks, grass, trees
-  const scatterRng = new Rng(23);
-  const free = (x: number, z: number, clear: number): boolean => {
-    if (rimDistance(x, z) < 1) return false;
-    if (distToSolids(ground, x, z) < clear) return false;
-    for (const zn of ZONES) if (insideZone(zn, x, z, -(COURT.thick + 1.5))) return false;
-    if (Math.hypot(x - TOWER.x, z - TOWER.z) < 10) return false; // keep the climb start clear
-    if (Math.abs(x - BRIDGE.x) < 4 && z < -32 && z > -66) return false;
-    return true;
-  };
+  // the seeded scatter (fieldProps.ts): rocks, then grass; the trees (FIELD_TREES) continue its stream in the sim
+  const scatterRng = new Rng(PROP_SEED);
+  const clearance = (x: number, z: number): number => solidClearance(ground.near(x, z), x, z, SOLID_NEAR, PROP_IGNORES);
+  const free = (x: number, z: number, clear: number): boolean => propFree(clearance, x, z, clear);
   const rocks: Scatter[] = [];
   const rockBase = hex(pal.rock).scale(pal.lamps === "none" ? 1.05 : Math.min(1.35, Math.sqrt(pal.wallLift))); // dark looks: boulders a step lighter than the ground; lit looks: a little darker (pale plates read as placeholders)
   for (let i = 0; i < 1200 && rocks.length < 190; i++) {
@@ -521,9 +478,7 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
 
   // a low stone curb along both sides of every ramp, one continuous kerb following the ground: its edge reads
   // against the bank (it read as a bare clearing, then separate stones read as gapped sleepers / teeth on the slope);
-  // light warm stone, its shaded faces kept warm (the sky's fill turned them plum)
-  const warm = Color3.Lerp(hex(pal.sand), hex(pal.dirt), 0.4), lum = (warm.r + warm.g + warm.b) / 3;
-  const curbStone = Color3.Lerp(warm, new Color3(lum, lum, lum), 0.55).scale(0.8); // a pale, mostly grey stone (pure sand / dirt read as an orange plank)
+  // grey cut stone in every look (its material is set with the lights below)
   const kerbs: Mesh[] = [];
   RAMPS.forEach((r, i) => {
     const [ax, az, bx, bz] = RAMP_LINES[i]!;
@@ -543,30 +498,19 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   if (kerb) {
     P(kerb);
     kerb.name = "rampKerbs";
-    const kerbM = stage.mat("kerbM", "#ffffff", { spec: 0.04 });
-    kerbM.diffuseColor = curbStone;
-    kerbM.ambientColor = curbStone.scale(0.3);
     kerb.convertToFlatShadedMesh(); // cut stone faces, not a rounded pipe
-    kerb.material = kerbM;
     kerb.receiveShadows = true;
   }
 
-  const trunks: Scatter[] = [], crowns: Scatter[] = [];
+  // the trees: the sim's (their trunks are solid, playtest 2 #17), drawn as they stand
   const bark = hex(pal.bark), leaf = hex(pal.leaf);
-  for (let i = 0; i < 600 && trunks.length < 34; i++) {
-    const a = scatterRng.next() * Math.PI * 2, r = 14 + Math.sqrt(scatterRng.next()) * 70;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!free(x, z, 4) || ZONES.some((zn) => insideZone(zn, x, z, -(COURT.thick + 6))) || distToPaths(x, z) < 3 || riverbedDepth(x, z) > 0.8 || rimDistance(x, z) < 4) continue;
-    const s = 0.8 + scatterRng.next() * 0.7, y = heightAt(x, z) - 0.1, yaw = scatterRng.next() * 6.28, lean = (scatterRng.next() - 0.5) * 0.18;
-    trunks.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: bark.scale(0.9 + scatterRng.next() * 0.3) });
-    crowns.push({ x, y, z, yaw, tilt: lean, sx: s, sy: s, sz: s, color: leaf.scale(0.8 + scatterRng.next() * 0.45) });
-  }
+  const trunks: Scatter[] = FIELD_TREES.map((t) => ({ x: t.x, y: t.y, z: t.z, yaw: t.yaw, tilt: t.lean, sx: t.s, sy: t.s, sz: t.s, color: bark.scale(t.bark) }));
+  const crowns: Scatter[] = FIELD_TREES.map((t) => ({ x: t.x, y: t.y, z: t.z, yaw: t.yaw, tilt: t.lean, sx: t.s, sy: t.s, sz: t.s, color: leaf.scale(t.leaf) }));
   const [trunkMesh, crownMesh] = treeMeshes(stage);
   P(trunkMesh);
   P(crownMesh);
-  // a tree near a ramp goes with its crown (the canopy reaches ~2 m: the camera flew through one on highcourt's west ramp)
-  scatter(trunkMesh, offRamps(trunks, 2.5), stage.mat("trunkM", "#ffffff", { spec: 0 }));
-  scatter(crownMesh, offRamps(crowns, 2.5), stage.mat("crownM", "#ffffff", { spec: 0.02 }));
+  scatter(trunkMesh, trunks, stage.mat("trunkM", "#ffffff", { spec: 0 }));
+  scatter(crownMesh, crowns, stage.mat("crownM", "#ffffff", { spec: 0.02 }));
   for (const m of [trunkMesh, crownMesh]) {
     stage.outline(m);
     stage.caster(m);
@@ -586,6 +530,17 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   skyFill.specular = Color3.Black();
   skyFill.intensity = 0.32 * pal.hemi;
   skyFill.parent = root;
+
+  // the ramp kerbs read as grey stone in every look: a sand / dirt stone under the plaza and eclipse light read salmon
+  // and mauve (and the look's rim light flooded the thin kerb), so the kerb is a neutral grey divided by the tint of
+  // the light on it (KERB_GREY: its lit grey before the tone map), without the rim
+  if (kerb) {
+    const kerbM = stage.mat("kerbM", "#ffffff", { spec: 0.04, rim: false });
+    const lit = lightOnStone(stage, [stage.sun, skyFill], KERB_AMBIENT);
+    kerbM.diffuseColor = new Color3(KERB_GREY / lit.r, KERB_GREY / lit.g, KERB_GREY / lit.b);
+    kerbM.ambientColor = kerbM.diffuseColor.scale(KERB_AMBIENT);
+    kerb.material = kerbM;
+  }
 
   return (t) => { for (const f of ambient) f(t); };
 }
@@ -788,7 +743,7 @@ function buildCourtyard(
   const { scene, look } = stage;
   const zn = ZONES[zi]!;
   const mi = (zi + 1) % wallMats.length;
-  const pieces = FIELD_SOLIDS.filter((s) => (s.kind === "court" || s.kind === "lintel") && insideZone(zn, s.x, s.z, -(COURT.thick + 0.5)));
+  const mine = FIELD_SOLIDS.filter((s) => s.zone === zi);
   const floor = heightAt(zn.x, zn.z);
   const stoneBoxAt = (w: number, h: number, d: number, x: number, y: number, z: number, yaw: number, roll = 0): Mesh => {
     const m = stoneBox("cp", w, h, d, scene);
@@ -796,16 +751,14 @@ function buildCourtyard(
     m.rotation.set(0, yaw, roll);
     return m;
   };
-  for (const sd of pieces) {
-    courtParts[mi]!.push(stoneBoxAt(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
-    // coping + broken merlons along the top
-    caps.push(stoneBoxAt(sd.hx * 2 + 0.14, 0.2, sd.hz * 2 + 0.14, sd.x, sd.y1 - 0.1, sd.z, sd.yaw));
-    const n = Math.floor((sd.hx * 2) / 1.7);
-    for (let k = 0; k < n; k++) {
-      if (rng.next() < 0.4) continue;
-      const u = -sd.hx + 0.85 + k * 1.7 + (rng.next() - 0.5) * 0.2;
-      const h = 0.5 + rng.next() * 0.5;
-      caps.push(stoneBoxAt(0.9, h, sd.hz * 2 - 0.1, sd.x + u * sd.c, sd.y1 + h / 2, sd.z - u * sd.s, sd.yaw));
+  for (const sd of mine) {
+    if (sd.kind === "court" || sd.kind === "lintel") {
+      // the wall drawn COPE short under its coping (no shared face: the tops z-fought)
+      courtParts[mi]!.push(stoneBoxAt(sd.hx * 2, sd.y1 - COPE - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1 - COPE) / 2, sd.z, sd.yaw));
+      caps.push(stoneBoxAt(sd.hx * 2 + 2 * COPE_OVER, COPE, sd.hz * 2 + 2 * COPE_OVER, sd.x, sd.y1 - COPE / 2, sd.z, sd.yaw));
+    } else if (sd.kind === "merlon" || sd.kind === "pilaster" || sd.kind === "keystone") {
+      // the broken merlons, the jamb pilasters and the keystones: exactly their colliders (terrain.ts courtTrim)
+      caps.push(stoneBoxAt(sd.hx * 2, sd.y1 - sd.y0, sd.hz * 2, sd.x, (sd.y0 + sd.y1) / 2, sd.z, sd.yaw));
     }
   }
   // paved floor
@@ -821,16 +774,9 @@ function buildCourtyard(
   for (const sd of FIELD_SEALS) {
     if (sd.zone !== zi) continue;
     const base = sd.y0, dw = COURT.doorWidth, dh = COURT.doorHeight;
-    const ax = Math.cos(sd.yaw), az = -Math.sin(sd.yaw); // along the doorway
     for (const face of [-1, 1]) {
+      // rune strip across the arch, over the keystone, proud of both faces
       const fx = sd.inX * face * (COURT.thick / 2 + 0.12), fz = sd.inZ * face * (COURT.thick / 2 + 0.12);
-      // jamb pilasters and the keystone, proud of both faces
-      for (const side of [-1, 1]) {
-        const u = side * (dw / 2 + 0.3);
-        caps.push(stoneBoxAt(0.6, dh + 0.5, 0.3, sd.x + ax * u + fx, base + (dh + 0.5) / 2, sd.z + az * u + fz, sd.yaw));
-      }
-      caps.push(stoneBoxAt(0.9, 0.9, 0.34, sd.x + fx, base + dh + 0.35, sd.z + fz, sd.yaw));
-      // rune strip across the arch, over the keystone
       const rune = MeshBuilder.CreateBox("rune", { width: dw + 1.2, height: 0.12, depth: 0.05 }, scene);
       rune.position.set(sd.x + fx * 1.25, base + dh + 1.05, sd.z + fz * 1.25);
       rune.rotation.y = sd.yaw;
@@ -1022,12 +968,13 @@ function tuftMesh(stage: Stage): Mesh {
   return Mesh.MergeMeshes(parts, true)!;
 }
 
-/** A stylised low tree: a leaning trunk with two limbs, and a crown of three faceted blobs. */
+/** A stylised low tree (fieldProps.ts TREE: the trunk is the collider's shape): a trunk with two limbs, and a crown of three faceted blobs. */
 function treeMeshes(stage: Stage): [Mesh, Mesh] {
   const { scene } = stage;
   const trunk: Mesh[] = [];
-  const t = MeshBuilder.CreateCylinder("trunk", { diameterTop: 0.22, diameterBottom: 0.42, height: 3.2, tessellation: 6 }, scene);
-  t.position.y = 1.6;
+  const T = TREE.trunk;
+  const t = MeshBuilder.CreateCylinder("trunk", { diameterTop: T.rTop * 2, diameterBottom: T.rBottom * 2, height: T.height, tessellation: 6 }, scene);
+  t.position.y = T.height / 2;
   trunk.push(t);
   for (const [a, y] of [[0.8, 2.3], [-2.2, 2.7]] as const) {
     const l = MeshBuilder.CreateCylinder("limb", { diameterTop: 0.08, diameterBottom: 0.16, height: 1.3, tessellation: 5 }, scene);
@@ -1036,10 +983,10 @@ function treeMeshes(stage: Stage): [Mesh, Mesh] {
     trunk.push(l);
   }
   const crown: Mesh[] = [];
-  for (const [x, y, z, r] of [[0, 3.7, 0, 1.25], [0.8, 3.1, 0.3, 0.85], [-0.6, 3.3, -0.5, 0.9]] as const) {
+  for (const [x, y, z, r] of TREE.crowns) {
     const c = MeshBuilder.CreateIcoSphere("crown", { radius: r, subdivisions: 1, flat: true }, scene);
     c.position.set(x, y, z);
-    c.scaling.y = 0.85;
+    c.scaling.y = TREE.squash;
     crown.push(c);
   }
   return [Mesh.MergeMeshes(trunk, true)!, Mesh.MergeMeshes(crown, true)!];

@@ -17,7 +17,7 @@ import { DODGE, HERO } from "../sim/player";
 import { castRay } from "../sim/wallSense";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
-import { CameraRig, usesObstructionRay } from "./cameraRig";
+import { CameraRig, sceneTrees, usesObstructionRay } from "./cameraRig";
 import { buildField } from "./field";
 import { layOnGround } from "./groundFx";
 import { HeavyFx } from "./heavyFx";
@@ -203,7 +203,7 @@ export class View {
   constructor(readonly stage: Stage, private readonly world: World, look: LookName, readonly settings: Settings) {
     // Obstruction pull-in on the field (terrain, ruin walls), not in the arena: its ring wall is an invisible
     // collider with open plaza beyond it (usesObstructionRay).
-    this.camera = new CameraRig(stage.camera, settings, usesObstructionRay(world.sceneKind) ? stage.scene : null, world.ground);
+    this.camera = new CameraRig(stage.camera, settings, usesObstructionRay(world.sceneKind) ? stage.scene : null, world.ground, sceneTrees(world.sceneKind));
     stage.ground = world.ground; // shadows, ground rings and decals sit on the world's floor (Opus pass)
     this.setLook(look);
     this.registerPreviews();

@@ -11,18 +11,18 @@ may be parked for their own session so each fix gets a clear context.
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
 | 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Fixed (merged) |
-| 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Review: not ready (perches broke the escape rule, dodge clips trunks); fixes in progress |
+| 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Fixed (merged) |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
 | 8 | Moving straight toward the camera with no lock-on, the camera ends up very close to the hero, even with no wall in the way; distracting | Bug (feel) | Fixed (merged); 11a built, review PASS WITH NOTES, smoothing fixes in progress |
 | 9 | Hitting the shield brute from behind makes it face the hero instantly, with no turn and no animation; it should not turn that fast | Bug | Fixed (merged 6c26479); flanking counter open |
 | 10 | Some shadows are cut off with a straight edge (image 4, left side) | Bug (render) | Fixed (merged) |
 | 11 | More than 3 enemies at once is very hard: they all attack at the same time. Maybe an enemy AI difficulty mode | Feature (decision) | Done (merged); brute walk-round speed follow-up running |
-| 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Review: not ready (perches broke the escape rule, dodge clips trunks); fixes in progress |
+| 12 | Field: thin blue lines run down the courtyard's brick walls (image 5) | Bug (render) | Fixed (merged) |
 | 13 | Make running 50% faster (normal run is 7.5 m/s, Quick Run 1.6x = 12 m/s; which one is asked) | Feature (user specified) | Done (merged): run 11.25 m/s, dodge 21 m/s |
 | 14 | Gun projectiles come out of only one side: dual pistols fire every shot from one gun (image 6) | Bug | Fixed (merged) |
 | 15 | When running, the hero should carry more momentum so he can run up steeper climbs | Feature (user specified) | Done (merged) |
 | 16 | (found by the #1 check) The ink outline hides every surface within 14 mm of another: dark patches on the hair, no eye whites, hidden coat lining, glow seams and soles | Bug (render) | Fixed (merged) |
-| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Review: not ready (perches broke the escape rule, dodge clips trunks); fixes in progress |
+| 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Fixed (merged) |
 | 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
 | 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
@@ -30,7 +30,7 @@ may be parked for their own session so each fix gets a clear context.
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Done (merged): sim 2x faster, render: 100 enemies within 16.7 ms CPU p95 |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
 | 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); open decisions D1-D12 for the user |
-| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Built (11a9592); review running |
+| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Round 2 PASS on flat ground; roll-attack ease then merge; stairs / roll edge cases parked (round 3) |
 
 ## Images
 
@@ -319,3 +319,9 @@ of the hero's centre); random mashers rank higher at the faster run (style retun
 moonward doorway shows a thin lintel sliver for one frame when running out (camera climb follow-up).
 
 **#22 perf, render side** (branch a97c687e94faa721a, before review): enemy skin parts drawn as thin instances per kind part (PERF-015) and idle glow parts from one shared copy per kind (PERF-020). CPU p95 at 100 enemies 29.0 -> 13.6 ms (budget 16.7 ms: met), at 150 31.4 -> 14.3 ms, field courtyard 150 40.7 -> 19.2 ms (over); draws at 150 948 -> 581. Captures pixel-identical to capture noise. Measured and not worth it after these (< 10%): far LOD, near-only shadows / outlines, arena shadow box, glow include list, single-mesh blob shadows. Next costs: the per-frame matrix flush and the rigs' pose updates.
+
+**Open for the user (found by the walls work):** the heavy launcher's 17 m/s rise plus one wall kick
+gets out of every courtyard (pre-existing; under the rule "climbing out resets the wave" it is allowed,
+the wave resets). Options: keep it / lower the launcher's rise / raise the courtyard walls.
+
+**#25 round 2 review:** PASS on flat ground (run: bob the right way round ~8 cm, sword arm swinging, blade tip-up over the hips, no splits; Quick Run: no splits / punched arm, slip < 4 cm; walk: always a boot down, heel-to-toe, upright; side-view roll: one clean turn, sword in hand, no exit pop; locked roll and wall-roll soles fixed). Parked for a fresh session (round 3): stairs down reads as a crouched scramble (toe tips at the front edge, landings in the front third of a tread, one walk frame with no boot down); stairs up still bounds three treads a step and lands near the nosing; the chase-view roll's ball lasts only 3 frames then pops to an upright kneeling float with the blade at neck height; the wall roll still flips ~150-180 deg in one frame and stands up in one frame; the walk's planted boot drifts 10-20 px when the chase camera swings; nits: run head nod, far-arm "chicken wing", Quick Run push-off leg never extends, crouched walk, camera vertical judder on stairs, coat tails (rigid planks crossing the sword). No ankle joint (the reviewer advises against a contract change; the leftovers are foot placement). The gait clock now also shortens steps on slopes (call it a slope rule in the docs).
