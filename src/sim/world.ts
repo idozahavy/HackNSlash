@@ -1473,7 +1473,8 @@ export class World {
 
   /**
    * Fires the current gun from `hand` (playtest 2 #14: the twin pistols alternate R / L): aims at the lock / soft / auto
-   * target's chest (else straight ahead) from the gun's aim point (aimFrom), the hero turns to it from neutral. The shot
+   * target's chest (else at the old flight line at the auto-aim edge) from the gun's aim point (aimFrom), the hero turns
+   * to it from neutral. The shot
    * leaves that hand's drawn muzzle (GUN_BARRELS) and flies to the target's chest; its barrel is walked before it flies
    * (walkBarrel: a body against the hero is still hit, a wall across the barrel stops it). Ranges and the shotgun falloff
    * count from GUNS.rangeFrom, so they did not move with the muzzles. Pistols: one bullet. Shotgun: a pellet cone, each
@@ -1486,18 +1487,23 @@ export class World {
     const gun = p.guns.view.gun;
     const target = this.lock.target ?? this.lock.auto;
     if (target && !p.fighter.move) p.yaw = yawTo(p.pos, target.pos);
-    const eye = localToWorld(p.pos, p.yaw, aimFrom(gun));
+    const eyeL = aimFrom(gun);
+    const eye = localToWorld(p.pos, p.yaw, eyeL);
     const c = target ? centerOf(target) : null;
+    // no target: the shot heads for the line every shot used to fly (GUNS.rangeFrom's height, straight ahead) at the
+    // auto-aim's edge, so it still crosses an imp's height where it used to (review of playtest 2 #14); each gun straight
+    // ahead of itself (the twin pistols fire two parallel lines)
+    const ahead = (x: number) => localToWorld(p.pos, p.yaw, { x, y: GUNS.rangeFrom.y, z: this.lock.autoRange });
+    const aimAt = c ?? ahead(eyeL.x);
     let aim: Vec3 = { x: Math.sin(p.yaw), y: 0, z: Math.cos(p.yaw) };
-    if (c) {
-      const l = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
-      if (l > 1e-3) aim = { x: (c.x - eye.x) / l, y: (c.y - eye.y) / l, z: (c.z - eye.z) / l };
-    }
+    const al = Math.hypot(aimAt.x - eye.x, aimAt.y - eye.y, aimAt.z - eye.z);
+    if (al > 1e-3) aim = { x: (aimAt.x - eye.x) / al, y: (aimAt.y - eye.y) / al, z: (aimAt.z - eye.z) / al };
     const from = gunMuzzle(gun, hand, p.pos, p.yaw, aim);
     // each shot converges on the target from its own muzzle (a target inside the barrel's reach: straight along the aim)
+    const goal = c ?? ahead((from.x - p.pos.x) * Math.cos(p.yaw) - (from.z - p.pos.z) * Math.sin(p.yaw));
     let dir = aim;
-    if (c) {
-      const dx = c.x - from.x, dy = c.y - from.y, dz = c.z - from.z;
+    {
+      const dx = goal.x - from.x, dy = goal.y - from.y, dz = goal.z - from.z;
       const l = Math.hypot(dx, dy, dz);
       if (l > 1e-3 && dx * aim.x + dy * aim.y + dz * aim.z > 0) dir = { x: dx / l, y: dy / l, z: dz / l };
     }

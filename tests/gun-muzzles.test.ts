@@ -512,6 +512,39 @@ describe("the barrel (playtest 2 #14): point blank, walls, ranges", () => {
     h.dispose();
   });
 
+  test("no target (past the 9 m auto-aim): pistol shots still hit an imp straight ahead at 10.5 / 12 / 15 m, a rocket hits one at 10 m directly", async () => {
+    const h = await headlessWorld(1);
+    const w = h.world;
+    for (const t of w.targets) t.kill(1e9);
+    const shoot = (gun: GunId, d: number, frames: number) => {
+      w.clearEnemies();
+      w.player.place(new Vector3(0, 0, -13.5), 0);
+      h.idle(5);
+      w.player.guns.reset();
+      w.player.guns.view.gun = gun;
+      const [imp] = w.spawn("imp", 1, { x: 0, z: -13.5 + d });
+      w.setAi(false);
+      w.enemyById(imp!)!.hp = 1e6;
+      w.drainEvents();
+      const ev = run(h, frames, (i) => {
+        const f = emptyFrame(0);
+        f.pressed.shoot = i === 0;
+        f.held.shoot = i < 6; // pistols: one shot from each gun (R at 0, L at 5)
+        return f;
+      });
+      expect(w.lock.target ?? w.lock.auto, "nothing to aim at").toBeNull();
+      return { shots: ev.filter((e) => e.type === "shot" && e.actor === PLAYER_ID).length, hits: hits(ev, imp!) as Extract<GameEvent, { type: "hit" }>[] };
+    };
+    for (const d of [10.5, 12, 15]) {
+      const r = shoot("pistols", d, 50);
+      expect(r.shots, `${d} m`).toBe(2);
+      expect(r.hits.length, `pistol shots (R and L) hitting the imp ${d} m ahead`).toBe(2);
+    }
+    const rk = shoot("rocket", 10, 60);
+    expect(rk.hits.map((e) => e.damage), "rocket at 10 m: the direct hit, then the splash").toEqual([8, 22]);
+    h.dispose();
+  });
+
   test("ranges still count from the old muzzle point: every shot ends (life - 1) moves out from GUNS.rangeFrom", async () => {
     const h = await headlessWorld(1);
     for (const t of h.world.targets) t.kill(1e9);
