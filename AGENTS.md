@@ -34,7 +34,7 @@ Read `.agents/skills/design-system/SKILL.md` before any UI work. Tokens: `design
 - `src/debug/debugApi.ts`: `window.__game` for tools (advance frames, run scripts, snapshot, set look/camera, perf, scene)
 - `tests/`: Vitest; `tests/helpers/headlessWorld.ts` runs the real World on a NullEngine with Havok in Node
 - `tools/capture.mjs` + `tools/screens.json` + `tools/screens/*.json`: named deterministic screens -> screenshots; `perf.mjs`, `input-check.mjs`, `sfx-check.mjs`, `step-log.mjs`, `concept-capture.mjs`, `model-turntable.mjs` (every 3D model from 24 views -> contact sheets + report)
-- `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `round11/` (round 11 builder notes, e.g. `field.md`), `concepts/` (2D art-direction sheets), `models/` (drop-in 3D model contract: `contract.json`, ChatGPT prompts, reference skeletons), mockups (`feel-lab.html`, published at https://claude.ai/artifact/9swCYYM2FL3JRtDLd6Pays)
+- `design/`: decisions, ideas (parked), plan, `round9/` (builder notes per feature; `confirm.md` = the open improvised choices), `round11/` (round 11 builder notes, e.g. `field.md`), `concepts/` (2D art-direction sheets), `models/` (drop-in 3D model contract: `contract.json`, ChatGPT prompts, reference skeletons), mockups (`feel-lab.html`)
 
 ## How to run
 

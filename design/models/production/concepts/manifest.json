@@ -1,72 +1,72 @@
 [
   {
     "id": "hero",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-31cc5624-93a0-43be-9d1e-64f0fbc62c22.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-31cc5624-93a0-43be-9d1e-64f0fbc62c22.png",
     "file": "concepts/hero.png"
   },
   {
     "id": "imp",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-aee742b2-9e18-402b-bd9d-3450ba58a921.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-aee742b2-9e18-402b-bd9d-3450ba58a921.png",
     "file": "concepts/imp.png"
   },
   {
     "id": "wisp",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-4bc53fd7-1289-404d-9791-579df5d8da44.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-4bc53fd7-1289-404d-9791-579df5d8da44.png",
     "file": "concepts/wisp.png"
   },
   {
     "id": "brute",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-69455129-9e46-4d73-a2bf-49d1cc78bd7c.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-69455129-9e46-4d73-a2bf-49d1cc78bd7c.png",
     "file": "concepts/brute.png"
   },
   {
     "id": "gunner",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-6ce3c40c-6274-4074-8b28-ff3ee01b7f0d.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-6ce3c40c-6274-4074-8b28-ff3ee01b7f0d.png",
     "file": "concepts/gunner.png"
   },
   {
     "id": "dummy",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-d52ba5bf-602e-4cf0-91c6-409473959e3a.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-d52ba5bf-602e-4cf0-91c6-409473959e3a.png",
     "file": "concepts/dummy.png"
   },
   {
     "id": "blade",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-fb8efdf3-748c-420c-b1df-ef8b031ba936.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-fb8efdf3-748c-420c-b1df-ef8b031ba936.png",
     "file": "concepts/blade.png"
   },
   {
     "id": "gauntlets",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-2d0107d9-b540-4569-bf02-fa81e824cf3a.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-2d0107d9-b540-4569-bf02-fa81e824cf3a.png",
     "file": "concepts/gauntlets.png"
   },
   {
     "id": "whip",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-b26b7ae3-4c5a-4800-bd62-402da9b229ba.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-b26b7ae3-4c5a-4800-bd62-402da9b229ba.png",
     "file": "concepts/whip.png"
   },
   {
     "id": "scythe",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-90d24c9e-768a-4f78-9277-447150df63ef.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-90d24c9e-768a-4f78-9277-447150df63ef.png",
     "file": "concepts/scythe.png"
   },
   {
     "id": "pistol",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-0203229a-09bc-4b89-a182-6ee0e67972c1.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-0203229a-09bc-4b89-a182-6ee0e67972c1.png",
     "file": "concepts/pistol.png"
   },
   {
     "id": "shotgun",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-6bec9d84-6e03-41a3-a6d3-7e04b33bcb10.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-6bec9d84-6e03-41a3-a6d3-7e04b33bcb10.png",
     "file": "concepts/shotgun.png"
   },
   {
     "id": "rocket",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-00735184-cc42-4445-8eb4-866a943c9800.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-00735184-cc42-4445-8eb4-866a943c9800.png",
     "file": "concepts/rocket.png"
   },
   {
     "id": "spread",
-    "source": "C:\\Users\\Ido\\.codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-79a62c43-c309-4101-a86a-fafed92a5ac9.png",
+    "source": ".codex\\generated_images\\01a0deb9-35b0-7ed2-b2a8-0659aa4e71a2\\exec-79a62c43-c309-4101-a86a-fafed92a5ac9.png",
     "file": "concepts/spread.png"
   }
 ]

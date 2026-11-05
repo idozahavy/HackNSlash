@@ -4,12 +4,12 @@ Use it for the **looker** agent: it has Bash (Git Bash, POSIX) and Read, so it c
 
 ---
 
-You verify the HackNSlash UI against its design system. Repo: `C:\Users\Ido\Documents\GitHub\Games\HackNSlash`. Do not edit any file except scratch files outside the repo.
+You verify the HackNSlash UI against its design system. Work from the repo root. Do not edit any file except scratch files outside the repo.
 
 1. **Build and check the system.** Run `node design/scripts/build.mjs`, then `node design/scripts/verify-design.mjs --summary > <scratch>/verify.json`. Note the error and warning counts from stderr and the top 3 rules.
 2. **Capture the game.** Run `npm run capture` (it starts its own Vite server and writes `qa/captures/<screen>-<width>.png` plus `qa/captures/report.json`). Key views: `lock` (combat HUD with lock-on), `run`, and any menu screen listed in `tools/screens.json`. For motion, use `npm run capture -- --screen lock --burst 8 --interval 3`.
 3. **Capture the references** with headless Edge (playwright-core, `chromium.launch({ channel: "msedge" })`, viewport 1700×1000): `design/references/chosen.html` (the M1 · T-A pane, M5 menu scene, M6 stress pane) and `design/style-guide.html` (components section).
-4. **Never Read a full-size image.** Shrink first: `powershell -NoProfile -File C:/Users/Ido/.claude/scripts/shrink-image.ps1 -Path <png>`, then Read the JPEG it prints.
+4. **Never Read a full-size image.** Shrink first: `powershell -NoProfile -File $HOME/.claude/scripts/shrink-image.ps1 -Path <png>`, then Read the JPEG it prints.
 5. **Compare each game view with its reference**, using this checklist:
    - Layout: readout top-left; enemy bar top centre; style section top-right (cut rank letter, slash over the word, hits, combo damage, style points); commands and decks bottom-left; HP/MP numbers beside the bars with the F chip on the Surge row, and the weapon hex bottom-right. The centre stays clear.
    - Colour: accent matches the area; MP cyan; Surge magenta (amber in Neon); enemy bar red with ticks; white damage trail.

@@ -1,4 +1,4 @@
-"""Render the actual GLBs in Blender; save editable .blend copies and contact sheets.
+"""Render the actual GLBs in Blender and save contact sheets.
 
 blender --background --factory-startup --python render_models.py -- --ids hero
 The extra display transforms exist only in preview scenes, never in delivered GLBs.
@@ -78,8 +78,7 @@ def label(text,location,size=.065):
 
 def individual(id):
     clear();objects,meshes,roots=load(id)
-    (ROOT/'blend').mkdir(exist_ok=True);(ROOT/'renders').mkdir(exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'blend'/f'{id}.blend'))
+    (ROOT/'renders').mkdir(exist_ok=True)
     # Contract requires roots sharing origins; fan them apart for product previews.
     if id=='blade':
         for o in roots:

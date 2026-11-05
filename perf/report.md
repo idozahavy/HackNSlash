@@ -20,7 +20,7 @@ Budget violations: none (9 budgets checked: frame CPU p95 and GPU p95 for `empty
 |---|---|
 | `tools/perf.mjs` (`npm run perf`): real-GPU frame timing, phases, draws, A/B switches, CPU profiles, DPR and CPU throttle | built in this audit |
 | `bench/sim-step.mjs` (`npm run bench:sim`), `bench/bundle.mjs`, `bench/baseline-table.mjs` | built in this audit |
-| bench.ps1 (`C:/Users/Ido/.claude/scripts/bench.ps1`) | present |
+| bench.ps1 (`$HOME/.claude/scripts/bench.ps1`, a local tool outside this repo) | present |
 | Chrome DevTools CPU profiles via CDP (`--profile`, output in `prof/perf/`, gitignored) | present |
 | hyperfine | missing (`winget install sharkdp.hyperfine`) |
 | lighthouse, source-map-explorer | missing (replaced by `bench/bundle.mjs`; startup is 1 s, so not needed) |

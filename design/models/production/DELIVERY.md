@@ -10,8 +10,6 @@ The file contract is glTF 2.0, embedded flat named materials, +Y up, +Z forward,
 
 All 14 models pass the project checker and the independent binary geometry audit. Total: 47,972 triangles; each asset is within its individual contract budget. SHA-256 hashes in `validation.json` identify the checked files.
 
-`blend/` contains editable imports saved in the original rest pose before studio preview transforms. Re-exported edits must be validated again against `contract.json`.
-
 The repository's `design/models/production/` also contains all 14 approved concept sheets, the full image prompt set, deterministic Python mesh sources, the validation script, and front/back/three-quarter renders. Its README documents reproduction commands.
 
 Validation does not establish dynamic game-animation clearance, mesh-to-mesh intersection clearance or minimum thickness. The delivered renders are studio previews of the actual GLBs, not gameplay screenshots.

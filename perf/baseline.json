@@ -6,7 +6,7 @@
   "metrics": [
     {
       "id": "runtime_floor_node",
-      "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Exe node -Arguments '-e 0' -Runs 5 -TimeoutSec 60 -MemIntervalMs 0 -Json",
+      "command": "powershell -NoProfile -File $HOME/.claude/scripts/bench.ps1 -Exe node -Arguments '-e 0' -Runs 5 -TimeoutSec 60 -MemIntervalMs 0 -Json",
       "unit": "ms",
       "runs": [
         42.8,
@@ -541,7 +541,7 @@
     },
     {
       "id": "build",
-      "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Command 'npm run build' -Runs 3 -TimeoutSec 300 -Json",
+      "command": "powershell -NoProfile -File $HOME/.claude/scripts/bench.ps1 -Command 'npm run build' -Runs 3 -TimeoutSec 300 -Json",
       "unit": "ms",
       "runs": [
         3845.3,
@@ -554,7 +554,7 @@
     },
     {
       "id": "test_suite",
-      "command": "powershell -NoProfile -File C:/Users/Ido/.claude/scripts/bench.ps1 -Command 'npm test' -Runs 3 -TimeoutSec 300 -Json",
+      "command": "powershell -NoProfile -File $HOME/.claude/scripts/bench.ps1 -Command 'npm test' -Runs 3 -TimeoutSec 300 -Json",
       "unit": "ms",
       "runs": [
         5202.8

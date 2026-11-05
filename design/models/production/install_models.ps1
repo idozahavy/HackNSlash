@@ -1,10 +1,8 @@
 param([switch]$RecordApproval)
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path
-$expectedRepo = 'C:\Users\Ido\Documents\GitHub\Games\HackNSlash'
-if ($repoRoot -ne $expectedRepo) { throw "Unexpected repository root: $repoRoot" }
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'design\models\contract.json') -PathType Leaf)) { throw "Unexpected repository root: $repoRoot" }
 $target = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'public\models'))
-if ($target -ne (Join-Path $expectedRepo 'public\models')) { throw 'Target safety check failed.' }
 $contract = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\contract.json') | ConvertFrom-Json
 $audit = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'validation.json') | ConvertFrom-Json
 if ($audit.summary.models -ne 14 -or $audit.summary.passed -ne 14 -or $audit.summary.failed -ne 0) {

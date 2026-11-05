@@ -3,7 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Web hack-and-slash inspired by Devil May Cry 3/4/5 and Kingdom Hearts 1/2 (Babylon.js 9 + Havok).",
+  "description": "Web character-action hack-and-slash combat sandbox (Babylon.js 9 + Havok).",
+  "license": "MIT",
   "scripts": {
     "dev": "vite --port 5190 --strictPort",
     "build": "tsc --noEmit && vite build",
@@ -38,7 +39,7 @@
     "@babylonjs/inspector": "9.28.0",
     "playwright-core": "1.63.0",
     "typescript": "7.0.2",
-    "vite": "8.3.1",
-    "vitest": "5.0.2"
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
   }
 }

@@ -22,3 +22,5 @@ design/models/production/*.zip
 qa/model-convert/
 tools/model-convert/**/__pycache__/
 public/models/*.preview-*.png
+# Local-only leftovers of the removed Blender hero review model (renders, base mesh, image-to-3D inputs): never commit
+design/models/blender/
