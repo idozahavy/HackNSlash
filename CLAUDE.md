@@ -5,6 +5,7 @@ Stack: Babylon.js 9 + Havok physics + TypeScript + Vite. Keyboard + mouse first,
 
 ## Working rules for this project
 
+- **Before exploring, check `CODE_MAP.md` (every file's size, churn and role; which `src/` folders import which) and `docs/RECIPES.md` (task -> exact files, gotchas, verify command).**
 - **Every game idea or feature is a user decision.** Offer options (recommended first) and record the answer in `design/decisions.md` before building it.
 - **`design/ideas.md` is a parked backlog.** Never implement anything listed there until the user explicitly says so. NieR: Automata mechanics need a full plain-language explanation first.
 - `design/plan.md` holds the milestone-1 (combat sandbox) phases; keep it current.
@@ -52,6 +53,7 @@ Controls (keyboard + mouse / gamepad): LMB attack (hold = charge) / X; RMB heavy
 ```
 npm test             # Vitest: core + headless World with Havok (determinism, movement, lock-on)
 npm run lint         # tsc --noEmit (strict); also runs as part of npm run build
+npm run code-map     # regenerates CODE_MAP.md; `node tools/code-map.mjs --check-recipes` exits 1 on a stale path in docs/RECIPES.md
 ```
 
 `AGENTS.md` and `.agents/skills/` are generated copies of this file and `.claude/skills/` for other agent tools: after editing either, run `npm run agents-sync` (`-- --check` exits 1 when they drift).
