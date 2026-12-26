@@ -2,10 +2,10 @@ import { Color3, DirectionalLight, Mesh, MeshBuilder, PointLight, StandardMateri
 import { Rng } from "../core/rng";
 import { clearOfRamps, distToPaths, doorOutside, DOORS, MOON_PATH, PATHS, PROP_IGNORES, PROP_SEED, propFree, rampDistance, solidClearance, TREE } from "../sim/fieldProps";
 import { FIELD_SEALS, FIELD_SOLIDS, FIELD_TREES, FieldGround, type SealSolid, type Solid, type SolidKind } from "../sim/ground";
-import { BRIDGE, COURT, COURT_TRIM, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
+import { BRIDGE, COURT, COURT_TRIM, designHeight, FIELD_HALF, heightAt, insideZone, MOON_GATE, RAMP_LINES, RAMPS, RIM, RIM_FAR, RIM_RISE, rimDistance, riverbedDepth, SWORD, TOWER, ZONES } from "../sim/terrain";
 import type { World } from "../sim/world";
 import { buildSky, buildWeather } from "./environment";
-import { fbm, groundDetailTexture, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Scatter } from "./fieldArt";
+import { fbm, groundDetailTexture, heightfield, heightfieldMesh, scatter, stoneBox, stoneTexture, valueNoise, type Heightfield, type Scatter } from "./fieldArt";
 import type { LookName } from "./looks";
 import { FIELD_SHADOW_BOX } from "./shadowBox";
 import { hex, type Stage } from "./stage";
@@ -97,7 +97,46 @@ function viewHeight(x: number, z: number): number {
   const out = smooth(FIELD_HALF, FIELD_HALF + 30, Math.max(Math.abs(x), Math.abs(z)));
   const a = Math.atan2(z, x);
   const ridge = fbm(Math.cos(a) * 3 + 11, Math.sin(a) * 3 - 4, 21);
-  return designHeight(x, z) + out * (ridge * 22 + fbm(x * 0.03, z * 0.03, 5) * 8);
+  const rim = Math.hypot(x, z) > RIM_FAR ? -RIM_RISE : rimDistance(x, z);
+  return designHeight(x, z, rim) + out * (ridge * 22 + fbm(x * 0.03, z * 0.03, 5) * 8);
+}
+
+/** The drawn ground's look-independent half: its geometry and, per vertex, what the colours are mixed by. */
+interface DrawnTerrain {
+  hf: Heightfield;
+  /** Distance to the rim; past the field square's edge just -30 (deep in the mountains). */
+  rim: Float64Array;
+  /** Colour noise: broad patches of turf, fine speckle. */
+  broad: Float64Array;
+  fine: Float64Array;
+  /** Inside the rim only (0 past it): distance to the nearest dirt path (ragged edge), riverbed depth, distance to the nearest solid's foot. */
+  path: Float64Array;
+  bed: Float64Array;
+  ao: Float64Array;
+}
+let drawn: DrawnTerrain | null = null;
+
+/**
+ * Computed once per page and kept: it was 84% of every field build (entering the field, changing its Area), and a
+ * look only recolours it. 1 m vertices inside the field square: exactly the collider's grid. `ground` = the solids'
+ * hash padded to SOLID_NEAR.
+ */
+function drawnTerrain(ground: FieldGround): DrawnTerrain {
+  if (drawn) return drawn;
+  const half = 170, hf = heightfield(-half, -half, 1, half * 2, viewHeight, 3);
+  const per = () => new Float64Array(hf.n * hf.n);
+  const out: DrawnTerrain = { hf, rim: per().fill(-30), broad: per(), fine: per(), path: per(), bed: per(), ao: per() };
+  for (let k = 0; k < out.rim.length; k++) {
+    const x = hf.positions[k * 3]!, z = hf.positions[k * 3 + 2]!;
+    out.broad[k] = fbm(x * 0.045, z * 0.045, 3);
+    out.fine[k] = valueNoise(x * 0.35, z * 0.35, 9);
+    if (Math.abs(x) <= FIELD_HALF + 2 && Math.abs(z) <= FIELD_HALF + 2) out.rim[k] = rimDistance(x, z);
+    if (out.rim[k]! < -2) continue;
+    out.path[k] = distToPaths(x, z, DIRT_PATHS) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
+    out.bed[k] = riverbedDepth(x, z);
+    out.ao[k] = solidClearance(ground.near(x, z), x, z, SOLID_NEAR, AO_IGNORES);
+  }
+  return (drawn = out);
 }
 
 /** (x, z) is within `r` m of any courtyard doorway's outside approach (props stay off the way in). */
@@ -169,15 +208,13 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
   // ---------------------------------------------------------------- terrain
   const grassA = rgb(pal.grass), grassB = rgb(pal.grass2), dirt = rgb(pal.dirt), wet = rgb(pal.wet), sand = rgb(pal.sand), rock = rgb(pal.rock);
   const toSun = stage.sun.direction.normalizeToNew().scaleInPlace(-1); // the ramp banks turned from the sun are lit up
-  // 1 m vertices inside the field square: exactly the collider's grid
-  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, -170, -170, 340, 340, viewHeight, (x, z, h, slope) => {
-    const n1 = fbm(x * 0.045, z * 0.045, 3), n2 = valueNoise(x * 0.35, z * 0.35, 9);
-    const rim = Math.abs(x) <= FIELD_HALF + 2 && Math.abs(z) <= FIELD_HALF + 2 ? rimDistance(x, z) : -30;
+  const dt = drawnTerrain(ground);
+  const terrain = P(heightfieldMesh("fieldGroundVisual", scene, dt.hf, (x, z, h, slope, v) => {
+    const n1 = dt.broad[v]!, n2 = dt.fine[v]!, rim = dt.rim[v]!;
     if (rim < -2) return scale(rock, 0.72 + 0.35 * n1 - 0.12 * smooth(-2, -40, rim)); // the mountains behind the cliffs
     const turf = scale(mix(grassA, grassB, smooth(0.3, 0.75, n1)), 0.9 + 0.2 * n2);
     let c = mix(turf, dirt, smooth(0.16, 0.34, slope) * 0.8);
-    const path = distToPaths(x, z, DIRT_PATHS) + (valueNoise(x * 0.5, z * 0.5, 4) - 0.5) * 1.4;
-    c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, path)) * 0.85);
+    c = mix(c, scale(dirt, 1.05 + 0.1 * n2), (1 - smooth(0.7, 1.8, dt.path[v]!)) * 0.85);
     // the doorway ramps (review of round 12): a worn dirt road its full width, a darker band along its edges
     // (by the curb stones), so it reads as a built way up and not as a bare clearing
     for (let i = 0; i < RAMPS.length; i++) {
@@ -201,19 +238,19 @@ export function buildField(stage: Stage, world: World): (t: number) => void {
         c = [c[0] * (1 + 0.85 * k), c[1] * (1 + 0.7 * k), c[2] * (1 + 0.25 * k)];
       }
     }
-    const bed = riverbedDepth(x, z);
+    const bed = dt.bed[v]!;
     c = mix(c, wet, smooth(0.35, 1.2, bed) * 0.85);
     c = mix(c, scale(sand, 0.9 + 0.2 * n2), smooth(1.55, 2.1, bed));
     // trampled ground round every courtyard, cracked earth round the sword
     for (const zn of ZONES) if (insideZone(zn, x, z, -(COURT.thick + 3))) c = mix(c, scale(dirt, 0.95 + 0.1 * n2), 0.45);
     const sw = Math.hypot(x - SWORD.x, z - SWORD.z);
     if (sw < 7) c = mix(c, scale(dirt, 0.7 + 0.2 * n2), (1 - smooth(2.5, 7, sw)) * 0.8);
-    const ao = solidClearance(ground.near(x, z), x, z, SOLID_NEAR, AO_IGNORES);
+    const ao = dt.ao[v]!;
     if (ao < 3) c = scale(c, 0.62 + 0.38 * smooth(0, 3, ao));
     // scree at the cliff foot
     if (rim < 7) c = mix(c, scale(rock, 0.85 + 0.3 * n1), (1 - smooth(-2, 7, rim)) * 0.85);
     return c;
-  }, 3));
+  }));
   const groundM = stage.mat("fieldGroundM", "#ffffff", { spec: 0.02, power: 20, rim: false });
   groundM.diffuseTexture = groundDetailTexture(scene);
   terrain.material = groundM;

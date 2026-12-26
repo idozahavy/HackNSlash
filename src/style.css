@@ -31,6 +31,10 @@ body { font-family: var(--font-family-ui); -webkit-font-smoothing: antialiased; 
 .status .msg { max-width: 52ch; margin: 0; padding: var(--space-3) var(--space-4); font: var(--type-body); color: var(--color-text-muted); background: var(--color-surface); border-left: var(--border-bar) solid var(--color-danger); overflow-wrap: anywhere; }
 .status.error .kicker { color: var(--color-danger); }
 .status.error .bar { display: none; }
+/* Over the running game (in-page scene switch, src/ui/status.ts): the whole screen fades; the card only when the build takes longer. */
+.status.cover { opacity: 0; pointer-events: none; transition: opacity var(--duration-base) var(--easing-linear); }
+.status.cover.on { opacity: 1; transition-duration: var(--duration-enter); }
+.status.cover:not(.card) > * { visibility: hidden; }
 /* A 40% segment scans the track end to end (always partly visible, so a still frame reads as loading). */
 @keyframes status-sweep {
   from { transform: scaleX(.4); }

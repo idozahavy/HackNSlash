@@ -54,7 +54,7 @@ export interface MenuHost {
     setAi(on: boolean): void;
     readonly area: LookName;
     setArea(area: LookName): void;
-    /** arena | field (round 9): switching reloads the page (a scene change rebuilds the physics world). */
+    /** arena | field (round 9): picking the other one closes the menu and switches in the page (Game.switchScene). */
     readonly scene: "arena" | "field";
     gotoScene(scene: "arena" | "field"): void;
     readonly hitboxes: boolean;
@@ -938,7 +938,7 @@ export class PauseMenu {
     this.actionRow("sandbox", "Reset sandbox", "Enemies gone, dummies back, full HP, MP and items, Surge, style and readout zeroed.", "Reset", "secondary", () => sb.reset());
     this.toggleRow("sandbox", "Enemy AI", "Off: enemies stand idle but still react to hits.", () => sb.ai, (on) => sb.setAi(on));
     this.segRow("sandbox", "Area", "Lighting and HUD accent.", AREAS, () => sb.area, (v) => sb.setArea(v), "wide");
-    this.segRow("sandbox", "Scene", "Arena: the round training plaza. Field: the free-roam terrain and ruins (reloads the page).", SCENES, () => sb.scene, (v) => sb.gotoScene(v));
+    this.segRow("sandbox", "Scene", "Arena: the round training plaza. Field: the free-roam terrain and ruins.", SCENES, () => sb.scene, (v) => sb.gotoScene(v));
     this.segRow("sandbox", "Slow motion", "Sim speed while you play.", [{ value: 1, label: "100%" }, { value: 0.5, label: "50%" }, { value: 0.25, label: "25%" }], () => sb.slowmo, (v) => sb.setSlowmo(v));
     el("div", "sub", this.pages.sandbox, "Debug views");
     this.toggleRow("sandbox", "Hitbox view", "Hit, hurt and guard shapes in the arena.", () => sb.hitboxes, (on) => sb.setHitboxes(on));

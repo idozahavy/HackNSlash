@@ -671,6 +671,13 @@ export class Hud {
     this.snapNext = true;
   }
 
+  /** Another scene's World from here on: ends the one-shot motion and the refused-slot flash still running from the old one. */
+  reset(): void {
+    this.motions.step(Number.POSITIVE_INFINITY);
+    this.deniedLeft = 0;
+    this.snap();
+  }
+
   /** Draw a state. Call once per render with the time since the last call (seconds; the game passes sim time). */
   update(s: HudState, dt: number): void {
     const step = Math.min(Math.max(dt, 0), 0.1);

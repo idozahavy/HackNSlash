@@ -113,7 +113,10 @@ export class HitboxOverlay {
     m.isVisible = false;
     this.excludeFromGlow(m);
     // The dynamic buffers come back empty after a lost WebGL context: refill on the next update.
-    this.scene.getEngine().onContextRestoredObservable.add(() => (this.dirty = true));
+    // The engine outlives the scene (scene switch): the observer goes with the mesh.
+    const restored = this.scene.getEngine().onContextRestoredObservable;
+    const refill = restored.add(() => (this.dirty = true));
+    m.onDisposeObservable.addOnce(() => restored.remove(refill));
     this.mesh = m;
     return m;
   }

@@ -1,7 +1,7 @@
 import {
   Color3, Color4, DefaultRenderingPipeline, DirectionalLight, DynamicTexture, Engine, FresnelParameters, GlowLayer, HemisphericLight,
   ImageProcessingConfiguration, Scene, ShadowGenerator, StandardMaterial, TransformNode, UniversalCamera, Vector3,
-  type AbstractMesh, type Material,
+  type AbstractMesh, type Effect, type Material,
 } from "@babylonjs/core";
 import { FLAT_GROUND, type Ground } from "../sim/ground";
 import { CharacterLight } from "./charLight";
@@ -13,6 +13,22 @@ import { dotTexture } from "./textures";
 
 export const hex = (h: string): Color3 => Color3.FromHexString(h);
 export const hex4 = (h: string, a = 1): Color4 => { const c = hex(h); return new Color4(c.r, c.g, c.b, a); };
+
+/**
+ * Babylon keeps compiled shaders on the engine and shares them between scenes, and each one keeps the code hook of the
+ * material that compiled it first: for the plugin materials (character light, flash) that closure reaches the material
+ * and through it the whole scene, so a disposed scene stayed in memory as long as its shaders were in use. The hook only
+ * runs while a shader compiles; ready ones drop it.
+ */
+function releaseCompileHooks(engine: Engine): void {
+  const cache = (engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects;
+  for (const effect of Object.values(cache)) {
+    if (!effect.isReady()) continue;
+    const hooks = effect as unknown as { _processCodeAfterIncludes?: unknown; _processFinalCode?: unknown };
+    hooks._processCodeAfterIncludes = undefined;
+    hooks._processFinalCode = null;
+  }
+}
 
 /**
  * Rendering setup shared by every view module: engine, scene, lights, shadows, glow,
@@ -100,9 +116,21 @@ export class Stage {
     this.chars = new CharacterLight(this);
   }
 
+  static createEngine(canvas: HTMLCanvasElement): Engine {
+    return new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true, antialias: true }, true);
+  }
+
   static create(canvas: HTMLCanvasElement): Stage {
-    const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true, antialias: true }, true);
-    return new Stage(engine);
+    return new Stage(Stage.createEngine(canvas));
+  }
+
+  /**
+   * Disposes the Babylon scene with everything in it; the engine and its canvas stay for the next Stage. Physics must
+   * be gone already (World.dispose).
+   */
+  dispose(): void {
+    this.scene.dispose();
+    releaseCompileHooks(this.engine);
   }
 
   /** Applies lights, fog and post settings for a look. Callers rebuild their look-dependent meshes. */

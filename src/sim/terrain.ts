@@ -100,6 +100,10 @@ export const RIM: readonly (readonly [number, number])[] = RIM_RADII.map((r, i) 
   const a = (i / RIM_RADII.length) * Math.PI * 2;
   return [Math.sin(a) * r, Math.cos(a) * r] as const;
 });
+/** Outside the rim the mountains climb over this distance (m); farther out the height no longer depends on the rim. */
+export const RIM_RISE = 45;
+/** Past this distance from the centre every point is over RIM_RISE outside the rim: `designHeight(x, z, -RIM_RISE)` is exact there. */
+export const RIM_FAR = Math.max(...RIM_RADII) + RIM_RISE;
 
 /** Distance from (x, z) to segment a-b, and the segment parameter of the closest point. */
 function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -160,15 +164,14 @@ export function valleyWeight(x: number, z: number): number {
   return 1 - smooth(VALLEY.half, VALLEY.half + VALLEY.bank, valleyDist(x, z));
 }
 
-/** Ground before pads: a gentle authored roll (+-0.3 m, so open ground is not dead flat), hills, the valley. */
-function baseHeight(x: number, z: number): number {
+/** Ground before pads: a gentle authored roll (+-0.3 m, so open ground is not dead flat), hills, the valley. `rim` = rimDistance(x, z). */
+function baseHeight(x: number, z: number, rim = rimDistance(x, z)): number {
   const roll = 0.22 * Math.sin(x * 0.11 + 0.7) * Math.sin(z * 0.09 - 1.1) + 0.12 * Math.sin((x - z) * 0.05);
   const w = valleyWeight(x, z);
   // the gorge: under the broken bridge the bed drops GORGE.extra deeper, easing out along the valley
   const gorge = GORGE.extra * (1 - smooth(GORGE.half, GORGE.half + GORGE.blend, Math.abs(x - GORGE.x)));
   let h = (roll + hillHeight(x, z)) * (1 - w) + (VALLEY.bed - gorge) * w;
   // a scree rise at the cliff foot (pads, applied after, flatten it where a courtyard comes close)
-  const rim = rimDistance(x, z);
   if (rim > 0) h += 1.4 * (1 - smooth(0, 8, rim));
   return h;
 }
@@ -182,8 +185,8 @@ function padWeight(p: PadDef, x: number, z: number): number {
 }
 
 /** Base shapes and pads (no doorway ramps): what a ramp's far end meets. */
-function padHeight(x: number, z: number): number {
-  let h = baseHeight(x, z);
+function padHeight(x: number, z: number, rim = rimDistance(x, z)): number {
+  let h = baseHeight(x, z, rim);
   for (let i = 0; i < PADS.length; i++) {
     const w = padWeight(PADS[i]!, x, z);
     if (w > 0) h += (PAD_LEVEL[i]! - h) * w;
@@ -194,10 +197,11 @@ function padHeight(x: number, z: number): number {
 /**
  * The authored ground at any (x, z), including outside the grid (the view's far terrain): base shapes,
  * pads, the doorway ramps, and the rim (a scree rise at the cliff foot inside, mountains outside). The sim
- * reads `heightAt` (the grid) instead: this function is the source the grid is sampled from.
+ * reads `heightAt` (the grid) instead: this function is the source the grid is sampled from. `rim` is
+ * rimDistance(x, z): a caller that already has it passes it on (it is the costly part of a sample).
  */
-export function designHeight(x: number, z: number): number {
-  let h = padHeight(x, z);
+export function designHeight(x: number, z: number, rim = rimDistance(x, z)): number {
+  let h = padHeight(x, z, rim);
   for (const r of RAMP_SHAPES) {
     const rx = x - r.sx, rz = z - r.sz;
     const t = rx * r.ox + rz * r.oz;
@@ -206,8 +210,7 @@ export function designHeight(x: number, z: number): number {
     if (w > 0) h += (r.from + (r.to - r.from) * Math.min(1, t / r.length) - h) * w;
   }
   // outside the rim (behind the cliffs): the ground climbs into mountains
-  const rim = rimDistance(x, z);
-  if (rim < 0) h += 24 * smooth(0, 14, -rim) + 10 * smooth(14, 45, -rim);
+  if (rim < 0) h += 24 * smooth(0, 14, -rim) + 10 * smooth(14, RIM_RISE, -rim);
   return h;
 }
 

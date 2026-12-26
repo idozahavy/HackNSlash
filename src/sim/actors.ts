@@ -69,6 +69,7 @@ export class Dummy implements Target {
   readonly hurt = freshHurtView();
   readonly body: VictimBody;
   private readonly node: TransformNode;
+  private readonly collider: PhysicsBody;
 
   constructor(readonly id: number, readonly pos: Vector3, scene: Scene) {
     this.spawn = pos.clone();
@@ -76,7 +77,7 @@ export class Dummy implements Target {
     this.body = new VictimBody(this.pos, this.hurt, this.radius);
     this.node = new TransformNode("dummyCol", scene);
     this.node.position.set(pos.x, pos.y + this.height / 2, pos.z);
-    const collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene);
+    const collider = (this.collider = new PhysicsBody(this.node, PhysicsMotionType.ANIMATED, false, scene));
     const half = this.height / 2 - this.radius;
     collider.shape = new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), this.radius, scene);
     collider.shape.filterMembershipMask = BODY_LAYER; // world probes (wall kick, ledge, camera) skip it
@@ -109,5 +110,12 @@ export class Dummy implements Target {
     this.body.reset();
     this.hurt.lastHitFrame = -1;
     this.syncCollider();
+  }
+
+  /** Frees the Havok body and shape (World.dispose). */
+  dispose(): void {
+    this.collider.shape?.dispose();
+    this.collider.dispose();
+    this.node.dispose();
   }
 }

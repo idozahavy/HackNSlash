@@ -7,8 +7,7 @@ import { PLAYER_ID } from "./combat/types";
 import { FixedLoop, STEP } from "./core/loop";
 import type { LaunchOptions } from "./core/params";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "./core/settings";
-import { registerDebug } from "./debug/debugApi";
-import { installDebugView, type DebugViewHook } from "./debugview/devhook";
+import { registerDebug, restoreDebug, savedDebug } from "./debug/debugApi";
 import { FramePanel } from "./hud/framePanel";
 import { Hud } from "./hud/hud";
 import { buildHudState, createHudState } from "./hud/hudState";
@@ -17,13 +16,15 @@ import { Gamepad } from "./input/gamepad";
 import { InputHub } from "./input/inputHub";
 import { KeyboardMouse } from "./input/keyboardMouse";
 import { ScriptInput } from "./input/scriptInput";
-import { hitstopFramesFromMs, World } from "./sim/world";
+import { Session } from "./session";
+import { hitstopFramesFromMs, type SceneKind, type World } from "./sim/world";
 import { setArea } from "./ui/area";
 import { isMenuTab, MENU_TABS, PauseMenu, type MenuHost, type MenuTab } from "./ui/menus/pauseMenu";
 import { applySettings, PinnedSettings, restoreDefaults, type SettingsTargets } from "./ui/menus/settingsApply";
+import { painted, type StatusScreen } from "./ui/status";
 import { preloadModels } from "./view/models/modelSet";
 import { Stage } from "./view/stage";
-import { View } from "./view/view";
+import type { View } from "./view/view";
 
 /** Low-HP warning threshold (fraction of max HP) and heartbeat period in seconds. */
 const LOW_HP = 0.25;
@@ -42,7 +43,29 @@ export interface FrameProbe {
   render(view: number, audio: number, hud: number, misc: number, scene: number): void;
   /** One whole browser frame (every sim step of the tick + the render) started at `start` and took `ms`. */
   frame(start: number, ms: number): void;
+  /** The Babylon scene it samples is about to be disposed (scene switch). */
+  sceneGone(): void;
 }
+
+/** How a scene switch went (Game.switchScene): `scene` = the one shown now, `ms` = from the pick until the player has control there. */
+export interface SwitchResult {
+  scene: SceneKind;
+  switched: boolean;
+  ms: number;
+  /** The new scene could not be built: the player is back in the old one. */
+  error?: string;
+}
+
+/** A scene whose build takes longer than this (ms) gets the loading card on the cover, a quicker one only the fade. */
+const CARD_AFTER = 500;
+/** Build times (ms) assumed until this page has measured its own: a mid-range desktop, first visit. */
+const BUILD_GUESS: Readonly<Record<SceneKind, number>> = { arena: 400, field: 1500 };
+/** Frames a new scene may take to compile its shaders before the switch counts as failed (frames: a hidden tab waits). */
+const READY_FRAMES = 1800;
+/** How long the cover shows why a switch failed before the old scene comes back (ms). */
+const ERROR_HOLD = 3200;
+/** Mouse look of a frame in which the player has no control. */
+const NO_LOOK = { dx: 0, dy: 0 } as const;
 
 /** Wires input -> fixed-step world -> view, and runs the render loop. */
 export class Game {
@@ -58,11 +81,9 @@ export class Game {
   /** Sim time of the next low-HP heartbeat (0 = not beating). */
   private nextBeat = 0;
   /** Glide wind and Quick Run wind loops (audio/footsteps.ts), steered every render from the hero's state. */
-  private readonly motionLoops = new MotionLoops();
+  private motionLoops = new MotionLoops();
   /** Running / gliding sound triggers with frame and run-cycle phase (?debug=1 prints them; __game.stepLog()). */
   readonly triggers: TriggerLog;
-  /** Hitbox / hurtbox overlay (__game.hitboxes(true)); costs nothing while off. */
-  private readonly debugView: DebugViewHook;
   /** Pause menu (Esc / Start / lost pointer lock) and the frame-data panel (sandbox tool). */
   readonly menu: PauseMenu;
   readonly framePanel = new FramePanel();
@@ -76,15 +97,25 @@ export class Game {
   /** The menu closed while a gamepad button was still down: the sim waits for its release. */
   private resumePending = false;
   private hadLock = false;
+  /** A scene switch is running (switchScene): the sim holds still, the menu stays shut, a second pick is ignored. */
+  private switching = false;
+  /** The cover hides everything: nothing is drawn while the new scene is built and its shaders compile. */
+  private covered = false;
+  /** The mouse capture was lost during the switch (Esc, alt-tab): the menu opens once the new scene is there. */
+  private lostLock = false;
+  /** Measured build times (ms) of this page, per scene (CARD_AFTER). */
+  private readonly buildMs: Partial<Record<SceneKind, number>> = {};
 
   private constructor(
-    readonly stage: Stage,
-    readonly world: World,
-    readonly view: View,
+    /** The scene being played; a scene switch replaces it, so read stage / world / view through the getters, never keep them. */
+    private session: Session,
+    /** The one Havok wasm instance: every World shares it (a second HavokPhysics() would load a second wasm). */
+    private readonly havok: Awaited<ReturnType<typeof HavokPhysics>>,
     readonly input: InputHub,
     readonly keyboardMouse: KeyboardMouse,
     readonly sfx: Sfx,
     readonly hud: Hud,
+    private readonly status: StatusScreen,
     debug = false,
   ) {
     this.triggers = new TriggerLog(debug, debug);
@@ -102,7 +133,8 @@ export class Game {
         const pr = this.probe, t0 = pr ? performance.now() : 0;
         this.lastRealDt = realDt;
         const events = this.world.drainEvents();
-        this.view.render(alpha, realDt, this.input.consumeLook(), events);
+        const look = this.input.consumeLook(); // taken during a scene switch too, but it turns no camera then
+        this.view.render(alpha, realDt, this.switching ? NO_LOOK : look, events);
         const t1 = pr ? performance.now() : 0;
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
@@ -114,7 +146,7 @@ export class Game {
         const t2 = pr ? performance.now() : 0;
         this.drawHud(events, alpha);
         const t3 = pr ? performance.now() : 0;
-        this.debugView.update(alpha);
+        this.session.debugView.update(alpha);
         this.menu.update();
         if (this.resumePending && !this.menu.padBusy) {
           this.resumePending = false;
@@ -125,32 +157,40 @@ export class Game {
         if (pr) pr.render(t1 - t0, t2 - t1, t3 - t2, t4 - t3, performance.now() - t4);
       },
     });
-    this.debugView = installDebugView(this);
     this.hud.mount(this.framePanel.root);
     this.menu = new PauseMenu(document.body, this.menuHost());
     document.addEventListener("pointerlockchange", () => {
       const locked = document.pointerLockElement === this.canvas;
-      // Esc, alt-tab or a lost window focus while playing: pause and show the menu.
-      if (!locked && this.hadLock && this.canAutoPause && !this.menu.isOpen) this.openMenu();
+      const lost = !locked && this.hadLock;
       this.hadLock = locked;
+      if (this.switching) this.lostLock = lost || (this.lostLock && !locked);
+      // Esc, alt-tab or a lost window focus while playing: pause and show the menu.
+      else if (lost && this.canAutoPause && !this.menu.isOpen) this.openMenu();
     });
   }
 
-  static async create(canvas: HTMLCanvasElement, opts: LaunchOptions): Promise<Game> {
-    const stage = Stage.create(canvas);
+  get stage(): Stage {
+    return this.session.stage;
+  }
+
+  get world(): World {
+    return this.session.world;
+  }
+
+  get view(): View {
+    return this.session.view;
+  }
+
+  static async create(canvas: HTMLCanvasElement, opts: LaunchOptions, status: StatusScreen): Promise<Game> {
+    const engine = Stage.createEngine(canvas);
     // external models first: the View builds every rig synchronously from them (absent / refused = primitives)
     const [havok, models] = await Promise.all([HavokPhysics(), preloadModels(opts.models)]);
-    stage.models = models;
     const settings = loadSettings();
     // ?ai= / ?damage= pin the difficulties for this page load only: never saved (PinnedSettings)
     const pinned = new PinnedSettings({ ...settings });
     if (opts.aiDifficulty) pinned.pin(settings, "aiDifficulty", opts.aiDifficulty);
     if (opts.damageDifficulty) pinned.pin(settings, "damageDifficulty", opts.damageDifficulty);
-    const world = new World(stage.scene, havok, opts.seed, {
-      hitstopFrames: hitstopFramesFromMs(settings.hitstopMs), scene: opts.scene,
-      aiDifficulty: settings.aiDifficulty, damageDifficulty: settings.damageDifficulty,
-    });
-    const view = new View(stage, world, opts.look, settings);
+    const session = new Session({ engine, havok, seed: opts.seed, scene: opts.scene, look: opts.look, settings, models });
     const km = new KeyboardMouse(canvas);
     const input = new InputHub([km, new Gamepad()]);
     if (opts.script) input.setScript(new ScriptInput(opts.script));
@@ -163,7 +203,7 @@ export class Game {
     // a hidden tab stops the render loop that steers the glide / Quick Run winds: fade them out then
     silenceLoopsWhenHidden(document, sfx);
     input.setLookSettings(settings.mouseSensitivity, settings.invertY);
-    const game = new Game(stage, world, view, input, km, sfx, new Hud(document.body), opts.debug);
+    const game = new Game(session, havok, input, km, sfx, new Hud(document.body), status, opts.debug);
     game.pinned = pinned;
     registerDebug("hudDemo", (preset: unknown) => game.hudDemo(preset));
     // running / gliding sound triggers: no argument = the log; true / false = record on / off; "clear" empties it
@@ -186,7 +226,8 @@ export class Game {
     // which external models are in use (?models=on|off|fixtures): loaded / failed (with the reason) / absent
     registerDebug("models", (...args: unknown[]) => {
       if (args.length) throw new Error("models() takes no arguments");
-      return { source: stage.models.source, models: stage.models.status.map((s) => ({ ...s })) };
+      const { source, status: list } = game.stage.models;
+      return { source, models: list.map((s) => ({ ...s })) };
     });
     registerDebug("menu", (tab: unknown, row?: unknown) => game.debugMenu(tab, row));
     // Captures / tests: opens the Abilities tab at the magic deck and opens slot 0-3's spell picker popup.
@@ -205,13 +246,130 @@ export class Game {
     });
     game.toolRun = opts.paused;
     game.loop.paused = opts.paused;
-    await stage.scene.whenReadyAsync();
+    await session.stage.scene.whenReadyAsync();
     return game;
+  }
+
+  /**
+   * Switches to another scene in the page (decision "Scene switch", playtest 2 #4): the game fades under the cover, the
+   * new scene is built beside the old one, then the old one is disposed and the player is dropped in. He keeps his
+   * loadout, weapon and gun in hand and the sandbox toggles; HP, MP, Surge and style start fresh. The engine, canvas
+   * (with the mouse capture), devices, sounds, HUD, menu and loop go on. A scene that cannot be built leaves him in the
+   * old one, with the reason on the cover for a moment.
+   *
+   * Everything after the fade runs between two frames, so a pick made inside the render hook (a gamepad in the menu)
+   * never swaps the scene under a frame being drawn. `gesture`: called from a click or key press, which may capture the
+   * mouse again.
+   */
+  async switchScene(scene: SceneKind, gesture = false): Promise<SwitchResult> {
+    if (this.switching || scene === this.session.kind) return { scene: this.session.kind, switched: false, ms: 0 };
+    const t0 = performance.now();
+    this.switching = true;
+    this.lostLock = false;
+    this.closeMenu(gesture); // asks for the mouse capture now: browsers grant it only inside the click
+    const paused = this.resumePending ? this.menuWasPaused : this.loop.paused;
+    this.resumePending = false;
+    this.loop.paused = true;
+    await this.status.cover((this.buildMs[scene] ?? BUILD_GUESS[scene]) > CARD_AFTER);
+    this.covered = true;
+    await painted();
+    let error: string | undefined, next: Session | null = null;
+    try {
+      const from = performance.now();
+      next = await this.build(scene);
+      this.buildMs[scene] = performance.now() - from;
+    } catch (e) {
+      error = (e instanceof Error ? e.message : String(e)) || "Unknown error";
+      console.error(`[scene] could not switch to the ${scene}:`, e);
+      this.status.error(`Could not load the ${scene}`, `${error.replace(/[.!?]?$/, ".")} You are back in the ${this.session.kind}.`);
+      await new Promise((done) => setTimeout(done, ERROR_HOLD));
+    }
+    if (next) this.take(next); // outside the try: from here on he is in the new scene, whatever happens
+    this.input.flush();
+    // the first frames upload textures and draw the shadow maps: they stay under the cover
+    this.covered = false;
+    await painted();
+    await painted();
+    this.switching = false;
+    this.input.flush(); // what was pressed meanwhile is not for the new scene
+    this.loop.paused = paused;
+    if (this.lostLock && this.canAutoPause) this.openMenu();
+    else if (this.menu.padBusy) {
+      // the button that picked the scene is not an action in it
+      this.menuWasPaused = paused;
+      this.resumePending = this.loop.paused = true;
+    }
+    const ms = performance.now() - t0;
+    await this.status.reveal();
+    return { scene: this.session.kind, switched: error === undefined, ms, ...(error === undefined ? {} : { error }) };
+  }
+
+  /** Builds the next scene beside the running one and waits for its shaders. Throws with the running one untouched. */
+  private async build(scene: SceneKind): Promise<Session> {
+    const { stage, world, view } = this;
+    const tools = savedDebug(), from = performance.now();
+    let next: Session | null = null;
+    try {
+      next = new Session({
+        engine: stage.engine, havok: this.havok, seed: world.seed, scene, look: stage.lookName,
+        settings: view.settings, models: stage.models, carry: world.carry(),
+      });
+      for (let i = 0; !next.stage.scene.isReady(false); i++) {
+        if (i >= READY_FRAMES) throw new Error("Its shaders did not compile in time.");
+        if (performance.now() - from > CARD_AFTER) this.status.card();
+        await painted();
+      }
+      return next;
+    } catch (e) {
+      next?.dispose();
+      restoreDebug(tools);
+      throw e;
+    }
+  }
+
+  /**
+   * The new scene takes over: nothing of the old World's events, sounds or HUD state carries on, and the old scene goes.
+   * Never throws: the player is in the new scene from the first line, so a step that fails is a bug to log, not a failed
+   * switch, and it does not keep the later ones from running.
+   */
+  private take(next: Session): void {
+    const old = this.session;
+    this.session = next;
+    const step = (what: string, run: () => void): void => {
+      try {
+        run();
+      } catch (e) {
+        console.error(`[scene] in the ${next.kind}, but ${what} failed:`, e);
+      }
+    };
+    step("clearing what the old scene left", () => {
+      this.probe?.sceneGone();
+      next.debugView.setHitboxes(old.debugView.hitboxesOn);
+      this.sfx.stopLoops();
+      this.motionLoops = new MotionLoops();
+      this.triggers.entries.length = 0;
+      this.loop.advance(0, false); // drops the part of a step the old scene had left
+      this.loop.effectScale = 1;
+      this.hudClock = 0;
+      this.nextBeat = 0;
+      this.hud.reset();
+      this.framePanel.reset();
+      this.menu.syncAll();
+    });
+    step(`disposing the ${old.kind}`, () => old.dispose());
+    // a reload stays in this scene. Browsers may refuse this (a SecurityError: too many address changes in a short time,
+    // or a sandboxed page); then only the address is out of date
+    step("changing the address", () => {
+      const url = new URL(location.href);
+      url.searchParams.set("scene", next.kind);
+      history.replaceState(history.state, "", url);
+    });
   }
 
   start(): void {
     const engine = this.stage.engine;
     engine.runRenderLoop(() => {
+      if (this.covered) return;
       const pr = this.probe;
       if (!pr) {
         this.loop.tick(engine.getDeltaTime() / 1000);
@@ -280,6 +438,7 @@ export class Game {
 
   /** Pause the sim and show the menu (on a tab, or the last one). */
   openMenu(tab?: MenuTab): void {
+    if (this.switching) return;
     if (!this.menu.isOpen) this.menuWasPaused = this.loop.paused;
     this.loop.paused = true;
     this.resumePending = false;
@@ -319,7 +478,8 @@ export class Game {
 
   private menuHost(): MenuHost {
     const g = this;
-    const targets: SettingsTargets = { sfx: this.sfx, world: this.world, input: this.input, hitstopFrames: hitstopFramesFromMs };
+    // the World changes with the scene: always the current one
+    const targets: SettingsTargets = { sfx: this.sfx, get world() { return g.world; }, input: this.input, hitstopFrames: hitstopFramesFromMs };
     return {
       get settings() {
         return g.view.settings;
@@ -361,16 +521,11 @@ export class Game {
         get scene() {
           return g.world.sceneKind;
         },
-        // a scene switch rebuilds the whole physics world, so it is a reload, not an in-place change
-        gotoScene: (scene) => {
-          const url = new URL(location.href);
-          url.searchParams.set("scene", scene);
-          location.href = url.toString();
-        },
+        gotoScene: (scene) => void g.switchScene(scene, navigator.userActivation?.isActive === true),
         get hitboxes() {
-          return g.debugView.hitboxesOn;
+          return g.session.debugView.hitboxesOn;
         },
-        setHitboxes: (on) => g.debugView.setHitboxes(on),
+        setHitboxes: (on) => g.session.debugView.setHitboxes(on),
         get frames() {
           return g.framePanel.isEnabled;
         },

@@ -460,6 +460,11 @@ export class Player {
     this.fighter.substitute = (m) => (this.abilitySet.has("explosion") && this.fighter.set.stepOf(m.id)?.last && !m.air ? EXPLOSION_MOVE : m);
   }
 
+  /** Frees the character controller's Havok body, shape and query collectors (World.dispose; the physics engine must still be there). */
+  dispose(): void {
+    this.cc.dispose();
+  }
+
   /** A hit reaction is running (flinch, guard-break stagger, knockdown, getting up). */
   get hurtActive(): boolean {
     return this.hurt.reaction !== null;

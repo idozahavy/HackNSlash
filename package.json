@@ -18,6 +18,7 @@
     "style-table": "node tools/style-table.mjs",
     "crowd-check": "node tools/crowd-check.mjs",
     "input-check": "node tools/input-check.mjs",
+    "scene-check": "node tools/scene-check.mjs",
     "sfx-check": "node tools/sfx-check.mjs",
     "step-log": "node tools/step-log.mjs",
     "model-check": "node tools/model-check.mjs",
