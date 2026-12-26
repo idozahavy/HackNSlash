@@ -13,6 +13,11 @@ const PITCH_MAX = 1.1;
  * camera eases back a little with height: a launch now climbs up the frame with the floor still in view.
  */
 const AIR_LAG = 0.45;
+/** Steps as a ramp (CameraRig.rampOff): the floor's mean over this far (m) either side of him (a stair's tread is 0.75 m), its samples a side, a riser's least and most height (m). */
+const RAMP_HALF = 0.75;
+const RAMP_N = 12;
+const RAMP_RISER = 0.12;
+const RAMP_STEP = 0.65;
 const AIR_AIM = 1.3;
 /** How far the aim moves from the lagging orbit centre up to the hero (1 = centred on him; less keeps him high in frame). */
 const AIR_AIM_K = 0.65;
@@ -188,6 +193,11 @@ export class CameraRig {
   private readonly lockShift = { x: 0, z: 0 };
   /** The hero's floor position at the last update (the follow takes his move since then as a straight line). */
   private readonly lastHero = { x: 0, z: 0 };
+  /** Steps under him (rampOff): the way he moves (unit), whether he stands on some, the offset from his height to their ramp (m). */
+  private wayX = 0;
+  private wayZ = 1;
+  private onRamp = false;
+  private rampY = 0;
   /** Smoothed hero height above the floor (m) for the air framing. */
   private lift = 0;
   private readonly wantLook = new Vector3();
@@ -260,6 +270,41 @@ export class CameraRig {
   /** Jump straight to the target framing next update (spawn, teleports, captures). */
   cut(): void {
     this.snap = true;
+  }
+
+  /**
+   * What to add to the hero's height so that steps are a ramp to the view (item #25 round 3: each 0.55 m riser jolted
+   * it, and stepping down read as a moment in the air): the floor averaged over RAMP_HALF either side of him along his
+   * way, while he stands on it; off it (a jump) the last offset fades out. Risers only: open terrain is smooth as it is.
+   */
+  private rampOff(dt: number, hero: Vector3): number {
+    const g = this.ground;
+    if (!g) return 0;
+    const mx = hero.x - this.lastHero.x, mz = hero.z - this.lastHero.z, md = Math.hypot(mx, mz);
+    if (!this.snap && md > 1e-4) {
+      this.wayX = mx / md;
+      this.wayZ = mz / md;
+    }
+    const y0 = g.floorAt(hero.x, hero.z, hero.y + 0.3);
+    let sum = y0, lo = y0, hi = y0, riser = false;
+    for (const s of [1, -1]) {
+      let y = y0;
+      for (let i = 1; i <= RAMP_N; i++) {
+        const d = (s * i * RAMP_HALF) / RAMP_N, f = g.floorAt(hero.x + this.wayX * d, hero.z + this.wayZ * d, y + RAMP_STEP);
+        // (a wall or a ledge's drop is no step: the floor goes on level there)
+        if (Math.abs(f - y) <= RAMP_STEP) {
+          if (Math.abs(f - y) > RAMP_RISER) riser = true;
+          y = f;
+        }
+        sum += y;
+        lo = Math.min(lo, y);
+        hi = Math.max(hi, y);
+      }
+    }
+    this.onRamp = riser && hero.y > lo - 0.15 && hero.y < hi + 0.15;
+    if (this.onRamp) this.rampY = sum / (2 * RAMP_N + 1) - hero.y;
+    else this.rampY *= this.snap ? 0 : Math.exp(-10 * dt);
+    return this.rampY;
   }
 
   /**
@@ -601,6 +646,7 @@ export class CameraRig {
     } else {
       this.locked = false;
     }
+    const heroY = hero.y + this.rampOff(dt, hero);
     const ky = this.snap ? 1 : 1 - Math.exp(-7 * dt); // softer vertical follow so jumps don't jolt the view
     if (this.snap) {
       this.pivot.x = hero.x;
@@ -612,10 +658,10 @@ export class CameraRig {
     }
     // height above the floor under the hero (the field's terrain / a ruin top), not above world y = 0: on a
     // hill the air framing read him as metres up and dropped the orbit into his back
-    const up = Math.max(0, hero.y - (this.ground?.floorAt(hero.x, hero.z, hero.y) ?? 0));
+    const up = this.onRamp ? 0 : Math.max(0, hero.y - (this.ground?.floorAt(hero.x, hero.z, hero.y) ?? 0));
     this.lift = this.snap ? up : this.lift + (up - this.lift) * ky;
-    this.pivot.y += (hero.y + 1.5 - up * AIR_LAG - this.pivot.y) * ky;
-    this.aim.set(this.pivot.x, this.pivot.y + (hero.y + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
+    this.pivot.y += (heroY + 1.5 - up * AIR_LAG - this.pivot.y) * ky;
+    this.aim.set(this.pivot.x, this.pivot.y + (heroY + AIR_AIM - this.pivot.y) * AIR_AIM_K * Math.min(1, this.lift), this.pivot.z);
     if (lockTarget) {
       Vector3.LerpToRef(this.aim, lockTarget, 0.35 * lockFacing, this.wantLook);
       // the shift slides the aim down the view's pitch line, so the view tilts as it does unlocked and the hero's

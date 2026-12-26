@@ -88,7 +88,7 @@ export const POSES = {
   rollReach: { torso: [50, 0, 0], shR: { d: [0.25, -0.17, 0.98] }, elR: [-60], shL: { d: [-0.25, -0.17, 0.98] }, elL: [-60], crouch: 1 },
   // coming up out of the roll into a low crouch, skidding: the front boot flat under its knee, the back knee near the
   // floor, the free hand trailing by it, the sword arm out (the blade trails back and up: HeroRig.rollLayer)
-  rollSkid: { torso: [34, 0, 0], head: [-22, 0, 0], shR: { d: [0.7, -0.6, -0.1], r: -20 }, elR: [-40], shL: { d: [-0.4, -0.8, 0.45] }, elL: [-25], hipR: { d: [0.14, -0.12, 0.98] }, knR: [88], hipL: { d: [-0.14, -0.98, -0.1] }, knL: [98], crouch: 0.9 },
+  rollSkid: { torso: [34, 0, 0], head: [-14, 0, 0], shR: { d: [0.7, -0.6, -0.1], r: -20 }, elR: [-40], shL: { d: [-0.4, -0.8, 0.45] }, elL: [-25], hipR: { d: [0.14, -0.12, 0.98] }, knR: [88], hipL: { d: [-0.14, -0.98, -0.1] }, knL: [98], crouch: 0.9 },
   // a roll with a wall just ahead (item #25 round 3): a low rush at it, the chest over the front knee, the free arm up
   // to meet it, the sword arm low
   rollDive: { torso: [50, 0, 0], head: [-34, 0, 0], shR: { d: [0.62, -0.72, -0.15], r: -20 }, elR: [-35], shL: { d: [-0.35, -0.75, 0.5] }, elL: [-105], hipR: { d: [0.14, -0.3, 0.92] }, knR: [105], hipL: { d: [-0.14, -0.85, -0.5] }, knL: [70], crouch: 0.8 },

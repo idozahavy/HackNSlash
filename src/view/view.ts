@@ -677,6 +677,7 @@ export class View {
     } else a.ledge = null;
     a.gait = this.world.gait.at(alpha);
     a.gaitStair = this.world.gait.stair;
+    a.gaitPull = this.world.gait.pull;
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
     else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
     this.castAct(c.move, a.f);

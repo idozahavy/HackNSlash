@@ -157,6 +157,68 @@ describe("item #25 review: the stair as the screens play it", () => {
   }
 });
 
+/**
+ * Item #25 round 3, the stair as it reads at the game camera. Before: walking down the boots landed with the toe 4-10 cm
+ * from a tread's front edge on a knee bent 75-102 degrees (a crouched scramble) and one step had no boot down for 4
+ * frames; running up, the first step onto the stair went three treads and the boots stood 4 cm from the back edge, the
+ * hips jumping 0.3 m in a quarter frame; the camera's height changed speed by up to 5 cm a frame each riser. The gait
+ * clock now brings each boot down mid-tread (sim/gait.ts FOOTFALL.treads), whatever phase and speed he arrives with.
+ */
+describe("item #25 round 3: boots mid-tread, a tread or two a step, a level camera", () => {
+  const z = STAIRS[0]!.z;
+  /** The stair once up or down from `lead` m before it at stick `s`: each landing on a tread, the camera's height. */
+  async function climb(down: boolean, s: number, lead: number) {
+    const v = await heroView("field"), w = v.world, J = v.parts.j;
+    const walkY = FIELD_SOLIDS.find((sd) => sd.kind === "walk")!.y1, yaw = down ? -Math.PI / 2 : Math.PI / 2;
+    if (down) v.place(-26.8 + lead / 2, walkY, z, yaw); // (the wall walk is 1.5 m wide)
+    else v.place(-33.2 - lead, heightAt(-33.2 - lead, z), z, yaw);
+    v.view.camera.cut();
+    const x0 = STAIRS[0]!.x - 0.45, x1 = STAIRS.at(-1)!.x + 0.3;
+    const lands: { tread: number; heel: number; toe: number; knee: number }[] = [], camY: number[] = [], was = [true, true];
+    for (let i = 0; i < (s < 0.9 ? 130 : 70); i++) {
+      v.step(stick(yaw, s), (k) => {
+        const st = v.rig.stance(), p = w.player.pos;
+        if (k === 4 && p.x > x0 && p.x < x1) camY.push(v.camera.position.y);
+        v.rig.soles().forEach((sole, n) => {
+          const [heel, mid, toe] = sole as [Vector3, Vector3, Vector3];
+          // the tread it lands on, its edges read off the floor (a tread proper: not the ground, not the wall walk)
+          const y = w.floorAt(mid.x, z, mid.y + 0.2), dir = down ? -1 : 1;
+          const edge = (way: number) => {
+            let d = 0;
+            while (d < 1 && Math.abs(w.floorAt(mid.x + way * d, z, y + 0.1) - y) < 0.03) d += 0.01;
+            return mid.x + way * d;
+          };
+          const back = edge(-dir), front = edge(dir), tread = Math.round((y - w.floorAt(x0 + 0.5, z, 20)) / 0.55);
+          if (st[n] && !was[n] && v.rig.legWeight() > 0.95 && Math.abs(front - back) < 0.9 && Math.abs(front - back) > 0.6) {
+            const side = n === 0 ? "R" : "L", hip = at(J[`hip${side}`]!), knee = at(J[`kn${side}`]!), ankle = at(J[`kn${side}`]!, 0, -0.53, 0);
+            lands.push({ tread, heel: R2((heel.x - back) * dir), toe: R2((front - toe.x) * dir), knee: R2(angle(knee.subtract(hip), ankle.subtract(knee))) });
+          }
+          was[n] = st[n]!;
+        });
+      });
+    }
+    v.dispose();
+    const steps = lands.slice(1).map((l, i) => Math.abs(l.tread - lands[i]!.tread));
+    const jolt = Math.max(...camY.slice(2).map((y, i) => Math.abs(y - 2 * camY[i + 1]! + camY[i]!)));
+    return { lands, steps, jolt: R2(jolt), minHeel: Math.min(...lands.map((l) => l.heel)), minToe: Math.min(...lands.map((l) => l.toe)), maxKnee: Math.max(...lands.map((l) => l.knee)) };
+  }
+
+  for (const [name, down, s] of [["run up", false, 1], ["walk up", false, 0.4], ["run down", true, 1], ["walk down", true, 0.4]] as const) {
+    it(`${name}`, async () => {
+      for (const lead of [1.2, 1.5, 1.8]) {
+        const r = await climb(down, s, lead), at0 = `${name}, off ${lead} m before the stair`;
+        log(`mid-tread ${at0}`, { n: r.lands.length, steps: r.steps.join(""), minHeel: r.minHeel, minToe: r.minToe, maxKnee: r.maxKnee, jolt: r.jolt });
+        expect(r.lands.length, at0).toBeGreaterThanOrEqual(s < 0.9 ? 6 : 3);
+        expect.soft(Math.max(...r.steps), `${at0}: treads a step`).toBeLessThanOrEqual(s < 0.9 ? 1 : 2);
+        expect.soft(r.minHeel, `${at0}: the heel from its tread's back edge as it lands (m)`).toBeGreaterThanOrEqual(name === "walk up" ? 0.04 : 0.1);
+        expect.soft(r.minToe, `${at0}: the toe from its tread's front edge as it lands (m)`).toBeGreaterThanOrEqual(0.15);
+        if (down) expect.soft(r.maxKnee, `${at0}: the landing knee's bend (deg)`).toBeLessThanOrEqual(60);
+        expect.soft(r.jolt, `${at0}: the camera's change of vertical speed in a frame (m / frame)`).toBeLessThanOrEqual(0.012);
+      }
+    }, 90000);
+  }
+});
+
 describe("item #25: turning round at the stair's top", () => {
   /**
    * Up the stair, a stop on the wall walk, a turn and a run back down (the an-stair-down-run screen): the run line

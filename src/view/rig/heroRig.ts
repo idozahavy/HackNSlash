@@ -1,7 +1,7 @@
 import { Color3, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type Material } from "@babylonjs/core";
 import type { GunId } from "../../combat/guns";
 import type { FighterView, MoveDef, Vec3, Weapon } from "../../combat/types";
-import { cadenceAt, FOOTFALL } from "../../sim/gait";
+import { cadenceAt, FOOTFALL, treadAhead } from "../../sim/gait";
 import { DODGE } from "../../sim/player";
 import { Ribbon } from "../fx/ribbon";
 import { anchorAt, modelMaterials, nodeMeshes, partNodes } from "../models/modelMeshes";
@@ -221,8 +221,12 @@ const PROF_WIDE = 0.966;
 const PROF_SIDE = 0.15;
 /** The run line follows a drop of at most this (m) at a time (a stair's riser); deeper is a ledge's edge. */
 const PROF_DROP = 0.65;
+/** A change of more than this (m) from one sample to the next is a riser (steps, not a slope). */
+const PROF_RISER = 0.12;
 /** A planted sole keeps this far (m) inside its tread's edges; the ball of the foot (it picks the tread) is BALL ahead of the sole's middle. */
 const TREAD_EDGE = 0.04;
+/** ...and this much further in on a stair's tread (item #25 round 3: the boots landed on its front and back edges). */
+const TREAD_MID = 0.12;
 /** A footprint whose ball has a step up within UP_AHEAD m ahead of it moves back on its tread, at most UP_BACK m (snapFoot). */
 const UP_AHEAD = 0.5;
 const UP_BACK = 0.35;
@@ -247,6 +251,8 @@ const STAIR_CROUCH = 0.08;
  */
 const WALK_DROP = 0.07;
 const WALK_OVERLAP = 0.06;
+/** ...and up steps, where that is out of a leg's reach: this much of a step short (runLayer). */
+const WALK_UP_GAP = 0;
 /** A sole's two ends in its knee's frame (z: heel, toe). */
 const SOLE_ENDS = [SOLE.heel, SOLE.toe] as const;
 /** The deepest a boot end can be in the floor and be lifted out of it (m, standOnFloor): deeper is a riser it is beside. */
@@ -267,8 +273,6 @@ const HIP_MIN = 0.42;
 const LAND_LOW = 1.5;
 /** How far out from its hip joint a running boot steps (m). */
 const LEG_SPLAY = 0.09;
-/** The boot touches down this far (cycles) before its footstep sounds (FOOTFALL.contact): the sound lands on the heel strike. */
-const TOUCH_LEAD = 0.03;
 /** A planted footprint (world): the sole's middle on the run line, its floor, the stance it belongs to (NaN = none) and how long that stance lasts (cycles). */
 interface Plant { n: number; x: number; z: number; y: number; span: number }
 /**
@@ -396,6 +400,8 @@ export interface HeroAct {
   gait?: number;
   /** How much the sim's gait reads the floor as a stair (World.gait.stair, 0..1): its steps are shorter there. */
   gaitStair?: number;
+  /** How much faster or slower the sim's gait clock runs on steps to land the boots mid-tread (World.gait.pull, 1 = as it is). */
+  gaitPull?: number;
 }
 
 /**
@@ -517,6 +523,12 @@ export class HeroRig {
   private run = 0;
   /** The sim gait's stair factor this frame (Act.gaitStair): the stride shortens with its cadence. */
   private gaitStair = 0;
+  /** ...and how much faster or slower its clock runs there (Act.gaitPull). */
+  private gaitPull = 1;
+  /** Whether the run line has risers near the hips (steps, not a slope): buildProfile. */
+  private profSteps = false;
+  /** How much further than TREAD_EDGE in from a tread's edges a boot is planted now (m; TREAD_MID on steps). */
+  private treadMid = 0;
   /** The run cycle's weight on the legs (full from a walk on; `run` keeps easing the arms and torso in with speed). */
   private runLegs = 0;
   private readonly legR = freshLeg();
@@ -1021,6 +1033,7 @@ export class HeroRig {
     // the roll's legs are its own until he rises out of the crouch (the run cycle at 21 m/s ran through it; braced at a
     // wall, to its end), the cycle's after
     this.gaitStair = act.gaitStair ?? 0;
+    this.gaitPull = act.gaitPull ?? 1;
     this.runLayer(dt, act.gait !== undefined ? act.gait * Math.PI * 2 : t * 15, speed, airborne, acting && !walking, walking, rolling && (rf < ROLL_RISE || this.rollBlockF >= 0));
     if (rolling) {
       this.rollLayer(rf, pos, yaw, dt);
@@ -1261,13 +1274,13 @@ export class HeroRig {
     // The legs by the stride (speed / the gait clock's cadence, sim/gait.ts FOOTFALL). Each boot lands on a footprint
     // planned along the run line (moved whole onto the tread under the ball of the foot on a stair) and that
     // footprint stays put in the world for its whole stance (the hips move on over it), so a planted boot never
-    // slides; the hip joint's height decides how the knee bends. A boot touches down TOUCH_LEAD before its footstep
+    // slides; the hip joint's height decides how the knee bends. A boot touches down touchLead before its footstep
     // sounds (FOOTFALL.contact), its mid-stance half a stance later; the left leg half a cycle after the right.
     // A run's stride is longer than the legs reach (a flight phase); a walk's stance reaches a little past half a
     // step, so a boot is always down. The reach comes from the hips before their bob (a reach changing within a
     // step slid the footprint).
     const walkK = 1 - Math.max(0, Math.min(1, (speed - 4) / 3));
-    const stride = speed / cadenceAt(speed, this.gaitStair);
+    const stride = speed / (cadenceAt(speed, this.gaitStair) * this.gaitPull);
     const poseH = this.hips.position.y - 0.02;
     const restH = poseH - WALK_DROP * walkK;
     const plantMax = SOLE_HALF + Math.sqrt(Math.max(0, PLANT_MAX * PLANT_MAX - restH * restH));
@@ -1279,12 +1292,18 @@ export class HeroRig {
     this.buildProfile();
     const slope = this.slopeAt();
     const stairK = Math.max(0, Math.min(1, (Math.abs(slope) - 0.25) / 0.35));
-    const stairCap = lerp(1, Math.max(STAIR_REACH, walkK * stride * (0.5 + WALK_OVERLAP)), stairK);
-    const reach = Math.max(0.02, Math.min(stride * (0.5 + WALK_OVERLAP * walkK), LEG * Math.sin(legCap(stride)), plantMax, stairCap));
-    const shift = stairK * (slope > 0 ? STAIR_SHIFT[0] : -STAIR_SHIFT[1]);
+    // (walking up a tall step, the boot behind leaves its tread a hair before the next one is down: over a knee bent
+    // double on the tread above, the hips are out of its reach)
+    const overlap = walkK * (this.profSteps && slope > 0 ? lerp(WALK_OVERLAP, WALK_UP_GAP, stairK) : WALK_OVERLAP);
+    const stairCap = lerp(1, Math.max(STAIR_REACH, stride * (walkK * 0.5 + overlap)), stairK);
+    const reach = Math.max(0.02, Math.min(stride * (0.5 + overlap), LEG * Math.sin(legCap(stride)), plantMax, stairCap));
+    // (on steps the boots land where the gait clock brings a tread's middle: FOOTFALL.treads)
+    const shift = stairK * (this.profSteps ? treadAhead(speed, slope > 0) - reach : slope > 0 ? STAIR_SHIFT[0] : -STAIR_SHIFT[1]);
     const upStair = stairK > 0.05 && slope > 0;
+    // (walking up, a boot stands further back on its tread: its knee, bent double, comes forward to the next riser)
+    this.treadMid = !this.profSteps ? 0 : TREAD_MID * (slope > 0 ? 1 - walkK : 1);
     const half = Math.max(0.05, Math.min(0.3, reach / (2 * stride))); // half the stance, in cycles
-    const midR = FOOTFALL.contact - TOUCH_LEAD + half;
+    const midR = FOOTFALL.contact - FOOTFALL.touchLead + half;
     const cyc = ph / (Math.PI * 2), lift = swingLift(speed);
     /** The cycle as the legs run it (rad): the right leg mid-stance at pi, the left at 0 (arms, bob, coat follow it). */
     const lp = (cyc - midR + 0.5) * Math.PI * 2;
@@ -1302,7 +1321,8 @@ export class HeroRig {
     // off holds them too, fading with the distance the hips travel from it (SUPPORT_SIGMA): on a stair the hips rise
     // and fall with the treads the boots land on, smoothly through a flight. Standing boots also bound them: within
     // reach, and over a folded knee (HIP_MIN).
-    const nom = poseH + bob - STAIR_CROUCH * stairK;
+    // (going down, no crouch: a landing leg reaching down nearly straight, not a crouched scramble)
+    const nom = poseH + bob - (slope > 0 ? STAIR_CROUCH * stairK : 0);
     let sumW = 0, sumY = 0, top = Infinity, low = -Infinity, lowLand = -Infinity;
     /** `bound`: 1 = a standing boot (within reach, over its folded knee), 0..1 = a boot landing (within reach, fading in), 0 = none. */
     const anchor = (x: number, y: number, w: number, bound: number) => {
@@ -1312,14 +1332,15 @@ export class HeroRig {
       sumY += w * (y + nom);
       if (bound <= 0) return;
       top = Math.min(top, y + reachH + (1 - bound) * 50);
-      if (bound >= 1) low = Math.max(low, y + HIP_MIN);
+      // (a folded leg's length is what is bounded: a boot left behind on the tread above, the hips come down past it)
+      if (bound >= 1) low = Math.max(low, y + (x > 0 ? HIP_MIN : Math.sqrt(Math.max(0, HIP_MIN * HIP_MIN - x * x))));
     };
     const pace = 2 * stride; // m the hips move a cycle
     const backReach = SOLE_HALF + Math.sqrt(Math.max(0, PLANT_MAX * PLANT_MAX - (poseH - 0.1) * (poseH - 0.1))) + 0.05;
     for (let k = 0; k < 2; k++) {
       // cycles since this leg's touch-down phase: stance n starts at u = n and lasts the stance it landed with (a
       // stance length changing under a planted boot, at a stair's foot, kept it down while the hips ran on)
-      const u = cyc - (FOOTFALL.contact - TOUCH_LEAD) - k * 0.5, n = Math.floor(u), f = u - n;
+      const u = cyc - (FOOTFALL.contact - FOOTFALL.touchLead) - k * 0.5, n = Math.floor(u), f = u - n;
       const plant = this.plants[k]!, g = this.feet[k]!;
       const h2 = plant.n === n ? plant.span : 2 * half;
       g.stance = f <= h2;
@@ -1525,16 +1546,19 @@ export class HeroRig {
     // a drop deeper than a stair's riser is a ledge: the line carries on level with its edge (no boot is planned 5 m
     // down off the side of the stair or the wall walk's far edge; the hips sank into the stair as he turned on it)
     let y = (P[PROF_0] = y0);
+    this.profSteps = false;
     for (let i = PROF_0 + 1; i < PROF_N; i++) {
       const d = PROF_FROM + i * PROF_STEP;
-      const fy = at(ox + fx * d, oz + fz * d, y);
+      const fy = at(ox + fx * d, oz + fz * d, y), was = y;
       y = P[i] = fy < y - PROF_DROP ? y : fy;
+      if (d < 2.4 && Math.abs(y - was) > PROF_RISER) this.profSteps = true;
     }
     y = y0;
     for (let i = PROF_0 - 1; i >= 0; i--) {
       const d = PROF_FROM + i * PROF_STEP;
-      const fy = at(ox + fx * d, oz + fz * d, y);
+      const fy = at(ox + fx * d, oz + fz * d, y), was = y;
       y = P[i] = fy < y - PROF_DROP ? y : fy;
+      if (d > -1 && Math.abs(y - was) > PROF_RISER) this.profSteps = true;
     }
   }
 
@@ -1579,7 +1603,7 @@ export class HeroRig {
     this.footY = yb;
     this.footA = a;
     // (its ends TREAD_EDGE in from the edges here too: checked at the ends alone, a toe ended on a riser's line)
-    const e = SOLE_HALF + TREAD_EDGE;
+    const e = SOLE_HALF + TREAD_EDGE + this.treadMid;
     if (!(this.onTread(a, yb) && this.onTread(a - e, yb) && this.onTread(a + e, yb))) {
       // the tread under the ball of the foot; the one under the heel when that is a shorter move (a step down a
       // stair lands short of the nosing rather than reaching on past it)
@@ -1610,7 +1634,9 @@ export class HeroRig {
     while (e0 > d - 0.8 && this.onTread(e0 - PROF_STEP, y)) e0 -= PROF_STEP;
     while (e1 < d + 0.8 && this.onTread(e1 + PROF_STEP, y)) e1 += PROF_STEP;
     // the last samples on the tread; its edges lie half a sample beyond them
-    const lo = e0 - PROF_STEP / 2 + SOLE_HALF + TREAD_EDGE, hi = e1 + PROF_STEP / 2 - SOLE_HALF - TREAD_EDGE;
+    // (a tread between two risers: around its middle, not at its edges)
+    const edge = TREAD_EDGE + (e0 > d - 0.8 && e1 < d + 0.8 ? this.treadMid : 0);
+    const lo = e0 - PROF_STEP / 2 + SOLE_HALF + edge, hi = e1 + PROF_STEP / 2 - SOLE_HALF - edge;
     return lo <= hi ? Math.max(lo, Math.min(hi, a)) : (lo + hi) / 2;
   }
 
