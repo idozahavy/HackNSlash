@@ -251,8 +251,6 @@ const STAIR_CROUCH = 0.08;
  */
 const WALK_DROP = 0.07;
 const WALK_OVERLAP = 0.06;
-/** ...and up steps, where that is out of a leg's reach: this much of a step short (runLayer). */
-const WALK_UP_GAP = 0;
 /** A sole's two ends in its knee's frame (z: heel, toe). */
 const SOLE_ENDS = [SOLE.heel, SOLE.toe] as const;
 /** The deepest a boot end can be in the floor and be lifted out of it (m, standOnFloor): deeper is a riser it is beside. */
@@ -314,6 +312,8 @@ const TAIL_DAMP = 20;
 const TAIL_MAX = 0.55;
 const TAIL_REST = 0.45;
 const TAIL_LEG = 0.06;
+/** The turn back (rad) at which a tail's panel lies on a leg point `p` (the hips' frame). */
+const tailOver = (p: Vector3): number => Math.atan2(TAIL_LEG - p.z, Math.max(0.05, 0.07 - p.y)) - TAIL_REST;
 /** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
 const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
 /** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
@@ -1300,7 +1300,7 @@ export class HeroRig {
     const stairK = Math.max(0, Math.min(1, (Math.abs(slope) - 0.25) / 0.35));
     // (walking up a tall step, the boot behind leaves its tread a hair before the next one is down: over a knee bent
     // double on the tread above, the hips are out of its reach)
-    const overlap = walkK * (this.profSteps && slope > 0 ? lerp(WALK_OVERLAP, WALK_UP_GAP, stairK) : WALK_OVERLAP);
+    const overlap = walkK * (this.profSteps && slope > 0 ? WALK_OVERLAP * (1 - stairK) : WALK_OVERLAP);
     const stairCap = lerp(1, Math.max(STAIR_REACH, stride * (walkK * 0.5 + overlap)), stairK);
     const reach = Math.max(0.02, Math.min(stride * (0.5 + overlap), LEG * Math.sin(legCap(stride)), plantMax, stairCap));
     // (on steps the boots land where the gait clock brings a tread's middle: FOOTFALL.treads)
@@ -1900,26 +1900,26 @@ export class HeroRig {
     let hang = 0.06 + flutter * 0.1 + (airborne ? 0.3 : 0);
     // gliding: the tails stream straight back and ripple (the body is tipped, so this reads as a spread cape)
     if (this.glideK > 0.01) hang = lerp(hang, 1.25 + Math.sin(t * 14) * 0.08, this.glideK);
-    for (const side of ["R", "L"] as const) {
-      // the knee and the ankle behind the waist (the hips' frame) lift the panel they meet, the ankle only over its hem
-      const hip = this.j[`hip${side}`].rotationQuaternion!, kn = this.j[`kn${side}`].rotationQuaternion!;
-      this.v.set(0, -0.46, 0).rotateByQuaternionToRef(hip, this.v);
-      this.v2.set(0, -0.44, 0).rotateByQuaternionToRef(kn, this.v2).rotateByQuaternionToRef(hip, this.v2).addInPlace(this.v);
-      const over = Math.max(0, Math.min(1, (0.95 - Math.hypot(this.v2.y - 0.07, this.v2.z)) / 0.2));
-      const leg = (p: Vector3) => Math.atan2(TAIL_LEG - p.z, Math.max(0.05, 0.07 - p.y)) - TAIL_REST;
-      const lift = Math.min(TAIL_MAX, Math.max(leg(this.v), lerp(hang, leg(this.v2), over)));
-      const ripple = Math.sin(t * 9 + (side === "R" ? 0 : 1.7)) * 0.12 * (0.2 + flutter);
-      const s = this.tailSwing[side], want = Math.max(hang, lift) + ripple;
-      s.v += ((want - s.x) * TAIL_K - s.v * TAIL_DAMP) * h;
-      s.x += s.v * h;
-      this.tails[side].rotation.x = s.x;
-    }
+    this.tail(this.tails.R, this.tailSwing.R, this.j.hipR, this.j.knR, h, hang, t * 9, flutter);
+    this.tail(this.tails.L, this.tailSwing.L, this.j.hipL, this.j.knL, h, hang, t * 9 + 1.7, flutter);
     // rolling, the tails fold in under the thighs (flared out by the run, they stood straight up in the air when he
     // was upside down, a pair of legs in the wrong place, and out of a side roll like paddles)
     if (this.rollTuck > 0) {
       this.tails.R.rotation.x = lerp(this.tails.R.rotation.x, ROLL_TAILS, this.rollTuck);
       this.tails.L.rotation.x = lerp(this.tails.L.rotation.x, ROLL_TAILS, this.rollTuck);
     }
+  }
+
+  /** One coat tail (coat): the knee and the ankle behind the waist (the hips' frame) lift the panel they meet, the ankle only over its hem. */
+  private tail(node: TransformNode, s: { x: number; v: number }, hip: TransformNode, kn: TransformNode, h: number, hang: number, phase: number, flutter: number): void {
+    this.v.set(0, -0.46, 0).rotateByQuaternionToRef(hip.rotationQuaternion!, this.v);
+    this.v2.set(0, -0.44, 0).rotateByQuaternionToRef(kn.rotationQuaternion!, this.v2).rotateByQuaternionToRef(hip.rotationQuaternion!, this.v2).addInPlace(this.v);
+    const over = Math.max(0, Math.min(1, (0.95 - Math.hypot(this.v2.y - 0.07, this.v2.z)) / 0.2));
+    const lift = Math.min(TAIL_MAX, Math.max(tailOver(this.v), lerp(hang, tailOver(this.v2), over)));
+    const want = Math.max(hang, lift) + Math.sin(phase) * 0.12 * (0.2 + flutter);
+    s.v += ((want - s.x) * TAIL_K - s.v * TAIL_DAMP) * h;
+    s.x += s.v * h;
+    node.rotation.x = s.x;
   }
 
   /** Two-handed grip: the left arm reaches for the hilt just below the right fist. */

@@ -27,9 +27,10 @@ export const FOOTFALL = {
   /**
    * What reads as a stair: the floor from 0.3 to `probe` m ahead of the feet along the way he moves (its mean) against
    * as far behind, as rise over run, from `slope[0]` (none) to `slope[1]` (fully); a floor more than `ledge` m above or
-   * below the feet there is a wall or a ledge, not a step (left out). The stride eases in and out over `ease` s.
+   * below the feet there is a wall or a ledge, not a step (left out). The stride eases in and out over
+   * `ease` s, over `stepEase` s where the floor has risers (a step's landing has to be right from the first tread on).
    */
-  stair: { probe: 1.05, slope: [0.25, 0.55] as const, ledge: 1.2, ease: 0.05 },
+  stair: { probe: 1.05, slope: [0.25, 0.55] as const, ledge: 1.2, ease: 0.12, stepEase: 0.05 },
   /**
    * On steps (item #25 round 3: the boots landed wherever the clock had them, on a tread's edge or a tread too far),
    * the clock runs up to `pull` faster or slower so each boot comes down as the middle of a tread is `up` /
@@ -168,6 +169,23 @@ export class Gait {
     return Math.max(0, Math.min(1, (slope - S.slope[0]) / (S.slope[1] - S.slope[0])));
   }
 
+  /** Whether the floor within the stair probe ahead or behind has a riser (FOOTFALL.treads.riser): steps, not a slope. */
+  private risers(b: GaitBody, speed: number): boolean {
+    const T = FOOTFALL.treads, ux = b.vel.x / speed, uz = b.vel.z / speed;
+    if (!this.floor) return false;
+    const y0 = this.floor(b.pos.x, b.pos.z, b.pos.y + T.riser[1]);
+    for (let s = 1; s >= -1; s -= 2) {
+      let y = y0;
+      for (let d = T.sample; d <= FOOTFALL.stair.probe; d += T.sample) {
+        const f = this.floor(b.pos.x + ux * d * s, b.pos.z + uz * d * s, y + T.riser[1]), step = Math.abs(f - y);
+        if (step > T.riser[1]) break;
+        if (step >= T.riser[0]) return true;
+        y = f;
+      }
+    }
+    return false;
+  }
+
   /**
    * The clock's pull on steps (FOOTFALL.treads): the two nearest risers along his way give the treads, the clock the
    * distance he covers until the next boot is down; the rate that brings that boot down on the nearest tread's middle.
@@ -238,7 +256,9 @@ export class Gait {
     else if (this.still >= FOOTFALL.restartFrames) this.restart();
     this.still = 0;
     const from = this.cycle;
-    this.stair += (this.stairAt(b, speed) - this.stair) * (1 - Math.exp(-dt / FOOTFALL.stair.ease));
+    const stair = this.stairAt(b, speed), S = FOOTFALL.stair;
+    const ease = (stair > 0 || this.stair > 0.01) && this.risers(b, speed) ? S.stepEase : S.ease;
+    this.stair += (stair - this.stair) * (1 - Math.exp(-dt / ease));
     this.pull = walking ? this.pullAt(b, speed) : 1;
     this.cycle += (cadenceAt(speed, this.stair) / 2) * this.pull * dt;
     if (!walking) return; // the roll: legs cycle, no steps

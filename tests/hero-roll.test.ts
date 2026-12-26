@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DODGE } from "../src/sim/player";
 import { FIELD_SEALS } from "../src/sim/ground";
-import { heightAt, ZONES } from "../src/sim/terrain";
+import { heightAt, STAIRS, ZONES } from "../src/sim/terrain";
 import { angle, at, bladePoints, floorDepth, heroView, stick, wallDepth, worldRot, yawTurn, type HeroView } from "./helpers/heroMotion";
 
 /**
@@ -160,6 +160,46 @@ describe("item #25: the dodge roll", () => {
       expect.soft(r.bracedAtTurn!, `into a wall from ${d} m: the roll's turn as it braces (rad)`).toBeLessThanOrEqual(Math.PI / 2);
       expect.soft(r.soleHigh, `into a wall from ${d} m: soles over the floor (m)`).toBeLessThanOrEqual(0.8);
     }
+  });
+
+  /**
+   * Round 3 review: up the stair and up a bank the level wall ray hit the second riser or the hillside, and he went
+   * 5-6 m in the upright wall brace without a ball; at (42.55, 11.9) one held sim step did the same.
+   */
+  it("up the stair, up a bank and past a one-step snag he rolls, ball and all", () => {
+    const z = STAIRS[0]!.z, foot = STAIRS[0]!.x - 0.45, E = Math.PI / 2;
+    const spots: [string, number, number, number][] = [0.3, 1, 2].map((d) => [`up the stair from ${d} m`, foot - d, z, E]);
+    // the snag hangs on the exact contact: the starts round it, those counted that are held for their first step only
+    for (const x of [42.5, 42.53, 42.55, 42.57, 42.6]) for (const sz of [11.86, 11.88, 11.9, 11.92, 11.94]) spots.push([`past a snag at (${x}, ${sz})`, x, sz, 6.14]);
+    // the banks: every open-field spot of a coarse grid whose way up rises 0.22-0.6 over the roll
+    let banks = 0;
+    for (let x = -70; x <= 70 && banks < 12; x += 7) for (let bz = -70; bz <= 70 && banks < 12; bz += 7) {
+      const yaw = Math.atan2(heightAt(x + 0.5, bz) - heightAt(x - 0.5, bz), heightAt(x, bz + 0.5) - heightAt(x, bz - 0.5));
+      const y = heightAt(x, bz), rise = [1, 2, 3, 4, 5].map((d) => (heightAt(x + Math.sin(yaw) * d, bz + Math.cos(yaw) * d) - y) / d);
+      if (Math.max(...rise) < 0.22 || Math.max(...rise) > 0.6 || Math.min(...rise) < 0.1) continue;
+      if (Math.abs(field.world.floorAt(x, bz, y + 3) - y) > 0.05) continue;
+      spots.push([`up a bank at (${x}, ${bz})`, x, bz, yaw]);
+      banks++;
+    }
+    let rolled = 0, snags = 0;
+    for (const [label, x, sz, yaw] of spots) {
+      field.place(x, field.world.floorAt(x, sz, 60), sz, yaw);
+      const way: Vector3[] = [], p = field.world.player.pos;
+      const r = roll(field, true, () => stick(yaw, 0), 3, () => (way.push(p.clone()), stick(yaw, 1)), 24);
+      const went = (i: number) => Vector3.Distance(way[i]!, way[i - 1]!) > 0.1;
+      if (label.startsWith("past a snag")) {
+        if (went(1) || !went(2)) continue;
+        snags++;
+      }
+      log(`roll ${label}`, r);
+      if (r.travel < 4.5 && label.startsWith("up a bank")) continue; // (something stopped him: a brace is right)
+      rolled++;
+      expect.soft(r.travel, `${label}: how far he goes (m)`).toBeGreaterThan(4.5);
+      expect.soft(r.bracedAtTurn, `${label}: a wall brace`).toBeNull();
+      expect.soft(r.balled, `${label}: frames with the head under 1 m of the 15 dashing`).toBeGreaterThanOrEqual(10);
+    }
+    expect(rolled).toBeGreaterThanOrEqual(8);
+    expect(snags, "rolls held for one step only").toBeGreaterThanOrEqual(1);
   });
 
   /**

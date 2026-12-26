@@ -287,7 +287,7 @@ export class CameraRig {
     }
     const y0 = g.floorAt(hero.x, hero.z, hero.y + 0.3);
     let sum = y0, lo = y0, hi = y0, riser = false;
-    for (const s of [1, -1]) {
+    for (let s = 1; s >= -1; s -= 2) {
       let y = y0;
       for (let i = 1; i <= RAMP_N; i++) {
         const d = (s * i * RAMP_HALF) / RAMP_N, f = g.floorAt(hero.x + this.wayX * d, hero.z + this.wayZ * d, y + RAMP_STEP);
