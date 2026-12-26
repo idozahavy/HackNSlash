@@ -308,6 +308,12 @@ const ROLL_MEET = [3, 6] as const;
 const ROLL_UNWIND = 1.75;
 /** The coat tails' turn (rad, + back) in the roll's ball: folded forward under the thighs (flared or hanging, they stood out of it). */
 const ROLL_TAILS = -1.3;
+/** The coat tails' cloth (HeroRig.coat): the spring's pull (1/s2) and damping (1/s), the most a leg turns one back (rad), how far back its hem hangs unturned (rad), a leg's thickness behind its joints (m). */
+const TAIL_K = 260;
+const TAIL_DAMP = 20;
+const TAIL_MAX = 0.55;
+const TAIL_REST = 0.45;
+const TAIL_LEG = 0.06;
 /** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
 const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
 /** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
@@ -466,7 +472,8 @@ export class HeroRig {
   readonly root: TransformNode;
   private readonly hips: TransformNode;
   private readonly tails = {} as Record<"R" | "L", TransformNode>;
-  private legSwing = 0;
+  /** Each tail's turn back (rad) and its speed (HeroRig.coat). */
+  private readonly tailSwing = { R: { x: 0.1, v: 0 }, L: { x: 0.1, v: 0 } };
   private readonly j = {} as Record<Joint, TransformNode>;
   private sword!: TransformNode;
   private bladeBase!: TransformNode;
@@ -1058,7 +1065,7 @@ export class HeroRig {
     }
     // a move's first frames never hold the blade through the floor (out of a roll's crouch its windup hung it through)
     if (m && act.f < MOVE_FLOOR_FRAMES && this.armMode === "sword" && this.sword.isEnabled()) this.bladeOverFloor();
-    this.coat(t, speed, airborne, acting);
+    this.coat(dt, t, speed, airborne, acting);
     // guns: arms thrown along the aim while shooting from neutral / the air (twin pistols spread a
     // little so both read from behind; the two-handed guns bring both hands together on one weapon)
     // hanging / shimmying / gliding needs both hands: guns and melee weapons are stowed meanwhile
@@ -1265,7 +1272,6 @@ export class HeroRig {
     this.lastAt.copyFrom(this.at);
     this.lastYaw = this.atYaw;
     if (this.run <= 0.01 && this.runLegs <= 0.01) {
-      this.legSwing = 0;
       this.stanceDbg[0] = this.stanceDbg[1] = false;
       return;
     }
@@ -1434,7 +1440,6 @@ export class HeroRig {
       this.stanceDbg[k] = sl > 0.5 && g.stance;
     }
     const legR = this.legR, legL = this.legL;
-    this.legSwing = Math.max(-1, Math.min(1, legR.sx / reach)) * sl;
     // the thighs' directions are on the floor's terms: undo the hips' own lean / turn of the pose
     Quaternion.RotationYawPitchRollToRef(this.shown.spin * DEG, this.shown.tip * DEG, 0, this.q2).conjugateInPlace();
     for (const [leg, hip, kn, side] of [[legR, J.hipR, J.knR, 1], [legL, J.hipL, J.knL, -1]] as const) {
@@ -1464,7 +1469,7 @@ export class HeroRig {
     const free = (sh: TransformNode, el: TransformNode, sx: number, sw: number) => {
       const a = back + amp * sw;
       aimQuatToRef([sx * (0.17 - 0.1 * Math.max(0, sw)), -Math.cos(a), Math.sin(a)], 0, undefined, q); mix(sh);
-      eulerQuatToRef(-(bend + 28 * Math.max(0, sw) - 12 * Math.max(0, -sw)), 0, 0, q); mix(el);
+      eulerQuatToRef(-(bend + 28 * Math.max(0, sw) - (12 + 20 * fast) * Math.max(0, -sw)), 0, 0, q); mix(el);
     };
     if (this.armMode !== "busy") free(J.shL, J.elL, -1, swing);
     if (this.armMode === "free") free(J.shR, J.elR, 1, -swing);
@@ -1884,16 +1889,31 @@ export class HeroRig {
     return [at(this.j.knR), at(this.j.knL)];
   }
 
-  /** Coat flare. Capped well below horizontal: past ~60 degrees the open coat pointed at the
-   * camera and its inside faces caught the full rim light as a white streak on the floor. */
-  private coat(t: number, speed: number, airborne: boolean, acting: boolean): void {
-    const flutter = Math.min(1, speed / 10) + (acting ? 0.25 : 0);
-    let base = Math.min(1.0, 0.1 + flutter * 0.75 + (airborne ? 0.3 : 0)) + Math.sin(t * 9) * 0.05 * (0.3 + flutter);
+  /**
+   * The coat tails: cloth hanging from the waist, lifted a little by speed, each pushed back by its own leg as it
+   * swings behind (never forward by it) and trailing after it on a damped spring (item #25 round 3: turned
+   * rigidly with the legs they stood out level behind him, planks across the trailing blade). Capped well below
+   * horizontal: past ~60 degrees the open coat pointed at the camera and its inside caught the full rim light.
+   */
+  private coat(dt: number, t: number, speed: number, airborne: boolean, acting: boolean): void {
+    const flutter = Math.min(1, speed / 10) + (acting ? 0.25 : 0), h = Math.min(dt, 0.05);
+    let hang = 0.06 + flutter * 0.1 + (airborne ? 0.3 : 0);
     // gliding: the tails stream straight back and ripple (the body is tipped, so this reads as a spread cape)
-    if (this.glideK > 0.01) base = lerp(base, 1.25 + Math.sin(t * 14) * 0.08, this.glideK);
-    // each panel is pushed forward by its leg (positive swing = right leg forward)
-    this.tails.R.rotation.x = base - this.legSwing * 0.45;
-    this.tails.L.rotation.x = base + this.legSwing * 0.45;
+    if (this.glideK > 0.01) hang = lerp(hang, 1.25 + Math.sin(t * 14) * 0.08, this.glideK);
+    for (const side of ["R", "L"] as const) {
+      // the knee and the ankle behind the waist (the hips' frame) lift the panel they meet, the ankle only over its hem
+      const hip = this.j[`hip${side}`].rotationQuaternion!, kn = this.j[`kn${side}`].rotationQuaternion!;
+      this.v.set(0, -0.46, 0).rotateByQuaternionToRef(hip, this.v);
+      this.v2.set(0, -0.44, 0).rotateByQuaternionToRef(kn, this.v2).rotateByQuaternionToRef(hip, this.v2).addInPlace(this.v);
+      const over = Math.max(0, Math.min(1, (0.95 - Math.hypot(this.v2.y - 0.07, this.v2.z)) / 0.2));
+      const leg = (p: Vector3) => Math.atan2(TAIL_LEG - p.z, Math.max(0.05, 0.07 - p.y)) - TAIL_REST;
+      const lift = Math.min(TAIL_MAX, Math.max(leg(this.v), lerp(hang, leg(this.v2), over)));
+      const ripple = Math.sin(t * 9 + (side === "R" ? 0 : 1.7)) * 0.12 * (0.2 + flutter);
+      const s = this.tailSwing[side], want = Math.max(hang, lift) + ripple;
+      s.v += ((want - s.x) * TAIL_K - s.v * TAIL_DAMP) * h;
+      s.x += s.v * h;
+      this.tails[side].rotation.x = s.x;
+    }
     // rolling, the tails fold in under the thighs (flared out by the run, they stood straight up in the air when he
     // was upside down, a pair of legs in the wrong place, and out of a side roll like paddles)
     if (this.rollTuck > 0) {

@@ -1,4 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
+import { type TransformNode, Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
@@ -409,4 +409,53 @@ describe("item #25: the walk and the run on flat ground", () => {
     expect(run.bladeUp!.min, "blade trailing tip-up (deg over level)").toBeGreaterThan(10);
     expect(run.bladeOverHip!, "blade behind the hips over the hip joints (m)").toBeGreaterThan(-0.05);
   }, 60000);
+});
+
+describe("item #25 round 3: the coat tails and the trailing details of the run", () => {
+  let hv: HeroView;
+  beforeAll(async () => { hv = await heroView("arena"); }, 60000);
+  afterAll(() => hv.dispose());
+
+  /** Straight along -z: the tails against the trailing blade, the head's nod, the far elbow, the push-off leg. */
+  function trail(quick: boolean) {
+    const J = hv.parts.j, tails = (hv.rig as unknown as { tails: Record<"R" | "L", TransformNode> }).tails;
+    hv.place(0, 0, 13, Math.PI);
+    let over = -Infinity, flare = 0, least = Infinity, jump = 0, elbow = 0, push = Infinity;
+    const nod: number[] = [], was: Record<string, number> = {};
+    for (let i = 0; i < (quick ? 75 : 95); i++) {
+      hv.step(stick(Math.PI, 1, 0, { quick }), () => {
+        if (i < 35) return;
+        const { pts } = bladePoints(hv.parts, 2), grip = pts[0]!, tip = pts[1]!;
+        for (const side of ["R", "L"] as const) {
+          const top = at(tails[side]), end = at(tails[side], side === "R" ? 0.23 : -0.23, -0.7, -0.34); // (its hem's middle)
+          const turn = (Math.atan2(end.z - top.z, top.y - end.y) * 180) / Math.PI;
+          flare = Math.max(flare, turn);
+          least = Math.min(least, turn);
+          if (was[side] !== undefined) jump = Math.max(jump, Math.abs(turn - was[side]!));
+          was[side] = turn;
+          for (let k = 3; k <= 10; k++) {
+            const p = Vector3.Lerp(top, end, k / 10), s = (p.z - grip.z) / (tip.z - grip.z);
+            if (s > 0 && s < 1) over = Math.max(over, p.y - (grip.y + s * (tip.y - grip.y)));
+          }
+          const hip = at(J[`hip${side}`]!), knee = at(J[`kn${side}`]!), ankle = at(J[`kn${side}`]!, 0, -0.53, 0);
+          if (ankle.z - hip.z > 0.25) push = Math.min(push, angle(knee.subtract(hip), ankle.subtract(knee)));
+        }
+        const f = Vector3.Forward().rotateByQuaternionToRef(worldRot(J.head!), new Vector3());
+        nod.push((Math.asin(f.y) * 180) / Math.PI);
+        elbow = Math.max(elbow, Math.abs(at(J.elL!).x - at(J.shL!).x));
+      });
+    }
+    return { over: R2(over), flare: R2(flare), sway: R2(flare - least), jump: R2(jump), nod: R2(Math.max(...nod) - Math.min(...nod)), elbow: R2(elbow), push: R2(push) };
+  }
+
+  for (const [name, quick] of [["running", false], ["Quick Running", true]] as const) {
+    it(`${name}: the tails hang under the trailing blade`, () => {
+      const r = trail(quick);
+      log(`trail ${name}`, r);
+      expect.soft(r.over, `${name}: the tails over the blade's line, seen from the side (m)`).toBeLessThanOrEqual(0);
+      expect.soft(r.flare, `${name}: a tail's hem out behind him (deg from hanging)`).toBeLessThanOrEqual(55);
+      expect.soft(r.sway, `${name}: the tails sway (deg)`).toBeGreaterThanOrEqual(6);
+      expect.soft(r.jump, `${name}: a tail turned in a quarter frame (deg)`).toBeLessThanOrEqual(1.5);
+    });
+  }
 });
