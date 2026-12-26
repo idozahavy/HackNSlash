@@ -86,6 +86,10 @@ const SHIELD_STYLE = 8;
 const PIN_LOCAL: Vec3 = { x: 0, y: 0, z: 0 };
 /** Scratch point for floor / solid queries (spawn spots, warp targets). */
 const SPOT: Vec3 = { x: 0, y: 0, z: 0 };
+/** carryFrom's step (m): about one body radius, less than any solid it must not skip is thick with a body round it. */
+const CARRY_STEP = 0.35;
+/** Scratch: where carryFrom's last step left the body. */
+const CARRY_AT = { x: 0, z: 0 };
 /** A knocked or thrown body hitting a wall / seal at least this fast (m/s) is a wall slam (event: dust, thud). */
 const SLAM_SPEED = 6;
 const ZONE_IDS = ZONES.map((z) => z.id);
@@ -1008,12 +1012,47 @@ export class World {
     if (m?.holds && m.carry && m.carry.length > 0) carryAt(m.carry, p.fighter.frame, l);
     const at = localToWorld(p.pos, p.yaw, l);
     t.pos.set(at.x, Math.max(this.ground.floorAt(at.x, at.z, at.y), at.y), at.z);
+    this.carryFrom(p.pos, t);
     t.body.vel.x = t.body.vel.y = t.body.vel.z = 0;
     const hv = t.hurt;
     hv.reaction = "grab";
     hv.stun = Math.max(hv.stun, 30);
     hv.airborne = true; // lifted: collider parked, no ground friction
     hv.down = false;
+  }
+
+  /**
+   * A body the sim places instead of moving (a grip, a well's clump), just set at `t.pos`: brought there from `from` in
+   * short steps and pushed out of every solid on the way (sliding along it), so it stays on the side of a wall it came
+   * from. A clump or a swing reaches further than a courtyard wall is thick: placed as is, a victim ended up behind the
+   * wall, separate() let it out on that side, and a sealed wave could never be cleared.
+   */
+  private carryFrom(from: { x: number; z: number }, t: Target): void {
+    if (!this.fieldGround) return; // the arena has no solids
+    const pos = t.pos, wantX = pos.x, wantZ = pos.z;
+    const n = Math.ceil(Math.hypot(wantX - from.x, wantZ - from.z) / CARRY_STEP);
+    const at = CARRY_AT;
+    at.x = from.x;
+    at.z = from.z;
+    let blocked = false;
+    for (let i = 0; i < n; i++) {
+      const dx = wantX - at.x, dz = wantZ - at.z, left = Math.hypot(dx, dz);
+      const k = left > CARRY_STEP ? CARRY_STEP / left : 1;
+      pos.x = at.x + dx * k;
+      pos.z = at.z + dz * k;
+      // twice: out of one wall may be into the next (a corner)
+      if (this.fieldGround.pushOut(pos, t.radius, t.height, undefined, at)) {
+        blocked = true;
+        this.fieldGround.pushOut(pos, t.radius, t.height, undefined, at);
+      }
+      at.x = pos.x;
+      at.z = pos.z;
+    }
+    if (blocked) pos.y = Math.max(pos.y, this.fieldGround.floorAt(pos.x, pos.z, pos.y));
+    else {
+      pos.x = wantX;
+      pos.z = wantZ;
+    }
   }
 
   /** Keeps the held victim pinned while a holding move runs; drops it otherwise (hero hit, move over). */
@@ -1073,6 +1112,7 @@ export class World {
       const at = localToWorld(p.pos, p.yaw, { x: 0, y: t.pos.y - p.pos.y, z: Math.max(0.8, flatDist(p.pos, t.pos)) });
       t.pos.set(at.x, Math.max(this.ground.floorAt(at.x, at.z, at.y), at.y), at.z);
     }
+    this.carryFrom(p.pos, t);
     this.freeFromHold(t);
     move.hits.forEach((_, slot) => f.tracker.record(slot, t.id, f.tick)); // its shockwave spares the victim
     if (move.landHit) f.tracker.record(move.hits.length, t.id, f.tick); // and so does a landing shockwave (piledriver)
@@ -1242,18 +1282,7 @@ export class World {
     if (!t || !t.alive) return;
     const R = REACTIONS[cmd];
     if (R.warp) {
-      const dx = p.pos.x - t.pos.x;
-      const dz = p.pos.z - t.pos.z;
-      const l = Math.hypot(dx, dz);
-      const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
-      const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
-      clampInto(at, this.bounds - 1);
-      this.ground.clampIn(at, p.radius + 0.5);
-      // not into a wall beside the target (field), and on the floor there, not at the hero's old height
-      SPOT.x = at.x;
-      SPOT.y = p.pos.y;
-      SPOT.z = at.z;
-      this.ground.pushOut(SPOT, p.radius, p.height);
+      this.warpSpot(t);
       p.warp(SPOT.x, SPOT.z, Math.atan2(t.pos.x - SPOT.x, t.pos.z - SPOT.z));
     } else {
       p.yaw = yawTo(p.pos, t.pos);
@@ -1264,6 +1293,37 @@ export class World {
     if (cmd === "counter") this.counter = null;
     this.emit({ type: "reactionUsed", command: cmd });
   }
+
+  /** Where a warp command puts the hero for `t` (into SPOT, at his own height): beside it on his side, not into a wall there (field). */
+  private warpSpot(t: Target): void {
+    const p = this.player;
+    const dx = p.pos.x - t.pos.x;
+    const dz = p.pos.z - t.pos.z;
+    const l = Math.hypot(dx, dz);
+    const k = (t.radius + p.radius + 0.6) / (l > 1e-4 ? l : 1);
+    const at = l > 1e-4 ? { x: t.pos.x + dx * k, z: t.pos.z + dz * k } : { x: t.pos.x - Math.sin(t.yaw) * k, z: t.pos.z - Math.cos(t.yaw) * k };
+    clampInto(at, this.bounds - 1);
+    this.ground.clampIn(at, p.radius + 0.5);
+    SPOT.x = at.x;
+    SPOT.y = p.pos.y;
+    SPOT.z = at.z;
+    this.ground.pushOut(SPOT, p.radius, p.height);
+  }
+
+  /**
+   * How far up or down (m) a warp command would reach for target `id` (combat/reactions.ts WARP_HEIGHT): from his feet
+   * to where it stands, or to the air column it was launched up (one juggled over his head is in reach), and on the
+   * ground also the drop or rise onto the floor the warp would stand him on.
+   */
+  private readonly warpRise = (id: number): number => {
+    const t = this.targetById(id);
+    if (!t) return Infinity;
+    const p = this.player, g = this.ground, y = p.pos.y;
+    const column = Math.max(0, g.floorAt(t.pos.x, t.pos.z, t.pos.y) - y, y - t.pos.y);
+    if (!p.grounded) return column;
+    this.warpSpot(t);
+    return Math.max(column, Math.abs(g.floorAt(SPOT.x, SPOT.z, y) - y));
+  };
 
   /** The reaction move's strike frame: applied straight to the chosen target. */
   private reactionStrike(move: MoveDef): void {
@@ -1286,7 +1346,7 @@ export class World {
     const act = this.reaction.active;
     if (act && p.fighter.move?.id !== `react.${act.command}`) this.reaction.active = null; // its move is over
     let pick: { command: ReactionCommand; target: number } | null = null;
-    if (!p.hurtActive && !p.ko && !p.fighter.move?.invuln) {
+    if (!p.hurtActive && !p.ko && !p.onLedge && !p.fighter.move?.invuln) {
       const cands: ReactionCandidate[] = [];
       for (const t of this.targets) {
         if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
@@ -1298,7 +1358,7 @@ export class World {
           hovering: e !== null && e.stats.hover > 0 && !t.hurt.down && !t.hurt.airborne && t.pos.y >= e.stats.hover * 0.8,
         });
       }
-      pick = pickReaction(cands, this.counter?.target ?? null);
+      pick = pickReaction(cands, this.counter?.target ?? null, this.warpRise);
     }
     const command = pick?.command ?? null;
     const changed = command !== this.reaction.command;
@@ -1987,6 +2047,7 @@ export class World {
       this.clumpPos(w, s, shell, WELL_SCRATCH);
       const st = s.start;
       t.pos.set(st.x + (WELL_SCRATCH.x - st.x) * e, st.y + (WELL_SCRATCH.y - st.y) * e, st.z + (WELL_SCRATCH.z - st.z) * e);
+      this.carryFrom(t.prevPos, t); // from where the last step left it: a clump beside a wall never pulls through it
       if (Math.hypot(w.center.x - t.pos.x, w.center.z - t.pos.z) > 0.05) t.yaw += Math.max(-turn, Math.min(turn, angleDiff(t.yaw, yawTo(t.pos, w.center))));
       t.hurt.stun = Math.max(t.hurt.stun, 2); // helpless while held (no guard, no reaction commands)
     }

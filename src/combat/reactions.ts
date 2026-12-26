@@ -31,6 +31,12 @@ export interface ReactionDef {
 export const FINISHER_HP = 0.15;
 /** Shield Crash: frames the brute goes without its shield (then it regrows). */
 export const SHIELD_CRASH_FRAMES = 900;
+/**
+ * How far up or down (m) a warp command (Counter, Finisher, Shield Crash) reaches: as far as the Finisher and Shield
+ * Crash reach sideways, and just over the double jump's top (4.4 m). Without it E took the hero off a 10 m wall top to
+ * an enemy at its foot. An enemy launched over his head counts from the floor under it (World.warpRise).
+ */
+export const WARP_HEIGHT = 4.5;
 
 const shape = { kind: "sphere" as const, at: { x: 0, y: 1, z: 1 }, r: 1 };
 const strike = (damage: number, extra: Partial<HitDef>): HitDef => ({
@@ -85,11 +91,15 @@ export function qualifies(cmd: ReactionCommand, c: ReactionCandidate, counterTar
   }
 }
 
-/** The one prompt to show (priority, then nearest), or null. */
-export function pickReaction(cands: readonly ReactionCandidate[], counterTarget: number | null): { command: ReactionCommand; target: number } | null {
+/**
+ * The one prompt to show (priority, then nearest), or null. `warpRise(id)`: how far up or down a warp to that target
+ * would reach (m), asked only for a warp command's candidates; over WARP_HEIGHT they are out.
+ */
+export function pickReaction(cands: readonly ReactionCandidate[], counterTarget: number | null, warpRise?: (id: number) => number): { command: ReactionCommand; target: number } | null {
   for (const command of REACTION_PRIORITY) {
+    const rise = REACTIONS[command].warp ? warpRise : undefined;
     let best: ReactionCandidate | null = null;
-    for (const c of cands) if (qualifies(command, c, counterTarget) && (!best || c.dist < best.dist)) best = c;
+    for (const c of cands) if (qualifies(command, c, counterTarget) && (!best || c.dist < best.dist) && (!rise || rise(c.id) <= WARP_HEIGHT)) best = c;
     if (best) return { command, target: best.id };
   }
   return null;

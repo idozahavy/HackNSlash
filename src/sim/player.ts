@@ -485,14 +485,24 @@ export class Player {
     return this.ghost;
   }
 
-  /** A reaction command can start now: anything but reeling, knocked out or hitstop (it cuts any move short, KH-style). */
-  get canAct(): boolean {
-    return !this.hurtActive && this.freeze === 0 && !this.ko;
+  /** Hanging from a ledge or climbing onto it: his moves do not run there (step() returns early). */
+  get onLedge(): boolean {
+    return this.hanging || this.climbing > 0;
   }
 
-  /** Start a move outside the combo graph (grab hold, reaction command); drops the guard. */
+  /** A reaction command can start now: anything but reeling, knocked out, on a ledge or hitstop (it cuts any move short, KH-style). */
+  get canAct(): boolean {
+    return !this.hurtActive && this.freeze === 0 && !this.ko && !this.onLedge;
+  }
+
+  /** Start a move outside the combo graph (grab hold, reaction command); drops the guard and ends a dodge roll. */
   forceMove(m: MoveDef, emit: (e: GameEvent) => void): void {
     if (this.guard.up) this.dropGuard();
+    if (this.dodge.active) {
+      // a roll still running would carry him off the target he warped to, its move going on without him
+      this.endDodge();
+      this.vel.x = this.vel.z = 0; // the dash's speed is the roll's, not his
+    }
     this.fighter.forceMove(m);
     emit({ type: "moveStart", actor: PLAYER_ID, move: m.id });
   }
@@ -566,20 +576,19 @@ export class Player {
     if (this.wallKickCd > 0) this.wallKickCd--;
     if (this.wallKickPose > 0) this.wallKickPose--;
     if (this.ledgeCd > 0) this.ledgeCd--;
-    if (this.climbing > 0) {
-      this.stepClimb(ctx);
-      this.stepGuns(input, ctx, false);
-      return;
-    }
-    if (this.hanging) {
-      this.stepHang(input, dt, ctx);
-      this.stepGuns(input, ctx, false);
-      return;
-    }
     const f = this.fighter;
     this.mp.step(dt);
     f.speed = this.surgeActive ? this.surgeSpeed : 1;
     this.combat.surge = this.surgeActive;
+    if (this.onLedge) {
+      if (this.climbing > 0) this.stepClimb(ctx);
+      else this.stepHang(input, dt, ctx);
+      this.stepGuns(input, ctx, false);
+      // the decks follow their keys here too (nothing is cast: useSlot is not reached)
+      this.stepDecks(input, ctx);
+      writeDeckView(this.deck, this.decks.open, this.mp, this.items, this.spellLoadout);
+      return;
+    }
 
     // camera-relative wish direction
     const cy = input.cameraYaw;
