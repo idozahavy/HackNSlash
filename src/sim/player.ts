@@ -345,6 +345,11 @@ export class Player {
   readonly dodge = { active: false, invuln: 0, frame: 0 };
   /** The current roll already scored a perfect dodge (one per roll). */
   dodgePerfected = false;
+  /**
+   * Attack or heavy pressed during the roll, the latest (user decision "Remember any press"): pressed for him on the
+   * step the roll ends, with that step's stick and lock. Anything else that ends the roll drops it (endDodge).
+   */
+  private rollPress: "attack" | "heavy" | null = null;
   private readonly dodgeDir = { x: 0, z: 1 };
   /** Where the roll started, and the perfect-dodge ghost on its line (`dodgeGhost`, DODGE.perfectPace). */
   private readonly dodgeFrom = new Vector3();
@@ -550,6 +555,7 @@ export class Player {
     this.clearHurt();
     this.freeze = 0;
     this.pendingSlot = null;
+    this.rollPress = null;
     this.refill();
   }
 
@@ -614,9 +620,10 @@ export class Player {
     const heavyPressed = input.pressed.heavy && !burstPress;
     if (burstPress) this.burstBuffer = BURST.buffer;
     else if (this.burstBuffer > 0 && (!input.held.guard || this.freeze === 0)) this.burstBuffer--;
+    if (this.dodge.active) this.noteRollPress(input.pressed.attack, heavyPressed);
     if (this.freeze > 0) {
       this.freeze--;
-      f.frozenStep({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed, heavyHeld: input.held.heavy });
+      if (!this.dodge.active) f.frozenStep({attackPressed: input.pressed.attack, attackHeld: input.held.attack, dir, far, grab, heavyPressed, heavyHeld: input.held.heavy });
       if (input.pressed.jump) this.jumpBuffer = MOVE.jumpBuffer;
       this.stepGuns(input, ctx, false);
       return;
@@ -667,8 +674,14 @@ export class Player {
     this.rushHeld = input.held.rush ? this.rushHeld + 1 : 0;
     const runHeld = input.held.quickRun || (input.held.rush && this.rushHeld >= MOBILITY.rushHold);
     this.advanceDodge(wishLen, runHeld);
-    if (input.pressed.rush && this.canDodge()) this.startDodge(wishX, wishZ, wishLen, lock, ctx);
+    if (input.pressed.rush && this.canDodge()) {
+      this.startDodge(wishX, wishZ, wishLen, lock, ctx);
+      this.noteRollPress(input.pressed.attack, heavyPressed); // pressed on the very step the roll starts
+    }
     const rolling = this.dodge.active;
+    // the roll is over (or there was none): the press it kept goes out below, or is spent by the guard coming up
+    const kept = rolling ? null : this.rollPress;
+    if (!rolling) this.rollPress = null;
     if (!rolling) this.useSlot(ctx);
 
     // human shield (round 9): guard while holding a grabbed enemy lifts it up in front (a guard never drops a hold)
@@ -683,7 +696,7 @@ export class Player {
     } else if (this.updateGuard(input.held.guard)) {
       if (landed) f.floatLeft = f.set.timing.floatBudget;
     } else {
-      f.step({ attackPressed: input.pressed.attack, attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed, heavyHeld: input.held.heavy });
+      f.step({ attackPressed: input.pressed.attack || kept === "attack", attackHeld: input.held.attack, grounded: this.grounded, landed, dir, far, grab, heavyPressed: heavyPressed || kept === "heavy", heavyHeld: input.held.heavy });
       for (const e of f.events) {
         switch (e.type) {
           case "moveStart":
@@ -936,6 +949,7 @@ export class Player {
     d.frame = 0;
     d.invuln = DODGE.invuln;
     this.dodgePerfected = false;
+    this.rollPress = null;
     this.dodgeFrom.copyFrom(this.pos);
     if (!lock && wishLen > 0.1) this.yaw = Math.atan2(x, z);
     ctx.emit({ type: "dodge", actor: PLAYER_ID, pos: this.xyz(), dir: { x, y: 0, z } });
@@ -947,14 +961,26 @@ export class Player {
     if (!d.active) return;
     d.frame++;
     d.invuln = Math.max(0, DODGE.invuln - d.frame);
-    if (d.frame >= DODGE.frames || (d.frame >= DODGE.dashFrames && runHeld && wishLen > 0.1)) this.endDodge();
+    if (d.frame >= DODGE.frames || (d.frame >= DODGE.dashFrames && runHeld && wishLen > 0.1)) {
+      const press = this.rollPress;
+      this.endDodge();
+      this.rollPress = press; // the roll ran its course: step() lets the press out now
+    }
   }
 
+  /** The roll is over, or cut off (a hit, a jump, a reaction, a teleport: whatever cut it also drops the press it kept). */
   private endDodge(): void {
     const d = this.dodge;
     d.active = false;
     d.invuln = 0;
     d.frame = 0;
+    this.rollPress = null;
+  }
+
+  /** An attack / heavy press during a roll: the latest is the one that comes out (both at once: the attack, as standing). */
+  private noteRollPress(attack: boolean, heavy: boolean): void {
+    if (attack) this.rollPress = "attack";
+    else if (heavy) this.rollPress = "heavy";
   }
 
   /** Roll velocity (dash, then a short recovery); a locked hero keeps facing the target. */
