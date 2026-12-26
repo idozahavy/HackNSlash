@@ -62,6 +62,11 @@ export interface ZoneRuntime {
   pending: WaveGroup[] | null;
   /** Which part is running: 0 none, 1, 2. */
   part: 0 | 1 | 2;
+  /**
+   * Every doorway closed with the hero inside: he is in the fight, and leaving over the walls changes nothing any more
+   * (the wave goes on, the doors open when it is cleared). Until then slipping out through a doorway resets it.
+   */
+  sealed: boolean;
   readonly seals: SealRuntime[];
 }
 
@@ -74,7 +79,7 @@ export interface ZoneHost {
   sealBlocked(seal: SealSolid): boolean;
   /** Moves every body out of the doorway (the hero into the courtyard, others to the side they stand on). */
   sealClear(seal: SealSolid): void;
-  /** Removes the living enemies among `ids` (a wave reset: the hero climbed out), with a despawn effect. */
+  /** Removes the living enemies among `ids` (a wave reset: the hero slipped out before the doorways closed), with a despawn effect. */
   despawn(ids: readonly number[]): void;
   /** Makes seal `i`'s collider solid or not (the floor API's box and the Havok box). */
   setSeal(i: number, solid: boolean): void;
@@ -108,8 +113,8 @@ export function rollWave(rng: Rng, tier: 1 | 2 | 3): { first: WaveGroup[]; secon
 }
 
 /**
- * The hero counts as out of a running courtyard once he is this far (m) past its outer wall faces: standing
- * on a wall top or in a doorway is still in.
+ * The hero has slipped out of a courtyard whose doorways are still closing once he is this far (m) past its outer
+ * wall faces: standing in a doorway is still in.
  */
 export const ESCAPE_OUT = 0.6;
 
@@ -124,12 +129,14 @@ const SPOT = { x: 0, z: 0 };
  * armed idle courtyard spawns part 1 of a seeded wave and seals every doorway (a gate drops or the arch
  * collapses into rubble); part 2 arrives when part 1 is mostly down; when every enemy of the wave is dead
  * the zone is cleared and the seals open. The seals are real colliders (the host toggles them); nothing
- * clamps anyone's position. A seal never closes on a body: it waits for its doorway to clear, then pushes
- * whatever is still in it out. Pure sim logic: deterministic given the world's seeded Rng.
+ * clamps anyone's position. Once he is shut in, climbing out over the walls leaves the wave running (user
+ * decision, playtest 2): he may walk off, start another courtyard's wave, and climb back in to finish this one.
+ * A seal never closes on a body: it waits for its doorway to clear, then pushes whatever is still in it out.
+ * Pure sim logic: deterministic given the world's seeded Rng.
  */
 export class ZoneSystem {
   readonly zones: ZoneRuntime[] = ZONES.map((def, index) => ({
-    def, index, state: "idle", enemyIds: [], armed: true, first: [], pending: null, part: 0,
+    def, index, state: "idle", enemyIds: [], armed: true, first: [], pending: null, part: 0, sealed: false,
     seals: FIELD_SEALS.filter((s) => s.zone === index).map((s) => ({ def: s, closed: false, solid: false, shut: 0, wait: 0 })),
   }));
   /** Zones whose state changed in the last `step` / `abort` (same array every step: read it, do not keep it). */
@@ -138,8 +145,8 @@ export class ZoneSystem {
   readonly reinforced: ZoneRuntime[] = [];
   /** Seals that slammed shut or started opening in the last step. */
   readonly sealChanges: SealChange[] = [];
-  /** Zones whose wave was reset in the last step because the hero climbed out (decision round 11). */
-  readonly escaped: ZoneRuntime[] = [];
+  /** Zones whose wave was reset in the last step because the hero slipped out before the doorways had closed. */
+  readonly slipped: ZoneRuntime[] = [];
 
   constructor(private readonly host: ZoneHost | null = null) {}
 
@@ -148,14 +155,15 @@ export class ZoneSystem {
     this.changed.length = 0;
     this.reinforced.length = 0;
     this.sealChanges.length = 0;
-    this.escaped.length = 0;
+    this.slipped.length = 0;
     for (const z of this.zones) {
+      if (z.state === "active" && !z.sealed && insideZone(z.def, playerX, playerZ) && z.seals.every((s) => s.solid)) z.sealed = true;
       if (z.state === "idle") {
         if (!insideZone(z.def, playerX, playerZ, -COURT.thick)) z.armed = true;
         else if (z.armed && insideZone(z.def, playerX, playerZ, COURT.triggerInset)) this.startWave(host, z);
-      } else if (z.state === "active" && !insideZone(z.def, playerX, playerZ, -(COURT.thick + ESCAPE_OUT))) {
-        // climbed out over the walls (or slipped out of a doorway before its seal closed): the wave resets
-        this.escape(host, z);
+      } else if (z.state === "active" && !z.sealed && !insideZone(z.def, playerX, playerZ, -(COURT.thick + ESCAPE_OUT))) {
+        // out through a doorway before he was shut in: the wave resets (else he is locked out of a fight he never got into)
+        this.slipOut(host, z);
       } else if (z.state === "active") {
         if (z.pending) {
           let standing = 0;
@@ -167,6 +175,7 @@ export class ZoneSystem {
           z.enemyIds = [];
           z.first = [];
           z.part = 0;
+          z.sealed = false;
           this.openSeals(z);
           this.changed.push(z);
         }
@@ -175,10 +184,28 @@ export class ZoneSystem {
     }
   }
 
-  /** The first zone whose wave is running, or null. */
-  active(): ZoneRuntime | null {
-    for (const z of this.zones) if (z.state === "active") return z;
-    return null;
+  /** Some courtyard's sealed wave runs (walledOff may be true). */
+  get anySealed(): boolean {
+    for (const z of this.zones) if (z.sealed) return true;
+    return false;
+  }
+
+  /**
+   * The walls of a sealed courtyard stand between the hero at `hero` and a body at `at`: one is inside, the other is
+   * not. Up on the walls he is out of the reach of both sides (`onWalls` true: who can get at him), and looks down on
+   * both (false: whom he sees).
+   */
+  walledOff(hero: { x: number; z: number }, at: { x: number; z: number }, onWalls: boolean): boolean {
+    for (const z of this.zones) {
+      if (!z.sealed) continue;
+      const inside = insideZone(z.def, hero.x, hero.z);
+      if (!inside && insideZone(z.def, hero.x, hero.z, -COURT.thick)) {
+        if (onWalls) return true;
+        continue;
+      }
+      if (inside !== insideZone(z.def, at.x, at.z, -COURT.thick / 2)) return true;
+    }
+    return false;
   }
 
   /**
@@ -192,6 +219,7 @@ export class ZoneSystem {
       z.first = [];
       z.pending = null;
       z.part = 0;
+      z.sealed = false;
       z.armed = !insideZone(z.def, playerX, playerZ, -COURT.thick);
       for (const s of z.seals) {
         s.closed = false;
@@ -214,6 +242,7 @@ export class ZoneSystem {
       z.first = [];
       z.pending = null;
       z.part = 0;
+      z.sealed = false;
       z.armed = false;
       this.openSeals(z);
       this.changed.push(z);
@@ -221,12 +250,11 @@ export class ZoneSystem {
   }
 
   /**
-   * The hero left a sealed courtyard (decision round 11 "Leaving a sealed courtyard"): the wave is aborted
-   * like a sandbox clear inside it (idle, seals open), and its living enemies are sent away (the host
-   * despawns them with an effect). The zone re-arms as soon as the hero is outside, so walking back in
-   * starts a fresh wave.
+   * The hero went back out through a doorway before the courtyard had shut him in: the wave is aborted like a
+   * sandbox clear inside it (idle, seals open), and its living enemies are sent away (the host despawns them with
+   * an effect). The zone re-arms at once (he is outside), so walking back in starts a fresh wave.
    */
-  private escape(host: ZoneHost, z: ZoneRuntime): void {
+  private slipOut(host: ZoneHost, z: ZoneRuntime): void {
     host.despawn(z.enemyIds);
     z.state = "idle";
     z.enemyIds = [];
@@ -236,7 +264,7 @@ export class ZoneSystem {
     z.armed = true;
     this.openSeals(z);
     this.changed.push(z);
-    this.escaped.push(z);
+    this.slipped.push(z);
   }
 
   snapshot(): { id: string; state: ZoneLifecycle; x: number; z: number; hx: number; hz: number; yaw: number; part: number; seals: number[] }[] {

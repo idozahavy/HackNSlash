@@ -92,9 +92,9 @@ slope's r * (1 / cos - 1).
 
 ## Decisions made without the user (please review)
 
-- **Leaving a sealed courtyard over its walls**: decided by the user after the build: climbing out resets
-  the wave (see "Review round" below). The walls stay 9.2 m+ (above jump + air jump + one kick + ledge
-  reach, ~8.4 m), so leaving takes a deliberate chain of kicks.
+- **Leaving a sealed courtyard over its walls**: decided by the user: it changes nothing, the wave runs on
+  (playtest 2; it first reset the wave, see "Review round" below). The walls stay 9.2 m+ (above jump + air
+  jump + one kick + ledge reach, ~8.4 m), so leaving takes a chain of kicks, or a heavy launcher plus one.
 - **Seals**: gate = an iron portcullis dropping from the arch; rubble = the arch masonry falling into the
   doorway in four layers and blasting out both ways when the wave is cleared. Closing takes 16 frames
   (solid from the first), opening 42 frames (solid until 45 % open). Each courtyard's rune strips over its
@@ -150,15 +150,22 @@ All well inside the 16.7 ms frame budget; `perf/baseline.*` unchanged (the budge
 
 ## Review round (after the merge)
 
-**Leaving a sealed courtyard** (user decision, decisions.md Round 11): once the hero is 0.6 m past a running
-courtyard's outer wall faces (`ESCAPE_OUT`; a wall top or a doorway still counts as inside) its wave is
-aborted like a sandbox clear: state idle, seals open (animated), a `zone` event with state `reset`. The zone
-re-arms at once (he is outside), so walking back in starts a fresh wave. This also covers slipping out of a
-doorway during the seal's 30-frame wait. Test: `tests/field-zones.test.ts` (a real wall-kick climb up the
-hollow's north wall, over the top and down outside).
+**Leaving a sealed courtyard** (user decision, playtest 2; replaces the round 11 rule that climbing out reset
+the wave): once every doorway is shut with the hero inside (`ZoneRuntime.sealed`), leaving over the walls
+changes nothing. The wave stays active, its enemies stay, part 2 comes by its normal rule, the doors stay shut
+and open when the wave is cleared. No dead end: all 8 courtyards can be climbed back into from outside over
+every wall, an enemy that got out can be killed outside, and other courtyards' waves run beside it. While a
+sealed courtyard's walls stand between the hero and an enemy (`ZoneSystem.walledOff`), that enemy asks for no
+attack slot (up on the wall top: only a ranged one with a clear line does), takes no spot in the imps' ring,
+and lock-on, auto-aim and the reaction prompt pass it over; a lock on it lets go and stays armed.
+Tests: `tests/court-leave.test.ts`, `tests/field-zones.test.ts`.
+
+Slipping out through a doorway before he is shut in (0.6 m past the outer wall faces, `ESCAPE_OUT`; the seal
+waits up to 30 frames for a body in it) still resets: state idle, seals open (animated), a `zone` event with
+state `reset`. The zone re-arms at once (he is outside), so walking back in starts a fresh wave.
 
 Decisions made without the user:
-- **The wave's living enemies despawn** (a `despawn` event: an ink puff and ground ring, a soft high blip, no
+- **A reset wave's living enemies despawn** (a `despawn` event: an ink puff and ground ring, a soft high blip, no
   death burst, no kill or style credit) rather than staying: leftovers that lost aggro would stack with the
   fresh wave on re-entry and read as a bug; an emptied courtyard reads as "reset".
 - Out = 0.6 m past the outer wall face, checked every step, no delay.

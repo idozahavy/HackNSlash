@@ -264,8 +264,8 @@ describe("field zones (round 11): enclosed ruin courtyards sealed during a wave"
   });
 });
 
-describe("field zones (round 11): climbing out of a sealed courtyard resets its wave", () => {
-  it("wall kicks up the inside of a courtyard wall, a climb over the top and a drop outside abort the wave; walking back in starts a fresh one", async () => {
+describe("field zones (playtest 2): climbing out of a sealed courtyard leaves its wave running (more in court-leave.test.ts)", () => {
+  it("wall kicks up the inside of a courtyard wall, a climb over the top and a drop outside change nothing; the wave goes on to part 2 and its clear", async () => {
     const h = await headlessWorld(12, "field");
     const zi = zoneIndex("hollow"); // one doorway (south): its north wall is solid
     const zone = ZONES[zi]!;
@@ -279,6 +279,7 @@ describe("field zones (round 11): climbing out of a sealed courtyard resets its 
     expect(z.state).toBe("active");
     const ids = [...z.enemyIds];
     const cam = zone.yaw; // stick up = toward the north wall
+    h.world.drainEvents();
     let last = -100;
     const r = play(h, 420, [{ at: 0, move: [0, 1] }, { at: 0, tap: ["jump"] }], (i, inp, w) => {
       inp.cameraYaw = cam;
@@ -297,25 +298,67 @@ describe("field zones (round 11): climbing out of a sealed courtyard resets its 
     expect(of(r, "ledgeClimb").length).toBeGreaterThanOrEqual(1);
     const p = h.world.player.pos;
     expect(insideZone(zone, p.x, p.z, -COURT.thick)).toBe(false); // over the wall and down outside
-    const reset = of(r, "zone").find((e) => e.state === "reset");
-    expect(reset).toMatchObject({ id: zone.id });
-    expect(z.state).toBe("idle");
-    // the wave's enemies were sent away (despawn, not killed), the seal opens
-    expect(of(r, "despawn").map((e) => e.actor).sort()).toEqual(ids.filter((id) => ids.includes(id)).sort());
+    // no reset: the same enemies stand in there, the seal stays shut
+    expect(of(r, "zone")).toHaveLength(0);
+    expect(of(r, "despawn")).toHaveLength(0);
     expect(of(r, "death")).toHaveLength(0);
-    for (const id of ids) expect(h.world.enemyById(id)).toBeNull();
-    expect(of(r, "seal").some((e) => e.phase === "open")).toBe(true);
+    expect(of(r, "seal").some((e) => e.phase === "open")).toBe(false);
+    expect(z.state).toBe("active");
+    expect(z.enemyIds).toEqual(ids);
+    for (const id of ids) expect(h.world.enemyById(id)?.alive).toBe(true);
+    expect(z.seals.every((s) => s.solid && s.shut === 1)).toBe(true);
+    // back in: the same wave, no fresh one
+    placeIn(h, zi, 0, 0);
+    expect(of(play(h, 3), "zone")).toHaveLength(0);
+    expect(z.enemyIds).toEqual(ids);
+    // out again: part 2 arrives by its rule, and the clear opens the doors
+    const out = zoneWorld(zone, 0, zone.hz + COURT.thick + 4, P);
+    h.world.player.place(new Vector3(out.x, h.world.groundY(out.x, out.z), out.z), 0);
+    killAll(h.world, ids);
+    expect(of(play(h, 3), "reinforce").map((e) => e.zone)).toEqual([zone.id]);
+    killAll(h.world, z.enemyIds);
+    expect(of(play(h, 3), "zone").map((e) => e.state)).toEqual(["cleared"]);
     h.idle(SEAL.openFrames + 2);
     expect(z.seals.every((s) => !s.solid && s.shut === 0)).toBe(true);
-    // back in: a fresh wave
+    h.dispose();
+  });
+
+  it("slipping out through a doorway before he is shut in still resets the wave: its enemies are sent away, the doors open, and walking back in starts a fresh one", async () => {
+    const h = await headlessWorld(12, "field");
+    const zi = zoneIndex("hollow");
+    const zone = ZONES[zi]!;
+    const sd = sealsOf(zi)[0]!;
+    h.world.setAi(false);
+    const z = h.world.zones.zones[zi]!;
+    // an imp at one side of the doorway holds the gate up; the hero, just in, runs back out past it
+    const [holder] = h.world.spawn("imp", 1, { x: sd.x + sd.inZ * 1.2, z: sd.z - sd.inX * 1.2 });
+    const d = COURT.thick / 2 + COURT.triggerInset + 0.2;
+    const from = { x: sd.x + sd.inX * d - sd.inZ * 0.7, z: sd.z + sd.inZ * d + sd.inX * 0.7 };
+    const cam = Math.atan2(-sd.inX, -sd.inZ);
+    h.world.player.place(new Vector3(from.x, h.world.groundY(from.x, from.z), from.z), cam);
+    h.idle(1);
+    expect(z.state).toBe("active");
+    expect(z.seals.some((s) => s.solid)).toBe(false);
+    const ids = [...z.enemyIds];
+    expect(ids.length).toBeGreaterThanOrEqual(3);
+    h.world.drainEvents();
+    const r = play(h, 30, [{ at: 0, move: [0, 1] }, { at: 0, press: ["quickRun"] }], (_i, inp) => (inp.cameraYaw = cam));
+    expect(of(r, "zone").map((e) => [e.id, e.state])).toEqual([[zone.id, "reset"]]);
+    expect(z.state).toBe("idle");
+    // sent away (despawn, not killed)
+    expect(of(r, "despawn").map((e) => e.actor).sort()).toEqual([...ids].sort());
+    expect(of(r, "death")).toHaveLength(0);
+    for (const id of ids) expect(h.world.enemyById(id)).toBeNull();
+    expect(h.world.enemyById(holder!)?.alive).toBe(true); // not one of the wave's
+    h.idle(SEAL.openFrames + 2);
+    expect(z.seals.every((s) => !s.solid && s.shut === 0)).toBe(true);
     placeIn(h, zi, 0, 0);
-    const r2 = play(h, 3);
-    expect(of(r2, "zone")[0]).toMatchObject({ id: zone.id, state: "active" });
+    expect(of(play(h, 3), "zone")[0]).toMatchObject({ id: zone.id, state: "active" });
     expect(z.enemyIds.length).toBeGreaterThanOrEqual(3);
     h.dispose();
   });
 
-  it("standing in a doorway or on a wall top is still inside; only past the outer wall face counts as out", async () => {
+  it("while the doorways close, standing in one or on a wall top is still inside; only past the outer wall face counts as out", async () => {
     const h = await headlessWorld(12, "field");
     const zi = zoneIndex("hollow");
     const zone = ZONES[zi]!;

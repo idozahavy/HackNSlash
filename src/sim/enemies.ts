@@ -14,7 +14,7 @@ export const CORPSE_FRAMES = 90;
 /** Collider parking depth while an enemy should not block (well under the floor slab). */
 const PARK_Y = -20;
 /** Hero chest height the ranged enemies aim at (feet + this). */
-const AIM_CHEST = 1.1;
+export const AIM_CHEST = 1.1;
 
 /**
  * A sandbox enemy (imp, wisp, shield brute, gunner). Same body approach as the training Dummy: hit

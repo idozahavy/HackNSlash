@@ -110,9 +110,12 @@ export type GameEvent =
   | { type: "ledgeClimb"; actor: number; pos: Vec3 }
   /** Moved away or guarded while hanging: drops off the ledge. */
   | { type: "ledgeDrop"; actor: number; pos: Vec3 }
-  /** Encounter zone lifecycle (field scene): entered (wave part 1 spawned, the courtyard seals) or cleared (the seals open). */
+  /**
+   * Encounter zone lifecycle (field scene): entered (wave part 1 spawned, the courtyard seals), cleared (the seals open),
+   * or reset (the hero slipped out through a doorway before it had closed: the wave is off).
+   */
   | { type: "zone"; id: string; state: "active" | "cleared" | "reset"; pos: Vec3 }
-  /** Field (round 11): an enemy sent away without dying (its courtyard's wave reset because the hero climbed out). */
+  /** Field (round 11): an enemy sent away without dying (its courtyard's wave reset: the hero slipped out before the doorways closed). */
   | { type: "despawn"; actor: number; kind: string; pos: Vec3 }
   /** Field (round 11): part 2 of a zone's wave arrived. */
   | { type: "reinforce"; zone: string; pos: Vec3 }

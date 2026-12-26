@@ -66,7 +66,7 @@ export async function probeEscapes(opts: { zones?: readonly string[]; step?: num
         const p = world(lx, lz);
         // outward in world, and the camera yaw that makes stick-forward push that way
         const ox = ax * c + az * s, oz = -ax * s + az * c, yaw = Math.atan2(ox, oz);
-        // during a wave: from the courtyard's middle until it is active with every doorway sealed (an escape reset it)
+        // during a wave: from the courtyard's middle until it is active with every doorway sealed (it stays so: an escape leaves it running)
         const zr = w.zones.zones[zi]!;
         for (let k = 0; k < 60 && !(zr.state === "active" && zr.seals.every((sl) => sl.solid)); k++) {
           if (k === 0) w.player.place(new Vector3(zone.x, w.groundY(zone.x, zone.z), zone.z), yaw);

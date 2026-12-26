@@ -38,7 +38,7 @@ import { Rng } from "../core/rng";
 import { Dummy, type Target } from "./actors";
 import { ARENA_RADIUS, buildArenaColliders } from "./arenaColliders";
 import { DebugShapesBuffer, setVec, type DebugShapes } from "./debugShapes";
-import { CORPSE_FRAMES, Enemy } from "./enemies";
+import { AIM_CHEST, CORPSE_FRAMES, Enemy } from "./enemies";
 import { buildFieldColliders, type FieldColliders } from "./fieldColliders";
 import { Gait, surfaceAt } from "./gait";
 import { FieldGround, FLAT_GROUND, type Ground, type SealSolid } from "./ground";
@@ -391,7 +391,7 @@ export class World {
     // no automatic pick while knocked out or on a ledge (hang / shimmy / climb): the lock would turn the camera
     // and the camera-relative stick would read as "push away" and drop him
     const ledge = p.ledge.on || p.motion === "hang" || p.motion === "shimmy" || p.motion === "climb";
-    this.lock.step(input, p.pos, p.yaw, this.targets, !p.ko && !ledge);
+    this.lock.step(input, p.pos, p.yaw, this.lockable(), !p.ko && !ledge);
     if (this.lock.switched) this.emit({ type: "lockSwitch", from: this.lock.switched.from, to: this.lock.switched.to });
     const lockId = this.lock.target?.id ?? null;
     if (lockId !== this.lastLock || this.lock.armed !== this.lastArmed) {
@@ -436,6 +436,19 @@ export class World {
     this.readout.step(this.frame);
     if (this.debugOn) this.collectDebug();
     this.frame++;
+  }
+
+  /**
+   * Who the lock-on and the auto-aim may pick: everyone, less those a sealed courtyard's walls keep from the hero (he
+   * climbed out and its wave runs on, or one got out while he is inside): nearest through the wall, they drew every
+   * swing into it. A lock on one lets go as he drops off the wall (it stays armed); on the wall top he aims at both sides.
+   */
+  private lockable(): readonly Target[] {
+    const zs = this.zones, at = this.player.pos;
+    if (!zs.anySealed) return this.targets;
+    const cur = this.lock.target;
+    if (cur && cur.alive && zs.walledOff(at, cur.pos, false)) this.lock.target = null;
+    return this.targets.filter((t) => !zs.walledOff(at, t.pos, false));
   }
 
   // ---------------------------------------------------------------- sandbox tools (phase 5)
@@ -641,8 +654,8 @@ export class World {
   }
 
   /**
-   * Removes the living enemies among `ids` without a death (no kill, style or drop): a courtyard's wave
-   * reset because the hero climbed out. Each leaves a `despawn` event for the view's effect.
+   * Removes the living enemies among `ids` without a death (no kill, style or drop): a courtyard's wave reset because
+   * the hero slipped out before its doorways had closed. Each leaves a `despawn` event for the view's effect.
    */
   private despawnEnemies(ids: readonly number[]): void {
     for (const id of ids) {
@@ -678,8 +691,8 @@ export class World {
   private emitZoneChanges(): void {
     const zs = this.zones;
     for (const z of zs.changed) {
-      // aborted by a sandbox clear / reset: nothing to announce; reset because the hero climbed out: "reset"
-      const state = z.state !== "idle" ? z.state : zs.escaped.includes(z) ? "reset" : null;
+      // aborted by a sandbox clear / reset: nothing to announce; the hero slipped out before it was sealed: "reset"
+      const state = z.state !== "idle" ? z.state : zs.slipped.includes(z) ? "reset" : null;
       if (state) this.emit({ type: "zone", id: z.def.id, state, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
     }
     for (const z of zs.reinforced) this.emit({ type: "reinforce", zone: z.def.id, pos: { x: z.def.x, y: this.groundY(z.def.x, z.def.z), z: z.def.z } });
@@ -690,7 +703,7 @@ export class World {
     zs.changed.length = 0;
     zs.reinforced.length = 0;
     zs.sealChanges.length = 0;
-    zs.escaped.length = 0;
+    zs.slipped.length = 0;
   }
 
   /** A body stands in a seal's doorway (the hero or any live target, their capsule against the seal's box). */
@@ -1350,6 +1363,7 @@ export class World {
       const cands: ReactionCandidate[] = [];
       for (const t of this.targets) {
         if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
+        if (this.zones.walledOff(p.pos, t.pos, false)) continue; // E is no way through a sealed courtyard's walls
         const e = t instanceof Enemy ? t : null;
         cands.push({
           id: t.id, kind: t.kind, enemy: e !== null, dist: Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z), hp: t.hp, hpMax: t.hpMax,
@@ -1449,8 +1463,9 @@ export class World {
 
   /**
    * The attack director's turn (combat/director.ts), before any brain runs: every enemy that could fight this
-   * step, whether it is ready to attack (free, cooldown done, AI on, the hero up, close enough for its kind) and
-   * where it stands against the camera; it then drops stale reservations and hands out free slots.
+   * step, whether it is ready to attack (free, cooldown done, AI on, the hero up, close enough for its kind, no sealed
+   * courtyard's wall between them) and where it stands against the camera; it then drops stale reservations and hands
+   * out free slots.
    */
   private offerSlots(playerDown: boolean): void {
     const d = this.tokens;
@@ -1466,11 +1481,22 @@ export class World {
       c.cost = e.stats.slot.cost;
       c.priority = e.stats.slot.priority;
       c.ranged = isRangedKind(e.stats);
-      c.ready = this.ai && !playerDown && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1 && ENGAGE[e.kind](dist);
+      c.ready = this.ai && !playerDown && !e.stunned && e.mind.attack === null && e.mind.cooldown <= 1 && ENGAGE[e.kind](dist) && this.canGetAt(e, c.ranged);
       c.offCamera = dist > 1e-4 ? Math.abs(angleDiff(this.camYaw, Math.atan2(dx, dz))) : 0;
       c.dist = dist;
     }
     d.decide();
+  }
+
+  /**
+   * An enemy can get at the hero as far as the sealed courtyards go: those shut in while he is out (or up on the walls,
+   * or the other way round) hold no attack slot the fight he is in needs; one that shoots still may, with a clear line
+   * to him (he stands on the wall top).
+   */
+  private canGetAt(e: Enemy, ranged: boolean): boolean {
+    const p = this.player.pos;
+    if (!this.zones.walledOff(p, e.pos, true)) return true;
+    return ranged && !this.lineBlocked(e.aimPoint(), { x: p.x, y: p.y + AIM_CHEST, z: p.z });
   }
 
   /**
@@ -1483,6 +1509,7 @@ export class World {
     imps.length = free.length = 0;
     for (const e of this.enemies) {
       if (!e.alive || e.kind !== "imp" || e.id === this.held?.id) continue;
+      if (this.zones.walledOff(this.player.pos, e.pos, false)) continue; // shut in elsewhere: no spot in this fight's ring
       imps.push(e);
       free.push(!e.stunned && e.mind.attack === null && !this.tokens.holds(e.id));
     }
