@@ -10,7 +10,7 @@ From the import statements; (n) = importing files. type-only = every import from
 
 | folder | imports | type-only |
 |---|---|---|
-| (root) | audio (1), combat (1), core (2), debug (2), debugview (1), hud (1), input (1), sim (1), ui (2), view (1) | - |
+| (root) | audio (1), combat (1), core (2), debug (2), debugview (1), hud (1), input (1), sim (2), ui (2), view (2) | core (1) |
 | audio | combat (1), core (2), sim (1) | combat (1), core (1) |
 | combat | - | - |
 | core | combat (2), input (1), view (1) | - |
@@ -24,11 +24,12 @@ From the import statements; (n) = importing files. type-only = every import from
 
 Imports leaving src/: `view -> design/models/contract.json`.
 
-## src/ (149 files, 40018 lines)
-### src/ (3 files, 509 lines)
-- `src/game.ts` 400L 17c: exports `Game`, `FrameProbe`
-- `src/main.ts` 53L 6c: (no top comment, no exports)
-- `src/style.css` 56L 3c: Page shell, status screen, controls hint and key chips (Twilight Stack, design/scheme.md).
+## src/ (151 files, 40510 lines)
+### src/ (4 files, 702 lines)
+- `src/game.ts` 538L 18c: exports `Game`, `FrameProbe`, `SwitchResult`
+- `src/main.ts` 39L 7c: (no top comment, no exports)
+- `src/session.ts` 65L 1c: exports `Session`, `SessionSpec`
+- `src/style.css` 60L 4c: Page shell, status screen, controls hint and key chips (Twilight Stack, design/scheme.md).
 ### src/audio/ (7 files, 1885 lines)
 - `src/audio/eventSounds.ts` 217L 17c: Turns the sim's events into sounds.
 - `src/audio/footsteps.ts` 143L 2c: Running and gliding sounds (numbers: FOOTFALL in sim/gait.ts).
@@ -77,30 +78,30 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `src/core/params.ts` 88L 4c: exports `readLaunchOptions`, `SCENE_NAMES`, `MODEL_SOURCES`, `SceneName`, `ModelSource`, +1 more
 - `src/core/rng.ts` 34L 2c: Small seeded PRNG (mulberry32).
 - `src/core/settings.ts` 98L 2c: Player settings.
-### src/debug/ (1 file, 455 lines)
-- `src/debug/debugApi.ts` 455L 17c: exports `registerDebug`, `installDebugApi`
-### src/debugview/ (3 files, 556 lines)
+### src/debug/ (1 file, 473 lines)
+- `src/debug/debugApi.ts` 473L 18c: exports `registerDebug`, `savedDebug`, `restoreDebug`, `installDebugApi`
+### src/debugview/ (3 files, 559 lines)
 - `src/debugview/devhook.ts` 31L 2c: exports `installDebugView`, `DebugViewHook`
 - `src/debugview/hitboxGeometry.ts` 340L 1c: Line geometry for the hitbox view, as plain data: no Babylon imports, so the builders run headless in tests and can be ...
-- `src/debugview/hitboxOverlay.ts` 185L 1c: exports `HitboxOverlay`, `installHitboxOverlay`, `HitboxWorld`, `HitboxOverlayHook`
-### src/hud/ (7 files, 2125 lines)
+- `src/debugview/hitboxOverlay.ts` 188L 2c: exports `HitboxOverlay`, `installHitboxOverlay`, `HitboxWorld`, `HitboxOverlayHook`
+### src/hud/ (7 files, 2146 lines)
 - `src/hud/framePanel.css` 45L 1c: Frame-data panel (sandbox tool): HUD top-left column under the readout, in cqw like the HUD.
-- `src/hud/framePanel.ts` 196L 1c: Frame-data panel: the hero's current or last move on a timeline with a live cursor, its numbers, and the last enemy ...
+- `src/hud/framePanel.ts` 210L 2c: Frame-data panel: the hero's current or last move on a timeline with a live cursor, its numbers, and the last enemy ...
 - `src/hud/frameTimeline.ts` 94L 1c: The frame-data panel's model: one move's frame data laid out on a timeline.
 - `src/hud/hud.css` 245L 9c: Combat HUD (Twilight Stack 1.1.0): design/references/chosen.html rebuilt on src/ui/tokens.css.
-- `src/hud/hud.ts` 1044L 12c: Combat HUD renderer (Twilight Stack 1.1.0, design/references/chosen.html).
+- `src/hud/hud.ts` 1051L 13c: Combat HUD renderer (Twilight Stack 1.1.0, design/references/chosen.html).
 - `src/hud/hudState.ts` 350L 11c: What the combat HUD shows, as plain data (design/references/chosen.html, Twilight Stack 1.0.0).
 - `src/hud/presets.ts` 151L 6c: Fixed HUD states for captures and reviews, modelled on the states of design/references/chosen.html.
-### src/input/ (7 files, 610 lines)
+### src/input/ (7 files, 621 lines)
 - `src/input/actions.ts` 62L 5c: Everything the player can do, independent of device.
 - `src/input/bindings.ts` 93L 5c: Default keyboard + mouse bindings.
 - `src/input/gamepad.ts` 88L 2c: exports `StickFlick`, `Gamepad`
-- `src/input/inputHub.ts` 81L 2c: exports `InputHub`, `lookSettings`, `applyLook`, `LOOK_SENSITIVITY_RANGE`, `LookSettings`
+- `src/input/inputHub.ts` 92L 3c: exports `InputHub`, `lookSettings`, `applyLook`, `LOOK_SENSITIVITY_RANGE`, `LookSettings`
 - `src/input/keyboardMouse.ts` 194L 5c: exports `WheelNotches`, `KeyboardMouse`
 - `src/input/scriptInput.ts` 76L 1c: Scripted input for tests, captures and playtests.
 - `src/input/source.ts` 16L 1c: exports `DeviceState`, `InputSource`
-### src/sim/ (15 files, 7541 lines)
-- `src/sim/actors.ts` 113L 8c: exports `Dummy`, `centerOf`, `DUMMY_HP`, `Target`
+### src/sim/ (15 files, 7617 lines)
+- `src/sim/actors.ts` 121L 9c: exports `Dummy`, `centerOf`, `DUMMY_HP`, `Target`
 - `src/sim/arenaColliders.ts` 44L 2c: exports `buildArenaColliders`, `ignoreBodies`, `ARENA_RADIUS`
 - `src/sim/debugShapes.ts` 136L 1c: Plain-data snapshot of the collision world for the sandbox's hitbox / frame-data view (decision 4b).
 - `src/sim/enemies.ts` 217L 10c: exports `Enemy`, `CORPSE_FRAMES`
@@ -109,33 +110,34 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `src/sim/gait.ts` 263L 5c: Running and gliding sounds: every number of the feature in one table.
 - `src/sim/ground.ts` 625L 6c: The one floor API: "how high is the ground here" and "is this spot inside a wall" for everything that is not the hero's ...
 - `src/sim/lockon.ts` 152L 5c: exports `LockOn`, `switchTarget`, `LOCK`
-- `src/sim/player.ts` 1915L 34c: exports `Player`, `MOVE`, `HERO`, `MOBILITY`, `WALL_KICK`, +6 more
+- `src/sim/player.ts` 1920L 35c: exports `Player`, `MOVE`, `HERO`, `MOBILITY`, `WALL_KICK`, +6 more
 - `src/sim/slope.ts` 114L 2c: Slope movement rules for the hero on the field's terrain: pure math, no Babylon, so the numbers can be tested headless.
-- `src/sim/terrain.ts` 716L 10c: Field scene layout data (round 11: a hand-made map with landmarks, decision "Round 11 / Free-roam field").
+- `src/sim/terrain.ts` 719L 11c: Field scene layout data (round 11: a hand-made map with landmarks, decision "Round 11 / Free-roam field").
 - `src/sim/wallSense.ts` 48L 6c: exports `castRay`, `BODY_LAYER`, `HERO_LAYER`, `RayHit`
-- `src/sim/world.ts` 2542L 40c: exports `World`, `hitstopFramesFromMs`, `PLAYER_SPAWN`, `RESPAWN_FRAMES`, `MAX_HITSTOP`, +7 more
+- `src/sim/world.ts` 2602L 41c: exports `World`, `freePhysics`, `hitstopFramesFromMs`, `PLAYER_SPAWN`, `RESPAWN_FRAMES`, +9 more
 - `src/sim/zones.ts` 325L 5c: exports `ZoneSystem`, `rollWave`, `SEAL`, `WAVE`, `ESCAPE_OUT`, +6 more
-### src/ui/ (6 files, 589 lines)
+### src/ui/ (7 files, 662 lines)
 - `src/ui/area.ts` 19L 1c: The area accent (design/scheme.md, C): `data-area` on <html> switches the accent tokens in src/ui/tokens.css.
 - `src/ui/fonts.ts` 16L 1c: Self-hosted fonts of the Twilight Stack scheme, from the pinned @fontsource packages; Vite bundles the WOFF2 files, so ...
 - `src/ui/fontsource.d.ts` 5L 1c: (no top comment, no exports)
 - `src/ui/hint.ts` 69L 1c: Places the click-to-play hint (M17) where it covers nothing, at any window shape.
 - `src/ui/spellIcons.ts` 22L 2c: Spell glyphs for the magic deck (HUD slots and the pause menu's Abilities tab).
+- `src/ui/status.ts` 73L 1c: The status screen (M16: index.html #status, src/style.css).
 - `src/ui/tokens.css` 458L 3c: GENERATED from design/tokens.json (Twilight Stack 1.1.0) by design/scripts/build-tokens-css.mjs.
 ### src/ui/menus/ (5 files, 1485 lines)
 - `src/ui/menus/bindingsView.ts` 108L 5c: The read-only binding list of the Controls tab, built from src/input/bindings.ts so it can never drift from what the ...
 - `src/ui/menus/loadout.ts` 44L 2c: Abilities tab logic, no DOM: which spell sits in which magic-deck slot, and the one-line messages the tab shows.
 - `src/ui/menus/menu.css` 217L 4c: Pause menu: panel, tabs, rows, sliders, toggles, segmented choices, steppers, buttons and key chips, following ...
-- `src/ui/menus/pauseMenu.ts` 1000L 9c: Pause menu: tabs Controls, Video, Audio, HUD and Sandbox over an ink scrim.
+- `src/ui/menus/pauseMenu.ts` 1000L 10c: Pause menu: tabs Controls, Video, Audio, HUD and Sandbox over an ink scrim.
 - `src/ui/menus/settingsApply.ts` 116L 3c: Settings menu logic as plain functions: the slider scales shown to the player, and `applySettings`, which validates a ...
-### src/view/ (18 files, 6430 lines)
+### src/view/ (18 files, 6527 lines)
 - `src/view/arena.ts` 126L 2c: The Twilight plaza: sky, cobbled floor, a ring of houses, clock tower, lamps, weather.
 - `src/view/cameraRig.ts` 662L 15c: exports `CameraRig`, `usesObstructionRay`, `sceneTrees`, `TreeObstacles`
 - `src/view/charLight.ts` 222L 1c: Per-look character light: the characters are lit by their own three lights per look, never by the world's hemi / sun or ...
 - `src/view/environment.ts` 120L 4c: Sky dome, stars and sun disc / eclipse corona: the part of a scene's look that has nothing to do with its ground ...
 - `src/view/feedback.ts` 695L 14c: exports `Feedback`, `HERO_FLASH_FRAMES`, `SHAKE`
-- `src/view/field.ts` 1059L 15c: Field palette per look: the Twilight presets have no ground colours of their own, so the field owns a small set tuned ...
-- `src/view/fieldArt.ts` 210L 4c: Art helpers for the free-roam field: procedural canvas textures, world-scaled box UVs so stone courses keep one size on ...
+- `src/view/field.ts` 1096L 16c: Field palette per look: the Twilight presets have no ground colours of their own, so the field owns a small set tuned ...
+- `src/view/fieldArt.ts` 242L 5c: Art helpers for the free-roam field: procedural canvas textures, world-scaled box UVs so stone courses keep one size on ...
 - `src/view/groundFx.ts` 44L 1c: exports `tiltToGround`, `layOnGround`
 - `src/view/heavyFx.ts` 253L 2c: exports `HeavyFx`
 - `src/view/inkOutline.ts` 140L 4c: The hull's width over the look's outline width (playtest 2 #16 review: "the line got thinner").
@@ -143,7 +145,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `src/view/mobility.ts` 176L 3c: Hero mobility feedback: the air-jump light burst, the Rush burst dash and its speed lines, glide wing-tip vapour, and ...
 - `src/view/projectiles.ts` 600L 13c: exports `ProjectileViews`
 - `src/view/shadowBox.ts` 102L 2c: The sun's shadow box in the field (playtest 2 #10: "some shadows are cut off ... in the left side").
-- `src/view/stage.ts` 237L 8c: exports `Stage`, `hex`, `hex4`
+- `src/view/stage.ts` 265L 9c: exports `Stage`, `hex`, `hex4`
 - `src/view/textures.ts` 140L 4c: exports `canvasTexture`, `skyTexture`, `starTexture`, `dotTexture`, `cobbleTexture`
 - `src/view/view.ts` 1375L 33c: exports `View`
 - `src/view/whipFx.ts` 70L 2c: exports `WhipFx`
@@ -191,7 +193,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `src/view/rig/enemy/thinParts.ts` 269L 3c: Enemy skin parts drawn as THIN instances (perf/state.md PERF-015, the 100+ enemy request).
 - `src/view/rig/enemy/wisp.ts` 150L 5c: exports `WispRig`
 
-## tests/ (89 files, 18279 lines)
+## tests/ (91 files, 18564 lines)
 - `tests/arsenal-world.test.ts` 462L 6c: arsenal in the headless World
 - `tests/audio-events.test.ts` 111L 6c: event -> sound mapping
 - `tests/blob-shadow-look.test.ts` 58L 1c: blob shadows survive a look switch
@@ -218,6 +220,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tests/gun-muzzles.test.ts` 775L 7c: Playtest 2 #14: every gun shot starts on the muzzle the view draws for the hand ...
 - `tests/gun-parity.test.ts` 180L 2c: gun damage by distance is what it was before the barrels moved
 - `tests/heavies-audit-world.test.ts` 196L 3c: Opus audit of the round-9 heavies, headless World: one regression per bug found.
+- `tests/height-grid.test.ts` 59L 1c: height grid
 - `tests/helpers/cameraProbe.ts` 185L 7c: exports `probeCamera`, `SCREEN_W`, `SCREEN_H`, `CameraProbe`, `CameraRow`
 - `tests/helpers/crowd.ts` 270L 3c: Crowd pressure measurement: a mixed crowd round a hero who stands or guards, ...
 - `tests/helpers/dodgeWindow.ts` 90L 1c: Perfect-dodge windows on the arena floor: - claw: an imp 1.5 m ahead; how many ...
@@ -243,11 +246,12 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tests/model-turntable.test.ts` 154L 2c: views and layout
 - `tests/models-contract-sync.test.ts` 112L 1c: The drop-in model contract must describe the rigs the game really builds: a ...
 - `tests/models-load.test.ts` 347L 3c: External models through the game's real loading path: the committed fixtures ...
-- `tests/node-shims.d.ts` 16L 2c: Minimal types for the few Node built-ins the headless test helper uses.
+- `tests/node-shims.d.ts` 19L 3c: Minimal types for the few Node built-ins the headless test helper uses.
 - `tests/perf-crowd.test.ts` 135L 2c: Guards for the 100+ enemy performance work: the fast paths must keep the ...
 - `tests/round9-review.test.ts` 155L 3c: Round 9 review pass: regressions for the bugs found in the magic and guns ...
 - `tests/run-cycle-feet.test.ts` 127L 2c: run cycle: planted boots stay put, swinging ones clear the floor
 - `tests/sandbox-world.test.ts` 172L 2c: sandbox tools (headless World)
+- `tests/scene-switch.test.ts` 223L 1c: Playtest 2 #4: arena <-> field in the page.
 - `tests/scythe-world.test.ts` 218L 2c: scythe in the World (round 9, headless)
 - `tests/settings.test.ts` 42L 2c: settings
 - `tests/shadow-box.test.ts` 146L 2c: shadow box: texel snapping (no shimmering edges while the hero moves)
@@ -268,11 +272,11 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tests/world.test.ts` 60L 1c: World (headless, Havok in Node)
 - `tests/combat/` 15 files, 3151 lines, the pure rules in src/combat/, no World: `arsenal.test.ts` 395L 6c (gauntlets moveset), `combo.test.ts` 263L 4c (directionCommand), `director.test.ts` 316L 3c (difficulty presets), `enemies.test.ts` 335L 5c (enemy brains), `fighter.test.ts` 298L 2c (Fighter: moves and the input buffer), `framedata.test.ts` 78L 6c (frame data), `geometry.test.ts` 82L 1c (localToWorld), `heavies-audit.test.ts` 93L 1c (heavies audit: which press owns the hold), `hits.test.ts` 56L 1c (resolveHit), `meters.test.ts` 414L 7c (style meter), `projectiles.test.ts` 104L 1c (seeking blade throw), `reaction.test.ts` 151L 1c (VictimBody reactions), `round8.test.ts` 93L 2c (abilities with AP (round 8)), `scythe.test.ts` 315L 2c (scythe moveset (round 9): combo graph), `whip.test.ts` 158L 2c (combo graph: whip (round 9))
 
-## tools/ (75 files, 12121 lines)
+## tools/ (76 files, 12543 lines)
 - `tools/art-capture.mjs` 38L 1c: Screenshots design/mockups/art-lab.html for each direction plus the 2x2 ...
 - `tools/capture.mjs` 112L 5c: One-command visual capture of the running game.
 - `tools/charlight-check.mjs` 274L 1c: Character light check: how the characters' materials come out on screen in ...
-- `tools/code-map.mjs` 468L 0c: Generates CODE_MAP.md: every file in src/, tests/ and tools/ with its line ...
+- `tools/code-map.mjs` 468L 1c: Generates CODE_MAP.md: every file in src/, tests/ and tools/ with its line ...
 - `tools/concept-capture.mjs` 80L 1c: Screenshots design/concepts/art-directions.html in the installed Microsoft Edge.
 - `tools/crowd-check.mjs` 121L 3c: Crowd pressure per difficulty, headless: the real World on a Babylon NullEngine ...
 - `tools/input-check.mjs` 166L 7c: Real-device input check: drives the game with genuine mouse and keyboard events ...
@@ -289,6 +293,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tools/model-turntable/audit.mjs` 311L 2c (+ .d.mts 28L): Pure helpers of the model turntable: the views of a contact sheet, the sheet ...
 - `tools/model-turntable/page.ts` 586L 2c: The model turntable page, driven by tools/model-turntable.mjs.
 - `tools/perf.mjs` 1103L 16c: One-command performance run of the real game: the installed Microsoft Edge with ...
+- `tools/scene-check.mjs` 422L 0c: The in-page scene switch in the real game: how long it takes, what it leaves ...
 - `tools/screens.json` 9L 2c: 7 keys: idle, run, jump, ...
 - `tools/sfx-check.html` 532L 6c: SFX check
 - `tools/sfx-check.mjs` 200L 9c: Offline render + loudness check of every synthesised sound effect.

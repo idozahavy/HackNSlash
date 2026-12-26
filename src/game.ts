@@ -276,9 +276,9 @@ export class Game {
       this.buildMs[scene] = performance.now() - from;
       this.take(next);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = (e instanceof Error ? e.message : String(e)) || "Unknown error";
       console.error(`[scene] could not switch to the ${scene}:`, e);
-      this.status.error(`Could not load the ${scene}`, `${error} You are back in the ${this.session.kind}.`);
+      this.status.error(`Could not load the ${scene}`, `${error.replace(/[.!?]?$/, ".")} You are back in the ${this.session.kind}.`);
       await new Promise((done) => setTimeout(done, ERROR_HOLD));
     }
     // the first frames upload textures and draw the shadow maps: they stay under the cover

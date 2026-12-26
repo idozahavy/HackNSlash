@@ -4,6 +4,7 @@ qa/captures/
 qa/audio/
 qa/turntable/
 qa/steps/
+qa/scene-check/
 *.log
 .env
 .env.*

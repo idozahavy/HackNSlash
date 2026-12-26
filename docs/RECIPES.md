@@ -265,4 +265,5 @@ Verify:
 ## Elsewhere
 
 - 3D model pipeline (contract, prompts, conversion, turntable): `design/models/README.md`.
+- Scene lifetime and the in-page switch: `src/session.ts`, `switchScene` in `src/game.ts`, `World.dispose` / `carry` / `adopt` in `src/sim/world.ts`, `src/ui/status.ts` (the cover). Something new on the engine, in Havok or on `window` needs its dispose; something new the hero should keep goes in `CarryOver`. Verify: `tests/scene-switch.test.ts`, `npm run scene-check`.
 - Character light per look: `src/view/charLight.ts`, `Look.character` in `src/view/looks.ts`, `npm run charlight-check`.
