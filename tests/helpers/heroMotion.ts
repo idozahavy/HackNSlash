@@ -42,6 +42,8 @@ export async function heroView(scene: "arena" | "field" = "arena") {
   return {
     world,
     view,
+    /** The camera as last drawn (its position, world). */
+    camera: stage.camera,
     rig,
     parts,
     /** One sim step with `inp`, then SUB renders (alpha 1/SUB .. 1); `sample(k)` after each. */

@@ -13,7 +13,7 @@ import { STEP } from "../core/loop";
 import type { Settings } from "../core/settings";
 import { registerDebug } from "../debug/debugApi";
 import { centerOf } from "../sim/actors";
-import { DODGE, HERO } from "../sim/player";
+import { DODGE, HERO, STEP as BOX_STEP } from "../sim/player";
 import { castRay } from "../sim/wallSense";
 import type { World } from "../sim/world";
 import { buildArena } from "./arena";
@@ -75,6 +75,16 @@ const ROLL_TURN = ((9.5 * Math.PI) / 180) * 60;
 const ROLL_TURN_HOLD = 0.3;
 /** The roll's look ahead for a wall casts at this height over the feet (m): a stair's step is rolled up, not into. */
 const ROLL_WALL_Y = 0.9;
+/** ...following the floor every this far (m), going on past at most this many rises (View.wallAhead). */
+const ROLL_LOOK_STEP = 0.05;
+const ROLL_LOOKS = 10;
+/** A roll meeting a wall this square on (cos to its normal) or squarer is stopped by it; at more of a slant it slides on along it. */
+const ROLL_GRAZE = 0.94;
+/** A dash step under this share of its full length is a roll held in place; a slide more than ROLL_SLIDE_MIN (rad) off its direction turns it. */
+const ROLL_STOP = 0.3;
+/** ...once held for this many sim steps in a row (one is a snag on a corner or a bank: he goes on). */
+const ROLL_HELD = 2;
+const ROLL_SLIDE_MIN = 0.1;
 /** A move that turns the hero more than MOVE_TURN_MIN (rad) turns the drawn body over its first MOVE_TURN frames. */
 const MOVE_TURN = 4;
 const MOVE_TURN_MIN = (5 * Math.PI) / 180;
@@ -177,11 +187,16 @@ export class View {
   /** Dodge roll direction (world, from the dodge event; velocity until one arrives). */
   private readonly dodgeDir = new Vector3(0, 0, 1);
   /** The roll in progress (item #25): where it started, its direction (world), last frame's progress. */
-  private readonly rollFrom = new Vector3();
+  /** How far (rad) a wall the roll slides along has turned its drawn direction, and how far it will. */
+  private rollSlide = 0;
+  private rollSlideTo = 0;
   private readonly rollDir = new Vector3(0, 0, 1);
   private rollLastK = -1;
   /** How far along the roll (m) a wall stops it, from a ray cast as it starts (Infinity = none within the dash). */
   private rollWall = Infinity;
+  /** Sim steps in a row the roll has been held in place, and the roll frame last counted. */
+  private rollHeld = 0;
+  private rollHeldF = -1;
   private readonly rollRay = new Vector3();
   /** Seconds the drawn yaw stays rate-limited after a roll (it catches up with the sim's at ROLL_TURN). */
   private rollTurnHold = 0;
@@ -305,7 +320,7 @@ export class View {
     // ledge shimmy (round 11): hand over hand, the lead hand's reach and the gathered hang in turn every 0.3 m
     const shimmy = motion === "shimmy" ? (Math.floor(p.shimmy.dist / 0.3) % 2 === 0 ? (p.shimmy.dir > 0 ? "shimmyR" : "shimmyL") : "hang") : null;
     const loco = this.landT > 0 && motion !== "dodge" ? "land" : shimmy ?? (specialLoco ? motion : motion === "climb" ? "hang" : ground);
-    if (motion === "dodge") this.rollPose(alpha);
+    if (motion === "dodge") this.rollPose(alpha, dt);
     this.hero.setPose(loco, this.landT > 0 || motion === "dodge" ? 0.05 : motion === "glide" ? 0.2 : 0.14);
 
     // rigs first: events this frame (telegraphs, shield blocks) talk to the rig of their actor
@@ -404,28 +419,67 @@ export class View {
    * the hero has come since it started (short of the dash: a wall stopped him). A roll starts afresh when the motion
    * turns to dodge or its frame goes back (a roll straight out of another).
    */
-  private rollPose(alpha: number): void {
+  private rollPose(alpha: number, dt: number): void {
     const p = this.world.player, d = p.dodge;
     const preview = this.motionPreview === "dodge";
     const k = preview ? ((this.time * 60) % DODGE.frames) / DODGE.frames : Math.min(1, (d.frame + alpha) / DODGE.frames);
     if (this.lastMotion !== "dodge" || k < this.rollLastK - 0.2) {
-      this.rollFrom.copyFrom(p.prevPos);
+      this.rollSlide = this.rollSlideTo = 0;
       const l = Math.hypot(p.vel.x, p.vel.z);
       if (l > 1) this.rollDir.set(p.vel.x / l, 0, p.vel.z / l);
       else this.rollDir.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
       // a wall ahead within the dash (the static world, at chest height: a step is rolled up, not into); the rig
-      // braces before it rolls onto its back against it (HeroRig.roll)
-      this.rollWall = Infinity;
-      if (!preview) {
-        const from = this.rollRay.set(p.prevPos.x, p.prevPos.y + ROLL_WALL_Y, p.prevPos.z);
-        const hit = castRay(this.world.scene, from, this.rollDir, (DODGE.dash * DODGE.dashFrames) / 60 + p.radius);
-        if (hit) this.rollWall = Math.max(0, hit.distance - p.radius);
-      }
+      // rushes it low and braces instead of rolling onto its back against it (HeroRig.roll). Met at a slant, the dash
+      // slides on along it (ROLL_GRAZE): no wall that stops him
+      this.rollWall = preview ? Infinity : Math.max(0, this.wallAhead(p.prevPos, (DODGE.dash * DODGE.dashFrames) / 60 + p.radius) - p.radius);
+      this.rollHeld = 0;
+      this.rollHeldF = -1;
     }
     this.rollLastK = k;
-    const travel = preview ? (k * DODGE.frames * DODGE.dash) / 60 : (this.heroPos.x - this.rollFrom.x) * this.rollDir.x + (this.heroPos.z - this.rollFrom.z) * this.rollDir.z;
+    // what the dash really does this step: held in place (a wall, a body) or sliding on along a wall at a slant. The
+    // slide turns the drawn roll with it, body and all (item #25 round 3: judged by how far it came along its first
+    // direction, a roll sliding along a wall read as stopped: 3 frames of ball, then an upright brace gliding on)
+    let stopped = false;
+    if (!preview && p.freeze === 0 && d.frame < DODGE.dashFrames) {
+      const mx = p.pos.x - p.prevPos.x, mz = p.pos.z - p.prevPos.z, share = (Math.hypot(mx, mz) * 60) / DODGE.dash;
+      // (one held step is a snag he goes on from, not a wall: ROLL_HELD in a row)
+      const held = share < ROLL_STOP;
+      if (d.frame !== this.rollHeldF) this.rollHeld = held ? this.rollHeld + 1 : 0;
+      this.rollHeldF = d.frame;
+      stopped = this.rollHeld >= ROLL_HELD;
+      if (!held) {
+        const off = wrap(Math.atan2(mx, mz) - Math.atan2(this.rollDir.x, this.rollDir.z));
+        if (Math.abs(off) > ROLL_SLIDE_MIN) this.rollSlideTo = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, off));
+      }
+    }
+    const step = ROLL_TURN * dt, a = (this.rollSlide += Math.max(-step, Math.min(step, this.rollSlideTo - this.rollSlide)));
+    const c = Math.cos(a), s = Math.sin(a), dx = this.rollDir.x, dz = this.rollDir.z;
     this.rollTurnHold = ROLL_TURN_HOLD;
-    this.hero.roll(k, this.rollDir.x, this.rollDir.z, travel, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0, this.rollWall);
+    this.hero.roll(k, dx * c + dz * s, dz * c - dx * s, stopped, preview ? k < DODGE.invuln / DODGE.frames : d.invuln > 0, this.rollWall);
+  }
+
+  /**
+   * How far (m) along rollDir from `from` (feet) the roll meets a wall square on, within `reach`; Infinity = none. What
+   * the chest-high ray hits is no wall when the floor he walks there comes up to the ray: a stair's risers or a bank,
+   * which he rolls up (they drew the wall rush instead). The look then goes on from that floor.
+   */
+  private wallAhead(from: { x: number; y: number; z: number }, reach: number): number {
+    const u = this.rollDir;
+    let y = from.y, d = 0;
+    for (let n = 0; n < ROLL_LOOKS; n++) {
+      const ray = this.rollRay.set(from.x + u.x * d, y + ROLL_WALL_Y, from.z + u.z * d);
+      const hit = castRay(this.world.scene, ray, u, reach - d);
+      if (!hit) return Infinity;
+      const at = d + hit.distance, nl = Math.hypot(hit.normal.x, hit.normal.z);
+      const square = nl > 1e-3 ? Math.abs(hit.normal.x * u.x + hit.normal.z * u.z) / nl : 1;
+      for (const end = at + ROLL_LOOK_STEP * 2; d < end; ) {
+        d = Math.min(end, d + ROLL_LOOK_STEP);
+        const f = this.world.floorAt(from.x + u.x * d, from.z + u.z * d, y + BOX_STEP.up + 0.05);
+        if (f - y <= BOX_STEP.up + 0.05) y = f;
+      }
+      if (y < ray.y) return square > ROLL_GRAZE ? at : Infinity;
+    }
+    return Infinity;
   }
 
   private rushFx(): void {
@@ -551,7 +605,9 @@ export class View {
       // a roll turns the drawn body at most ROLL_TURN (the sim snaps him to the roll's direction, and a locked roll
       // swings him round to the target: a pop in the tuck); it catches up just after, or with a move's turn when one
       // starts (an attack out of a roll was half turned toward its target when its hit frames started)
-      const diff = wrap(simYaw - this.heroYaw), step = ROLL_TURN * dt;
+      // (sliding along a wall, the body turns with the roll: `rollSlide`)
+      const slide = this.world.player.motion === "dodge" ? this.rollSlide : 0;
+      const diff = wrap(simYaw + slide - this.heroYaw), step = ROLL_TURN * dt;
       this.heroYaw += Math.max(-step, Math.min(step, diff));
       this.rollTurnHold = Math.abs(diff) <= step ? Math.max(0, this.rollTurnHold - dt) : this.rollTurnHold;
       if (this.world.player.motion !== "dodge") this.rollTurnHold = Math.max(0, this.rollTurnHold - dt);
@@ -650,6 +706,7 @@ export class View {
     } else a.ledge = null;
     a.gait = this.world.gait.at(alpha);
     a.gaitStair = this.world.gait.stair;
+    a.gaitPull = this.world.gait.pull;
     if (since < GUNS_OUT_FRAMES) { a.gunAim.x = g.aim.x; a.gunAim.y = g.aim.y; a.gunAim.z = g.aim.z; }
     else { a.gunAim.x = Math.sin(p.yaw); a.gunAim.y = 0; a.gunAim.z = Math.cos(p.yaw); }
     this.castAct(c.move, a.f);

@@ -37,14 +37,13 @@ Verify:
 ## Locomotion and the hero rig
 
 1. `src/sim/player.ts`: `MOVE` (run, acceleration, jump), `MOBILITY` (air jump, glide, Quick Run), `DODGE`, `WALL_KICK`, `LEDGE`; `Player.step` runs them.
-2. `src/sim/gait.ts`: `FOOTFALL` (cadence by speed, `stairStride`) and `Gait` (`World.gait`), the one clock behind both the footstep events and the legs.
+2. `src/sim/gait.ts`: `FOOTFALL` (cadence by speed, `stairStride`, `treads`: landings mid-tread) and `Gait` (`World.gait`), the one clock behind both the footstep events and the legs.
 3. `src/view/view.ts`: fills `HeroAct`, including `a.gait = this.world.gait.at(alpha)`, then calls `hero.update` and `hero.roll`.
 4. `src/view/rig/heroRig.ts`: `HeroRig.update` runs the layers: `runLayer` with `plantLeg` and `swingLeg` (legs on the floor profile, `buildProfile`), `armLayer` (arm swing, sword carry), `rollTarget` and `rollLayer` (dodge roll), `flipLayer`. Tuning lives in the `RUN_*`, `ROLL_*`, `STAIR_*` constants and `SWING_LIFT`.
 5. `src/view/rig/poses.ts` (`POSES`), `src/view/rig/heroGear.ts` (`HeroGear`, `GUN_ANCHORS`), `src/view/rig/backCarry.ts` (`fitBackCarry`).
 
 Gotchas:
 
-- `CLAUDE.md` still names `runLeg`; no such function exists in `src/view/rig/heroRig.ts`. The legs are `runLayer` plus `plantLeg` and `swingLeg`.
 - Speeds are written into other tables. A change to `MOVE.runSpeed` or `MOBILITY.rushRun` also touches `FOOTFALL`, `SWING_LIFT` and `SLOPE.climb` in `src/sim/slope.ts`, all keyed to the 11.25 and 18 m/s of decision #13.
 - Two bodies: the primitive one and `buildModelBody` from `public/models/hero.glb`. Plain `an-*` screens use the model, the `-off` twins the primitives; check both.
 - Moving a joint trips `tests/models-contract-sync.test.ts` (against `design/models/contract.json`), `tests/gun-muzzles.test.ts` (prints the re-measured `GUN_BARRELS` and `PISTOL_BARRELS` for `src/combat/guns.ts`) and `tests/weapon-carry.test.ts`.

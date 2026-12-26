@@ -1,4 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
+import { type TransformNode, Vector3 } from "@babylonjs/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InputHub } from "../src/input/inputHub";
 import { parseScript, ScriptInput } from "../src/input/scriptInput";
@@ -154,6 +154,84 @@ describe("item #25 review: the stair as the screens play it", () => {
       if (walk) expect(maxAirRun, "renders in a row with no boot on the floor").toBeLessThanOrEqual(4);
       if (down) expect(bob, "the hips' rise and fall against the stair's slope (m)").toBeLessThanOrEqual(0.3);
     }, 60000);
+  }
+});
+
+/**
+ * Item #25 round 3, the stair as it reads at the game camera. Before: walking down the boots landed with the toe 4-10 cm
+ * from a tread's front edge on a knee bent 75-102 degrees (a crouched scramble) and one step had no boot down for 4
+ * frames; running up, the first step onto the stair went three treads and the boots stood 4 cm from the back edge, the
+ * hips jumping 0.3 m in a quarter frame; the camera's height changed speed by up to 5 cm a frame each riser. The gait
+ * clock now brings each boot down mid-tread (sim/gait.ts FOOTFALL.treads).
+ * The limits that stay, swept over 12 arrival phases (looser than off a standing start): running, one step of the climb
+ * can still take three treads (2 phases of 12 up, 2 down: the clock runs at most `pull` faster, too little to split it;
+ * preferring the nearer tread only moved it to mid-stair); walking down, the first landing can be 3 cm from the riser
+ * behind or on a knee bent 77 degrees.
+ */
+describe("item #25 round 3: boots mid-tread, a tread or two a step, a level camera", () => {
+  const z = STAIRS[0]!.z;
+  /** The stair once up or down from `lead` m before it at stick `s`: each landing on a tread, the camera's height. */
+  function climb(v: HeroView, down: boolean, s: number, lead: number, phase: number) {
+    const w = v.world, J = v.parts.j;
+    const walkY = FIELD_SOLIDS.find((sd) => sd.kind === "walk")!.y1, yaw = down ? -Math.PI / 2 : Math.PI / 2;
+    if (down) v.place(-26.8 + lead / 2, walkY, z, yaw); // (the wall walk is 1.5 m wide)
+    else v.place(-33.2 - lead, heightAt(-33.2 - lead, z), z, yaw);
+    Object.assign(w.gait, { stair: 0, pull: 1 }); // (a placement keeps the last run's stair)
+    if (phase >= 0) Object.assign(w.gait, { cycle: phase, prevCycle: phase, still: 0 }); // (moving off keeps it: no restart)
+    v.view.camera.cut();
+    const x0 = STAIRS[0]!.x - 0.45, x1 = STAIRS.at(-1)!.x + 0.3;
+    const lands: { tread: number; heel: number; toe: number; knee: number }[] = [], camY: number[] = [], was = [true, true];
+    for (let i = 0; i < (s < 0.9 ? 130 : 70); i++) {
+      v.step(stick(yaw, s), (k) => {
+        const st = v.rig.stance(), p = w.player.pos;
+        if (k === 4 && p.x > x0 && p.x < x1) camY.push(v.camera.position.y);
+        v.rig.soles().forEach((sole, n) => {
+          const [heel, mid, toe] = sole as [Vector3, Vector3, Vector3];
+          // the tread it lands on, its edges read off the floor (a tread proper: not the ground, not the wall walk)
+          const y = w.floorAt(mid.x, z, mid.y + 0.2), dir = down ? -1 : 1;
+          const edge = (way: number) => {
+            let d = 0;
+            while (d < 1 && Math.abs(w.floorAt(mid.x + way * d, z, y + 0.1) - y) < 0.03) d += 0.01;
+            return mid.x + way * d;
+          };
+          const back = edge(-dir), front = edge(dir), tread = Math.round((y - w.floorAt(x0 + 0.5, z, 20)) / 0.55);
+          if (st[n] && !was[n] && v.rig.legWeight() > 0.95 && Math.abs(front - back) < 0.9 && Math.abs(front - back) > 0.6) {
+            const side = n === 0 ? "R" : "L", hip = at(J[`hip${side}`]!), knee = at(J[`kn${side}`]!), ankle = at(J[`kn${side}`]!, 0, -0.53, 0);
+            lands.push({ tread, heel: R2((heel.x - back) * dir), toe: R2((front - toe.x) * dir), knee: R2(angle(knee.subtract(hip), ankle.subtract(knee))) });
+          }
+          was[n] = st[n]!;
+        });
+      });
+    }
+    const steps = lands.slice(1).map((l, i) => Math.abs(l.tread - lands[i]!.tread));
+    const jolt = Math.max(...camY.slice(2).map((y, i) => Math.abs(y - 2 * camY[i + 1]! + camY[i]!)));
+    return { lands, steps, jolt: R2(jolt), minHeel: Math.min(...lands.map((l) => l.heel)), minToe: Math.min(...lands.map((l) => l.toe)), maxKnee: Math.max(...lands.map((l) => l.knee)) };
+  }
+
+  for (const [name, down, s] of [["run up", false, 1], ["walk up", false, 0.4], ["run down", true, 1], ["walk down", true, 0.4]] as const) {
+    it(`${name}`, async () => {
+      const runs: [string, number, number][] = [1.2, 1.5, 1.8].map((lead) => [`${name}, off ${lead} m before the stair`, lead, -1]);
+      // ...and arriving in any phase of the cycle (a step is half of it)
+      for (let i = 0; i < 12; i++) runs.push([`${name}, cycle ${i}/24 off`, 1.5, i / 24]);
+      let long = 0;
+      const v = await heroView("field");
+      for (const [at0, lead, phase] of runs) {
+        const r = climb(v, down, s, lead, phase);
+        log(`mid-tread ${at0}`, { n: r.lands.length, steps: r.steps.join(""), minHeel: r.minHeel, minToe: r.minToe, maxKnee: r.maxKnee, jolt: r.jolt });
+        expect(r.lands.length, at0).toBeGreaterThanOrEqual(s < 0.9 ? 6 : 3);
+        const swept = phase >= 0, most = s < 0.9 ? 1 : 2;
+        const over = r.steps.filter((n) => n > most).length;
+        if (over) long++;
+        expect.soft(over, `${at0}: steps over ${most} treads (${r.steps.join("")})`).toBeLessThanOrEqual(swept && s > 0.9 ? 1 : 0);
+        expect.soft(Math.max(...r.steps), `${at0}: treads a step`).toBeLessThanOrEqual(swept && s > 0.9 ? 3 : most);
+        expect.soft(r.minHeel, `${at0}: the heel from its tread's back edge as it lands (m)`).toBeGreaterThanOrEqual(name === "walk up" ? 0.04 : !swept ? 0.1 : name === "run up" ? 0.07 : name === "walk down" ? 0.03 : 0.1);
+        expect.soft(r.minToe, `${at0}: the toe from its tread's front edge as it lands (m)`).toBeGreaterThanOrEqual(0.15);
+        if (down) expect.soft(r.maxKnee, `${at0}: the landing knee's bend (deg)`).toBeLessThanOrEqual(!swept ? 60 : s < 0.9 ? 80 : 65);
+        expect.soft(r.jolt, `${at0}: the camera's change of vertical speed in a frame (m / frame)`).toBeLessThanOrEqual(0.012);
+      }
+      v.dispose();
+      expect(long, `${name}: runs with a step of three treads`).toBeLessThanOrEqual(s < 0.9 ? 0 : 2);
+    }, 90000);
   }
 });
 
@@ -347,4 +425,53 @@ describe("item #25: the walk and the run on flat ground", () => {
     expect(run.bladeUp!.min, "blade trailing tip-up (deg over level)").toBeGreaterThan(10);
     expect(run.bladeOverHip!, "blade behind the hips over the hip joints (m)").toBeGreaterThan(-0.05);
   }, 60000);
+});
+
+describe("item #25 round 3: the coat tails and the trailing details of the run", () => {
+  let hv: HeroView;
+  beforeAll(async () => { hv = await heroView("arena"); }, 60000);
+  afterAll(() => hv.dispose());
+
+  /** Straight along -z: the tails against the trailing blade, the head's nod, the far elbow, the push-off leg. */
+  function trail(quick: boolean) {
+    const J = hv.parts.j, tails = (hv.rig as unknown as { tails: Record<"R" | "L", TransformNode> }).tails;
+    hv.place(0, 0, 13, Math.PI);
+    let over = -Infinity, flare = 0, least = Infinity, jump = 0, elbow = 0, push = Infinity;
+    const nod: number[] = [], was: Record<string, number> = {};
+    for (let i = 0; i < (quick ? 75 : 95); i++) {
+      hv.step(stick(Math.PI, 1, 0, { quick }), () => {
+        if (i < 35) return;
+        const { pts } = bladePoints(hv.parts, 2), grip = pts[0]!, tip = pts[1]!;
+        for (const side of ["R", "L"] as const) {
+          const top = at(tails[side]), end = at(tails[side], side === "R" ? 0.23 : -0.23, -0.7, -0.34); // (its hem's middle)
+          const turn = (Math.atan2(end.z - top.z, top.y - end.y) * 180) / Math.PI;
+          flare = Math.max(flare, turn);
+          least = Math.min(least, turn);
+          if (was[side] !== undefined) jump = Math.max(jump, Math.abs(turn - was[side]!));
+          was[side] = turn;
+          for (let k = 3; k <= 10; k++) {
+            const p = Vector3.Lerp(top, end, k / 10), s = (p.z - grip.z) / (tip.z - grip.z);
+            if (s > 0 && s < 1) over = Math.max(over, p.y - (grip.y + s * (tip.y - grip.y)));
+          }
+          const hip = at(J[`hip${side}`]!), knee = at(J[`kn${side}`]!), ankle = at(J[`kn${side}`]!, 0, -0.53, 0);
+          if (ankle.z - hip.z > 0.25) push = Math.min(push, angle(knee.subtract(hip), ankle.subtract(knee)));
+        }
+        const f = Vector3.Forward().rotateByQuaternionToRef(worldRot(J.head!), new Vector3());
+        nod.push((Math.asin(f.y) * 180) / Math.PI);
+        elbow = Math.max(elbow, Math.abs(at(J.elL!).x - at(J.shL!).x));
+      });
+    }
+    return { over: R2(over), flare: R2(flare), sway: R2(flare - least), jump: R2(jump), nod: R2(Math.max(...nod) - Math.min(...nod)), elbow: R2(elbow), push: R2(push) };
+  }
+
+  for (const [name, quick] of [["running", false], ["Quick Running", true]] as const) {
+    it(`${name}: the tails hang under the trailing blade`, () => {
+      const r = trail(quick);
+      log(`trail ${name}`, r);
+      expect.soft(r.over, `${name}: the tails over the blade's line, seen from the side (m)`).toBeLessThanOrEqual(0);
+      expect.soft(r.flare, `${name}: a tail's hem out behind him (deg from hanging)`).toBeLessThanOrEqual(55);
+      expect.soft(r.sway, `${name}: the tails sway (deg)`).toBeGreaterThanOrEqual(6);
+      expect.soft(r.jump, `${name}: a tail turned in a quarter frame (deg)`).toBeLessThanOrEqual(1.5);
+    });
+  }
 });
