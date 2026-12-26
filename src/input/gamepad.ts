@@ -1,4 +1,4 @@
-import { ACTIONS, noActions, type Action } from "./actions";
+import { ACTIONS, noActions } from "./actions";
 import { PAD_BINDINGS, PAD_DECK_SLOTS, PAD_FLICK } from "./bindings";
 import type { DeviceState, InputSource } from "./source";
 
@@ -28,6 +28,8 @@ export class StickFlick {
 /** First connected standard-mapping gamepad. Polled once per sim step. */
 export class Gamepad implements InputSource {
   private prevHeld = noActions();
+  /** Face buttons held now -> pressed as a deck slot (true) or as their own action (false). */
+  private readonly asSlot = new Map<number, boolean>();
   private lastLookAt = performance.now();
   private readonly flick = new StickFlick();
 
@@ -44,14 +46,21 @@ export class Gamepad implements InputSource {
     let moveY = 0;
     if (p) {
       const btn = (i: number) => (p.buttons[i]?.value ?? 0) > 0.5;
+      // face buttons pressed while a deck trigger is held are deck slots, and stay what they were until released:
+      // letting go of the trigger first is no attack / jump, pulling it with a button held casts nothing
       const deck = PAD_BINDINGS.magicDeck!.some(btn) || PAD_BINDINGS.itemDeck!.some(btn);
+      for (const i of Object.values(PAD_DECK_SLOTS)) {
+        if (!btn(i)) this.asSlot.delete(i);
+        else if (!this.asSlot.has(i)) this.asSlot.set(i, deck);
+      }
       for (const a of ACTIONS) {
         const slot = PAD_DECK_SLOTS[a as keyof typeof PAD_DECK_SLOTS];
-        if (slot !== undefined) held[a] = deck && btn(slot);
-        else if (deck && isFaceAction(a)) held[a] = false; // face buttons are deck slots while a deck is held
-        else held[a] = (PAD_BINDINGS[a] ?? []).some(btn);
+        if (slot !== undefined) held[a] = this.asSlot.get(slot) === true;
+        else held[a] = (PAD_BINDINGS[a] ?? []).some((i) => btn(i) && this.asSlot.get(i) !== true);
       }
       [moveX, moveY] = stick(p.axes[0] ?? 0, -(p.axes[1] ?? 0));
+    } else {
+      this.asSlot.clear();
     }
     const pressed = noActions();
     for (const a of ACTIONS) pressed[a] = held[a] && !this.prevHeld[a];
@@ -73,10 +82,6 @@ export class Gamepad implements InputSource {
     const [x, y] = stick(p.axes[2] ?? 0, p.axes[3] ?? 0);
     return { dx: x * LOOK_SPEED * dt, dy: y * LOOK_SPEED * dt };
   }
-}
-
-function isFaceAction(a: Action): boolean {
-  return a === "attack" || a === "jump" || a === "shoot" || a === "reaction";
 }
 
 /** Radial deadzone with rescale so small stick drift never moves the hero. */
