@@ -7,9 +7,9 @@ is a 2D top-down map generator). Context read: "Free-roam field" rows, `design/r
 `src/sim/terrain.ts`, `ground.ts`, `fieldColliders.ts`, `zones.ts`, `src/view/field.ts`, `fieldArt.ts`,
 `shadowBox.ts`, `perf/baseline.md`, `design/playtest-2.md` (#4 seamless scene switch).
 
-Status: a plan. Nothing is built. The numbers below come from throwaway spikes (kept outside the repo). Every game
-choice the decisions did not make is listed under "Open decisions" at the end: none of them gets built before the
-user picks.
+Status: a plan; the user answered its open decisions D1-D12 on 2026-12-26 (section 10: where an answer differs from
+the recommendation assumed in sections 2-8, section 10 wins). The numbers below come from throwaway spikes (kept
+outside the repo).
 
 ## Summary
 
@@ -351,9 +351,24 @@ Total for M1-M5: ~13.5 sessions. M1 can start now (pure TypeScript, touches no g
 | Evolution removes a place the player liked, or breaks a path | `ageless` flag, fairness check per date, skipped mutations, the change card |
 | Memory on weak devices | 16 MB grid + ~4 MB colours + pooled tiles: well inside the +60 MB budget |
 
-## 10. Open decisions for the user
+## 10. Decisions D1-D12 (answered by the user, 2026-12-26)
 
-Options in order, recommended first.
+| # | Answer | What it changes in this plan |
+|---|---|---|
+| D1 | a) Highlands | - |
+| D2 | a) ~40-60 courtyards per world | - |
+| D3 | a + b + c: landmarks and ruins, road ambushes AND roaming packs | M3 grows: ambush sites come from the tile seed (3-5 enemies, no seals), packs walk the road graph. Both need rules for enemies far from the hero (sleep, despawn) and share the attack director. M1 already marks ambush sites and pack routes on the map |
+| D4 | b) live, in front of the player | Section 5's "the date is read once, when the scene loads" no longer holds: a change that falls due during play has to reach the running sim as an explicit, recorded input (never a clock read inside a step), with a telegraph, and never on top of the hero, a running fight or his only way out. Changes that fell due while he was away still apply on load. Design it at the start of M5 |
+| D5 | a) the look stays the player's choice | the weather layer may follow the hour, the look never does |
+| D6 | c) a separate 2D map editor page, no in-game overlay | M4 is a page over the 2D map instead of section 4's overlay: the same operations, validation, undo and save. No fly view. Still open: whether players get the page or only the dev server serves it |
+| D7 | a) repo + localStorage + export / import files | - |
+| D8 | b + c: gates at the rim, then a hub world map. A world is unlocked by going through a gate to it first; after that the hub map offers fast travel to it | M6 is part of the plan, not optional. Needs saved unlock state (validated like the settings), a gate piece on the rim and the hub map screen. The pause menu's Scene row stays a sandbox tool |
+| D9 | a) discovered landmarks become warp points on the map | saved per world, next to the unlock state |
+| D10 | a) keep the field as `field-classic` | - |
+| D11 | a) per visit only | - |
+| D12 | a) updates may change unpinned generated content, pinned and authored pieces stay | - |
+
+The options as they were offered, recommended first:
 
 | # | Question | Options |
 |---|---|---|

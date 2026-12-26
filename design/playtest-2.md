@@ -29,7 +29,7 @@ may be parked for their own session so each fix gets a clear context.
 | 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Done (merged): sim 2x faster, render: 100 enemies within 16.7 ms CPU p95 |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
-| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); open decisions D1-D12 for the user |
+| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); D1-D12 answered 2026-12-26; next is M1 |
 | 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Rounds 1-2 merged (flat ground reads right); round 3 (stairs, chase / wall roll, coat tails) next session |
 
 ## Images
@@ -340,11 +340,11 @@ Next sessions, in a sensible order:
    nits (head nod, far-arm chicken wing, Quick Run push-off leg), camera vertical judder on stairs.
 2. #4 seamless scene switch (decided: fade + loading card, carry loadout / weapons / toggles, menu
    closes; plan in the #4 notes above).
-3. #24 big procedural scenes: answer D1-D12 in design/round12/worlds.md, then M1 (recipe + 2D map).
+3. #24 big procedural scenes: D1-D12 answered (design/round12/worlds.md section 10); next is M1 (recipe + 2D map).
 4. #20 climbing imps and #23 the five new enemy types (decided; plug into the attack director).
 
-Open questions for the user: sword carry while running (in hand trailing, as built, or on the back);
-the heavy launcher + 1 wall kick courtyard escape (keep / lower the launcher / raise the walls).
+Answered (2026-12-26, `decisions.md`): the sword stays in hand, trailing, while he runs; the heavy launcher + 1
+wall kick courtyard escape stays, and climbing out no longer resets the wave.
 Small follow-ups noticed: colonnade capitals sit 0.28 m above the pillar collider and plinths stick out
 0.14 m; enemy bullets look like the hero's; arena lamp posts sweep close to the camera outside the ring
 wall; the field courtyard at 150 enemies is over the frame budget (19 ms CPU p95).
