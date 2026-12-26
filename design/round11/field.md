@@ -157,8 +157,11 @@ and open when the wave is cleared. No dead end: all 8 courtyards can be climbed 
 every wall, an enemy that got out can be killed outside, and other courtyards' waves run beside it. While a
 sealed courtyard's walls stand between the hero and an enemy (`ZoneSystem.walledOff`), that enemy asks for no
 attack slot (up on the wall top: only a ranged one with a clear line does), takes no spot in the imps' ring,
-and lock-on, auto-aim and the reaction prompt pass it over; a lock on it lets go and stays armed.
-Tests: `tests/court-leave.test.ts`, `tests/field-zones.test.ts`.
+and lock-on, auto-aim and the reaction prompt pass it over; a lock on it lets go and stays armed. The wall holds
+both ways: nothing the hero does from out there hurts or moves it (`World.sealedOff`: every move, burst escape,
+splash, spell, shot and throw; a shot counts from where he fired it). Up on the wall top he reaches both sides. Only
+sealed courtyards have this: ruin walls still let melee through. A knock-out resets nothing: he gets up in place.
+Tests: `tests/court-leave.test.ts`, `tests/court-reach.test.ts`, `tests/field-zones.test.ts`.
 
 Slipping out through a doorway before he is shut in (0.6 m past the outer wall faces, `ESCAPE_OUT`; the seal
 waits up to 30 frames for a body in it) still resets: state idle, seals open (animated), a `zone` event with

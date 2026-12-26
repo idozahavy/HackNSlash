@@ -1,6 +1,6 @@
 import type { EnemyKind } from "../combat/types";
 import type { Rng } from "../core/rng";
-import { FIELD_SEALS, type SealSolid } from "./ground";
+import { FIELD_SEALS, FIELD_SOLIDS, type SealSolid } from "./ground";
 import { COURT, insideZone, ZONES, zoneWorld, type ZoneDef } from "./terrain";
 
 export type ZoneLifecycle = "idle" | "active" | "cleared";
@@ -118,6 +118,11 @@ export function rollWave(rng: Rng, tier: 1 | 2 | 3): { first: WaveGroup[]; secon
  */
 export const ESCAPE_OUT = 0.6;
 
+/** Each courtyard's lowest wall top (world y): the hero with his feet up there may be on its walls. */
+const WALL_TOP = ZONES.map((_, i) => Math.min(...FIELD_SOLIDS.filter((s) => s.zone === i && (s.kind === "court" || s.kind === "lintel")).map((s) => s.y1)));
+/** Up there he stands on a wall top until his centre is this far (m) past its edge (his capsule rests on the edge). */
+const TOP_EDGE = 0.35;
+
 /** Part 1 groups spawn round the courtyard's centre at this share of its smaller half extent. */
 const GROUP_RING = 0.45;
 /** Part 2 comes in at the courtyard's inner corners and wall middles, this far in from the walls (m). */
@@ -193,13 +198,14 @@ export class ZoneSystem {
   /**
    * The walls of a sealed courtyard stand between the hero at `hero` and a body at `at`: one is inside, the other is
    * not. Up on the walls he is out of the reach of both sides (`onWalls` true: who can get at him), and looks down on
-   * both (false: whom he sees).
+   * both (false: whom he sees and can hit). Without `hero.y` it is a body on the ground.
    */
-  walledOff(hero: { x: number; z: number }, at: { x: number; z: number }, onWalls: boolean): boolean {
+  walledOff(hero: { x: number; y?: number; z: number }, at: { x: number; z: number }, onWalls: boolean): boolean {
     for (const z of this.zones) {
       if (!z.sealed) continue;
-      const inside = insideZone(z.def, hero.x, hero.z);
-      if (!inside && insideZone(z.def, hero.x, hero.z, -COURT.thick)) {
+      const edge = hero.y !== undefined && hero.y > WALL_TOP[z.index]! - 0.1 ? TOP_EDGE : 0;
+      const inside = insideZone(z.def, hero.x, hero.z, edge);
+      if (!inside && insideZone(z.def, hero.x, hero.z, -(COURT.thick + edge))) {
         if (onWalls) return true;
         continue;
       }

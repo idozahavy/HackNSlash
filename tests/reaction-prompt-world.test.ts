@@ -1,7 +1,7 @@
 import { Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../src/combat/events";
-import { WARP_HEIGHT } from "../src/combat/reactions";
+import { COMMAND_HEIGHT } from "../src/combat/reactions";
 import { emptyFrame, type InputFrame } from "../src/input/actions";
 import { DODGE, LEDGE } from "../src/sim/player";
 import { RUIN_WALLS, ZONES, zoneWorld, COURT } from "../src/sim/terrain";
@@ -167,6 +167,26 @@ describe("the warp commands' height limit", () => {
     h.dispose();
   });
 
+  it("Wisp Snare has the same height limit: none for a wisp hovering 7 m below him, but beside him", async () => {
+    const h = await headlessWorld(12, "field");
+    const w = h.world;
+    w.setAi(false);
+    const zone = ZONES.find((z) => z.id === "hollow")!;
+    const at = (d: number) => zoneWorld(zone, 0, zone.hz + COURT.thick / 2 + d, { x: 0, z: 0 });
+    const top = at(0), foot = at(2.5);
+    const [id] = w.spawn("wisp", 1, foot);
+    const wisp = w.enemyById(id!)!;
+    w.player.place(new Vector3(top.x, w.floorAt(top.x, top.z, 30), top.z), 0);
+    play(h, 3);
+    expect(w.player.pos.y - wisp.pos.y).toBeGreaterThan(COMMAND_HEIGHT);
+    expect(w.reaction.command).toBeNull();
+    const by = at(6);
+    w.player.place(new Vector3(by.x, w.groundY(by.x, by.z), by.z), 0);
+    play(h, 3);
+    expect(w.reaction.command).toBe("snare");
+    h.dispose();
+  });
+
   it("the other way round: an enemy up on a 5 m ruin wall gives no prompt to the hero at its foot", async () => {
     const h = await headlessWorld(12, "field");
     const w = h.world, wall = RUIN_WALLS[12]!;
@@ -180,7 +200,7 @@ describe("the warp commands' height limit", () => {
     expect(w.reaction.command).toBe("finisher"); // beside him
     imp.pos.set(wall.x, w.floorAt(wall.x, wall.z, 30), wall.z);
     play(h, 3);
-    expect(imp.pos.y - w.player.pos.y).toBeGreaterThan(WARP_HEIGHT);
+    expect(imp.pos.y - w.player.pos.y).toBeGreaterThan(COMMAND_HEIGHT);
     expect(imp.hurt.airborne).toBe(false);
     expect(w.reaction.command).toBeNull();
     h.dispose();
@@ -206,7 +226,7 @@ describe("the warp commands' height limit", () => {
     expect(put(0, 7)).toBe("finisher"); // the sky toss's apex
     expect(put(4.5, 7)).toBe("finisher");
     expect(put(4.5, 0)).toBe("finisher"); // the double jump's top over a standing one
-    expect(put(WARP_HEIGHT + 1, 0)).toBeNull();
+    expect(put(COMMAND_HEIGHT + 1, 0)).toBeNull();
     h.dispose();
   });
 });

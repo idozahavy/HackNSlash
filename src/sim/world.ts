@@ -123,6 +123,8 @@ interface Shot {
   team: Team;
   /** Sent back by the hero: its hit (double damage + stagger for a perfect guard) and style use. */
   reflected?: { hit: HitDef; use: number };
+  /** Where the hero stood when he fired it or sent it back: a sealed courtyard's walls between there and a target spare it (World.sealedOff). */
+  heroAt: Vec3;
   /**
    * A gun shot's barrel (playtest 2 #14), walked in its first stepProjectiles before it flies (World.walkBarrel);
    * `credit` = the range it counts as flown at the muzzle (Projectile credit).
@@ -764,7 +766,7 @@ export class World {
       if (def.reel && p.reelTarget !== null) continue; // a whip latch holds its frame while reeling: it hooks one target only
       for (const t of this.targets) {
         if (!t.alive || t.id === this.held?.id || !f.tracker.canHit(def, slot, t.id, f.tick)) continue;
-        if (!shapeHits(activeShape(def, f.frame, SWEEP_SCRATCH), p.pos, p.yaw, t)) continue;
+        if (!shapeHits(activeShape(def, f.frame, SWEEP_SCRATCH), p.pos, p.yaw, t) || this.sealedOff(t)) continue;
         f.tracker.record(slot, t.id, f.tick);
         f.connected = true;
         if (this.debugOn) this.dbgConnected.add(PLAYER_ID * 256 + slot);
@@ -772,6 +774,15 @@ export class World {
       }
       this.batShots(def, slot);
     }
+  }
+
+  /**
+   * A sealed courtyard's walls stand between the hero (or `from`) and `t`: nothing he does hurts or moves it. The enemies
+   * he left in there get no attack slot (offerSlots), so without this he beat the wave through the wall for free. Up on
+   * the wall top he reaches both sides, and the ranged ones reach him.
+   */
+  private sealedOff(t: Target, from: { x: number; y?: number; z: number } = this.player.pos): boolean {
+    return this.zones.walledOff(from, t.pos, false);
   }
 
   /** Damage, reaction, meters, readout, events and hitstop for one hit the hero landed. */
@@ -880,7 +891,7 @@ export class World {
       const dx = t.pos.x - origin.x;
       const dz = t.pos.z - origin.z;
       const d = Math.hypot(dx, dz);
-      if (d > s.radius) continue;
+      if (d > s.radius || this.sealedOff(t, { x: origin.x, z: origin.z })) continue;
       if (t.guarding && !def.breaksGuard && isFrontal(t.pos, t.yaw, origin)) continue;
       this.splashSeen.add(t.id);
       const l = d || 1;
@@ -1038,16 +1049,21 @@ export class World {
    * A body the sim places instead of moving (a grip, a well's clump), just set at `t.pos`: brought there from `from` in
    * short steps and pushed out of every solid on the way (sliding along it), so it stays on the side of a wall it came
    * from. A clump or a swing reaches further than a courtyard wall is thick: placed as is, a victim ended up behind the
-   * wall, separate() let it out on that side, and a sealed wave could never be cleared.
+   * wall, separate() let it out on that side, and a sealed wave could never be cleared. Where the body has no room at
+   * `from` (the hero on a wall top: walls are fences to it, solid however high), it starts from its own last position:
+   * from the top's outer half it was put down outside.
    */
   private carryFrom(from: { x: number; z: number }, t: Target): void {
     if (!this.fieldGround) return; // the arena has no solids
     const pos = t.pos, wantX = pos.x, wantZ = pos.z;
-    const n = Math.ceil(Math.hypot(wantX - from.x, wantZ - from.z) / CARRY_STEP);
     const at = CARRY_AT;
-    at.x = from.x;
-    at.z = from.z;
+    pos.x = from.x;
+    pos.z = from.z;
+    const start = this.fieldGround.pushOut(pos, t.radius, t.height) ? t.prevPos : from;
+    at.x = pos.x = start.x;
+    at.z = pos.z = start.z;
     let blocked = false;
+    const n = Math.ceil(Math.hypot(wantX - at.x, wantZ - at.z) / CARRY_STEP);
     for (let i = 0; i < n; i++) {
       const dx = wantX - at.x, dz = wantZ - at.z, left = Math.hypot(dx, dz);
       const k = left > CARRY_STEP ? CARRY_STEP / left : 1;
@@ -1186,7 +1202,7 @@ export class World {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const cos = Math.cos((THROW_AIM.cone * Math.PI) / 180);
     const inCone = (o: Target, wide: number): number => {
-      if (!o.alive || o.id === exclude) return -1;
+      if (!o.alive || o.id === exclude || this.sealedOff(o)) return -1;
       const dx = o.pos.x - p.x, dz = o.pos.z - p.z, d = Math.hypot(dx, dz);
       return d > 0.5 && d <= THROW_AIM.range && (dx * fx + dz * fz) / d >= wide ? d : -1;
     };
@@ -1324,16 +1340,16 @@ export class World {
   }
 
   /**
-   * How far up or down (m) a warp command would reach for target `id` (combat/reactions.ts WARP_HEIGHT): from his feet
-   * to where it stands, or to the air column it was launched up (one juggled over his head is in reach), and on the
-   * ground also the drop or rise onto the floor the warp would stand him on.
+   * How far up or down (m) a reaction command would reach for target `id` (combat/reactions.ts COMMAND_HEIGHT): from his
+   * feet to where it stands, or to the air column it was launched up (one juggled over his head is in reach), and for one
+   * that warps, on the ground, also the drop or rise onto the floor the warp would stand him on.
    */
-  private readonly warpRise = (id: number): number => {
+  private readonly commandRise = (id: number, warp: boolean): number => {
     const t = this.targetById(id);
     if (!t) return Infinity;
     const p = this.player, g = this.ground, y = p.pos.y;
     const column = Math.max(0, g.floorAt(t.pos.x, t.pos.z, t.pos.y) - y, y - t.pos.y);
-    if (!p.grounded) return column;
+    if (!warp || !p.grounded) return column;
     this.warpSpot(t);
     return Math.max(column, Math.abs(g.floorAt(SPOT.x, SPOT.z, y) - y));
   };
@@ -1372,7 +1388,7 @@ export class World {
           hovering: e !== null && e.stats.hover > 0 && !t.hurt.down && !t.hurt.airborne && t.pos.y >= e.stats.hover * 0.8,
         });
       }
-      pick = pickReaction(cands, this.counter?.target ?? null, this.warpRise);
+      pick = pickReaction(cands, this.counter?.target ?? null, this.commandRise);
     }
     const command = pick?.command ?? null;
     const changed = command !== this.reaction.command;
@@ -1669,7 +1685,7 @@ export class World {
   private thunderPoints(): Vec3[] {
     const p = this.player;
     const near = this.targets
-      .filter((t) => t.alive && t.id !== this.held?.id && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) <= SPELL_TUNING.thunderRange)
+      .filter((t) => t.alive && t.id !== this.held?.id && Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) <= SPELL_TUNING.thunderRange && !this.sealedOff(t))
       .map((t) => ({ t, d: Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) }))
       .sort((a, b) => a.d - b.d || a.t.id - b.t.id)
       .slice(0, SPELL_TUNING.thunderBolts);
@@ -1737,7 +1753,7 @@ export class World {
       let front = Infinity;
       const cosCone = Math.cos(((halfDeg + 15) * Math.PI) / 180);
       for (const t of this.targets) {
-        if (!t.alive || t.id === this.held?.id) continue;
+        if (!t.alive || t.id === this.held?.id || this.sealedOff(t)) continue;
         const tc = centerOf(t);
         const vx = tc.x - rangeFrom.x, vy = tc.y - rangeFrom.y, vz = tc.z - rangeFrom.z;
         const l = Math.hypot(vx, vy, vz);
@@ -1808,7 +1824,7 @@ export class World {
 
   private addShot(shot: Projectile, move: MoveDef, team: Team, barrel?: Shot["barrel"]): void {
     const view: ProjectileView = { id: shot.id, kind: shot.def.kind, owner: shot.owner, pos: shot.pos, prevPos: shot.prevPos, yaw: shot.yaw, age: 0, phase: shot.phase, from: xyz(shot.pos) };
-    this.shots.push({ p: shot, view, move, team, barrel });
+    this.shots.push({ p: shot, view, move, team, barrel, heroAt: xyz(this.player.pos) });
     this.projectiles.push(view);
     this.emit({ type: "projectile", id: shot.id, kind: shot.def.kind, owner: shot.owner, pos: xyz(shot.pos) });
   }
@@ -1900,7 +1916,7 @@ export class World {
   private playerShotHits(s: Shot): void {
     const shot = s.p, player = this.player;
     for (const t of this.targets) {
-      if (!t.alive || t.id === this.held?.id || !shot.tryHit(t.id, t)) continue;
+      if (!t.alive || t.id === this.held?.id || this.sealedOff(t, s.heroAt) || !shot.tryHit(t.id, t)) continue;
       // push along the flight, not from the shot's centre (a fast shot may already be past the victim's)
       const from = pushFrom(t.pos, shot.vel, player.pos);
       const r = s.reflected;
@@ -1946,6 +1962,7 @@ export class World {
       ? { ...base, damage: base.damage * REFLECT.guardMul, reaction: "stagger", push: { back: 2, up: 0 }, stun: REFLECT.stun, style: REFLECT.style, heavy: true }
       : { ...base, style: REFLECT.style };
     s.team = "player";
+    s.heroAt = xyz(this.player.pos);
     s.move = REFLECT_MOVES[by];
     s.reflected = { hit, use: ++this.reflectUse };
     s.p.reflect(PLAYER_ID, shooter, REFLECT.speed, REFLECT.life);
@@ -1987,7 +2004,7 @@ export class World {
       if (!t.alive || t.id === this.held?.id || (!rocket && !shot.tracker.canHit(shot.def.hit, 0, t.id, shot.age))) continue;
       const d = Math.hypot(t.pos.x - c.x, t.pos.z - c.z);
       if (d > b.radius + t.radius || c.y < t.pos.y - 1 || c.y > t.pos.y + t.height + 1) continue;
-      if (this.lineBlocked(c, centerOf(t))) continue;
+      if (this.sealedOff(t, s.heroAt) || this.lineBlocked(c, centerOf(t))) continue;
       this.applyHit({ move: s.move, use: shot.use, def: b.hit, from: { x: c.x, y: t.pos.y, z: c.z }, fromYaw: shot.yaw, source: c, melee: false, guardFrom: c }, t);
     }
   }
@@ -2014,12 +2031,12 @@ export class World {
   }
 
   /**
-   * Living, ungrabbed targets within `radius` m of `at` (flat distance) and not in `skip`, in id order. Round 11
+   * Living, ungrabbed targets in the hero's reach (sealedOff) within `radius` m of `at` (flat distance) and not in `skip`, in id order. Round 11
    * (decision "Gravity"): training dummies are pulled too; a well lifts them like any victim, the crush / the
    * Magnet's end crush knocks them down and they get up where they land, like after any other knockdown.
    */
   private nearby(at: Vec3, radius: number, skip: Well | null): Target[] {
-    return this.targets.filter((t) => t.alive && t.id !== this.held?.id && !skip?.ids.has(t.id) && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius);
+    return this.targets.filter((t) => t.alive && t.id !== this.held?.id && !skip?.ids.has(t.id) && Math.hypot(t.pos.x - at.x, t.pos.z - at.z) <= radius && !this.sealedOff(t));
   }
 
   /**
@@ -2230,7 +2247,7 @@ export class World {
       if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
       const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d > AERO.pulseRadius + t.radius) continue;
+      if (d > AERO.pulseRadius + t.radius || this.sealedOff(t)) continue;
       this.aeroHitAt.set(t.id, this.frame);
       const l = d || 1;
       this.applyHit({
@@ -2248,7 +2265,7 @@ export class World {
     const reach = p.radius + AERO.radius;
     for (const t of this.targets) {
       if (!t.alive || t.id === this.held?.id || this.inWell(t.id)) continue;
-      if (Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) > reach + t.radius) continue;
+      if (Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z) > reach + t.radius || this.sealedOff(t)) continue;
       const last = this.aeroHitAt.get(t.id) ?? -1e9;
       if (this.frame - last < AERO.tickEvery) continue;
       this.aeroHitAt.set(t.id, this.frame);

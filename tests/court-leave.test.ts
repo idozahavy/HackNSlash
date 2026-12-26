@@ -168,6 +168,30 @@ describe("a sealed courtyard's wave runs on when the hero climbs out over the wa
     h.dispose();
   });
 
+  it("knocked out, inside or after he left, he gets up where he fell and the wave runs on", async () => {
+    const h = await headlessWorld(7, "field");
+    const w = h.world, p = w.player;
+    w.setAi(false);
+    const run = shutIn(h, HOLLOW);
+    const ids = [...run.enemyIds];
+    for (const lz of [0, ZONES[HOLLOW]!.hz + OUTSIDE]) {
+      put(h, HOLLOW, 0, lz);
+      play(h, 2);
+      p.hp = 0;
+      p.knockOut();
+      expect(p.ko).toBe(true);
+      const at = p.pos.clone();
+      play(h, 400);
+      expect(p.ko).toBe(false);
+      expect(p.hp).toBeGreaterThan(1);
+      expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeLessThan(1);
+      expect(run.state).toBe("active");
+      expect(run.enemyIds).toEqual(ids);
+      expect(run.seals.every((s) => s.solid)).toBe(true);
+    }
+    h.dispose();
+  });
+
   it("the clear command and a sandbox reset still end a wave he left", async () => {
     const h = await headlessWorld(7, "field");
     const w = h.world;
