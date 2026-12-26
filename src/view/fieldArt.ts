@@ -102,24 +102,46 @@ export function stoneBox(name: string, width: number, height: number, depth: num
   return MeshBuilder.CreateBox(name, { width, height, depth, faceUV, wrap: true }, scene);
 }
 
-/** A mesh grid over (x, z) from a height and a colour function, with smooth normals from the height function. */
-export function heightfieldMesh(
-  name: string, scene: Scene, x0: number, z0: number, size: number, seg: number,
-  heightFn: (x: number, z: number) => number, colorFn: (x: number, z: number, h: number, slope: number) => readonly [number, number, number], uvScale: number,
-): Mesh {
+/**
+ * A height grid's geometry: everything about it that does not depend on the look. Its arrays are handed to every
+ * mesh built from it (Babylon uploads them, it does not write to them), so one geometry serves many builds.
+ */
+export interface Heightfield {
+  /** Vertices per side; vertex `k` = row * n + column, rows along z. */
+  readonly n: number;
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  readonly uvs: Float32Array;
+  readonly indices: Uint32Array;
+  /** Unrounded height and slope (rise over run) per vertex, for the colour function. */
+  readonly height: Float64Array;
+  readonly slope: Float64Array;
+}
+
+/**
+ * A square grid of `seg` x `seg` cells of `step` m from (x0, z0), with smooth normals from central differences half a
+ * cell apart. Neighbouring vertices share those half-way samples, so `heightFn` runs three times a vertex, not five.
+ */
+export function heightfield(x0: number, z0: number, step: number, seg: number, heightFn: (x: number, z: number) => number, uvScale: number): Heightfield {
   const n = seg + 1;
   const positions = new Float32Array(n * n * 3);
   const normals = new Float32Array(n * n * 3);
-  const colors = new Float32Array(n * n * 4);
   const uvs = new Float32Array(n * n * 2);
-  const e = 0.5;
+  const height = new Float64Array(n * n);
+  const slope = new Float64Array(n * n);
+  const e = step / 2;
+  const south = new Float64Array(n); // the row's half-way samples toward -z: the previous row's toward +z
+  for (let i = 0; i < n; i++) south[i] = heightFn(x0 + i * step, z0 - e);
   for (let j = 0; j < n; j++) {
+    const z = z0 + j * step;
+    let west = heightFn(x0 - e, z);
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
-      const x = x0 + (i / seg) * size, z = z0 + (j / seg) * size;
-      const h = heightFn(x, z);
-      const gx = (heightFn(x + e, z) - heightFn(x - e, z)) / (2 * e);
-      const gz = (heightFn(x, z + e) - heightFn(x, z - e)) / (2 * e);
+      const x = x0 + i * step;
+      const h = heightFn(x, z), east = heightFn(x + e, z), north = heightFn(x, z + e);
+      const gx = (east - west) / step, gz = (north - south[i]!) / step;
+      west = east;
+      south[i] = north;
       const l = Math.hypot(gx, 1, gz);
       positions[k * 3] = x;
       positions[k * 3 + 1] = h;
@@ -127,13 +149,10 @@ export function heightfieldMesh(
       normals[k * 3] = -gx / l;
       normals[k * 3 + 1] = 1 / l;
       normals[k * 3 + 2] = -gz / l;
-      const c = colorFn(x, z, h, Math.hypot(gx, gz));
-      colors[k * 4] = c[0];
-      colors[k * 4 + 1] = c[1];
-      colors[k * 4 + 2] = c[2];
-      colors[k * 4 + 3] = 1;
       uvs[k * 2] = x / uvScale;
       uvs[k * 2 + 1] = z / uvScale;
+      height[k] = h;
+      slope[k] = Math.hypot(gx, gz);
     }
   }
   const indices = new Uint32Array(seg * seg * 6);
@@ -145,12 +164,25 @@ export function heightfieldMesh(
       indices[p++] = b; indices[p++] = d; indices[p++] = c;
     }
   }
+  return { n, positions, normals, uvs, indices, height, slope };
+}
+
+/** A mesh of a heightfield with a colour per vertex (`k` = the vertex, for data cached beside the heightfield). */
+export function heightfieldMesh(name: string, scene: Scene, hf: Heightfield, colorFn: (x: number, z: number, h: number, slope: number, k: number) => readonly [number, number, number]): Mesh {
+  const colors = new Float32Array(hf.n * hf.n * 4);
+  for (let k = 0; k < hf.n * hf.n; k++) {
+    const c = colorFn(hf.positions[k * 3]!, hf.positions[k * 3 + 2]!, hf.height[k]!, hf.slope[k]!, k);
+    colors[k * 4] = c[0];
+    colors[k * 4 + 1] = c[1];
+    colors[k * 4 + 2] = c[2];
+    colors[k * 4 + 3] = 1;
+  }
   const vd = new VertexData();
-  vd.positions = positions;
-  vd.normals = normals;
+  vd.positions = hf.positions;
+  vd.normals = hf.normals;
   vd.colors = colors;
-  vd.uvs = uvs;
-  vd.indices = indices;
+  vd.uvs = hf.uvs;
+  vd.indices = hf.indices;
   const m = new Mesh(name, scene);
   vd.applyToMesh(m, false);
   return m;

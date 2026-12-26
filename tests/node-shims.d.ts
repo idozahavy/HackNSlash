@@ -5,6 +5,9 @@ declare module "node:fs" {
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   export function writeFileSync(path: string, data: string): void;
 }
+declare module "node:crypto" {
+  export function createHash(algorithm: string): { update(data: Uint8Array): { digest(encoding: "hex"): string } };
+}
 /** Environment switches for opt-in test tables (style-budget.test.ts). */
 declare const process: { readonly env: Record<string, string | undefined> };
 declare module "node:path" {
