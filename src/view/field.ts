@@ -919,18 +919,22 @@ function buildRubbleSeal(stage: Stage, P: Parent, sd: SealSolid, mat: StandardMa
   };
 }
 
-/** A column: shaft, plinth, capital (the collider is the square box of the same height). */
+/**
+ * A column: shaft, plinth, capital, all inside the collider's square box (what you see is solid, playtest 2): the
+ * capital's top is the top he stands on and hangs from. Plinth and capital keep 1 cm in from the box's sides, which an
+ * architrave's sides share.
+ */
 function buildPillar(stage: Stage, P: Parent, sd: Solid, mat: StandardMaterial, cap: StandardMaterial): void {
   const { scene } = stage;
-  const h = sd.y1 - sd.y0;
-  const shaft = P(MeshBuilder.CreateCylinder("pillar", { diameterTop: sd.hx * 1.75, diameterBottom: sd.hx * 2, height: h, tessellation: 12 }, scene));
-  shaft.position.set(sd.x, sd.y0 + h / 2, sd.z);
+  const h = sd.y1 - sd.y0, w = sd.hx * 2 - 0.02;
+  const shaft = P(MeshBuilder.CreateCylinder("pillar", { diameterTop: sd.hx * 1.55, diameterBottom: sd.hx * 1.75, height: h - 0.1, tessellation: 12 }, scene));
+  shaft.position.set(sd.x, sd.y0 + (h - 0.1) / 2, sd.z); // ends inside the capital: its top face is the capital's alone
   shaft.material = mat;
   stage.outline(shaft);
   stage.caster(shaft);
   shaft.receiveShadows = true;
-  for (const [y, w, th] of [[sd.y0 + 0.2, 2.5, 0.45], [sd.y1 + 0.14, 2.7, 0.28]] as const) {
-    const b = P(MeshBuilder.CreateBox("pillarCap", { width: sd.hx * w, height: th, depth: sd.hx * w }, scene));
+  for (const [y, th] of [[sd.y0 + 0.2, 0.45], [sd.y1 - 0.14, 0.28]] as const) {
+    const b = P(MeshBuilder.CreateBox("pillarCap", { width: w, height: th, depth: w }, scene));
     b.position.set(sd.x, y, sd.z);
     b.material = cap;
     stage.outline(b);

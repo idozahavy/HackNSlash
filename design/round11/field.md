@@ -321,9 +321,12 @@ User decision: the courtyard dressing and the trees collide as they look; the wa
   ends the dodge clipping, where a 21 m/s dash carried the capsule up to 0.42 m into a trunk or a column before the
   controller turned it (now at most 3.4 cm at a step's end, 0 for columns). `tests/helpers/escapeProbe.ts` climbs every
   courtyard during a wave (spots along every inner face and under every inner jamb; jumps, air presses, ledge climbs,
-  launcher rises): no exit with fewer than 2 kicks. Left as it is on main (a user decision: the launcher or the wall
-  height): a heavy launcher (17 m/s follow-up) plus ONE wall kick gets out. Also left for later: the colonnade's
-  capitals stand 0.28 m over their column colliders' tops and the plinths 0.14 m past their sides.
+  launcher rises): no exit with fewer than 2 kicks. Kept (user decision): a heavy launcher (17 m/s follow-up) plus ONE
+  wall kick gets out.
+- **The colonnade** is drawn inside its column colliders: the capitals stood 0.28 m over their tops and the plinths
+  0.14 m past their sides. The drawing moved, not the colliders, so every ledge and platform is where it was; only the
+  column at (4.2, -24), under an architrave, reaches 6 cm higher, up to the beam it used to miss.
+  `tests/colonnade-solid.test.ts`, screen `fd-column`.
 - **Wall tops**: every wall (ruin walls, courtyard walls and lintels, the tower's shell) is drawn `COURT_TRIM.coping`
   (0.2 m) short and its coping runs from there to the collider's top: the visible top is where he stands and the two
   meshes share no face (their coplanar tops z-fought red / pink and inked navy).

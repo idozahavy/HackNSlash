@@ -187,20 +187,20 @@ function buildSolids(): { solids: Solid[]; seals: SealSolid[]; trees: TreeDef[] 
   const rw = RUIN_WALLS[WALL_WALK.wall]!;
   const walkTop = baseUnder(rw.x, rw.z, rw.yaw, rw.length, rw.thick) + rw.height;
   out.push(solid("walk", rw.x, rw.z, rw.yaw, rw.length, WALL_WALK.width, walkTop - 0.02, walkTop - 0.02 + WALL_WALK.thick));
-  const pillarTop: number[] = [];
-  for (const p of PILLARS) {
-    const b = baseUnder(p.x, p.z, 0, p.radius * 2, p.radius * 2);
-    // a square box collider under a round visual mesh: cheap and plenty accurate for a 0.55 m pillar
-    out.push(solid("pillar", p.x, p.z, 0, p.radius * 2, p.radius * 2, b, b + p.height));
-    pillarTop.push(b + p.height);
-  }
-  // architraves resting on the column capitals (the tallest column of the span sets the level)
-  for (const bm of COLONNADE_BEAMS) {
+  const pillarBase = PILLARS.map((p) => baseUnder(p.x, p.z, 0, p.radius * 2, p.radius * 2));
+  const pillarTop = PILLARS.map((p, i) => pillarBase[i]! + p.height);
+  // architraves resting on the column capitals: the tallest column of the span sets the level, the others reach up to it
+  const beams = COLONNADE_BEAMS.map((bm) => {
     const cols = PILLARS.map((p, i) => ({ p, i })).filter((e) => e.p.x === bm.x);
     const z0 = cols[bm.from]!.p.z, z1 = cols[bm.to]!.p.z;
-    const top = Math.max(...cols.slice(bm.from, bm.to + 1).map((e) => pillarTop[e.i]!)) + 0.5;
-    out.push(solid("beam", bm.x, (z0 + z1) / 2, 0, 1.1, Math.abs(z1 - z0) + 1.3, top - 0.55, top));
-  }
+    const span = cols.slice(bm.from, bm.to + 1);
+    const top = Math.max(...span.map((e) => pillarTop[e.i]!)) + 0.5;
+    for (const e of span) pillarTop[e.i] = Math.max(pillarTop[e.i]!, top - 0.55);
+    return solid("beam", bm.x, (z0 + z1) / 2, 0, 1.1, Math.abs(z1 - z0) + 1.3, top - 0.55, top);
+  });
+  // a square box round the shaft: the view's plinth and capital fill it (field.ts buildPillar), its top edges are ledges
+  PILLARS.forEach((p, i) => out.push(solid("pillar", p.x, p.z, 0, p.radius * 2, p.radius * 2, pillarBase[i]!, pillarTop[i]!)));
+  out.push(...beams);
   // the stair climbs to the wall walk: every step measured from the same base so the treads line up
   const stairBase = Math.min(...STAIRS.map((st) => baseUnder(st.x, st.z, st.yaw, st.width, st.depth)));
   for (const st of STAIRS) out.push(solid("step", st.x, st.z, st.yaw, st.width, st.depth, stairBase, stairBase + st.height));

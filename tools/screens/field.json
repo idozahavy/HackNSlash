@@ -129,6 +129,65 @@
     "script": [],
     "frames": 20
   },
+  "fd-column": {
+    "look": "plaza",
+    "scene": "field",
+    "camera": [
+      2.3,
+      0.3
+    ],
+    "setup": [
+      {
+        "call": "placePlayer",
+        "args": [
+          -4.2,
+          -21.6,
+          3.14159
+        ]
+      },
+      {
+        "call": "setCameraDistance",
+        "args": [
+          5
+        ]
+      }
+    ],
+    "script": [
+      {
+        "at": 0,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 12,
+        "tap": [
+          "jump"
+        ]
+      },
+      {
+        "at": 20,
+        "move": [
+          0.745,
+          0.667
+        ]
+      },
+      {
+        "at": 32,
+        "move": [
+          0,
+          0
+        ]
+      },
+      {
+        "at": 78,
+        "tap": [
+          "jump"
+        ]
+      }
+    ],
+    "frames": 74
+  },
   "fd-ruins": {
     "look": "plaza",
     "scene": "field",
