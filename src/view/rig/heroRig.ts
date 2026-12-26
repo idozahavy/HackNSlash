@@ -314,6 +314,14 @@ const TAIL_REST = 0.45;
 const TAIL_LEG = 0.06;
 /** The turn back (rad) at which a tail's panel lies on a leg point `p` (the hips' frame). */
 const tailOver = (p: Vector3): number => Math.atan2(TAIL_LEG - p.z, Math.max(0.05, 0.07 - p.y)) - TAIL_REST;
+/** The floor the ball is seated on (HeroRig.rollGround): its samples a side, how far apart (m) and how many are half a tread (0.375 m), the least height that is a riser, the highest step. */
+const ROLL_SEATS = 19;
+const ROLL_SEAT_D = 0.09375;
+const ROLL_SEAT_HALF = 4;
+const ROLL_SEAT_RISER = 0.2;
+const ROLL_SEAT_STEP = 0.65;
+/** On steps, once the dash is over, the hips go up and down at most this fast (m a frame) until they are back on the stance's height (HeroRig.rollSettle). */
+const ROLL_SETTLE = [0.18, 0.08] as const;
 /** The ball turns about this point in the hips' frame (its middle), not the hip joint (the ball wobbled along the roll). */
 const ROLL_PIVOT = new Vector3(0, 0.18, 0.2);
 /** The sword in the skid: trailing back and up, out from the body (the hero's frame: out, up, back). */
@@ -576,6 +584,13 @@ export class HeroRig {
   /** The roll's chain (root to the limbs) and the points of the body it rests on (rollLayer), built once. */
   private rollChain: TransformNode[] = [];
   private rollContacts: { node: TransformNode; x: number; y: number; z: number }[] = [];
+  /** The floor along the roll's line, ROLL_SEATS samples either side of him: as it is, its highest near each, and the line over its steps (rollGround). */
+  private readonly rollFloor = new Float64Array(2 * ROLL_SEATS + 1);
+  private readonly rollHigh = new Float64Array(2 * ROLL_SEATS + 1);
+  private readonly rollLine = new Float64Array(2 * ROLL_SEATS + 1);
+  /** Whether that floor has steps, and the drawn hips' height (world) coming up out of a roll there (rollSettle; NaN = not). */
+  private rollSteps = false;
+  private rollHipY = NaN;
   /** The sword's length, grip to tip (m), and a scratch direction for it (aimBlade). */
   private bladeLen = -SWORD_ANCHORS.bladeTip[1];
   private readonly bladeDir = new Vector3();
@@ -1052,6 +1067,7 @@ export class HeroRig {
     }
     // (not in the gun stance: the sim's barrel offsets were measured on it as it stands, combat/guns.ts GUN_BARRELS)
     else if (!airborne && !acting && !act.gunsOut) this.standOnFloor(1 - this.gunK);
+    this.rollSettle(dt, pos, rf, !airborne && !acting && !act.gunsOut);
     this.root.position.copyFrom(pos);
     this.root.rotation.y = yaw;
     // the roll's blade eases out into the stance's carry, or a move's first ROLL_INTO_MOVE frames (taken at once, it
@@ -1810,9 +1826,13 @@ export class HeroRig {
     for (const n of this.rollChain) n.computeWorldMatrix(true);
     if (floorW > 0) {
       // (fixed lists, no allocation: this runs every frame of a roll)
-      let low = Infinity;
-      for (const c of this.rollContacts) low = Math.min(low, Vector3.TransformCoordinatesFromFloatsToRef(c.x, c.y, c.z, c.node.getWorldMatrix(), this.v).y);
-      this.hips.position.y += (pos.y + 0.02 - low) * floorW;
+      const steps = (this.rollSteps = this.rollGround(pos));
+      let lift = -Infinity;
+      for (const c of this.rollContacts) {
+        const p = Vector3.TransformCoordinatesFromFloatsToRef(c.x, c.y, c.z, c.node.getWorldMatrix(), this.v);
+        lift = Math.max(lift, this.rollFloorAt(p, pos, steps, blocked ? 0 : ball) - p.y);
+      }
+      this.hips.position.y += (lift + 0.02) * floorW;
       for (const n of this.rollChain) n.computeWorldMatrix(true);
     }
     // the sword stays in hand, held reverse along the forearm (item #25 review: put away for the ball it was gone a
@@ -1908,6 +1928,72 @@ export class HeroRig {
       this.tails.R.rotation.x = lerp(this.tails.R.rotation.x, ROLL_TAILS, this.rollTuck);
       this.tails.L.rotation.x = lerp(this.tails.L.rotation.x, ROLL_TAILS, this.rollTuck);
     }
+  }
+
+  /**
+   * The floor along the roll's line through `pos` (item #25 round 3: seated on the sim's height, which climbs a riser in
+   * two jumps, and by the floor under his middle only, the ball popped up the stair and cut into the next step).
+   * Returns whether it has steps: then rollLine is the line over their edges, which a ball rolls up or down on: the
+   * highest floor within half a tread, averaged over a tread.
+   */
+  private rollGround(pos: Vector3): boolean {
+    const f = this.floorAt, P = this.rollFloor, H = this.rollHigh, L = this.rollLine, mid = ROLL_SEATS;
+    if (!f) return false;
+    let steps = false;
+    P[mid] = f(pos.x, pos.z, pos.y + ROLL_SEAT_STEP);
+    if (Math.abs(P[mid]! - pos.y) > ROLL_SEAT_STEP) P[mid] = pos.y; // (in the air)
+    for (let s = -1; s <= 1; s += 2) {
+      for (let i = 1; i <= mid; i++) {
+        const y = P[mid + s * (i - 1)]!, d = s * i * ROLL_SEAT_D;
+        const g = f(pos.x + this.rollDir.x * d, pos.z + this.rollDir.z * d, y + ROLL_SEAT_STEP), up = Math.abs(g - y);
+        // (a wall or a ledge's drop is no step: the floor goes on level there)
+        P[mid + s * i] = up <= ROLL_SEAT_STEP ? g : y;
+        if (up > ROLL_SEAT_RISER && up <= ROLL_SEAT_STEP) steps = true;
+      }
+    }
+    if (!steps) return false;
+    const n = P.length, h = ROLL_SEAT_HALF;
+    for (let i = 0; i < n; i++) {
+      let y = -Infinity;
+      for (let j = Math.max(0, i - h); j <= Math.min(n - 1, i + h); j++) y = Math.max(y, P[j]!);
+      H[i] = y;
+    }
+    for (let i = 0; i < n; i++) {
+      let y = 0;
+      for (let j = -h; j <= h; j++) y += H[Math.max(0, Math.min(n - 1, i + j))]! * (Math.abs(j) === h ? 0.5 : 1);
+      L[i] = y / (2 * h);
+    }
+    return true;
+  }
+
+  /**
+   * Coming up out of a roll on steps: his boots taking their treads and the sim's own steps up move the drawn hips
+   * gradually, not 0.35 m in a frame.
+   */
+  private rollSettle(dt: number, pos: Vector3, rf: number, free: boolean): void {
+    const y = pos.y + this.hips.position.y, was = this.rollHipY;
+    if (rf >= 0 && !this.rollSteps) this.rollHipY = NaN;
+    else if (rf >= 0 && rf < DODGE.dashFrames) this.rollHipY = y;
+    else if (!Number.isNaN(was)) {
+      const to = Math.max(was - ROLL_SETTLE[1] * dt * 60, Math.min(was + ROLL_SETTLE[0] * dt * 60, y));
+      if (!free || Math.abs(y - was) > 1 || (rf < 0 && to === y)) this.rollHipY = NaN;
+      else {
+        this.hips.position.y += to - y;
+        this.rollHipY = to;
+      }
+    }
+  }
+
+  /** The floor a point of the rolling body rests on: the line over the steps (rollGround) as far as he is balled up, from its height under him; or the ground under it. */
+  private rollFloorAt(p: Vector3, pos: Vector3, steps: boolean, ball: number): number {
+    if (steps) {
+      const L = this.rollLine, u = ((p.x - pos.x) * this.rollDir.x + (p.z - pos.z) * this.rollDir.z) / ROLL_SEAT_D + ROLL_SEATS;
+      const i = Math.max(0, Math.min(L.length - 2, Math.floor(u))), k = Math.max(0, Math.min(1, u - i));
+      const mid = L[ROLL_SEATS]!;
+      return mid + (L[i]! + (L[i + 1]! - L[i]!) * k - mid) * ball;
+    }
+    const y = this.floorAt ? this.floorAt(p.x, p.z, pos.y + ROLL_SEAT_STEP) : pos.y;
+    return Math.abs(y - pos.y) <= ROLL_SEAT_STEP ? y : pos.y;
   }
 
   /** One coat tail (coat): the knee and the ankle behind the waist (the hips' frame) lift the panel they meet, the ankle only over its hem. */
