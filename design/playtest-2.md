@@ -343,8 +343,8 @@ Next sessions, in a sensible order:
 3. #24 big procedural scenes: D1-D12 answered (design/round12/worlds.md section 10); next is M1 (recipe + 2D map).
 4. #20 climbing imps and #23 the five new enemy types (decided; plug into the attack director).
 
-Open questions for the user: sword carry while running (in hand trailing, as built, or on the back);
-the heavy launcher + 1 wall kick courtyard escape (keep / lower the launcher / raise the walls).
+Answered (2026-12-26, `decisions.md`): the sword stays in hand, trailing, while he runs; the heavy launcher + 1
+wall kick courtyard escape stays, and climbing out no longer resets the wave.
 Small follow-ups noticed: colonnade capitals sit 0.28 m above the pillar collider and plinths stick out
 0.14 m; enemy bullets look like the hero's; arena lamp posts sweep close to the camera outside the ring
 wall; the field courtyard at 150 enemies is over the frame budget (19 ms CPU p95).
