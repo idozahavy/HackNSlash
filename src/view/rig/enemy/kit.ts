@@ -1,4 +1,4 @@
-import { Color3, Color4, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, Vector4, VertexBuffer, type AbstractMesh, type InstancedMesh, type StandardMaterial } from "@babylonjs/core";
+import { Color3, Mesh, MeshBuilder, Quaternion, TransformNode, Vector3, Vector4, VertexBuffer, type AbstractMesh, type InstancedMesh, type StandardMaterial } from "@babylonjs/core";
 import { activeEnd, dangerFrame } from "../../../combat/moves/enemies";
 import type { MoveDef } from "../../../combat/types";
 import { hex, type Stage } from "../../stage";
@@ -356,5 +356,3 @@ export function reach(upper: TransformNode, elbow: TransformNode, l1: number, l2
   Quaternion.RotationAxisToRef(Vector3.RightReadOnly, -(Math.PI - inner), tq);
   elbow.rotationQuaternion.copyFrom(tq);
 }
-
-export const WHITE4 = new Color4(1, 1, 1, 1);

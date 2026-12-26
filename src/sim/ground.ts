@@ -173,12 +173,6 @@ export function baseUnder(x: number, z: number, yaw: number, width: number, dept
   return lo - 0.15;
 }
 
-/** Local offset (u along the yaw's x axis, v along its z axis) from (x, z) back to world. */
-function worldOf(x: number, z: number, yaw: number, u: number, v: number): [number, number] {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  return [x + u * c + v * s, z - u * s + v * c];
-}
-
 /** Rim cliff thickness (m, outward from the rim edge) and collider height: no jump or kick chain gets over it. */
 export const CLIFF = { thick: 6, height: 200 };
 
@@ -616,10 +610,4 @@ export class FieldGround implements Ground {
   clampIn(pos: { x: number; z: number }, margin: number): boolean {
     return clampInsideRim(pos, margin);
   }
-}
-
-/** Where a seal's box sits across its doorway, in world x / z, for `u` along it and `v` into the courtyard (the view's gate and rubble). */
-export function sealPoint(sd: SealSolid, u: number, v: number): [number, number] {
-  const [x, z] = worldOf(sd.x, sd.z, sd.yaw, u, 0);
-  return [x + sd.inX * v, z + sd.inZ * v];
 }
