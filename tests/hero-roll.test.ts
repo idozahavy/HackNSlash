@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DODGE } from "../src/sim/player";
 import { FIELD_SEALS } from "../src/sim/ground";
 import { heightAt, ZONES } from "../src/sim/terrain";
-import { at, bladePoints, floorDepth, heroView, stick, wallDepth, worldRot, yawTurn, type HeroView } from "./helpers/heroMotion";
+import { angle, at, bladePoints, floorDepth, heroView, stick, wallDepth, worldRot, yawTurn, type HeroView } from "./helpers/heroMotion";
 
 /**
  * Item #25 (reviews after decision 12a's faster dodge, 21 m/s / 5.7 m): the dodge roll as drawn, each sim step
@@ -40,6 +40,9 @@ describe("item #25: the dodge roll", () => {
     let prevBlade: Vector3 | null = null, prevJoints: Quaternion[] | null = null;
     const JN = ["torso", "head", "shR", "elR", "hipR", "knR", "hipL", "knL"] as const;
     let prev = worldRot(hv.parts.hips);
+    // round 3: the spine's (hip joint to head) turn and the head's rise per frame, frames balled up / low, the lowest boot
+    const spineNow = () => at(hv.parts.j.head!, 0, 0.13, 0).subtract(at(hv.parts.hips));
+    let spine = spineNow(), headWas = NaN, spineStep = 0, headRise = 0, balled = 0, low = 0, soleSunk = 0;
     const start = w.player.pos.clone();
     for (let i = 0; i < frames; i++) {
       const inp = rollIn(i);
@@ -61,6 +64,16 @@ describe("item #25: the dodge roll", () => {
           prevJoints = js;
         }
         const hp = at(hv.parts.hips);
+        if (k === 4) {
+          const s = spineNow(), under = w.floorAt(hp.x, hp.z, hp.y + 0.3), headH = hp.y + s.y - under;
+          spineStep = Math.max(spineStep, angle(spine, s));
+          spine = s;
+          if (!Number.isNaN(headWas)) headRise = Math.max(headRise, headH - headWas);
+          headWas = headH;
+          if (headH < 1) balled++;
+          if (headH < 1.45) low++;
+          for (const sole of hv.rig.soles()) for (const p of sole) soleSunk = Math.max(soleSunk, floorDepth(w, p));
+        }
         for (const kn of [hv.parts.j.knR!, hv.parts.j.knL!]) soleHigh = Math.max(soleHigh, at(kn, 0, -0.53, 0.05).y - w.floorAt(hp.x, hp.z, hp.y + 0.3));
         // what the ball rolls on: the head's top must never be its lowest point near the floor (it stood on it)
         const J = hv.parts.j;
@@ -84,7 +97,7 @@ describe("item #25: the dodge roll", () => {
     travel = Math.hypot(w.player.pos.x - start.x, w.player.pos.z - start.z);
     const rig = hv.rig as unknown as { rollBlockTurn: number; rollBlockF: number };
     const braced = rig.rollBlockF >= 0 ? R2(rig.rollBlockTurn) : null;
-    return { swordInFloor: R2(floor), swordInWall: R2(wall), handInWall: R2(handWall), maxYawPerFrame: R2(maxTurn), onHead, swordHidden: hidden, bladeStep: R2(bladeStep), jointStep: R2(jointStep), soleHigh: R2(soleHigh), bracedAtTurn: braced, rendered, travel: R2(travel) };
+    return { swordInFloor: R2(floor), swordInWall: R2(wall), handInWall: R2(handWall), maxYawPerFrame: R2(maxTurn), onHead, swordHidden: hidden, bladeStep: R2(bladeStep), jointStep: R2(jointStep), soleHigh: R2(soleHigh), bracedAtTurn: braced, rendered, travel: R2(travel), spineStep: R2(spineStep), headRise: R2(headRise), balled, low, soleSunk: R2(soleSunk) };
   }
 
   const check = (label: string, r: ReturnType<typeof roll>) => {
@@ -96,7 +109,28 @@ describe("item #25: the dodge roll", () => {
     expect.soft(r.onHead, `${label}: renders balanced on the top of the head`).toBe(0);
     expect.soft(r.swordHidden, `${label}: renders with the sword put away`).toBe(0);
     expect.soft(r.bladeStep, `${label}: the blade's swing in one frame (deg)`).toBeLessThanOrEqual(35);
+    expect.soft(r.spineStep, `${label}: the spine's turn in one frame (deg)`).toBeLessThanOrEqual(50);
+    expect.soft(r.headRise, `${label}: the head's rise in one frame (m)`).toBeLessThanOrEqual(0.4);
+    expect.soft(r.soleSunk, `${label}: a boot below the floor (m)`).toBeLessThanOrEqual(0.03);
   };
+
+  /**
+   * Round 3 (the chase-view roll: "the ball lasts only 3 frames, then pops to an upright kneeling float"): that roll
+   * slid along the arena's ring wall 27 degrees off square, and judged by its first direction it read as stopped. A
+   * roll that keeps moving holds its ball through the dash and comes up low.
+   */
+  it("holds the ball through the dash, on open ground and sliding along a wall, and comes up low", () => {
+    arena.place(-12, 0, -4, Math.PI / 2);
+    const open = roll(arena, false, () => stick(Math.PI / 2, 1), 20, () => stick(Math.PI / 2, 1), 24);
+    check("open ground", open);
+    arena.place(-13, 0, -4, Math.PI);
+    const graze = roll(arena, false, () => stick(Math.PI, 1), 20, () => stick(Math.PI, 1), 24);
+    check("along the ring wall", graze);
+    for (const [label, r] of [["open ground", open], ["along the ring wall", graze]] as const) {
+      expect.soft(r.balled, `${label}: frames with the head under 1 m of the 15 dashing`).toBeGreaterThanOrEqual(12);
+      expect.soft(r.low, `${label}: frames with the head under 1.45 m (the ball and the crouch)`).toBeGreaterThanOrEqual(15);
+    }
+  });
 
   it("out of a run, from standing (back roll) and locked on (side roll)", () => {
     arena.place(-12, 0, -4, Math.PI / 2);
