@@ -672,8 +672,8 @@
     },
     "status": {
       "id": "M16", "name": "Status screen (loading / error)", "layer": "modal", "selectors": [".status"],
-      "reference": "panel M11 + error banner; migration slice 2", "implementation": "index.html #status, src/style.css, src/main.ts",
-      "anatomy": "Full screen on color.bg at z.modal. Loading: kicker (type.kicker, accent), title (type.title), and a shape.skew.fill accent sweep over a track (a static bar with reduced motion). Error: kicker and bar turn danger, the title says what failed and the message sits in a banner (type.body, text-muted on surface, border.bar danger edge).",
+      "reference": "panel M11 + error banner; migration slice 2", "implementation": "index.html #status, src/style.css, src/ui/status.ts",
+      "anatomy": "Full screen on color.bg at z.modal. Loading: kicker (type.kicker, accent), title (type.title), and a shape.skew.fill accent sweep over a track (a static bar with reduced motion). Error: kicker and bar turn danger, the title says what failed and the message sits in a banner (type.body, text-muted on surface, border.bar danger edge). Cover (.cover, in-page scene switch): the same screen fades in over the running game (duration.enter) and out on the new scene (duration.base); bare color.bg, the loading content (.card) only when the build takes longer.",
       "tokens": { "title": "{type.title}", "kicker": "{type.kicker}", "message": "{type.body}", "bar": "{border.bar}", "z": "{z.modal}" },
       "variants": {
         "loading": { "states": {

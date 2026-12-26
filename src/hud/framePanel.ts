@@ -83,6 +83,20 @@ export class FramePanel {
     this.root.hidden = !on;
   }
 
+  /** Another scene's World from here on: empty until the hero's next move there. */
+  reset(): void {
+    this.tl = null;
+    this.moveId = "";
+    this.running = false;
+    this.endFrame = 0;
+    this.setCursor(Number.NaN);
+    this.enemyText = "";
+    this.name.textContent = this.table.textContent = this.note.textContent = this.enemy.textContent = "";
+    for (const e of Object.values(this.stats)) e.textContent = "—";
+    this.empty.hidden = false;
+    this.track.hidden = this.after.hidden = true;
+  }
+
   /** Once per render. */
   update(src: FrameSource): void {
     if (!this.enabled) return;

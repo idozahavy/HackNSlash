@@ -32,6 +32,15 @@ export function registerDebug(name: string, fn: DebugFn): void {
   if (g) g[name] = fn;
 }
 
+/** The tools modules have registered so far; `restoreDebug` puts them back after a new scene's modules took their names and then failed to build. */
+export function savedDebug(): Readonly<Record<string, DebugFn>> {
+  return { ...extras };
+}
+
+export function restoreDebug(saved: Readonly<Record<string, DebugFn>>): void {
+  for (const [name, fn] of Object.entries(saved)) if (extras[name] !== fn) registerDebug(name, fn);
+}
+
 /**
  * window.__game: the handle tools/tests use to drive the running game deterministically
  * (tools/capture.mjs, playtests). Every argument is validated; it is reachable from the console.
@@ -343,17 +352,14 @@ export function installDebugApi(game: Game): void {
       return game.world.snapshot();
     },
     /**
-     * Reloads the page onto another scene (arena | field, round 9): a scene switch rebuilds the whole
-     * physics world, so it is not done in place. With no argument, returns the current scene kind
-     * without reloading (see also `__game.scene` for the live Babylon Scene object).
+     * Switches to another scene (arena | field) in the page, like the pause menu's Scene row: a promise of
+     * { scene, switched, ms, error? } that settles once the new scene is in view. With no argument, returns the
+     * current scene kind (see also `__game.scene` for the live Babylon Scene object).
      */
     gotoScene(name?: unknown) {
       if (name === undefined) return game.world.sceneKind;
       if (!(SCENE_KINDS as readonly unknown[]).includes(name)) throw new Error(`gotoScene(name?) takes one of ${SCENE_KINDS.join(", ")}`);
-      const url = new URL(location.href);
-      url.searchParams.set("scene", name as string);
-      location.href = url.toString();
-      return { reloading: true, scene: name };
+      return game.switchScene(name as SceneKind);
     },
   };
   (window as unknown as { __game: typeof api }).__game = Object.assign(api, extras);
@@ -443,13 +449,25 @@ class PerfSampler implements FrameProbe {
     p.fill(0);
   }
 
-  stop(): Record<string, unknown> {
-    if (this.game.probe === this) this.game.probe = null;
+  /** Stops recording and lets go of the scene (its instrumentation would hold a disposed scene); the rows so far stay. */
+  detach(): void {
+    if (this.game.probe !== this) return;
+    this.game.probe = null;
     this.sceneInst.dispose();
     if (this.engineInst) {
       this.engineInst.captureGPUFrameTime = false;
       this.engineInst.dispose();
     }
+  }
+
+  /** The scene goes away under the sampler (scene switch): what it has is all there will be. */
+  sceneGone(): void {
+    this.truncated = true;
+    this.detach();
+  }
+
+  stop(): Record<string, unknown> {
+    this.detach();
     return { ...this.rows, gpu: this.gpu, gpuTimer: this.gpuTimer, truncated: this.truncated };
   }
 }

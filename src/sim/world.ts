@@ -1,18 +1,18 @@
-import { HavokPlugin, Vector3, type Scene } from "@babylonjs/core";
+import { HavokPlugin, Vector3, type PhysicsEngineV2, type Scene } from "@babylonjs/core";
 import { AI, ENGAGE, type Sense } from "../combat/ai";
 import { DAMAGE_TAKEN, isDifficulty, type Difficulty } from "../combat/difficulty";
 import { AttackDirector, DIRECTOR, SurroundRing, type RingArc } from "../combat/director";
 import type { EquipResult } from "../combat/abilities";
 import {
   AERO, AERO_KNOCKBACK_HIT, AERO_LAUNCH_HIT, AERO_PULSE_HIT, GRAVITY, GRAVITY_HIT, ITEMS, MAGNET, MAGNET_CRUSH_HIT, MAGNET_TICK_HIT,
-  SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId,
+  SPELL_PROJECTILES, SPELL_TUNING, SPELLS, validateLoadout, writeDeckView, type ItemId, type LoadoutSlot,
 } from "../combat/decks";
 import { MIND } from "../combat/enemy";
 import type { GameEvent } from "../combat/events";
 import { activeShape, arcScratch, contactPoint, shapeHits, shapeSource } from "../combat/geometry";
 import { chipDamage, GUARD, isFrontal, resolveGuard } from "../combat/guard";
 import { BURST } from "../combat/burst";
-import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, ROCKET, SHOTGUN, SPREAD, spreadDirs, type GunHand } from "../combat/guns";
+import { aimFrom, GUN_MOVES, GUN_PROJECTILES, gunBarrel, gunMuzzle, GUNS, pelletDamage, randomSpreadDirs, ROCKET, SHOTGUN, SPREAD, spreadDirs, type GunHand, type GunId } from "../combat/guns";
 import { resolveHit, type HitResult, type HitTracker } from "../combat/hits";
 import { findFrameData, movePhase } from "../combat/framedata";
 import { ENEMIES, ENEMY_KINDS, ENEMY_PROJECTILES, isEnemyKind, isRangedKind } from "../combat/moves/enemies";
@@ -20,6 +20,7 @@ import { HOLD_MOVE, THROWN_HIT } from "../combat/moves/gauntlets";
 import { PULL_ANCHORED } from "../combat/moves/whip";
 import { BOWL_HIT, THROW_AIM } from "../combat/moves/grapple";
 import { HOOK, hookGoal } from "../combat/moves/scythe";
+import type { Moveset } from "../combat/combo";
 import { BLADE, GAUNTLETS } from "../combat/movesets";
 import { Projectile, PROJ } from "../combat/projectiles";
 import type { FloorFn } from "../combat/reaction";
@@ -103,6 +104,30 @@ export interface WorldOptions {
   /** Enemy AI difficulty (the attack director's preset) and Damage difficulty (damage the hero takes); default normal. */
   aiDifficulty?: Difficulty;
   damageDifficulty?: Difficulty;
+}
+
+/**
+ * What the hero takes along into another scene (decision "Scene switch"): his loadout, the melee weapon and gun in
+ * hand, and the sandbox's Enemy AI toggle. HP, MP, Surge, style and everything else start fresh in the new World.
+ */
+export interface CarryOver {
+  spells: LoadoutSlot[];
+  abilities: readonly string[];
+  items: Record<ItemId, number>;
+  melee: Moveset;
+  gun: GunId;
+  ai: boolean;
+}
+
+/** Frees every body and shape left in a scene's physics world, and the world (a disposed body lets go of its shape without freeing it). */
+export function freePhysics(scene: Scene): void {
+  const physics = scene.getPhysicsEngine() as PhysicsEngineV2 | null;
+  if (!physics) return;
+  for (const body of [...physics.getBodies()]) {
+    body.shape?.dispose();
+    body.dispose();
+  }
+  scene.disablePhysicsEngine();
 }
 
 /** Settings store hitstop in ms; the sim counts whole frames. */
@@ -253,7 +278,7 @@ export class World {
   /** Reaction command prompt on E (HUD). */
   readonly reaction: ReactionView = freshReactionView();
   hitstopFrames: number;
-  /** arena or field (round 9); set once at construction (a scene switch is a page reload, see core/params.ts). */
+  /** arena or field (round 9); set once at construction (a scene switch builds a new World: src/session.ts). */
   readonly sceneKind: SceneKind;
   /** Soft movement / spawn / projectile bound (m from the origin): ARENA_RADIUS on the arena, FIELD_BOUNDS on the field. */
   readonly bounds: number;
@@ -366,6 +391,41 @@ export class World {
       this.player = new Player(scene, PLAYER_SPAWN, 0);
       for (const [x, z] of [[0, 2], [-4, 5], [4, 5]] as const) this.targets.push(new Dummy(this.nextId++, new Vector3(x, 0, z), scene));
     }
+  }
+
+  /** What the hero takes along into another scene, as it is now (copies: this World may go). */
+  carry(): CarryOver {
+    const p = this.player;
+    return {
+      spells: [...p.spellLoadout], abilities: [...p.abilities.equipped], items: { ...p.items.counts },
+      melee: p.fighter.set, gun: p.guns.view.gun, ai: this.ai,
+    };
+  }
+
+  /** A fresh World takes over what `carry()` gave in the scene the hero came from; nothing else of his changes. */
+  adopt(c: CarryOver): void {
+    const p = this.player;
+    p.abilitySet.clear();
+    for (const id of c.abilities) p.abilitySet.equip(id);
+    Object.assign(p.items.counts, c.items);
+    p.fighter.swap(c.melee);
+    p.guns.view.gun = c.gun;
+    this.setSpellLoadout(c.spells); // last: it rewrites the deck view, item counts included
+    this.ai = c.ai;
+  }
+
+  /**
+   * Frees everything this World holds in Havok (the wasm heap is not garbage collected): the characters' bodies, the
+   * level's colliders and their shapes, and the physics world itself. Call it before its Scene is disposed; the World
+   * is dead afterwards.
+   */
+  dispose(): void {
+    for (const e of this.enemies) e.dispose();
+    for (const t of this.targets) if (t instanceof Dummy) t.dispose();
+    this.enemies.length = this.targets.length = 0;
+    if (!this.scene.getPhysicsEngine()) return; // disposed already
+    this.player.dispose();
+    freePhysics(this.scene);
   }
 
   /** Base terrain height at (x, z): 0 on the flat arena, the field's rolling terrain otherwise (no ruin tops). */

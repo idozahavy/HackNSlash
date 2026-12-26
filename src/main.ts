@@ -5,16 +5,17 @@ import { readLaunchOptions } from "./core/params";
 import { installDebugApi } from "./debug/debugApi";
 import { Game } from "./game";
 import { HintPlacer } from "./ui/hint";
+import { StatusScreen } from "./ui/status";
 
 async function boot(): Promise<void> {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  const status = document.getElementById("status")!;
+  const status = new StatusScreen(document.getElementById("status")!);
   const opts = readLaunchOptions(location.search);
   try {
-    const game = await Game.create(canvas, opts);
+    const game = await Game.create(canvas, opts, status);
     installDebugApi(game);
     game.start();
-    status.hidden = true;
+    status.hide();
     const hint = document.getElementById("hint")!;
     // A refused pointer lock means free-mouse play (see KeyboardMouse), so the hint goes away too.
     // The pause menu has its own Resume, so the hint hides while it is open.
@@ -30,23 +31,8 @@ async function boot(): Promise<void> {
     document.addEventListener("pointerlockerror", () => queueMicrotask(syncHint));
     syncHint();
   } catch (e) {
-    showError(status, e instanceof Error ? e.message : String(e));
+    status.error("Could not start", e instanceof Error ? e.message : String(e));
     throw e;
-  }
-}
-
-/** Turns the loading screen into the error screen (M16). The message goes in as text, never as HTML. */
-function showError(status: HTMLElement, message: string): void {
-  status.classList.add("error");
-  status.setAttribute("role", "alert");
-  const kicker = status.querySelector(".kicker");
-  const title = status.querySelector(".title");
-  const msg = status.querySelector<HTMLElement>(".msg");
-  if (kicker) kicker.textContent = "Error";
-  if (title) title.textContent = "Could not start";
-  if (msg) {
-    msg.textContent = message || "Unknown error.";
-    msg.hidden = false;
   }
 }
 

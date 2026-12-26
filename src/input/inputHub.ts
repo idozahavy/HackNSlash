@@ -48,6 +48,17 @@ export class InputHub {
     return this.script !== null;
   }
 
+  /**
+   * Forgets what the live devices collected since the last sample: presses and mouse look made while the game was
+   * not looking (a scene switch). Keys and buttons still held stay held; a running script is not touched.
+   */
+  flush(): void {
+    for (const src of this.devices) {
+      src.poll();
+      src.consumeLook();
+    }
+  }
+
   sample(cameraYaw: number): InputFrame {
     const frame = emptyFrame(cameraYaw);
     const sources = this.script ? [this.script] : this.devices;

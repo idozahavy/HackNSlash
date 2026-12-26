@@ -1,5 +1,5 @@
 # design/.lock: written by node design/scripts/build.mjs. Read it before UI work; verify-design.mjs fails when it is stale.
 version 1.1.0
 tokens.json sha256 42b46c2569235bcbfc80fa0fb51c328d699a1ed4df8656d9f9df9951905c9c74
-components.json sha256 e8af85d93cf4cfdabc03a852ee99f2724626ef03cc16a01bd6cd4e1e3d0dfb6a
-combined sha256 5aa0e4bafec2407d2a729c07e49f8b8208633792b80396d57f7f54bc96b233f9
+components.json sha256 3dffccb238f9cedbd51f061310739503f66ae94631c5f5deb30e6a57bac0b701
+combined sha256 6399d361017b0e1f09b49f5ceb621e1ff4af0b10ca251d24a50252b9d1dc72c3
