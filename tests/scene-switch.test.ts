@@ -10,6 +10,7 @@ import { parseScript, ScriptInput, type ScriptStep } from "../src/input/scriptIn
 import { Session, type SessionSpec } from "../src/session";
 import { World, type SceneKind } from "../src/sim/world";
 import { NO_MODELS } from "../src/view/models/modelSet";
+import { Stage } from "../src/view/stage";
 import { havok, headlessWorld } from "./helpers/headlessWorld";
 
 /** Playtest 2 #4: arena <-> field in the page. What runs without a DOM: Session, World.dispose, World.carry / adopt. */
@@ -193,6 +194,18 @@ describe("Session", () => {
       vi.spyOn(World.prototype, "groundY").mockImplementation(() => { throw new Error("no ground"); });
       expect(() => new Session({ ...bad, look: "plaza" })).toThrow("no ground");
       vi.restoreAllMocks();
+      // the Stage itself throws: half-way (its shadow setup), and near its end (its look root, everything else is there)
+      const at = [[Stage.prototype, "useShadowBox"], [Object.getPrototypeOf(running.stage.scene), "addTransformNode"]] as const;
+      for (const [proto, method] of at) {
+        const real = proto[method];
+        proto[method] = () => { throw new Error("no stage"); };
+        try {
+          expect(() => new Session({ ...bad, look: "plaza" })).toThrow("no stage");
+        } finally {
+          proto[method] = real;
+        }
+        expect(engine.scenes).toEqual([running.stage.scene]);
+      }
     });
     expect(live).toEqual({ World: 0, Body: 0, Shape: 0, QueryCollector: 0 });
     expect(await held(engine)).toEqual(before);

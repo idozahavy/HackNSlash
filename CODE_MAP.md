@@ -24,11 +24,11 @@ From the import statements; (n) = importing files. type-only = every import from
 
 Imports leaving src/: `view -> design/models/contract.json`.
 
-## src/ (151 files, 40510 lines)
-### src/ (4 files, 702 lines)
-- `src/game.ts` 538L 18c: exports `Game`, `FrameProbe`, `SwitchResult`
+## src/ (151 files, 40538 lines)
+### src/ (4 files, 730 lines)
+- `src/game.ts` 555L 19c: exports `Game`, `FrameProbe`, `SwitchResult`
 - `src/main.ts` 39L 7c: (no top comment, no exports)
-- `src/session.ts` 65L 1c: exports `Session`, `SessionSpec`
+- `src/session.ts` 76L 1c: exports `Session`, `SessionSpec`
 - `src/style.css` 60L 4c: Page shell, status screen, controls hint and key chips (Twilight Stack, design/scheme.md).
 ### src/audio/ (7 files, 1885 lines)
 - `src/audio/eventSounds.ts` 217L 17c: Turns the sim's events into sounds.
@@ -193,7 +193,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `src/view/rig/enemy/thinParts.ts` 269L 3c: Enemy skin parts drawn as THIN instances (perf/state.md PERF-015, the 100+ enemy request).
 - `src/view/rig/enemy/wisp.ts` 150L 5c: exports `WispRig`
 
-## tests/ (91 files, 18564 lines)
+## tests/ (91 files, 18577 lines)
 - `tests/arsenal-world.test.ts` 462L 6c: arsenal in the headless World
 - `tests/audio-events.test.ts` 111L 6c: event -> sound mapping
 - `tests/blob-shadow-look.test.ts` 58L 1c: blob shadows survive a look switch
@@ -251,7 +251,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tests/round9-review.test.ts` 155L 3c: Round 9 review pass: regressions for the bugs found in the magic and guns ...
 - `tests/run-cycle-feet.test.ts` 127L 2c: run cycle: planted boots stay put, swinging ones clear the floor
 - `tests/sandbox-world.test.ts` 172L 2c: sandbox tools (headless World)
-- `tests/scene-switch.test.ts` 223L 1c: Playtest 2 #4: arena <-> field in the page.
+- `tests/scene-switch.test.ts` 236L 1c: Playtest 2 #4: arena <-> field in the page.
 - `tests/scythe-world.test.ts` 218L 2c: scythe in the World (round 9, headless)
 - `tests/settings.test.ts` 42L 2c: settings
 - `tests/shadow-box.test.ts` 146L 2c: shadow box: texel snapping (no shimmering edges while the hero moves)
@@ -272,7 +272,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tests/world.test.ts` 60L 1c: World (headless, Havok in Node)
 - `tests/combat/` 15 files, 3151 lines, the pure rules in src/combat/, no World: `arsenal.test.ts` 395L 6c (gauntlets moveset), `combo.test.ts` 263L 4c (directionCommand), `director.test.ts` 316L 3c (difficulty presets), `enemies.test.ts` 335L 5c (enemy brains), `fighter.test.ts` 298L 2c (Fighter: moves and the input buffer), `framedata.test.ts` 78L 6c (frame data), `geometry.test.ts` 82L 1c (localToWorld), `heavies-audit.test.ts` 93L 1c (heavies audit: which press owns the hold), `hits.test.ts` 56L 1c (resolveHit), `meters.test.ts` 414L 7c (style meter), `projectiles.test.ts` 104L 1c (seeking blade throw), `reaction.test.ts` 151L 1c (VictimBody reactions), `round8.test.ts` 93L 2c (abilities with AP (round 8)), `scythe.test.ts` 315L 2c (scythe moveset (round 9): combo graph), `whip.test.ts` 158L 2c (combo graph: whip (round 9))
 
-## tools/ (76 files, 12543 lines)
+## tools/ (76 files, 12620 lines)
 - `tools/art-capture.mjs` 38L 1c: Screenshots design/mockups/art-lab.html for each direction plus the 2x2 ...
 - `tools/capture.mjs` 112L 5c: One-command visual capture of the running game.
 - `tools/charlight-check.mjs` 274L 1c: Character light check: how the characters' materials come out on screen in ...
@@ -293,7 +293,7 @@ Imports leaving src/: `view -> design/models/contract.json`.
 - `tools/model-turntable/audit.mjs` 311L 2c (+ .d.mts 28L): Pure helpers of the model turntable: the views of a contact sheet, the sheet ...
 - `tools/model-turntable/page.ts` 586L 2c: The model turntable page, driven by tools/model-turntable.mjs.
 - `tools/perf.mjs` 1103L 16c: One-command performance run of the real game: the installed Microsoft Edge with ...
-- `tools/scene-check.mjs` 422L 0c: The in-page scene switch in the real game: how long it takes, what it leaves ...
+- `tools/scene-check.mjs` 499L 1c: The in-page scene switch in the real game: how long it takes, what it leaves ...
 - `tools/screens.json` 9L 2c: 7 keys: idle, run, jump, ...
 - `tools/sfx-check.html` 532L 6c: SFX check
 - `tools/sfx-check.mjs` 200L 9c: Offline render + loudness check of every synthesised sound effect.

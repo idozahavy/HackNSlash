@@ -75,6 +75,7 @@ npm run input-check                               # real (CDP) mouse + keyboard:
 
 ```
 npm run scene-check                               # the in-page scene switch in the real game: ms each way, what every visit leaves behind (meshes, materials, textures, observers, shaders, GPU objects, Havok handles, heap; old scenes collectable), carry-over, a switched scene plays like a fresh page load, a failed build, live mouse / keyboard / gamepad picks -> qa/scene-check/report.json
+npm run scene-check -- --only live                # one part: rounds | parity | live
 npm run scene-check -- --cycles 8 --shots 1       # more rounds; --shots films a switch each way: qa/captures/scene-switch-<field|arena>-<ms>ms.png
 ```
 

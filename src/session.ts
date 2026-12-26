@@ -21,6 +21,17 @@ export interface SessionSpec {
   carry?: CarryOver;
 }
 
+/** A Stage whose constructor throws never reaches its caller, but its Babylon scene is on the engine already: that one goes again. */
+function buildStage(engine: Engine): Stage {
+  const before = [...engine.scenes];
+  try {
+    return new Stage(engine);
+  } catch (e) {
+    for (const s of [...engine.scenes]) if (!before.includes(s)) s.dispose();
+    throw e;
+  }
+}
+
 /**
  * Everything that belongs to one scene (arena or field) and goes with it: the Babylon scene with its rendering setup,
  * the sim world and the view, plus the sandbox debug views. The game holds one at a time; a scene switch builds the
@@ -35,7 +46,7 @@ export class Session {
   /** Builds the scene, all in one go (~0.3-2 s of main thread). Throws with nothing left behind when a part fails. */
   constructor(spec: SessionSpec) {
     const { settings } = spec;
-    const stage = (this.stage = new Stage(spec.engine));
+    const stage = (this.stage = buildStage(spec.engine));
     let world: World | null = null;
     try {
       stage.models = spec.models;

@@ -5,6 +5,7 @@
  *
  *   npm run scene-check                    ~1 min, one line per check (PASS / FAIL / SKIP)
  *   npm run scene-check -- --cycles 8      more arena <-> field rounds for the leak counts (default 3)
+ *   npm run scene-check -- --only live     one part: rounds, parity or live
  *   npm run scene-check -- --shots 1       also films a switch each way: qa/captures/scene-switch-<to>-<ms>ms.png
  *
  * Writes qa/scene-check/report.json (every visit's counts and times). Exits 1 when a count grows from visit to visit,
@@ -16,10 +17,11 @@ import { isDeepStrictEqual } from "node:util";
 import { openGame, parseArgs, root, watchErrors, withBrowser } from "./lib/harness.mjs";
 
 const args = parseArgs(process.argv.slice(2), fail);
-for (const k of Object.keys(args)) if (!["cycles", "shots"].includes(k)) fail(`unknown option --${k}`);
+for (const k of Object.keys(args)) if (!["cycles", "shots", "only"].includes(k)) fail(`unknown option --${k}`);
 const cycles = Number(args.cycles ?? "3");
 if (!Number.isInteger(cycles) || cycles < 2 || cycles > 30) fail("--cycles takes an integer 2-30");
 const shots = args.shots === "1";
+if (args.only !== undefined && !["rounds", "parity", "live"].includes(args.only)) fail("--only takes rounds, parity or live");
 
 /** A fight that touches the moves, the guns and the effects, so a visited scene has something to leave behind. */
 const FIGHT = [
@@ -28,23 +30,25 @@ const FIGHT = [
 ];
 
 /**
- * Counts that move a little without a leak, and by how much: the JS heap (MB; V8's compiled code grows ~0.5 MB a round
- * at first), the DOM, and vertex arrays (made when a mesh is first drawn, so they depend on what came into view).
- * Every other count may not grow at all.
+ * Counts that move a little without a leak, and the most they may grow per visit on average (measured noise over 2 more
+ * visits in brackets): the JS heap in MB (V8's compiled code: 1.5), listeners (one step of 10: 5), vertex arrays (made
+ * when a mesh is first drawn, so they depend on what came into view; one step of 5: 2.5) and DOM nodes (0). Every other
+ * count may not grow at all.
  */
-const SLACK = { heapMB: 8, domNodes: 40, listeners: 20, glVertexArray: 15 };
+const PER_VISIT = { heapMB: 2.5, domNodes: 4, listeners: 6, glVertexArray: 3 };
 
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, status: ok === null ? "SKIP" : ok ? "PASS" : "FAIL", detail });
   console.log(`${results.at(-1).status}  ${name}${detail ? `  (${detail})` : ""}`);
 };
-const report = { visits: [], switches: [], reload: {} };
+const report = { visits: [], switches: [], reload: {}, camera: {} };
 const t0 = Date.now();
 
 await withBrowser(5197, async ({ browser, base }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-  for (const [name, part] of Object.entries({ rounds: cyclesPart, parity: parityPart, "live play": livePart, ...(shots ? { film: shotsPart } : {}) })) {
+  for (const [name, part] of Object.entries({ rounds: cyclesPart, parity: parityPart, live: livePart, ...(shots ? { film: shotsPart } : {}) })) {
+    if (args.only && name !== args.only && name !== "film") continue;
     try {
       await part(context, base);
     } catch (e) {
@@ -59,7 +63,8 @@ await mkdir(out, { recursive: true });
 await writeFile(path.join(out, "report.json"), JSON.stringify({ ...report, results }, null, 1));
 for (const to of ["field", "arena"]) {
   const ms = report.switches.filter((s) => s.to === to).map((s) => Math.round(s.ms));
-  console.log(`switch to the ${to}: first ${ms[0]} ms, then ${ms.slice(1).join(" / ")} ms  (a page load of it: ${Math.round(report.reload[to] ?? NaN)} ms)`);
+  if (!ms.length) continue; // --only another part
+  console.log(`switch to the ${to}: first ${ms[0]} ms, then ${ms.slice(1).join(" / ")} ms${report.reload[to] ? `  (a page load of it: ${Math.round(report.reload[to])} ms)` : ""}`);
 }
 const bad = results.filter((r) => r.status === "FAIL").length;
 console.log(`${results.length} checks, ${bad} failed, ${((Date.now() - t0) / 1000).toFixed(0)} s -> qa/scene-check/report.json`);
@@ -70,6 +75,7 @@ process.exit(bad ? 1 : 0);
 async function cyclesPart(context, base) {
   const { page, errors, cdp } = await open(context, base, { paused: "1", seed: "1" }, countGpuObjects);
   await page.evaluate(installProbe);
+  await page.keyboard.press("KeyP"); // bound to nothing: the gesture that starts the audio, so its nodes are counted too
 
   // what the hero brings along, and the fight he leaves behind
   const left = await page.evaluate((fight) => {
@@ -107,6 +113,7 @@ async function cyclesPart(context, base) {
   const fresh = p.hp === p.hpMax && p.mp === p.mpMax && s.surge === 0 && s.style.points === 0 && s.frame === 0 && s.enemies.length === 0 && s.lock === null && s.projectiles.length === 0 && s.readout.hits === 0;
   check("HP, MP, Surge, style and the fight start fresh", fresh, `hp ${p.hp} mp ${p.mp} surge ${s.surge} style ${s.style.points} frame ${s.frame} readout hits ${s.readout.hits}`);
 
+  check("the audio runs, so its nodes are counted", await page.evaluate(() => window.__sc.heard > 0), `most nodes at once: ${await page.evaluate(() => window.__sc.heard)}`);
   await page.evaluate(() => window.__game.hitboxes(false));
   for (let i = 1; i <= cycles; i++) {
     // one switch with a perf sampler running: its instrumentation must let go of the old scene
@@ -125,7 +132,7 @@ async function cyclesPart(context, base) {
   // the first visit of each scene compiles its shaders and fills the caches that stay; from the second on nothing may grow
   for (const scene of ["arena", "field"]) {
     const v = report.visits.filter((x) => x.scene === scene).slice(1), a = v[0].counts, b = v.at(-1).counts;
-    const grown = growth(a, b);
+    const grown = growth(a, b, v.length - 1);
     check(`nothing grows over ${v.length - 1} more visits of the ${scene}`, grown.length === 0, grown.join(", "));
   }
   const alive = await page.evaluate(() => window.__sc.refs.map((r, i) => (r.deref() ? i : -1)).filter((i) => i >= 0));
@@ -158,20 +165,25 @@ async function visit(page, cdp, scene, fight) {
     if (r.pending) check(`every shader of the ${scene} is ready when it is shown`, false, `${r.pending} still compiling`);
     report.switches.push({ to: scene, ms: r.res.ms, total: r.total });
     ({ arrived, tools } = r);
-    await page.evaluate((f) => { const g = window.__game; g.spawn("imp", 4); g.runScript(f, 240); }, fight);
+    await page.evaluate((f) => { const g = window.__game; g.spawn("imp", 4); g.runScript(f, 240); window.__sc.heard = Math.max(window.__sc.heard, g.audioStats().nodes); }, fight);
   }
-  // a task for Babylon's deferred observer removal, then two rounds of garbage collection
+  await settle(page, cdp);
+  const counts = await page.evaluate(() => window.__sc.counts());
+  const { nodes, jsEventListeners } = await cdp.send("Memory.getDOMCounters");
+  const { usedSize } = await cdp.send("Runtime.getHeapUsage");
+  Object.assign(counts, { domNodes: nodes, listeners: jsEventListeners, heapMB: Math.round(usedSize / 1e5) / 10 });
+  const v = { scene, counts, arrived, tools };
+  report.visits.push({ scene, counts });
+  return v;
+}
+
+/** Before counting: the voices ring out, a task for Babylon's deferred observer removal, two rounds of garbage collection. */
+async function settle(page, cdp) {
+  await page.waitForFunction(() => window.__game.audioStats().voices === 0, null, { timeout: 10_000 });
   for (let i = 0; i < 2; i++) {
     await page.waitForTimeout(60);
     await cdp.send("HeapProfiler.collectGarbage");
   }
-  const counts = await page.evaluate(() => window.__sc.counts());
-  const { nodes, jsEventListeners } = await cdp.send("Memory.getDOMCounters");
-  const { usedSize } = await cdp.send("Runtime.getHeapUsage");
-  Object.assign(counts, { domNodes: nodes, listeners: jsEventListeners, heapMB: Math.round(usedSize / 1e6) });
-  const v = { scene, counts, arrived, tools };
-  report.visits.push({ scene, counts });
-  return v;
 }
 
 /** In the page: counts live Havok handles (made minus released since now) and what scene and engine hold. */
@@ -187,7 +199,7 @@ function installProbe() {
   }
   const observers = (o) => Object.entries(o).reduce((n, [k, v]) => n + (/Observable$/.test(k) ? v?.observers?.length ?? 0 : 0), 0);
   window.__sc = {
-    refs: [],
+    refs: [], heard: 0,
     counts() {
       const s = g.scene, e = s.getEngine();
       return {
@@ -195,6 +207,7 @@ function installProbe() {
         engScenes: e.scenes.length, engTextures: e.getLoadedTexturesCache().length, engObservers: observers(e), engPosts: e.postProcesses.length,
         effects: Object.keys(e._compiledEffects).length, bodies: s.getPhysicsEngine().getBodies().length,
         hkWorlds: live.World, hkBodies: live.Body, hkShapes: live.Shape, hkQueries: live.QueryCollector,
+        audioNodes: g.audioStats().nodes, audioLoops: g.audioStats().loops,
         ...Object.fromEntries(Object.entries(window.__gl).map(([k, n]) => [`gl${k}`, n])),
       };
     },
@@ -215,33 +228,52 @@ function countGpuObjects() {
 /* ---------------- 2. a scene that cannot be built ---------------- */
 
 async function failurePart(page, cdp, errors) {
-  await page.waitForTimeout(60);
-  const before = await page.evaluate(() => window.__sc.counts());
+  // where it breaks: the Stage near the end of its constructor, or the World once it has its physics
+  for (const [what, method] of [["Stage", "addTransformNode"], ["World", "enablePhysics"]]) {
+    await settle(page, cdp);
+    const before = await page.evaluate(() => window.__sc.counts());
+    const r = await page.evaluate(async (method) => {
+      const g = window.__game, proto = Object.getPrototypeOf(g.scene), real = proto[method];
+      const was = g.gotoScene(), old = g.scene;
+      proto[method] = function (...a) { real.apply(this, a); if (this !== old) throw new Error("scene-check: broken"); }; // the old one runs on
+      const going = g.gotoScene(was === "arena" ? "field" : "arena");
+      let said = null;
+      for (let i = 0; i < 80 && !said; i++) {
+        await new Promise((d) => setTimeout(d, 100));
+        const st = document.getElementById("status");
+        if (st.classList.contains("error") && getComputedStyle(st).opacity === "1") said = `${st.querySelector(".title").textContent}: ${st.querySelector(".msg").textContent}`;
+      }
+      proto[method] = real;
+      const res = await going, f0 = g.snapshot().frame;
+      g.advance(30);
+      return { res, said, same: g.scene === old && g.gotoScene() === was, played: g.snapshot().frame - f0, hidden: document.getElementById("status").hidden };
+    }, method);
+    const logged = expected(errors, "[scene] could not switch");
+    check(`a ${what} that cannot be built: the reason is shown and the old scene plays on`, !r.res.switched && r.same && r.played === 30 && r.hidden && /broken\. You are back in the/.test(r.said ?? "") && logged, `"${r.said}"`);
+    await settle(page, cdp);
+    const grown = growth(before, await page.evaluate(() => window.__sc.counts()));
+    check(`the failed ${what} leaves nothing behind`, grown.length === 0, grown.join(", "));
+  }
+
+  // the browser refuses the new address: the player is in the new scene all the same, and the old one still goes
   const r = await page.evaluate(async () => {
-    const g = window.__game, proto = Object.getPrototypeOf(g.scene), real = proto.enablePhysics;
-    proto.enablePhysics = function (...a) { real.apply(this, a); throw new Error("scene-check: no physics"); };
-    const was = g.gotoScene(), old = g.scene;
-    const going = g.gotoScene(was === "arena" ? "field" : "arena");
-    let said = null;
-    for (let i = 0; i < 80 && !said; i++) {
-      await new Promise((d) => setTimeout(d, 100));
-      const st = document.getElementById("status");
-      if (st.classList.contains("error") && getComputedStyle(st).opacity === "1") said = `${st.querySelector(".title").textContent}: ${st.querySelector(".msg").textContent}`;
-    }
-    const res = await going;
-    proto.enablePhysics = real;
-    const f0 = g.snapshot().frame;
-    g.advance(30);
-    return { res, said, same: g.scene === old && g.gotoScene() === was, played: g.snapshot().frame - f0, hidden: document.getElementById("status").hidden, url: location.search };
+    const g = window.__game, real = history.replaceState;
+    window.__sc.refs = [new WeakRef(g.scene)];
+    history.replaceState = () => { throw new DOMException("scene-check: refused", "SecurityError"); };
+    const to = g.gotoScene() === "arena" ? "field" : "arena", res = await g.gotoScene(to);
+    delete history.replaceState;
+    return { res, there: g.gotoScene() === to, back: history.replaceState === real, scenes: g.scene.getEngine().scenes.length };
   });
-  const i = errors.findIndex((e) => e.includes("[scene] could not switch"));
-  if (i >= 0) errors.splice(i, 1); // the one this part asked for
-  check("a scene that cannot be built: the reason is shown and the old scene plays on", !r.res.switched && r.same && r.played === 30 && r.hidden && /no physics\. You are back in the/.test(r.said ?? "") && i >= 0, `"${r.said}"`);
-  await page.waitForTimeout(60);
-  await cdp.send("HeapProfiler.collectGarbage");
-  const after = await page.evaluate(() => window.__sc.counts());
-  const grown = growth(before, after);
-  check("the failed build leaves nothing behind", grown.length === 0, grown.join(", "));
+  await settle(page, cdp);
+  const gone = await page.evaluate(() => !window.__sc.refs[0].deref());
+  check("a refused address change is no failed switch, and the old scene goes", r.res.switched && !r.res.error && r.there && r.back && r.scenes === 1 && gone && expected(errors, "refused"), JSON.stringify({ ...r, gone }));
+}
+
+/** Takes the one console message this check provoked out of `errors`; false when it is not there. */
+function expected(errors, text) {
+  const i = errors.findIndex((e) => e.includes(text));
+  if (i >= 0) errors.splice(i, 1);
+  return i >= 0;
 }
 
 /* ---------------- 3. parity with a fresh page ---------------- */
@@ -252,6 +284,7 @@ async function parityPart(context, base) {
     const a = await open(context, base, { paused: "1", seed: "1", scene: to });
     report.reload[to] = a.ms;
     const want = await a.page.evaluate((f) => ({ cam: window.__game.camera(), snap: window.__game.runScript(f, 300) }), FIGHT);
+    report.camera[to] = want.cam;
     await a.page.close();
     const b = await open(context, base, { paused: "1", seed: "1", scene: from });
     const got = await b.page.evaluate(async ({ f, to }) => {
@@ -292,28 +325,72 @@ async function livePart(context, base) {
       .catch(async (e) => console.log(`note: the click on "${label}" did not return (${e.name}); the game: ${JSON.stringify(await state())}`));
   };
 
+  if (!report.camera.field) {
+    const a = await open(context, base, { paused: "1", seed: "1", scene: "field" });
+    report.camera.field = await a.page.evaluate(() => window.__game.camera());
+    await a.page.close();
+  }
+  // mouse travel (px) while the cover is up and after it began to lift
+  await page.evaluate(() => {
+    window.__moved = { cover: 0, late: 0 };
+    document.addEventListener("mousemove", (e) => (window.__moved[document.getElementById("status").classList.contains("on") ? "cover" : "late"] += Math.abs(e.movementX) + Math.abs(e.movementY)), true);
+  });
+  const coverUp = () => page.waitForFunction(() => { const st = document.getElementById("status"); return !st.hidden && getComputedStyle(st).opacity === "1"; });
+  /** Moves the mouse about on the cover; the events wait in the browser while the scene is built. */
+  const shake = async () => {
+    await page.evaluate(() => (window.__moved = { cover: 0, late: 0 }));
+    await Promise.all([[760, 420], [880, 480], [1000, 520]].map(([x, y]) => page.mouse.move(x, y)));
+  };
+  /** The camera did not turn from `want`; null (skip) when the mouse did not move on the cover, or moved after it. */
+  const still = async (name, want) => {
+    const { cam, moved } = await page.evaluate(() => ({ cam: window.__game.camera(), moved: window.__moved }));
+    const valid = canLock && moved.cover > 100 && moved.late === 0;
+    check(name, valid ? Math.abs(cam.yaw - want.yaw) < 1e-6 && Math.abs(cam.pitch - want.pitch) < 1e-6 : null,
+      `yaw ${want.yaw.toFixed(3)} -> ${cam.yaw.toFixed(3)}, pitch ${want.pitch.toFixed(3)} -> ${cam.pitch.toFixed(3)}, moved ${moved.cover} px on the cover, ${moved.late} after`);
+  };
+
   await page.mouse.click(640, 360);
   await page.waitForTimeout(300);
   const canLock = (await state()).locked === "view";
   await pick("Field");
-  // on the cover: a tap that must not reach the field, and a key that is still held when he gets there
+  // on the cover: mouse look and a tap that must not reach the field, and a key that is still held when he gets there
   await page.waitForFunction(() => !document.getElementById("status").hidden);
-  await page.mouse.down(); await page.mouse.up();
-  await page.keyboard.press("KeyG");
-  await page.keyboard.down("KeyW");
+  await page.evaluate(() => {
+    window.__pressed = [];
+    for (const k of ["mousedown", "keydown"]) document.addEventListener(k, (e) => window.__pressed.push(`${e.code ?? "LMB"} ${document.getElementById("status").classList.contains("on") ? "cover" : "late"}`), true);
+  });
+  // all sent at once, during the fade: once the build runs, the browser answers none of them until it is over
+  await Promise.all([page.mouse.down(), page.mouse.up(), page.keyboard.press("KeyG"), page.keyboard.down("KeyW"), coverUp().then(shake)]);
+  const pressed = await page.evaluate(() => window.__pressed.join(", "));
   let s = await arrived("field");
+  await still("mouse movement on the cover does not turn the new scene's camera", report.camera.field);
   check("picking a scene in the menu closes it and drops the player in", s.scene === "field" && !s.menu && !s.covered, JSON.stringify(s));
   check("the mouse stays captured", canLock ? s.locked === "view" : null, `pointerLockElement=${s.locked}`);
   check("the URL names the new scene", s.url === "field", `scene=${s.url}`);
   await page.waitForTimeout(500);
   const run = await state();
-  check("the sim runs, a held key works, presses made on the cover do not", run.frame > s.frame && run.speed > 3 && !s.move && !s.armed, `frame ${s.frame} -> ${run.frame}, ${run.speed.toFixed(1)} m/s, move ${s.move}, lock armed ${s.armed}`);
+  check("the sim runs, a held key works, presses made on the cover do not", /late/.test(pressed) ? null : run.frame > s.frame && run.speed > 3 && !s.move && !s.armed, `frame ${s.frame} -> ${run.frame}, ${run.speed.toFixed(1)} m/s, move ${s.move}, lock armed ${s.armed}; ${pressed}`);
   await page.keyboard.up("KeyW");
 
   await pick("Hard", "Enemy AI difficulty");
   const shown = await page.evaluate(() => document.querySelector('[role=radiogroup][aria-label="Scene"] [aria-checked="true"]')?.textContent);
   s = await state();
   check("the menu shows the new scene, and its settings reach the new World", shown === "Field" && s.ai === "hard", `Scene row "${shown}", Enemy AI ${s.ai}`);
+
+  // a failed switch: the old scene comes back as he left it
+  const left = await page.evaluate(() => {
+    const proto = Object.getPrototypeOf(window.__game.scene), real = proto.enablePhysics;
+    proto.enablePhysics = function (...a) { proto.enablePhysics = real; real.apply(this, a); throw new Error("scene-check: broken"); };
+    return window.__game.camera();
+  });
+  await pick("Arena");
+  await coverUp();
+  await shake();
+  await page.waitForFunction(() => document.getElementById("status").classList.contains("error"));
+  await page.mouse.move(700, 300);
+  await arrived("field");
+  await still("nor the old scene's, when the switch fails", left);
+  expected(errors, "[scene] could not switch");
 
   // the mouse capture goes while the cover is up: the menu opens in the new scene instead of an unwatched fight
   await pick("Arena");
@@ -403,9 +480,9 @@ function noErrors(part, errors) {
   check(`no console errors (${part})`, errors.length === 0, errors.slice(0, 4).join(" | "));
 }
 
-/** The counts of `b` that grew past `a` by more than their slack. */
-function growth(a, b) {
-  return Object.keys(a).filter((k) => b[k] > a[k] + (SLACK[k] ?? 0)).map((k) => `${k} ${a[k]} -> ${b[k]}`);
+/** The counts that grew from `a` to `b`, `visits` later, by more than they may. */
+function growth(a, b, visits = 1) {
+  return Object.keys(a).filter((k) => b[k] > a[k] + (PER_VISIT[k] ?? 0) * visits).map((k) => `${k} ${a[k]} -> ${b[k]}`);
 }
 
 /** Paths where two JSON values differ, with both values. */

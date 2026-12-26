@@ -64,6 +64,8 @@ const BUILD_GUESS: Readonly<Record<SceneKind, number>> = { arena: 400, field: 15
 const READY_FRAMES = 1800;
 /** How long the cover shows why a switch failed before the old scene comes back (ms). */
 const ERROR_HOLD = 3200;
+/** Mouse look of a frame in which the player has no control. */
+const NO_LOOK = { dx: 0, dy: 0 } as const;
 
 /** Wires input -> fixed-step world -> view, and runs the render loop. */
 export class Game {
@@ -131,7 +133,8 @@ export class Game {
         const pr = this.probe, t0 = pr ? performance.now() : 0;
         this.lastRealDt = realDt;
         const events = this.world.drainEvents();
-        this.view.render(alpha, realDt, this.input.consumeLook(), events);
+        const look = this.input.consumeLook(); // taken during a scene switch too, but it turns no camera then
+        this.view.render(alpha, realDt, this.switching ? NO_LOOK : look, events);
         const t1 = pr ? performance.now() : 0;
         const cam = this.stage.camera.position;
         this.sfx.setListener({ x: cam.x, y: cam.y, z: cam.z }, this.view.camera.yaw);
@@ -270,17 +273,19 @@ export class Game {
     await this.status.cover((this.buildMs[scene] ?? BUILD_GUESS[scene]) > CARD_AFTER);
     this.covered = true;
     await painted();
-    let error: string | undefined;
+    let error: string | undefined, next: Session | null = null;
     try {
-      const from = performance.now(), next = await this.build(scene);
+      const from = performance.now();
+      next = await this.build(scene);
       this.buildMs[scene] = performance.now() - from;
-      this.take(next);
     } catch (e) {
       error = (e instanceof Error ? e.message : String(e)) || "Unknown error";
       console.error(`[scene] could not switch to the ${scene}:`, e);
       this.status.error(`Could not load the ${scene}`, `${error.replace(/[.!?]?$/, ".")} You are back in the ${this.session.kind}.`);
       await new Promise((done) => setTimeout(done, ERROR_HOLD));
     }
+    if (next) this.take(next); // outside the try: from here on he is in the new scene, whatever happens
+    this.input.flush();
     // the first frames upload textures and draw the shadow maps: they stay under the cover
     this.covered = false;
     await painted();
@@ -322,31 +327,43 @@ export class Game {
     }
   }
 
-  /** The new scene takes over: nothing of the old World's events, sounds or HUD state carries on, and the old scene goes. */
+  /**
+   * The new scene takes over: nothing of the old World's events, sounds or HUD state carries on, and the old scene goes.
+   * Never throws: the player is in the new scene from the first line, so a step that fails is a bug to log, not a failed
+   * switch, and it does not keep the later ones from running.
+   */
   private take(next: Session): void {
     const old = this.session;
-    this.probe?.sceneGone();
-    next.debugView.setHitboxes(old.debugView.hitboxesOn);
     this.session = next;
-    this.sfx.stopLoops();
-    this.motionLoops = new MotionLoops();
-    this.triggers.entries.length = 0;
-    this.loop.advance(0, false); // drops the part of a step the old scene had left
-    this.loop.effectScale = 1;
-    this.hudClock = 0;
-    this.nextBeat = 0;
-    this.hud.reset();
-    this.framePanel.reset();
-    this.menu.syncAll();
-    const url = new URL(location.href);
-    url.searchParams.set("scene", next.kind); // a reload stays in this scene
-    history.replaceState(history.state, "", url);
-    try {
-      old.dispose();
-    } catch (e) {
-      // the player is in the new scene already: a leftover of the old one is a leak to fix, not a reason to stop him
-      console.error(`[scene] disposing the ${old.kind} failed:`, e);
-    }
+    const step = (what: string, run: () => void): void => {
+      try {
+        run();
+      } catch (e) {
+        console.error(`[scene] in the ${next.kind}, but ${what} failed:`, e);
+      }
+    };
+    step("clearing what the old scene left", () => {
+      this.probe?.sceneGone();
+      next.debugView.setHitboxes(old.debugView.hitboxesOn);
+      this.sfx.stopLoops();
+      this.motionLoops = new MotionLoops();
+      this.triggers.entries.length = 0;
+      this.loop.advance(0, false); // drops the part of a step the old scene had left
+      this.loop.effectScale = 1;
+      this.hudClock = 0;
+      this.nextBeat = 0;
+      this.hud.reset();
+      this.framePanel.reset();
+      this.menu.syncAll();
+    });
+    step(`disposing the ${old.kind}`, () => old.dispose());
+    // a reload stays in this scene. Browsers may refuse this (a SecurityError: too many address changes in a short time,
+    // or a sandboxed page); then only the address is out of date
+    step("changing the address", () => {
+      const url = new URL(location.href);
+      url.searchParams.set("scene", next.kind);
+      history.replaceState(history.state, "", url);
+    });
   }
 
   start(): void {
