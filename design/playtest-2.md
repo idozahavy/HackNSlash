@@ -9,7 +9,7 @@ may be parked for their own session so each fix gets a clear context.
 | 1 | Hero hair looks good from the front but not from the sides. Check **every** 3D model from all sides: 16 directions around plus some views from above and below | Bug (art) + tooling | Done (merged): all-sides model check tool + new hero hair and eyes |
 | 2 | Style ranks are too easy: SSS comes very quickly. Rethink the scoring | Feature (decision) | Done (merged) |
 | 3 | The scythe floats beside / in front of the hero while walking and is not attached to him (images 1, 4) | Bug | Fixed (merged) |
-| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Decided (fade, carry loadout, menu closes); own session |
+| 4 | Changing scene reloads the page on another URL; it needs to be seamless for real gameplay | Feature (tech) | Done (merged 2026-12-26): switches in the page, `npm run scene-check` |
 | 5 | Field: the hero has a hard time moving forward at a courtyard doorway (image 2) | Bug | Fixed (merged) |
 | 6 | Field: upper wall surfaces flicker, and the hero ends up inside the wall structure on a courtyard wall top (image 3) | Bug | Fixed (merged) |
 | 7 | Shift should run; the magic deck moves to another key (the note was cut off before naming the key) | Feature (input, ask) | Done (merged) |
@@ -25,12 +25,12 @@ may be parked for their own session so each fix gets a clear context.
 | 17 | (found by the #8 fix) Field decor trees have no collision: the hero runs through trunks and the camera can sit inside a canopy | Bug | Fixed (merged) |
 | 18 | Add running and gliding sounds | Feature (user specified) | Done (merged) |
 | 19 | No sound when the style rank drops (`src/audio/eventSounds.ts:82` plays rankDown) | Feature (user specified) | Done (merged) |
-| 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Decided (imps leap and climb); own session |
+| 20 | Some enemies with arms should climb and jump to reach the hero, even when he stands on a wall | Feature (decision) | Built on a branch, not merged: visual fixes and the code review are open (see "End of session (2026-12-26)") |
 | 21 | Lock-on stays armed after a fight: once the last enemy dies, the next enemy that comes close is locked automatically, so G is pressed once, not once per fight | Feature (user specified) | Done (merged) |
 | 22 | The game must perform well with over 100 enemies around the hero | Perf (user specified) | Done (merged): sim 2x faster, render: 100 enemies within 16.7 ms CPU p95 |
 | 23 | Add more enemy types | Feature (decision) | Decided (charger, blink, harrier, bomber, knight); own session |
-| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); D1-D12 answered 2026-12-26; next is M1 |
-| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Rounds 1-2 merged (flat ground reads right); round 3 (stairs, chase / wall roll, coat tails) next session |
+| 24 | More scenes, 100 times bigger, maybe procedurally generated so they are light on network and can be edited and changed dynamically over time | Feature (decision) | Plan done (design/round12/worlds.md); D1-D12 answered 2026-12-26; M1 built on a branch, not merged: review fixes half done (see "End of session (2026-12-26)") |
+| 25 | (found reviewing #12a) The dodge roll reads badly at 21 m/s: a headstand / breakdance pose mid-roll, a flat body sliding ~1 m per frame, a 90 deg yaw pop mid-roll, a blocked roll keeps playing in place against a wall with the sword poking through it, the blade flails in the recovery ; also the run / Quick Run upper body: the sword arm frozen straight back, the free arm swinging on a straight elbow, speed lines drawn over the hero ; the held sword still clips the floor in 5 roll frames (deepest 0.59 m) and the boots skid 10-13 cm after touchdown with the real model | Bug (animation) | Rounds 1-3 merged (round 3, 2026-12-26: stairs, chase / wall roll, coat tails); leftovers under "End of session (2026-12-26)" |
 
 ## Images
 
@@ -348,3 +348,38 @@ wall kick courtyard escape stays, and climbing out no longer resets the wave.
 Small follow-ups noticed: colonnade capitals sit 0.28 m above the pillar collider and plinths stick out
 0.14 m; enemy bullets look like the hero's; arena lamp posts sweep close to the camera outside the ring
 wall; the field courtyard at 150 enemies is over the frame budget (19 ms CPU p95).
+
+## End of session (2026-12-26)
+
+The user stopped the rounds here: merge what is finished, leave the rest on its branches.
+
+**Merged into main:** a bug hunt's 12 fixes (reaction prompts and carried bodies through walls, gamepad chords, weather
+after an Area switch, colonnade drawn inside its colliders, any press in a dodge roll comes out as it ends, climbing out
+keeps the wave, a sealed courtyard's walls hold both ways), #4 the scene switch in the page, #25 round 3.
+
+**Not merged, each on its own branch** (`.claude/worktrees/agent-<id>`, branch `worktree-agent-<id>`):
+
+1. #20 climbing imps, `a232a0e15da07f9f1` (main's work already merged in). Works in the game, 224 related tests passed
+   before that merge; nothing was run after it. The code review was stopped half-way. Its open questions: can an imp end up outside a
+   sealed courtyard (then the wave can never be cleared), can hero and imp hit each other on the wall now that walls
+   hold both ways, slots left held after a death / grab / freeze mid-climb, cost with 100-150 imps and the hero on a
+   wall. Visual review, to fix: the leap onto a pillar slides off the front without attacking; hands inside the stone
+   while climbing; no pose between edge and top; two climbers move in sync; grit at the head, not the hand; dark hands
+   and feet vanish on the dark wall. Ask the user: a gunner or wisp in a sealed courtyard that loses its line to a hero
+   on the wall walks back until it has one (builder's own rule).
+2. #24 M1 big worlds, `a99777e0b5d87b21c`. The built and tested state is 873ff6c; the last commit is unverified work in
+   progress on the code review's list: a road must exist to every courtyard / landmark / gate, grades sampled along
+   the road, traps left in about 4% of new seeds (777777, 3041712678, 1697034193), hand-placed pieces must not vanish,
+   NaN heights, duplicate ids, a step budget, refuse a newer `gen`. Then the map drawing: deep shadow and cliff look the
+   same, saw-tooth ridges, missing labels (START on seeds 5 and 10), icons over each other, main road against path,
+   water edge. Gallery: `qa/worlds/gallery.html` in that worktree (seeds 7, 8, 12 are the best). For the user to
+   decide on the maps: more variety between worlds, quiet stretches between fights (now 11-14 s apart), gates in easy
+   areas, landmarks on the empty ridges, 255-313 m of road per courtyard (the plan said 150-200 m).
+
+**Leftovers of the merged work:** at the end of a roll up a stair he comes up slightly too high, then settles, and a
+front boot can cut 0.23 m into a riser; running on stairs takes three treads in 2 of 12 stride phases; a roll at field
+(-70, -49) puts sword and hand into a wall (cause unknown); the Quick Run push-off leg; the planted boot when the chase
+camera swings (unchecked); melee has no wall check at the ruins outside sealed courtyards; a real gamepad was not tried.
+
+Next: finish 1, then 2, then #23 (five new enemy types, 2D looks first). T-001 in `TODO.md` (the stamp, three mockups)
+is also open.
