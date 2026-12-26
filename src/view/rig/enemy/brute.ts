@@ -46,9 +46,10 @@ export class BruteRig extends EnemyRig {
   private readonly legL: TransformNode;
   private readonly emblem: StandardMaterial;
   private readonly emblemBase: Color4;
-  /** One floor decal per attack, shaped from its hit arc (built on first use, kept with the pooled rig). */
+  /** Floor telegraph: one decal per attack, shaped from its hit arc, filled in as the strike approaches (built on first use, kept with the pooled rig). */
   private readonly decals = new Map<string, Mesh>();
-  private readonly decalMat: ShaderMaterial;
+  /** Their material: made with the first decal, so it always hangs on a mesh and goes with the look's (a rig that never attacked left it behind). */
+  private decalMat: ShaderMaterial | null = null;
   private decalOn: Mesh | null = null;
   private stride = 0;
   /** -1..1: how hard the head and chest lead a turn on the spot. */
@@ -157,8 +158,6 @@ export class BruteRig extends EnemyRig {
         ], this.skin);
       }
     }
-    // floor telegraph: the attack's hit arc, filled in as the strike approaches
-    this.decalMat = arcMaterial(scene, "bruteDecalM", hex("#ffffff"), hex(this.look.accent));
   }
 
   protected reset(): void {
@@ -302,10 +301,11 @@ export class BruteRig extends EnemyRig {
     if (tell >= 0) { head = 0.15 + 0.86 * tell; fade = 0.35 + 0.45 * tell; }
     else if (state === "attack") gain *= 1.5;
     else fade = Math.max(0, 1 - (f - hit.to) / 8);
-    this.decalMat.setFloat("head", head);
-    this.decalMat.setFloat("tail", 10);
-    this.decalMat.setFloat("fade", fade);
-    this.decalMat.setFloat("gain", gain);
+    const mat = d.material as ShaderMaterial;
+    mat.setFloat("head", head);
+    mat.setFloat("tail", 10);
+    mat.setFloat("fade", fade);
+    mat.setFloat("gain", gain);
     d.setEnabled(true);
   }
 
@@ -316,7 +316,7 @@ export class BruteRig extends EnemyRig {
       d = arcMesh(this.stage.scene, "bruteDecal", 0.45, shape.rMax, shape.a0, shape.a1, 32, "xz");
       d.parent = this.root;
       d.position.y = 0.04;
-      d.material = this.decalMat;
+      d.material = this.decalMat ??= arcMaterial(this.stage.scene, "bruteDecalM", hex("#ffffff"), hex(this.look.accent));
       d.alwaysSelectAsActiveMesh = true;
       this.stage.noGlow(d);
       this.decals.set(m.id, d);

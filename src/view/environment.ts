@@ -116,5 +116,5 @@ export function buildWeather(stage: Stage, kind: "rain" | "embers", center: { x:
     });
     stage.root.onDisposeObservable.add(() => stage.scene.onBeforeRenderObservable.remove(obs));
   }
-  stage.root.onDisposeObservable.add(() => ps.dispose());
+  stage.root.onDisposeObservable.add(() => ps.dispose(false)); // the dot is the stage's, shared by every look: never disposed with the weather
 }
